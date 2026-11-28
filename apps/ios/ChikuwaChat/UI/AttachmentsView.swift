@@ -343,9 +343,14 @@ struct VideoTile: View {
     @State private var playing: URL?
     @State private var poster: UIImage?
     @State private var posterFailed = false
+    /// M193: asks for the poster again (the connection came back after it failed).
+    @State private var posterAttempt = 0
     @State private var found: CGSize?
 
     private var model: VideoTileModel { VideoTileModel(attachment: attachment) }
+
+    /// M193: the poster's key in `AttachmentThumbnails` (the server's poster is the attachment's /thumbnail).
+    private var keepKey: String? { model.fetchesPoster ? AttachmentThumbnails.key(attachment.id, controller: controller) : nil }
 
     var body: some View {
         // Known from the first layout when the server recorded it or this device has seen it before (VideoSizes).
@@ -353,7 +358,8 @@ struct VideoTile: View {
         Button(action: tapped) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.85))
-                if let poster {
+                // A poster kept from before shows at once in a row built again.
+                if let poster = poster ?? keepKey.flatMap({ AttachmentThumbnails.shared.image($0) }) {
                     Image(uiImage: poster).resizable().scaledToFill().frame(width: box.width, height: box.height).clipped()
                         .overlay(Color.black.opacity(0.15))
                         .overlay(alignment: .bottom) {
@@ -390,7 +396,8 @@ struct VideoTile: View {
         .accessibilityLabel("動画 \(attachment.filename)\(model.duration.map { " \($0)" } ?? "") を\(loader.failed ? tr("再試行") : tr("再生"))")
         .fullScreenCover(item: $playing) { url in VideoViewer(attachment: attachment, url: url, poster: poster) }
         // Again when the server fills in the poster later (message.updated, change "attachments": same id).
-        .task(id: "\(attachment.id):\(attachment.hasPoster)") { await findShape() }
+        .task(id: "\(attachment.id):\(attachment.hasPoster):\(posterAttempt)") { await findShape() }
+        .onChange(of: controller.backOnline) { if posterFailed, poster == nil { posterAttempt += 1 } }
     }
 
     /// The server's poster, and only without one (or when it does not load) the video's shape and a frame from a copy
@@ -398,8 +405,15 @@ struct VideoTile: View {
     private func findShape() async {
         if found == nil, let known = VideoSizes.size(attachment.id) { found = known } // the same box: no change
         if model.fetchesPoster, poster == nil {
-            if let api = controller.api, let data = try? await api.fetchData("/api/v1/attachments/\(attachment.id)/thumbnail", maxBytes: ApiClient.maxImageBytes),
-               let image = await ImageDecoding.downsampleOff(data, maxPixelSize: ImageDecoding.thumbnailPixels) {
+            let key = keepKey
+            var image = key.flatMap { AttachmentThumbnails.shared.image($0) } // M193: kept from before, not fetched again
+            if image == nil, let api = controller.api,
+               let data = try? await api.fetchData("/api/v1/attachments/\(attachment.id)/thumbnail", maxBytes: ApiClient.maxImageBytes),
+               let decoded = await ImageDecoding.downsampleOff(data, maxPixelSize: ImageDecoding.thumbnailPixels) {
+                image = decoded
+                if let key { AttachmentThumbnails.shared.keep(decoded, key) }
+            }
+            if let image {
                 poster = image
                 posterFailed = false
                 if VideoFit.recorded(attachment) == nil, found == nil { remember(image.size) }
@@ -469,15 +483,58 @@ struct FilePreviewSheet: UIViewControllerRepresentable {
     }
 }
 
+/// M193 (2026-11-28 「大きいチャンネルで画像の読み込みが重い」): the conversation's photo thumbnails and video posters, decoded
+/// and kept in memory while there is room (as `AlbumThumbnails` keeps the albums'). The list builds a row again whenever
+/// it comes back on the screen, and each time its thumbnail was fetched again (through the shared 10 MB URLCache, which
+/// seldom still had it) and decoded again. Keyed by the server and the attachment (and which picture of it); let go
+/// when the workspace on screen changes or signs out.
+@MainActor
+final class AttachmentThumbnails {
+    static let shared = AttachmentThumbnails()
+
+    private let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
+
+    /// `kind`: which picture of the attachment ("thumbnail" for GET /attachments/{id}/thumbnail).
+    static func key(_ attachmentId: String, kind: String = "thumbnail", server: String) -> String {
+        SafePaths.serverKey(server) + "|" + attachmentId + "|" + kind
+    }
+
+    /// The key of an attachment's thumbnail on the workspace on screen; nil while none is open.
+    static func key(_ attachmentId: String, controller: AppController) -> String? {
+        controller.api.map { key(attachmentId, server: $0.baseUrl.absoluteString) }
+    }
+
+    func image(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
+
+    func keep(_ image: UIImage, _ key: String) {
+        let pixels = image.size.width * image.scale * image.size.height * image.scale
+        cache.setObject(image, forKey: key as NSString, cost: Int(pixels) * 4)
+    }
+
+    /// Another workspace comes on screen, or this one signs out: none of its pictures stay.
+    func clear() { cache.removeAllObjects() }
+}
+
 @MainActor @Observable
 final class AttachmentImageLoader {
     var image: UIImage?
     var failed = false
     private var request = UUID()
 
-    func load(fetch: () async throws -> Data) async {
+    /// `keep`: the picture's key in `AttachmentThumbnails`: taken from there when it is still kept (no request), and kept
+    /// there once decoded. nil: always fetched (a page's picture, a composer's tile).
+    func load(keep key: String? = nil, fetch: () async throws -> Data) async {
         let current = UUID()
         request = current
+        if let key, let kept = AttachmentThumbnails.shared.image(key) {
+            image = kept
+            failed = false
+            return
+        }
         image = nil
         failed = false
         do {
@@ -491,6 +548,7 @@ final class AttachmentImageLoader {
             guard current == request else { return }
             image = decoded
             failed = image == nil
+            if let decoded, let key { AttachmentThumbnails.shared.keep(decoded, key) }
         } catch {
             guard !Task.isCancelled, current == request else { return }
             failed = true
@@ -543,6 +601,15 @@ struct ThumbnailView: View {
 
     private var isGIF: Bool { AnimatedImageRules.isGIF(contentType: attachment.contentType, filename: attachment.filename) }
 
+    /// M193: the thumbnail's key in `AttachmentThumbnails`.
+    private var keepKey: String? { AttachmentThumbnails.key(attachment.id, controller: controller) }
+
+    /// What the tile shows: a GIF's frame, else the thumbnail, else one kept from before (a row built again as it comes
+    /// back on the screen draws it at once, not after its load task starts).
+    private var shown: UIImage? {
+        animated.frame ?? loader.image ?? keepKey.flatMap { AttachmentThumbnails.shared.image($0) }
+    }
+
     private var moves: Bool {
         let savings = DeviceSavings.shared
         let conditions = AnimatedImageRules.Conditions(reduceMotion: reduceMotion, playAnimatedImages: playAnimatedImages,
@@ -577,13 +644,13 @@ struct ThumbnailView: View {
 
     private var tile: some View {
         Group {
-            if let image = animated.frame ?? loader.image, let square {
+            if let image = shown, let square {
                 Button { viewing = true } label: {
                     Image(uiImage: image).resizable().scaledToFill().frame(width: square, height: square).clipped()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("写真 \(attachment.filename)")
-            } else if let image = animated.frame ?? loader.image,
+            } else if let image = shown,
                       let ratio = ImageFit.ratio(attachment) ?? (image.size.height > 0 ? image.size.width / image.size.height : nil) {
                 // The shape the server recorded, as the frame shown while loading had: the row keeps its height. Without
                 // one, the photo's own: a box no wider than the photo, so all four corners are rounded (2026-10-06).
@@ -601,6 +668,7 @@ struct ThumbnailView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(attachment.filename) を再読み込み")
+                .onChange(of: controller.backOnline) { attempt += 1 } // M193: again once the connection is back
             } else if loader.failed {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(attachment.filename).fileNameLine(attachment.filename)
@@ -615,6 +683,7 @@ struct ThumbnailView: View {
                 .font(.footnote)
                 .padding(12)
                 .background(Color.secondary.opacity(0.12))
+                .onChange(of: controller.backOnline) { attempt += 1 } // M193: again once the connection is back
             } else if square == nil, let ratio = ImageFit.ratio(attachment) {
                 // Loading, in the photo's own shape: it was a 160 × 120 box and the row grew when the photo came,
                 // which moved the conversation as it opened (testers, 2026-10-01).
@@ -633,7 +702,7 @@ struct ThumbnailView: View {
         .contentShape(RoundedRectangle(cornerRadius: 10))
         .frame(maxWidth: square ?? ImageFit.maxWidth, alignment: .leading)
         .task(id: "\(attachment.id):\(attempt)") {
-            await loader.load {
+            await loader.load(keep: keepKey) {
                 guard let api = controller.api else { throw URLError(.notConnectedToInternet) }
                 return try await api.fetchData("/api/v1/attachments/\(attachment.id)/thumbnail", maxBytes: ApiClient.maxImageBytes)
             }

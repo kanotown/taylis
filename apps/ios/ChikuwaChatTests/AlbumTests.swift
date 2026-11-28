@@ -469,3 +469,61 @@ final class AlbumThumbnailsTests: XCTestCase {
         XCTAssertNil(AlbumThumbnails.shared.image(id, controller: controller))
     }
 }
+
+/// M193 (2026-11-28 「大きいチャンネルで画像の読み込みが重い」): a conversation's thumbnail is decoded once and kept, per
+/// server, so a row built again as it comes back on the screen asks nothing; a failed one is not kept.
+@MainActor
+final class AttachmentThumbnailsTests: XCTestCase {
+    override func tearDown() {
+        AttachmentThumbnails.shared.clear()
+        super.tearDown()
+    }
+
+    private static let png = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+        .image { context in UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 40, height: 30)) }.pngData()!
+
+    func testAThumbnailIsFetchedOnceAndKeptPerServer() async throws {
+        var asked = 0
+        let fetch: () async throws -> Data = { asked += 1; return Self.png }
+        let key = AttachmentThumbnails.key("att1", server: "https://a.example")
+        // The first row fetches it; a row built again (a new loader) takes it from memory.
+        let first = AttachmentImageLoader()
+        await first.load(keep: key, fetch: fetch)
+        XCTAssertNotNil(first.image)
+        let again = AttachmentImageLoader()
+        await again.load(keep: key, fetch: fetch)
+        XCTAssertEqual(asked, 1)
+        XCTAssertTrue(again.image === first.image)
+        XCTAssertFalse(again.failed)
+        // Keyed by the server and the picture: another workspace's attachment with the same id is another picture.
+        XCTAssertNotEqual(key, AttachmentThumbnails.key("att1", server: "https://b.example"))
+        XCTAssertNotEqual(key, AttachmentThumbnails.key("att1", kind: "display", server: "https://a.example"))
+        XCTAssertNil(AttachmentThumbnails.shared.image(AttachmentThumbnails.key("att1", server: "https://b.example")))
+        // Without a key (a page's picture) it is always fetched.
+        await AttachmentImageLoader().load(fetch: fetch)
+        XCTAssertEqual(asked, 2)
+        // A switch or a sign-out lets every one go.
+        AttachmentThumbnails.shared.clear()
+        await AttachmentImageLoader().load(keep: key, fetch: fetch)
+        XCTAssertEqual(asked, 3)
+    }
+
+    func testAFailedThumbnailIsNotKeptAndLoadsOnTheNextTry() async {
+        let key = AttachmentThumbnails.key("att2", server: "https://a.example")
+        let loader = AttachmentImageLoader()
+        await loader.load(keep: key) { throw URLError(.timedOut) }
+        XCTAssertTrue(loader.failed)
+        XCTAssertNil(AttachmentThumbnails.shared.image(key))
+        await loader.load(keep: key) { Self.png } // 再試行, or the connection came back (AppController.backOnline)
+        XCTAssertFalse(loader.failed)
+        XCTAssertNotNil(AttachmentThumbnails.shared.image(key))
+    }
+
+    /// The key follows the workspace on screen; none while signed out.
+    func testTheKeyFollowsTheWorkspaceOnScreen() {
+        let controller = AppController(defaults: UserDefaults(suiteName: "attachment-thumbs-\(UUID().uuidString)")!)
+        XCTAssertNil(AttachmentThumbnails.key("att1", controller: controller))
+        controller.api = ApiClient(baseUrl: URL(string: "https://a.example")!)
+        XCTAssertEqual(AttachmentThumbnails.key("att1", controller: controller), AttachmentThumbnails.key("att1", server: "https://a.example"))
+    }
+}

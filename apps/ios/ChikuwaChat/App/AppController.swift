@@ -422,6 +422,7 @@ final class AppController {
         forgetFailedEmoji()
         AvatarCache.shared.reset()
         AlbumThumbnails.shared.clear() // per server: another workspace's photos never show here
+        AttachmentThumbnails.shared.clear() // M193: the conversations' thumbnails, likewise
         PushCenter.shared.pendingChannelId = nil
         let previous = store
         store = Store()
