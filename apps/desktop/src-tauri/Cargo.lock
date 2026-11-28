@@ -562,6 +562,7 @@ dependencies = [
  "tauri-plugin-sql",
  "tauri-plugin-updater",
  "tauri-winrt-notification",
+ "windows",
 ]
 
 [[package]]

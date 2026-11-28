@@ -11,12 +11,14 @@
 //! Closing the window keeps the app running (the Dock on macOS, the notification area on Windows) unless the reader
 //! turned that off; quitting is ⌘Q / the tray's 「終了」 (background.rs).
 //! A saved download is marked as from the internet (downloads.rs: Windows' Zone.Identifier, macOS' quarantine).
+//! The composer's microphone starts the OS's own dictation (dictation.rs: macOS' startDictation:, Windows' Win+H).
 
 use keyring::{Entry, Error as KeyringError};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 mod background;
+mod dictation;
 mod downloads;
 mod local_store;
 mod navigation;
@@ -221,6 +223,7 @@ pub fn run() {
             native_notification_send,
             native_notification_clear,
             computer_name,
+            dictation::dictation_start,
             downloads::download_mark,
             local_store::local_store_open,
             background::background_get,
