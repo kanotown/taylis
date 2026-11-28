@@ -26,14 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -314,7 +310,6 @@ private fun ReadableCard(controller: AppController, preview: MessagePreviewOut, 
 /** The linked message's photo (56 dp, cropped square); nothing until it comes or when it cannot be read. */
 @Composable
 private fun CardThumbnail(controller: AppController, attachmentId: String) {
-    var bitmap by remember(attachmentId) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(attachmentId) { bitmap = fetchThumbnail(controller, attachmentId) }
-    bitmap?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.padding(start = 10.dp).size(56.dp).clip(RoundedCornerShape(6.dp))) }
+    // M193: from memory when read this session; a failed one is asked again when the connection comes back.
+    rememberThumbnail(controller, attachmentId).image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.padding(start = 10.dp).size(56.dp).clip(RoundedCornerShape(6.dp))) }
 }

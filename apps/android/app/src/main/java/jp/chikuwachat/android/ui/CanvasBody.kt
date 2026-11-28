@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -144,7 +145,9 @@ fun CanvasBlockView(
 /**
  * An image of the canvas (`![alt](attachment:<id>)`): its thumbnail, fetched with the session (the image is only
  * readable by the conversation's members, §4.10), the full image on a tap. One that cannot be read (someone else's
- * pending upload, another canvas's) shows as 「表示できない画像」.
+ * pending upload, another canvas's) shows as 「表示できない画像」. M193: one that failed (a poor network as well) is asked
+ * again with a tap and when the connection comes back ([AppController.mediaRetry]); it stayed broken until the canvas
+ * was opened again.
  */
 @Composable
 fun CanvasImage(attachmentId: String, alt: String, controller: AppController) {
@@ -152,7 +155,12 @@ fun CanvasImage(attachmentId: String, alt: String, controller: AppController) {
     var bitmap by remember(attachmentId) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(attachmentId) { mutableStateOf(false) }
     var viewing by remember(attachmentId) { mutableStateOf(false) }
-    LaunchedEffect(attachmentId) {
+    var tries by remember(attachmentId) { mutableIntStateOf(0) }
+    val retryTick = controller.mediaRetry
+    LaunchedEffect(attachmentId, retryTick) { if (failed) tries++ }
+    LaunchedEffect(attachmentId, tries) {
+        if (bitmap != null) return@LaunchedEffect
+        failed = false
         val meta = controller.canvasAttachment(attachmentId)
         if (meta == null || !meta.contentType.startsWith("image/")) { failed = true; return@LaunchedEffect }
         attachment = meta
@@ -180,7 +188,9 @@ fun CanvasImage(attachmentId: String, alt: String, controller: AppController) {
                 )
             }
             else -> Row(
-                Modifier.background(MaterialTheme.colorScheme.surfaceVariant, shape).padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier.background(MaterialTheme.colorScheme.surfaceVariant, shape)
+                    .then(if (failed) Modifier.clip(shape).clickable(onClickLabel = stringResource(R.string.common_retry)) { tries++ } else Modifier)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {

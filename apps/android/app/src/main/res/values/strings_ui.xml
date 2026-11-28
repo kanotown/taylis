@@ -98,6 +98,7 @@
     <string name="attachments_play">再生</string>
     <string name="attachments_remove">%1$s を取り消す</string>
     <string name="attachments_uploading">アップロード中</string>
+    <string name="attachments_thumbnail_failed">画像を読み込めませんでした。タップでもう一度試します。</string>
     <string name="avatar_crop_dialog_choose_the_photo_area">写真の範囲を選ぶ</string>
     <string name="avatar_crop_dialog_drag_to_move_pinch_or_use">ドラッグで動かし、ピンチやスライダーで拡大できます</string>
     <string name="avatar_crop_dialog_set">設定する</string>

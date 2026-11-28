@@ -99,6 +99,7 @@
     <string name="attachments_play">Play</string>
     <string name="attachments_remove">Remove %1$s</string>
     <string name="attachments_uploading">Uploading</string>
+    <string name="attachments_thumbnail_failed">Couldn\'t load the image. Tap to try again.</string>
     <string name="avatar_crop_dialog_choose_the_photo_area">Choose the photo area</string>
     <string name="avatar_crop_dialog_drag_to_move_pinch_or_use">Drag to move; pinch or use the slider to zoom</string>
     <string name="avatar_crop_dialog_set">Set</string>

@@ -146,6 +146,11 @@ class SizedLru<V : Any>(private val maxSize: Long, private val sizeOf: (V) -> Lo
     }
 
     @Synchronized fun keys(): Set<String> = map.keys.toSet()
+
+    @Synchronized fun clear() {
+        map.clear()
+        size = 0L
+    }
 }
 
 /**

@@ -98,6 +98,7 @@
     <string name="attachments_play">播放</string>
     <string name="attachments_remove">移除 %1$s</string>
     <string name="attachments_uploading">正在上传</string>
+    <string name="attachments_thumbnail_failed">无法加载图片。点按重试。</string>
     <string name="avatar_crop_dialog_choose_the_photo_area">选择照片范围</string>
     <string name="avatar_crop_dialog_drag_to_move_pinch_or_use">拖动以移动，双指缩放或使用滑块放大</string>
     <string name="avatar_crop_dialog_set">设置</string>

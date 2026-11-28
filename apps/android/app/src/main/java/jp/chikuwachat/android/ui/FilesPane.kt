@@ -43,7 +43,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -125,12 +124,9 @@ fun FilesPane(
 fun FileRow(item: FileItem, controller: AppController, onClick: () -> Unit) {
     val store = controller.store
     val attachment = item.attachment
-    var bitmap by remember(attachment.id) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(attachment.id) {
-        // A photo's thumbnail, or since M79 / M82 a video's poster (never the clip itself).
-        if (!attachment.hasPreviewPicture) return@LaunchedEffect
-        bitmap = fetchThumbnail(controller, attachment.id)
-    }
+    // A photo's thumbnail, or since M79 / M82 a video's poster (never the clip itself). M193: from memory when read this
+    // session; a failed one is asked again when the connection comes back.
+    val bitmap = rememberThumbnail(controller, attachment.id, enabled = attachment.hasPreviewPicture).image
     val uploader = store.users[item.uploaderId]?.displayName ?: "?"
     val channel = store.channel(item.channelId)?.let { channelTitle(it, store) } ?: "?"
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

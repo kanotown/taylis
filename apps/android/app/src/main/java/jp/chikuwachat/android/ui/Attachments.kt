@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Movie
@@ -56,6 +57,8 @@ import jp.chikuwachat.android.sync.AlbumRules
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import jp.chikuwachat.android.platform.BoundedImage
+import jp.chikuwachat.android.platform.ThumbnailCache
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -231,19 +235,84 @@ private val PHOTO_GRID_WIDTH = 280.dp
 
 /**
  * The picture at `/attachments/{id}/thumbnail` (an image's thumbnail, a video's poster since M79), with the session;
- * null when it cannot be fetched or decoded (the caller shows its fallback).
+ * null when it cannot be fetched or decoded (the caller shows its fallback). M193: from memory when it was read this
+ * session ([MessageThumbs]).
  */
 internal suspend fun fetchThumbnail(controller: AppController, attachmentId: String): ImageBitmap? = try {
-    val bytes = controller.fetchBytes("/api/v1/attachments/$attachmentId/thumbnail")
-    withContext(Dispatchers.Default) { BoundedImage.image(bytes, THUMBNAIL_MAX_SIDE) } // 2026-11-16: never an OutOfMemoryError
+    MessageThumbs.load(controller, attachmentId)
 } catch (e: kotlinx.coroutines.CancellationException) {
     throw e
 } catch (e: Exception) {
     null
 }
 
-/** A thumbnail or a picture in a message, a canvas or a card is drawn at most about 480 dp wide: 2048 px is plenty. */
+/** M193: the thumbnail when it is in memory (a row scrolled back into view draws it at once); null otherwise. */
+internal fun peekThumbnail(controller: AppController, attachmentId: String): ImageBitmap? = MessageThumbs.peek(controller, attachmentId)
+
+/**
+ * M193 (docs/EMOJI.md §10, user report 2026-11-28: pictures got heavy in a large channel): the thumbnails and video posters
+ * read this session, so a message that scrolls back into view does not download and decode its picture again. Kept by
+ * server and attachment id, an eighth of the heap at most (48 MB), emptied when the workspace on screen changes or signs
+ * out ([WorkspaceImageCaches]); 4 downloads at a time ([ThumbnailCache]).
+ */
+internal object MessageThumbs {
+    private val cache = ThumbnailCache<ImageBitmap>(
+        maxBytes = minOf(Runtime.getRuntime().maxMemory() / 8, 48L * 1024 * 1024),
+        sizeOf = { it.width.toLong() * it.height * 4 },
+    )
+
+    private fun path(attachmentId: String) = "/api/v1/attachments/$attachmentId/thumbnail"
+
+    fun peek(controller: AppController, attachmentId: String): ImageBitmap? = cache.peek(WorkspaceImageCaches.key(controller, path(attachmentId)))
+
+    suspend fun load(controller: AppController, attachmentId: String): ImageBitmap? {
+        val path = path(attachmentId)
+        return cache.load(WorkspaceImageCaches.key(controller, path)) {
+            val bytes = controller.fetchBytes(path)
+            // 2026-11-16: never an OutOfMemoryError. M193: at its own size (the server's are at most 512 px), not 2048.
+            withContext(Dispatchers.Default) { BoundedImage.image(bytes, MESSAGE_THUMB_MAX_SIDE) }
+        }
+    }
+
+    fun clear() = cache.clear()
+}
+
+/** The server's thumbnails and posters are at most 512 px: they are read whole; only a larger one is sampled down. */
+private const val MESSAGE_THUMB_MAX_SIDE = 1024
+
+/** A picture in a canvas or a document card (the full image when it has no thumbnail) is drawn at most about 480 dp wide. */
 internal const val THUMBNAIL_MAX_SIDE = 2048
+
+/**
+ * M193: an attachment's thumbnail (or video poster) for a tile: from memory when read this session, else downloaded
+ * while `enabled`. One that failed is asked again on [ThumbnailLoad.retry] (a tap) and by itself when the connection
+ * comes back or the app returns to the foreground ([AppController.mediaRetry]).
+ */
+@Stable
+internal class ThumbnailLoad(initial: ImageBitmap?) {
+    var image by mutableStateOf(initial)
+    var failed by mutableStateOf(false)
+    var tries by mutableIntStateOf(0)
+
+    fun retry() {
+        failed = false
+        tries++
+    }
+}
+
+@Composable
+internal fun rememberThumbnail(controller: AppController, attachmentId: String, enabled: Boolean = true): ThumbnailLoad {
+    val load = remember(attachmentId) { ThumbnailLoad(peekThumbnail(controller, attachmentId)) }
+    if (enabled && load.image == null) LaunchedEffect(attachmentId, load.tries) {
+        load.failed = false
+        val image = fetchThumbnail(controller, attachmentId)
+        load.image = image
+        load.failed = image == null
+    }
+    val retryTick = controller.mediaRetry
+    LaunchedEffect(attachmentId, retryTick) { if (load.failed) load.retry() }
+    return load
+}
 
 /**
  * M82: a video in a message. With the server's size and poster (M79) it is a tile of the clip's final shape showing the
@@ -253,14 +322,10 @@ internal const val THUMBNAIL_MAX_SIDE = 2048
  */
 @Composable
 private fun VideoAttachment(attachment: AttachmentOut, controller: AppController) {
-    var poster by remember(attachment.id) { mutableStateOf<ImageBitmap?>(null) }
-    var posterFailed by remember(attachment.id) { mutableStateOf(false) }
+    val thumbnail = rememberThumbnail(controller, attachment.id, enabled = attachment.hasPoster)
+    val poster = thumbnail.image
     var viewing by remember(attachment.id) { mutableStateOf(false) }
-    if (attachment.hasPoster) LaunchedEffect(attachment.id) {
-        poster = fetchThumbnail(controller, attachment.id)
-        posterFailed = poster == null
-    }
-    val look = VideoTiles.look(attachment, posterFailed)
+    val look = VideoTiles.look(attachment, thumbnail.failed)
     if (look == VideoTiles.Look.ROW) {
         FileRow(attachment, controller, onClick = { viewing = true })
     } else {
@@ -289,10 +354,9 @@ private fun VideoAttachment(attachment: AttachmentOut, controller: AppController
 
 @Composable
 private fun ThumbnailImage(attachment: AttachmentOut, controller: AppController, square: Dp? = null) {
-    var bitmap by remember(attachment.id) { mutableStateOf<ImageBitmap?>(null) }
+    val thumbnail = rememberThumbnail(controller, attachment.id)
     var viewing by remember(attachment.id) { mutableStateOf(false) }
-    LaunchedEffect(attachment.id) { bitmap = fetchThumbnail(controller, attachment.id) }
-    val image = bitmap
+    val image = thumbnail.image
     val shape = RoundedCornerShape(8.dp)
     // §22.10 (MOBILE_UI.md): a GIF moves while it is on the screen, in one of the few slots, unless a setting keeps it still.
     val gif = AnimatedImageRules.isGif(attachment.contentType, attachment.filename)
@@ -324,8 +388,11 @@ private fun ThumbnailImage(attachment: AttachmentOut, controller: AppController,
         }
     }
     val painter = rememberAnimationPainter(animation, playing = moves)
+    val failed = image == null && thumbnail.failed
+    // M193: a thumbnail that could not be read is asked again with a tap (and when the connection comes back).
     val modifier = (if (square != null) Modifier.size(square) else Modifier.widthIn(max = 280.dp).heightIn(max = 240.dp))
-        .clip(shape).clickable { viewing = true }
+        .clip(shape)
+        .then(if (failed) Modifier.clickable(onClickLabel = stringResource(R.string.common_retry)) { thumbnail.retry() } else Modifier.clickable { viewing = true })
         .onGloballyPositioned { onScreen = it.boundsInWindow().let { bounds -> bounds.width > 0f && bounds.height > 0f } }
     if (image != null) {
         val scale = if (square != null) ContentScale.Crop else ContentScale.Fit
@@ -337,12 +404,37 @@ private fun ThumbnailImage(attachment: AttachmentOut, controller: AppController,
             if (painter != null) Image(painter, contentDescription = null, contentScale = scale, modifier = Modifier.matchParentSize().clip(shape))
             else if (gif && !still) GifBadge(Modifier.align(Alignment.BottomStart))
         }
+    } else if (failed) {
+        ThumbnailFailed(attachment, square, modifier.background(MaterialTheme.colorScheme.surfaceVariant))
     } else if (square != null) {
         Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
     } else {
         Text(attachment.filename, modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant, shape).padding(12.dp))
     }
     if (viewing) ImageViewer(attachment, controller, onDismiss = { viewing = false })
+}
+
+/**
+ * M193: a photo whose thumbnail could not be read (a poor network): a tile of the grid shows a reload mark, a photo
+ * alone its name and 「画像を読み込めませんでした。タップでもう一度試します。」; the caller's tap asks again.
+ */
+@Composable
+private fun ThumbnailFailed(attachment: AttachmentOut, square: Dp?, modifier: Modifier) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val note = stringResource(R.string.attachments_thumbnail_failed)
+    if (square != null) {
+        Box(modifier.semantics { contentDescription = attachment.filename + "\n" + note }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Refresh, contentDescription = null, tint = muted, modifier = Modifier.size(24.dp))
+        }
+    } else {
+        Row(modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.Refresh, contentDescription = null, tint = muted, modifier = Modifier.size(20.dp))
+            Column {
+                Text(attachment.filename, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(note, style = MaterialTheme.typography.labelSmall, color = muted)
+            }
+        }
+    }
 }
 
 @Composable
@@ -402,14 +494,11 @@ internal fun PendingTile(
     enabled: Boolean = true,
     onRemove: () -> Unit,
 ) {
-    var bitmap by remember(item.id) { mutableStateOf<ImageBitmap?>(null) }
-    var viewing by remember(item.id) { mutableStateOf(false) }
-    var posterFailed by remember(item.id) { mutableStateOf(false) }
     // M82: a video's poster from the server, as a photo's thumbnail.
-    if (item.hasPreviewPicture) LaunchedEffect(item.id) {
-        bitmap = fetchThumbnail(controller, item.id)
-        posterFailed = bitmap == null
-    }
+    val thumbnail = rememberThumbnail(controller, item.id, enabled = item.hasPreviewPicture)
+    val bitmap = thumbnail.image
+    val posterFailed = thumbnail.failed
+    var viewing by remember(item.id) { mutableStateOf(false) }
     val video = item.isVideo
     val shape = RoundedCornerShape(10.dp)
     // Room above and to the right for the × over the corner.
