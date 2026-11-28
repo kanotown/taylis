@@ -1,6 +1,6 @@
 import { ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT, forEachPicked, formatMegabytes, isPickBusy, refusePicked, takePicked } from "../platform/pickedFiles";
 import { withUploadNames } from "../platform/uploadNames";
-import { AtSign, CalendarDays, CaseSensitive, Check, CheckCheck, ChevronDown, Ellipsis, Eye, EyeOff, Flag, HardDrive, Image, Info, LayoutTemplate, Link as LinkIcon, Loader2, Paperclip, Plus, SendHorizontal, Smile, Vote, X, Zap } from "lucide-react";
+import { AtSign, CalendarDays, CaseSensitive, Check, CheckCheck, ChevronDown, Ellipsis, Eye, EyeOff, Flag, HardDrive, Image, Info, LayoutTemplate, Link as LinkIcon, Loader2, Mic, Paperclip, Plus, SendHorizontal, Smile, Vote, X, Zap } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, type RefObject, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { AttachmentOut, Priority, TemplateOut, WorkflowOut } from "../api/types";
@@ -43,8 +43,22 @@ import { appendLink, bigFileWhere, isBigFile, splitRelease } from "../drive/bigF
 import { canRestorePosted } from "../drive/channelFiles";
 import { BigFileOffer, type BigFileOfferState, BigUploadChips, startBigUploads, useBigUploads } from "./ComposerBigFiles";
 import { isTauri } from "../platform/env";
+import { dictationLabel, dictationOs, startDictation } from "../platform/dictation";
 
 const MAX_LENGTH = 20_000;
+
+/**
+ * The bottom row's width (its content box) from which the emoji, 「@」, priority and microphone buttons show in it;
+ * below, they fold into 「…」 instead of running under the help and send buttons. 16rem holds ＋ Aa 😊 @ 🏳; with the
+ * microphone (M194) a thread's row (no 🏳) needs 17.5rem and a channel's 19.375rem, which the narrowest conversation
+ * (paneLayout CONVERSATION_MIN, 360 px) still has (measured in Chrome with 「送信」 and the wider 「Send」, 2026-11-28).
+ * Written out whole: Tailwind finds the classes in the source.
+ */
+const FOLD = {
+  plain: { flex: "@[16rem]:flex", inline: "@[16rem]:inline-flex", more: "@[16rem]:hidden" },
+  threadMic: { flex: "@[17.5rem]:flex", inline: "@[17.5rem]:inline-flex", more: "@[17.5rem]:hidden" },
+  channelMic: { flex: "@[19.375rem]:flex", inline: "@[19.375rem]:inline-flex", more: "@[19.375rem]:hidden" },
+} as const;
 
 export function Composer({
   controller,
@@ -482,6 +496,31 @@ export function Composer({
     const rich = editor();
     if (rich) return rich.insertText(mentionMark(richContext ? richContext.text.slice(0, richContext.caret) : ""));
     edit(insertMentionMark);
+  };
+
+  // M194 (docs/MOBILE_UI.md §31): 「音声入力」 starts the OS's own dictation, in the macOS and Windows app only.
+  const dictation = dictationOs();
+  const fold = dictation ? (parentId ? FOLD.threadMic : FOLD.channelMic) : FOLD.plain;
+  /** The input gets the keyboard (its selection kept when it had it, else the caret at the end), then the OS's
+   *  dictation types what is said into it, in either mode, in a channel or a thread. */
+  const dictate = async () => {
+    const focused = !!inputBox.current?.contains(document.activeElement);
+    const rich = editor();
+    if (rich) {
+      rich.focus(focused ? "keep" : "end");
+      // TipTap moves the keyboard into the editor at the next frame; dictation starts once it is there.
+      if (!focused) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    } else if (area.current && !focused) {
+      const el = area.current;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      syncCaret(el);
+    }
+    try {
+      await startDictation();
+    } catch (error) {
+      controller.setError(t("composer.dictation.failed", { reason: String(error) }));
+    }
   };
 
   // The formatting bar above the text (Slack), shown or hidden with 「Aa」, per device.
@@ -955,20 +994,20 @@ export function Composer({
             </IconButton>
             <PopoverRoot open={emojiOpen} onOpenChange={setEmojiOpen}>
               <PopoverAnchor virtualRef={emojiAnchor.anchor} />
-              <button ref={emojiButton} type="button" title={t("composer.emoji")} aria-label={t("composer.emoji")} aria-haspopup="dialog" aria-expanded={emojiOpen} onClick={() => setEmojiOpen((open) => !open)} className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-panel-2 hover:text-ink @[16rem]:flex">
+              <button ref={emojiButton} type="button" title={t("composer.emoji")} aria-label={t("composer.emoji")} aria-haspopup="dialog" aria-expanded={emojiOpen} onClick={() => setEmojiOpen((open) => !open)} className={cn("hidden h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-panel-2 hover:text-ink", fold.flex)}>
                 <Smile size={15} />
               </button>
               <PopoverContent align="start" side="top" className="w-auto p-3" onInteractOutside={emojiAnchor.keepOpenOnButton}>
                 <EmojiPicker custom={[...store.customEmoji.values()]} controller={controller} onAddCustom={() => { setEmojiOpen(false); setAddEmojiOpen(true); }} onPick={insertEmoji} />
               </PopoverContent>
             </PopoverRoot>
-            <IconButton label={t("composer.addMention")} className="hidden h-7 w-7 shrink-0 text-muted hover:text-ink @[16rem]:inline-flex" disabled={preview} onMouseDown={(e) => e.preventDefault()} onClick={startMention}>
+            <IconButton label={t("composer.addMention")} className={cn("hidden h-7 w-7 shrink-0 text-muted hover:text-ink", fold.inline)} disabled={preview} onMouseDown={(e) => e.preventDefault()} onClick={startMention}>
               <AtSign size={15} />
             </IconButton>
             {!parentId && (
               <PopoverRoot open={priorityOpen} onOpenChange={setPriorityOpen}>
                 <PopoverAnchor virtualRef={priorityAnchor.anchor} />
-                <button ref={priorityButton} type="button" title={t("composer.priority")} aria-label={t("composer.priority")} aria-haspopup="dialog" aria-expanded={priorityOpen} onClick={() => setPriorityOpen((open) => !open)} className={cn("hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg hover:bg-ink/6 @[16rem]:inline-flex", priority || ackRequested ? "text-accent" : "text-muted hover:text-ink")}>
+                <button ref={priorityButton} type="button" title={t("composer.priority")} aria-label={t("composer.priority")} aria-haspopup="dialog" aria-expanded={priorityOpen} onClick={() => setPriorityOpen((open) => !open)} className={cn("hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg hover:bg-ink/6", fold.inline, priority || ackRequested ? "text-accent" : "text-muted hover:text-ink")}>
                   <Flag size={15} />
                 </button>
                 <PopoverContent align="start" side="top" className="w-60 p-2" onInteractOutside={priorityAnchor.keepOpenOnButton}>
@@ -986,9 +1025,15 @@ export function Composer({
                 </PopoverContent>
               </PopoverRoot>
             )}
+            {/* M194: the OS's dictation, last in the row; in 「…」 on a narrow composer, as the emoji and 「@」. */}
+            {dictation && (
+              <IconButton label={dictationLabel(dictation)} className={cn("hidden h-7 w-7 shrink-0 text-muted hover:text-ink", fold.inline)} disabled={preview} onMouseDown={(e) => e.preventDefault()} onClick={() => void dictate()}>
+                <Mic size={15} />
+              </IconButton>
+            )}
             <Menu>
               <MenuTrigger asChild>
-                <button ref={moreButton} type="button" title={t("composer.more")} aria-label={t("composer.moreActions")} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-panel-2 hover:text-ink @[16rem]:hidden">
+                <button ref={moreButton} type="button" title={t("composer.more")} aria-label={t("composer.moreActions")} className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-panel-2 hover:text-ink", fold.more)}>
                   <Ellipsis size={15} />
                 </button>
               </MenuTrigger>
@@ -1002,6 +1047,11 @@ export function Composer({
                 {!parentId && (
                   <MenuItem onSelect={() => { afterMenu.current = () => setPriorityOpen(true); }}>
                     <Flag size={14} className="text-muted" /> {t("composer.priority")}
+                  </MenuItem>
+                )}
+                {dictation && (
+                  <MenuItem disabled={preview} onSelect={() => { afterMenu.current = () => void dictate(); }}>
+                    <Mic size={14} className="text-muted" /> {t("composer.dictation")}
                   </MenuItem>
                 )}
               </MenuContent>
