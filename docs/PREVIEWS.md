@@ -123,7 +123,7 @@ preview loop (app の中の 1 本のバックグラウンドループ、1 件ず
 
 | エンドポイント | 中身 |
 | --- | --- |
-| `GET /attachments/{id}/preview/thumbnail` | 1 ページ目、`image/webp`、`inline`、`nosniff`、`private, max-age=3600` |
+| `GET /attachments/{id}/preview/thumbnail` | 1 ページ目、`image/webp`、`inline`、`nosniff`、`private, max-age=3600`。M193 から `ETag`（バイト列の SHA-256）を付け、`If-None-Match` が合えば 304（§18） |
 | `GET /attachments/{id}/preview/pdf` | 全ページの PDF (Office は変換したもの、PDF は元のファイル)。`application/pdf`、`Content-Disposition: inline; filename="<元の名前>.pdf"`、`Content-Security-Policy: sandbox`、`nosniff` |
 
 ready でなければどちらも `404 preview_not_found`。元のファイルの `/content` は今までどおり常に attachment
@@ -504,8 +504,26 @@ trixie の ffmpeg 7.1 に上げた）。会話とドライブの格子・一覧�
 - **前からある画像**：`app.cli rebuild-thumbnails`（infra/README.md）。PNG・WebP・GIF でサムネイルのある添付を id 順に見て、
   サムネイルがまだ JPEG のものだけ元のファイルを読み、透明があればサムネイルを WebP にして同じ鍵に置き直す（行もメッセージも
   変えないので差分は出ない。端末は次に読み込んだときに新しいものを出す。HTTP のキャッシュ（`max-age=3600`）にあるものは最大
-  1 時間古いまま）。
+  1 時間古いまま。M193 から Desktop / Web はサムネイルをそのセッションの間メモリに持つ（`ui/thumbnailCache.ts`）ので、
+  開いているアプリでは次の起動・サインインまで古いまま）。
   `--limit`（読む元のファイルの数、既定 1000）で止まったら、出た `--after <id>` で続ける。何度流しても、WebP に直したものは
   元を読まない。`--dry-run` は対象の数と大きさ。
 - 試験：`test_see_through_thumbnails.py`（透明な PNG・パレット・LA・透明色・WebP は WebP でアルファを保つ、不透明なものは
   JPEG、配る型、作り直しの続き・飛ばし）。
+
+## 18. サーバが作った画像の ETag（サーバ、M193、2026-11-28）
+
+利用者の声（「画像の読み込みが重くなることがある」）から。サムネイルなどは 1 時間たつとバイト列ごと取り直していた。
+
+- `/attachments/{id}/thumbnail`（画像のサムネイル・動画のポスター）、文書の `/attachments/{id}/preview/thumbnail`、
+  アルバムの `/attachments/{id}/display`（表示サイズ）は、バイト列の SHA-256（先頭 128 ビット）を強い `ETag` にし、
+  `If-None-Match` が合えば 304（本文なし）を返す（`service.derived_image_response`）。期限の切れた写しは 304 で
+  確かめるだけになり、遅い回線でバイト列を送り直さない。
+- どれも同じ URL のまま作り直されることがある（§17 の作り直し、プレビューの作り直し、`drive-photos --rebuild`、
+  表示サイズができる前の `/display` は元の画像）。そこで `immutable` にはせず、`max-age` は今までどおり（サムネイル・
+  1 ページ目は 1 時間、表示サイズは 1 日）。`ETag` はバイト列から作るので、作り直せば変わる。
+- `/display` が元の画像を返すとき（表示サイズがまだ無い）は、`/content` と同じく添付の id が `ETag`（元のバイト列は
+  変わらない）。表示サイズができれば `ETag` が変わり、新しい画像が届く。
+- 読む権限の確認は 304 より先（読めない人にはいつもの 403 / 404。`ETag` で中身を確かめることはできない）。
+- 絵文字（EMOJI.md §2.1）は `?v=` で URL ごとに中身が変わらないので、前から `immutable`。
+- 試験：`test_image_etags.py`。

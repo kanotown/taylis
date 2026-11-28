@@ -657,7 +657,8 @@ PDF と Office の文書のプレビュー (docs/PREVIEWS.md)。他人が送っ�
   (`--webui` / `--admin-port` を指定しない)。
 - CORS は Desktop アプリの WebView オリジン (`tauri://localhost`、`http://tauri.localhost`) と Vite 開発サーバ
   (`http://localhost:1420`) だけを許可する (`CORS_ALLOW_ORIGINS`)。トークンは Authorization ヘッダで運ぶので
-  credentials 付きの CORS は使わない。ブラウザクライアント (M12j) は Caddy が API と同じオリジンで配信するので
+  credentials 付きの CORS は使わない。プリフライトの答えは 2 時間まで持ってよい（`max_age=7200`、M193。WebView2 の
+  上限。WebKit は 10 分まで）。ブラウザクライアント (M12j) は Caddy が API と同じオリジンで配信するので
   CORS を使わず、cookie も first-party になる。Caddy は SPA に CSP (`default-src 'self'` ほか)、
   `Referrer-Policy: no-referrer`、`X-Frame-Options: DENY` を付ける。
 - Docker イメージはタグではなくダイジェストで固定する。

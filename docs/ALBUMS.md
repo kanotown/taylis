@@ -172,7 +172,7 @@ ALTER TABLE drive_share_links ADD COLUMN originals boolean NOT NULL DEFAULT true
 | DELETE | `/drive/folders/{id}/album` | 204。ふつうのフォルダに戻す（中身はそのまま） |
 | GET | `/drive/albums?location_id=&cursor=&limit=` | 読める場所のアルバムの一覧（新しい日付の順）：`{items: [{folder, album, path, location_kind}], next_cursor}` |
 | GET | `/drive/folders/{id}/children?sort=taken&order=asc` | 今の一覧に `sort=taken`（と `added`）を足す。各ファイルの `file` に `taken_at`・`has_location`・`has_display`・`display_width`/`height` |
-| GET | `/attachments/{id}/display` | 表示サイズの画像（`image/webp`、`inline`、`nosniff`、`Cache-Control: private, max-age=86400`）。無ければ元のラスター画像（`?inline=1` と同じ型だけ。まだ読んでいないドライブの画像はその版を media loop に戻す）、ほかは 404 `display_not_found`。権限は `get_for_access`。`AttachmentOut.has_display` も足した |
+| GET | `/attachments/{id}/display` | 表示サイズの画像（`image/webp`、`inline`、`nosniff`、`Cache-Control: private, max-age=86400`）。無ければ元のラスター画像（`?inline=1` と同じ型だけ。まだ読んでいないドライブの画像はその版を media loop に戻す）、ほかは 404 `display_not_found`。権限は `get_for_access`。`AttachmentOut.has_display` も足した。M193 から `ETag`（表示サイズはバイト列の SHA-256、元の画像は添付の id）と `If-None-Match` で 304（PREVIEWS.md §18） |
 | POST | `/drive/albums/{folder_id}/add` | `{attachment_ids?: [..≤100], item_ids?: [..≤500], mode: "auto" \| "move" \| "copy", client_op_id}` → `{results: [{source_id, ok, error?, item_id, action: "moved" \| "copied"}]}`（§9） |
 | GET | `/search/drive?kind=album` | 名前（フォルダ）と説明でアルバムを探す |
 | GET | `/shares/{token}` | 根がアルバムなら `album: SharedAlbumOut`（人と添付の id を持たない形）と `originals`（§7）。`/shares/{token}/folders/{id}/children` もアルバムなら `album` と、`sort`・`order` を省けばアルバムの並び。`SharedItemOut` に `has_display`・`display_width`/`height`・`taken_at`・`has_poster`・`duration_ms`（位置情報の印は出さない） |
