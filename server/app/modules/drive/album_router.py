@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.core.db import Db
@@ -118,27 +118,35 @@ async def add_to_album(
     return out
 
 
-@router.get("/attachments/{attachment_id}/display")
+@router.get(
+    "/attachments/{attachment_id}/display",
+    responses={304: {"description": "If-None-Match matched the image's ETag"}},
+)
 async def display(
-    attachment_id: UUID, request: Request, user: CurrentUser, db: Db
-) -> StreamingResponse:
+    attachment_id: UUID,
+    request: Request,
+    user: CurrentUser,
+    db: Db,
+    if_none_match: str | None = Header(default=None),
+) -> Response:
     """AL1 (docs/ALBUMS.md §6): the display-size image (long edge at most 2048 px, WebP, no
     metadata) for the full-screen viewer. Without one yet, the original image (PNG, JPEG, GIF,
     WebP only; a drive image not read yet is queued to get one); 404 display_not_found for
     anything else (a drive HEIC not read yet is queued all the same, AL5). Read as the
-    attachment itself (`get_for_access`)."""
+    attachment itself (`get_for_access`). M193: an ETag (the display image's bytes' hash; the
+    original's is its id, as on /content) and If-None-Match → 304; the same URL can bring other
+    bytes later (the display image made, or made again), so it is never `immutable`."""
     attachment = await attachments.get_for_access(db, user, attachment_id)
     blobs = request.app.state.blobs
     if attachment.display_key is not None:
+        display_key = attachment.display_key
         await db.commit()
-        return StreamingResponse(
-            attachments.stream(blobs, attachment.display_key),
-            headers={
-                "Content-Type": "image/webp",
-                "Content-Disposition": "inline",
-                "X-Content-Type-Options": "nosniff",
-                "Cache-Control": "private, max-age=86400",
-            },
+        return await attachments.derived_image_response(
+            blobs,
+            display_key,
+            cache="private, max-age=86400",
+            if_none_match=if_none_match,
+            media_type="image/webp",
         )
     if attachment.content_type not in attachments.INLINE_TYPES:
         # AL5: a drive HEIC stored before its display image could be made is queued too (its
@@ -149,9 +157,13 @@ async def display(
         raise AppError(404, "display_not_found", "This file has no display image")
     queued = await photos.requeue_in_tx(db, attachment)
     key, content_type = attachment.storage_key, attachment.content_type
+    etag = f'"{attachment.id}"'  # an attachment's bytes never change (as /content's ETag)
     await db.commit()
     if queued:
         request.app.state.drive.media_wake.set()
+    cache = "private, max-age=3600"
+    if attachments.etag_matches(if_none_match, etag):
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": cache})
     return StreamingResponse(
         attachments.stream(blobs, key),
         headers={
@@ -159,6 +171,7 @@ async def display(
             "Content-Disposition": "inline",
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "sandbox",
-            "Cache-Control": "private, max-age=3600",
+            "Cache-Control": cache,
+            "ETag": etag,
         },
     )

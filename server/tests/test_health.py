@@ -35,6 +35,8 @@ async def test_cors_preflight_for_the_desktop_webview(client: AsyncClient) -> No
     assert allowed.headers["access-control-allow-origin"] == "tauri://localhost"
     assert "content-type" in allowed.headers["access-control-allow-headers"].lower()
     assert "access-control-allow-credentials" not in allowed.headers
+    # M193: kept 2 hours (WebView2's own cap; WebKit keeps 10 minutes whatever is said).
+    assert allowed.headers["access-control-max-age"] == "7200"
 
     denied = await client.options(
         "/api/v1/auth/login",

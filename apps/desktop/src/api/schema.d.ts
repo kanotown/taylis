@@ -1505,7 +1505,9 @@ export interface paths {
          *     metadata) for the full-screen viewer. Without one yet, the original image (PNG, JPEG, GIF,
          *     WebP only; a drive image not read yet is queued to get one); 404 display_not_found for
          *     anything else (a drive HEIC not read yet is queued all the same, AL5). Read as the
-         *     attachment itself (`get_for_access`).
+         *     attachment itself (`get_for_access`). M193: an ETag (the display image's bytes' hash; the
+         *     original's is its id, as on /content) and If-None-Match → 304; the same URL can bring other
+         *     bytes later (the display image made, or made again), so it is never `immutable`.
          */
         get: operations["display_api_v1_attachments__attachment_id__display_get"];
         put?: never;
@@ -1546,7 +1548,8 @@ export interface paths {
         };
         /**
          * Preview Thumbnail
-         * @description M108: the first page of a document's preview (WebP).
+         * @description M108: the first page of a document's preview (WebP). ETag: the bytes' hash; If-None-Match
+         *     → 304 (M193).
          */
         get: operations["preview_thumbnail_api_v1_attachments__attachment_id__preview_thumbnail_get"];
         put?: never;
@@ -1568,6 +1571,7 @@ export interface paths {
          * Thumbnail
          * @description An image's thumbnail (at most 512 px) or (M79) a video's poster: a JPEG, or a WebP with its
          *     alpha when the image has see-through pixels (docs/PREVIEWS.md §17); Content-Type says which.
+         *     ETag: the bytes' hash; If-None-Match → 304 (M193).
          */
         get: operations["thumbnail_api_v1_attachments__attachment_id__thumbnail_get"];
         put?: never;
@@ -20844,7 +20848,9 @@ export interface operations {
     display_api_v1_attachments__attachment_id__display_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "if-none-match"?: string | null;
+            };
             path: {
                 attachment_id: string;
             };
@@ -20860,6 +20866,13 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description If-None-Match matched the image's ETag */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -20906,7 +20919,9 @@ export interface operations {
     preview_thumbnail_api_v1_attachments__attachment_id__preview_thumbnail_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "if-none-match"?: string | null;
+            };
             path: {
                 attachment_id: string;
             };
@@ -20922,6 +20937,13 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description If-None-Match matched the preview's ETag */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -20937,7 +20959,9 @@ export interface operations {
     thumbnail_api_v1_attachments__attachment_id__thumbnail_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "if-none-match"?: string | null;
+            };
             path: {
                 attachment_id: string;
             };
@@ -20953,6 +20977,13 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description If-None-Match matched the thumbnail's ETag */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

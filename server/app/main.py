@@ -929,7 +929,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "Content-Disposition",
             ],
             allow_credentials=False,
-            max_age=600,
+            # M193: how long the desktop app's WebView may keep a preflight answer (per URL), so a
+            # picture or a request asked again skips the extra round trip on a slow line. Chromium
+            # (WebView2 on Windows) keeps one at most 2 hours, WebKit (macOS) at most 10 minutes.
+            # A header added to allow_headers later is safe: one missing from a kept answer is
+            # asked for anew.
+            max_age=7200,
         )
     install_error_handlers(app)
     app.include_router(health_router)

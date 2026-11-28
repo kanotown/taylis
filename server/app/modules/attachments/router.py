@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi import APIRouter, File, Header, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 
 from app.core.db import Db
@@ -77,45 +77,59 @@ async def download(
     )
 
 
-@router.get("/attachments/{attachment_id}/thumbnail")
+# M193: a thumbnail or a document's first page can be made again under the same URL (the
+# attachment's id), so an hour as before (docs/PREVIEWS.md §17), never `immutable`; with an ETag
+# (the bytes' hash) a copy past its hour comes back as a 304, not as the bytes again.
+DERIVED_IMAGE_CACHE = "private, max-age=3600"
+
+
+@router.get(
+    "/attachments/{attachment_id}/thumbnail",
+    responses={304: {"description": "If-None-Match matched the thumbnail's ETag"}},
+)
 async def thumbnail(
-    attachment_id: UUID, request: Request, user: CurrentUser, db: Db
-) -> StreamingResponse:
+    attachment_id: UUID,
+    request: Request,
+    user: CurrentUser,
+    db: Db,
+    if_none_match: str | None = Header(default=None),
+) -> Response:
     """An image's thumbnail (at most 512 px) or (M79) a video's poster: a JPEG, or a WebP with its
-    alpha when the image has see-through pixels (docs/PREVIEWS.md §17); Content-Type says which."""
+    alpha when the image has see-through pixels (docs/PREVIEWS.md §17); Content-Type says which.
+    ETag: the bytes' hash; If-None-Match → 304 (M193)."""
     attachment = await service.get_for_access(db, user, attachment_id)
     if attachment.thumbnail_key is None:
         raise not_found("thumbnail_not_found", "This attachment has no thumbnail")
-    media_type, body = await service.stream_thumbnail(
-        request.app.state.blobs, attachment.thumbnail_key
-    )
-    return StreamingResponse(
-        body,
-        headers={
-            "Content-Type": media_type,
-            "Content-Disposition": "inline",
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, max-age=3600",
-        },
+    return await service.derived_image_response(
+        request.app.state.blobs,
+        attachment.thumbnail_key,
+        cache=DERIVED_IMAGE_CACHE,
+        if_none_match=if_none_match,
     )
 
 
-@router.get("/attachments/{attachment_id}/preview/thumbnail")
+@router.get(
+    "/attachments/{attachment_id}/preview/thumbnail",
+    responses={304: {"description": "If-None-Match matched the preview's ETag"}},
+)
 async def preview_thumbnail(
-    attachment_id: UUID, request: Request, user: CurrentUser, db: Db
-) -> StreamingResponse:
-    """M108: the first page of a document's preview (WebP)."""
+    attachment_id: UUID,
+    request: Request,
+    user: CurrentUser,
+    db: Db,
+    if_none_match: str | None = Header(default=None),
+) -> Response:
+    """M108: the first page of a document's preview (WebP). ETag: the bytes' hash; If-None-Match
+    → 304 (M193)."""
     attachment = await service.get_for_access(db, user, attachment_id)
     if attachment.preview_status != "ready" or attachment.preview_thumb_key is None:
         raise not_found("preview_not_found", "This attachment has no preview")
-    return StreamingResponse(
-        service.stream(request.app.state.blobs, attachment.preview_thumb_key),
-        headers={
-            "Content-Type": "image/webp",
-            "Content-Disposition": "inline",
-            "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, max-age=3600",
-        },
+    return await service.derived_image_response(
+        request.app.state.blobs,
+        attachment.preview_thumb_key,
+        cache=DERIVED_IMAGE_CACHE,
+        if_none_match=if_none_match,
+        media_type="image/webp",
     )
 
 

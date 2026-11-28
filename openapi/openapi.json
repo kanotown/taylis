@@ -32761,7 +32761,7 @@
     },
     "/api/v1/attachments/{attachment_id}/display": {
       "get": {
-        "description": "AL1 (docs/ALBUMS.md §6): the display-size image (long edge at most 2048 px, WebP, no\nmetadata) for the full-screen viewer. Without one yet, the original image (PNG, JPEG, GIF,\nWebP only; a drive image not read yet is queued to get one); 404 display_not_found for\nanything else (a drive HEIC not read yet is queued all the same, AL5). Read as the\nattachment itself (`get_for_access`).",
+        "description": "AL1 (docs/ALBUMS.md §6): the display-size image (long edge at most 2048 px, WebP, no\nmetadata) for the full-screen viewer. Without one yet, the original image (PNG, JPEG, GIF,\nWebP only; a drive image not read yet is queued to get one); 404 display_not_found for\nanything else (a drive HEIC not read yet is queued all the same, AL5). Read as the\nattachment itself (`get_for_access`). M193: an ETag (the display image's bytes' hash; the\noriginal's is its id, as on /content) and If-None-Match → 304; the same URL can bring other\nbytes later (the display image made, or made again), so it is never `immutable`.",
         "operationId": "display_api_v1_attachments__attachment_id__display_get",
         "parameters": [
           {
@@ -32773,6 +32773,22 @@
               "title": "Attachment Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
           }
         ],
         "responses": {
@@ -32783,6 +32799,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "304": {
+            "description": "If-None-Match matched the image's ETag"
           },
           "422": {
             "content": {
@@ -32855,7 +32874,7 @@
     },
     "/api/v1/attachments/{attachment_id}/preview/thumbnail": {
       "get": {
-        "description": "M108: the first page of a document's preview (WebP).",
+        "description": "M108: the first page of a document's preview (WebP). ETag: the bytes' hash; If-None-Match\n→ 304 (M193).",
         "operationId": "preview_thumbnail_api_v1_attachments__attachment_id__preview_thumbnail_get",
         "parameters": [
           {
@@ -32867,6 +32886,22 @@
               "title": "Attachment Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
           }
         ],
         "responses": {
@@ -32877,6 +32912,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "304": {
+            "description": "If-None-Match matched the preview's ETag"
           },
           "422": {
             "content": {
@@ -32902,7 +32940,7 @@
     },
     "/api/v1/attachments/{attachment_id}/thumbnail": {
       "get": {
-        "description": "An image's thumbnail (at most 512 px) or (M79) a video's poster: a JPEG, or a WebP with its\nalpha when the image has see-through pixels (docs/PREVIEWS.md §17); Content-Type says which.",
+        "description": "An image's thumbnail (at most 512 px) or (M79) a video's poster: a JPEG, or a WebP with its\nalpha when the image has see-through pixels (docs/PREVIEWS.md §17); Content-Type says which.\nETag: the bytes' hash; If-None-Match → 304 (M193).",
         "operationId": "thumbnail_api_v1_attachments__attachment_id__thumbnail_get",
         "parameters": [
           {
@@ -32914,6 +32952,22 @@
               "title": "Attachment Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "if-none-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
           }
         ],
         "responses": {
@@ -32924,6 +32978,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "304": {
+            "description": "If-None-Match matched the thumbnail's ETag"
           },
           "422": {
             "content": {

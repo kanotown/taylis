@@ -877,6 +877,51 @@ def stream(blobs: BlobStore, key: str) -> AsyncIterator[bytes]:
     return blobs.stream(key)
 
 
+def etag_matches(if_none_match: str | None, etag: str) -> bool:
+    """If-None-Match against `etag` (the weak comparison the header asks for: `W/` is ignored)."""
+    if if_none_match is None:
+        return False
+    tags = [tag.strip().removeprefix("W/") for tag in if_none_match.split(",")]
+    return "*" in tags or etag in tags
+
+
+def bytes_etag(data: bytes) -> str:
+    """A strong ETag for `data`: its SHA-256 (128 bits of it)."""
+    return f'"{hashlib.sha256(data).hexdigest()[:32]}"'
+
+
+async def derived_image_response(
+    blobs: BlobStore,
+    key: str,
+    *,
+    cache: str,
+    if_none_match: str | None,
+    media_type: str | None = None,
+    headers: dict[str, str] | None = None,
+) -> Response:
+    """M193: an image the server made from a file (a thumbnail or video poster, a document's first
+    page, an album's display image), with a strong ETag, the hash of its bytes. Such an image is
+    small, but it can be made again under the same URL (`app.cli rebuild-thumbnails`, a preview made
+    again, `drive-photos --rebuild`), so it is never `immutable`: a copy past its max-age is
+    confirmed with a 304 instead of being sent again (a slow line saves the bytes). Read whole to
+    hash it; `media_type` None: told by its first bytes (a JPEG, or a WebP, PREVIEWS.md §17)."""
+    data = b"".join([chunk async for chunk in blobs.stream(key)])
+    etag = bytes_etag(data)
+    if etag_matches(if_none_match, etag):
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": cache})
+    return Response(
+        content=data,
+        headers={
+            "Content-Type": media_type or thumbnail_type(data),
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": cache,
+            "ETag": etag,
+            **(headers or {}),
+        },
+    )
+
+
 async def stream_thumbnail(blobs: BlobStore, key: str) -> tuple[str, AsyncIterator[bytes]]:
     """A stored thumbnail or video poster: its media type, read from its first bytes (a JPEG, or
     a see-through image's WebP: docs/PREVIEWS.md §17), and all its bytes."""
