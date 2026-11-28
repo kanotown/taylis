@@ -547,3 +547,8 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 
 /* MOBILE_UI.md §19: with the tab bar (two tabs or more) the sidebar spans the bar's row and the content's (MainScreen). */
 .desk-tabs-on > [data-sidebar-column] { grid-row: 2 / 4; }
+/* The desktop screen's root never scrolls. A box running past the window (the search box in a narrow window, tester
+   2026-11-28) made the browser scroll this overflow-hidden grid sideways when its field took the focus, and the left
+   rail went off the screen. `clip` cannot be scrolled at all; where it is unknown (WebKit before Safari 16) the
+   Tailwind `overflow-hidden` stays. */
+.desk-root { overflow: clip; }

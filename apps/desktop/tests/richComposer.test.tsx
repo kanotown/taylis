@@ -311,14 +311,14 @@ describe("rich composer", () => {
     // by as much), with no button to close it there.
     for (let i = 0; i < 3; i++) act(() => void fireEvent.click(screen.getByRole("button", { name: i % 2 ? "編集に戻る" : "プレビュー" })));
     expect(document.querySelector("[aria-label='プレビュー']:not(button)")).not.toBeNull();
-    expect(area.className).toContain("hidden");
+    expect(area.classList.contains("hidden")).toBe(true);
     await act(async () => void (await w.controller.setComposerMode("rich")));
     await waitFor(() => expect(w.dom()).not.toBeNull());
     expect(document.querySelector("[aria-label='プレビュー']:not(button)")).toBeNull();
     // Back to Markdown the same way: the text area, not the preview again.
     await act(async () => void (await w.controller.setComposerMode("markdown")));
     expect(document.querySelector("[aria-label='プレビュー']:not(button)")).toBeNull();
-    expect(screen.getByRole("textbox", { name: "メッセージ" }).className).not.toContain("hidden");
+    expect(screen.getByRole("textbox", { name: "メッセージ" }).classList.contains("hidden")).toBe(false);
     expect(screen.getByRole("button", { name: "プレビュー" }).getAttribute("aria-pressed")).toBe("false");
   });
 

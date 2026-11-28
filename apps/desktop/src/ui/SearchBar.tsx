@@ -1,5 +1,5 @@
 import { AtSign, Clock, CornerDownLeft, Hash, Lock, MessagesSquare, Search, X } from "lucide-react";
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ChannelOut, MessageOut, SearchHit } from "../api/types";
 import type { AppController } from "../state/app";
@@ -43,6 +43,26 @@ export function SearchBar({ controller, current, open, onOpenChange, onSearch, o
   const [composing, setComposing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const [nudge, setNudge] = useState(0);
+
+  // The open box stays inside the window (popoverNudge), also while the window is resized. The main screen sizes its
+  // columns from the window a little later than the resize event, so the bar's row is watched too: it changes size
+  // whenever the bar moves.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => setNudge(popoverNudge(bar.current?.getBoundingClientRect() ?? null, window.innerWidth));
+    place();
+    const row = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    const target = bar.current?.parentElement ?? bar.current;
+    if (row && target) row.observe(target);
+    window.addEventListener("resize", place);
+    return () => {
+      row?.disconnect();
+      window.removeEventListener("resize", place);
+      setNudge(0);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -135,7 +155,7 @@ export function SearchBar({ controller, current, open, onOpenChange, onSearch, o
   const hasMessages = rows.some((r) => r.kind === "message");
 
   return (
-    <div className="relative mx-auto w-full max-w-[640px]">
+    <div ref={bar} className="relative mx-auto w-full max-w-[640px]">
       <button
         type="button"
         onClick={() => onOpenChange(true)}
@@ -150,7 +170,7 @@ export function SearchBar({ controller, current, open, onOpenChange, onSearch, o
           <div className="fixed inset-0 z-40" onMouseDown={() => onOpenChange(false)} />
           {/* On a phone the search takes the whole screen, with 「キャンセル」 instead of a click outside. Wider, it opens at
               the bar's top edge, keeping the bar's margin above it (it reached the window's top, tester 2026-09-30). */}
-          <div role="dialog" aria-label={t("searchBar.label")} className="rx-popover absolute left-1/2 top-0 z-50 w-[min(680px,92vw)] -translate-x-1/2 overflow-hidden rounded-xl border border-line bg-canvas text-ink shadow-2xl max-md:fixed max-md:inset-0 max-md:flex max-md:w-auto max-md:translate-x-0 max-md:flex-col max-md:rounded-none max-md:border-0">
+          <div role="dialog" aria-label={t("searchBar.label")} style={nudge ? { marginLeft: nudge } : undefined} className="rx-popover absolute left-1/2 top-0 z-50 w-[min(680px,92vw)] -translate-x-1/2 overflow-hidden rounded-xl border border-line bg-canvas text-ink shadow-2xl max-md:fixed max-md:inset-0 max-md:flex max-md:w-auto max-md:translate-x-0 max-md:flex-col max-md:rounded-none max-md:border-0">
             <div className="flex shrink-0 items-center gap-2 border-b border-line px-3">
               <Search size={16} className="shrink-0 text-muted" />
               <input
@@ -376,4 +396,23 @@ export function describeSearch(controller: AppController, params: SearchParams):
   if (params.isTimes) parts.push("Times");
   if (params.excludeArchived) parts.push(t("search.excludeArchived"));
   return parts.join(" · ");
+}
+
+/** The open box's width in a wide window (the `w-[min(680px,92vw)]` above) and its least margin to the window's edges. */
+const POPOVER_MAX = 680;
+const POPOVER_MARGIN = 8;
+
+/**
+ * How far (px, + to the right) the open box moves from the bar's centre to stay inside the window. The bar is centred
+ * in the room right of the sidebar, so in a narrow window the 680 px box ran past the right edge, and focusing its field
+ * scrolled the whole screen sideways (the left rail and the workspace name went off, tester 2026-11-28). 0 below the
+ * md width, where the box takes the whole screen.
+ */
+export function popoverNudge(bar: { left: number; width: number } | null, viewport: number): number {
+  if (!bar || viewport < 768) return 0;
+  const width = Math.min(POPOVER_MAX, viewport * 0.92);
+  const left = bar.left + bar.width / 2 - width / 2;
+  const max = viewport - POPOVER_MARGIN - width;
+  if (max < POPOVER_MARGIN) return 0;
+  return Math.min(Math.max(left, POPOVER_MARGIN), max) - left;
 }

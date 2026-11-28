@@ -2348,7 +2348,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
     <div
       ref={desktopRoot}
       className={cn(
-        "grid h-full grid-cols-[var(--sidebar-w)_minmax(0,1fr)_auto] overflow-hidden bg-canvas text-ink",
+        "desk-root grid h-full grid-cols-[var(--sidebar-w)_minmax(0,1fr)_auto] overflow-hidden bg-canvas text-ink",
         // MOBILE_UI.md §19: with two tabs or more their bar is a row over the centre and the pane (app.css: the sidebar
         // spans both rows). One tab: no bar, the layout of before.
         showDeskTabs ? "desk-tabs-on grid-rows-[auto_auto_minmax(0,1fr)]" : "grid-rows-[auto_minmax(0,1fr)]",

@@ -7,7 +7,7 @@ import type { AppController } from "../src/state/app";
 import { Store } from "../src/sync/store";
 import { LiveMessageRow } from "../src/ui/LiveSearch";
 import { JumpView } from "../src/ui/JumpView";
-import { SearchBar } from "../src/ui/SearchBar";
+import { popoverNudge, SearchBar } from "../src/ui/SearchBar";
 import { SearchView, type SearchSnapshot } from "../src/ui/SearchView";
 import { EMPTY_SEARCH, pushRecent, readRecent, type SearchParams } from "../src/ui/search";
 import { FakeServer } from "./fakeServer";
@@ -225,5 +225,30 @@ describe("search results", () => {
       render(<SearchView controller={w.controller} params={params} tab="messages" onTabChange={() => {}} onChange={onChange} onOpen={() => {}} onClose={() => {}} snapshot={snapshot} />);
     });
     expect(w.search).toHaveBeenCalledTimes(1); // 「検索結果に戻る」 shows the kept page
+  });
+});
+
+describe("the open search box in a narrow window (popoverNudge)", () => {
+  it("stays centred on the bar when it fits", () => {
+    expect(popoverNudge({ left: 400, width: 640 }, 1440)).toBe(0);
+  });
+
+  it("moves left so its right edge keeps 8 px from the window's edge", () => {
+    // 900 px window, the bar right of a 312 px sidebar: centred, the 680 px box would end at 913 px.
+    const bar = { left: 324, width: 498 };
+    const nudge = popoverNudge(bar, 900);
+    const left = bar.left + bar.width / 2 - 680 / 2 + nudge;
+    expect(left + 680).toBe(892);
+    expect(nudge).toBeLessThan(0);
+  });
+
+  it("never starts left of the window's 8 px margin", () => {
+    const nudge = popoverNudge({ left: 0, width: 200 }, 1000);
+    expect(0 + 100 - 680 / 2 + nudge).toBe(8);
+  });
+
+  it("does nothing at phone width, where the box takes the whole screen", () => {
+    expect(popoverNudge({ left: 300, width: 400 }, 700)).toBe(0);
+    expect(popoverNudge(null, 1200)).toBe(0);
   });
 });

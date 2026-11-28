@@ -648,6 +648,9 @@ export function Composer({
     return event.shiftKey || mod ? api.newline() : false;
   };
 
+  // Both inputs (this text area and the rich editor's box below) scroll up and down only: `overflow-y-auto` alone made
+  // the other axis `auto` too, and a MacBook trackpad could swipe the empty field a little sideways (tester,
+  // 2026-11-28). Long code lines scroll in their own block.
   const textArea = (
     <textarea
       ref={area}
@@ -655,7 +658,7 @@ export function Composer({
       value={text}
       maxLength={MAX_LENGTH}
       placeholder={placeholder}
-      className={cn("block max-h-[280px] w-[calc(100%-2.25rem)] resize-none overflow-y-auto bg-transparent pb-1 pl-3 pr-1 pt-3 text-[14.5px] leading-6 text-ink outline-none placeholder:text-muted", preview && "hidden")}
+      className={cn("block max-h-[280px] w-[calc(100%-2.25rem)] resize-none overflow-y-auto overflow-x-hidden overscroll-x-none bg-transparent pb-1 pl-3 pr-1 pt-3 text-[14.5px] leading-6 text-ink outline-none placeholder:text-muted", preview && "hidden")}
       onChange={(e) => {
         setText(e.target.value);
         syncCaret(e.target);
@@ -856,7 +859,7 @@ export function Composer({
                 ariaLabel={parentId ? t("composer.threadReply") : t("composer.message")}
                 placeholder={placeholder}
                 autoFocus={focusAfterSwitch.current}
-                className="overflow-y-auto pb-1 pl-3 pr-10 pt-3 text-[14.5px] leading-6 text-ink"
+                className="overflow-y-auto overflow-x-hidden overscroll-x-none pb-1 pl-3 pr-10 pt-3 text-[14.5px] leading-6 text-ink"
                 maxHeight={composerMaxHeight()}
                 holdHeight={() => inputHeight.current}
                 onChange={(markdown) => {
