@@ -311,6 +311,7 @@ fun ReactionEmoji(
         return
     }
     val image = store.emojiImages[custom.id]
+    // Asked once here; a failure is asked again by the controller (M193: after a wait, and when the connection comes back).
     if (image == null) LaunchedEffect(custom.id) { onNeedEmojiImage(custom) }
     val box = modifier.height(height).width(height * CustomEmoji.aspect(custom))
     if (image != null) EmojiImage(image, store.emojiAnimations[custom.id], contentDescription = custom.label ?: emoji, modifier = box)

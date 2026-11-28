@@ -551,7 +551,7 @@ private fun ActivityRow(
                         color = if (shownUnread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (item.kind == "reaction") item.emojis.forEach { emoji -> ReactionGlyph(emoji, store, onNeedEmojiImage) }
+                    if (item.kind == "reaction") item.emojis.forEach { emoji -> ReactionGlyph(emoji, store, onNeedEmojiImage, version) }
                 }
                 if (done) Text(stringResource(R.string.activity_screen_done), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
                 Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
@@ -607,10 +607,13 @@ private fun ActorFaces(ids: List<String>, name: (String) -> String?) {
     }
 }
 
-/** A reaction's emoji in the headline: a custom one as its picture (loaded on demand), else the character. */
+/**
+ * A reaction's emoji in the headline: a custom one as its picture (loaded on demand), else the character. `version`
+ * (M193): a picture that comes later (asked again after a failure) shows without leaving the screen.
+ */
 @Composable
-private fun ReactionGlyph(emoji: String, store: Store, onNeedEmojiImage: (jp.chikuwachat.android.api.CustomEmojiOut) -> Unit) {
-    ReactionEmoji(emoji, store, onNeedEmojiImage, 18.dp, MaterialTheme.typography.titleSmall, Modifier.padding(start = 4.dp))
+private fun ReactionGlyph(emoji: String, store: Store, onNeedEmojiImage: (jp.chikuwachat.android.api.CustomEmojiOut) -> Unit, version: Int) {
+    ReactionEmoji(emoji, store, onNeedEmojiImage, 18.dp, MaterialTheme.typography.titleSmall, Modifier.padding(start = 4.dp), version = version)
 }
 
 /** M34, stage A (a server before M39): [メンション | スレッド] over the existing lists. */

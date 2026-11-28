@@ -94,7 +94,7 @@ fun ReactorsDialog(message: MessageState, store: Store, version: Int, onNeedEmoj
                 groups.forEachIndexed { index, (reaction, people) ->
                     if (index > 0) HorizontalDivider(Modifier.padding(vertical = 10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ReactionEmoji(reaction.emoji, store, onNeedEmojiImage, 24.dp, MaterialTheme.typography.titleLarge)
+                        ReactionEmoji(reaction.emoji, store, onNeedEmojiImage, 24.dp, MaterialTheme.typography.titleLarge, version = version)
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.common_people, reaction.count), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

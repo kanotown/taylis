@@ -83,6 +83,7 @@ import jp.chikuwachat.android.platform.FileCaches
 import jp.chikuwachat.android.platform.EmojiDiskCache
 import jp.chikuwachat.android.platform.EmojiImageKey
 import jp.chikuwachat.android.platform.EmojiImageLoader
+import jp.chikuwachat.android.platform.LoadRetries
 import jp.chikuwachat.android.ui.openCachedFile
 import jp.chikuwachat.android.ui.DownloadCache
 import jp.chikuwachat.android.api.ApiException
@@ -154,6 +155,12 @@ class AppController(private val app: Application) {
     var engine: SyncEngine? = null
         private set
     var engineStatus by mutableStateOf(EngineStatus.IDLE)
+        private set
+    /**
+     * M193 (docs/EMOJI.md §10): bumped when the connection comes back (the engine goes online again) and when the app
+     * returns to the foreground: pictures that failed (message thumbnails, video posters, canvas images) are asked again.
+     */
+    var mediaRetry by mutableIntStateOf(0)
         private set
     /** M66 (docs/AI.md §5): the engine's AI status; null (unknown, or a server without AI) hides every AI entry point. */
     var aiStatus by mutableStateOf<jp.chikuwachat.android.api.AiStatusOut?>(null)
@@ -803,6 +810,7 @@ class AppController(private val app: Application) {
         previewsAsked.clear()
         previewRemoved = null
         emojiLoads.clear()
+        pictureRetries.clear()
         canvasLinks.clear()
         canvasLinksAsked.clear()
         canvasAttachments.clear()
@@ -1395,11 +1403,15 @@ class AppController(private val app: Application) {
             }
         }
         scope.launch {
+            var wasOnline = false
             engine.status.collect { status ->
                 if (this@AppController.engine !== engine) return@collect
                 engineStatus = status
                 // The access token is no longer refreshed on every connect: take role and flags from bootstrap.
                 if (status == EngineStatus.ONLINE) store.me?.let { me = it; followUsername(api.baseUrl, it.username) }
+                // M193: back online: the pictures that failed meanwhile are asked again.
+                if (status == EngineStatus.ONLINE && !wasOnline) retryPictures()
+                wasOnline = status == EngineStatus.ONLINE
             }
         }
         var attached = false
@@ -1632,6 +1644,7 @@ class AppController(private val app: Application) {
             engine?.reconnectNow()
             if (api != null) push.refresh()
             refreshSummaries() // WORKSPACES.md §6: the other workspaces' marks
+            retryPictures() // M193: what failed before the app went away is asked again
         }
     }
 
@@ -2094,6 +2107,8 @@ class AppController(private val app: Application) {
     // --- custom emoji (M12f) ----------------------------------------------------------------------
 
     private val emojiLoads = HashSet<String>()
+    /** M193: emoji pictures and pack tab icons that could not be had, asked again after a wait or on reconnect. */
+    private val pictureRetries = LoadRetries<() -> Unit>(clock = android.os.SystemClock::elapsedRealtime)
 
     /** M100: text emoji pills follow the app's light / dark look (MainActivity sets it); a change draws them again. */
     var textEmojiDark = false
@@ -2105,10 +2120,13 @@ class AppController(private val app: Application) {
 
     /**
      * Fetches an emoji image once into the store's cache. M100: a text emoji's pill is drawn here instead (no request),
-     * so every place that shows a custom emoji's image shows the pill.
+     * so every place that shows a custom emoji's image shows the pill. M193: one that failed lately is not asked again
+     * on every redraw ([pictureLoaded] asks it again by itself).
      */
-    fun loadEmojiImage(emoji: CustomEmojiOut) {
-        if (store.emojiImages.containsKey(emoji.id) || !emojiLoads.add(emoji.id)) return
+    fun loadEmojiImage(emoji: CustomEmojiOut) = requestEmojiImage(emoji, retrying = false)
+
+    private fun requestEmojiImage(emoji: CustomEmojiOut, retrying: Boolean) {
+        if (store.emojiImages.containsKey(emoji.id) || (!retrying && pictureRetries.waiting(emoji.id)) || !emojiLoads.add(emoji.id)) return
         if (emoji.isText) {
             val dark = textEmojiDark
             // Not while composing (onNeed is called from a composable): the next turn of the main loop.
@@ -2122,33 +2140,64 @@ class AppController(private val app: Application) {
         val target = store
         // docs/EMOJI.md, image cache: memory, else disk, else the server (each picture once, the latest wish first).
         scope.launch {
+            var loaded = false
             try {
                 val decoded = emojiPictures.image(key) { newer -> if (store === target) target.setEmojiImage(emoji.id, newer.still, newer.animation) }
                 if (decoded != null) target.setEmojiImage(emoji.id, decoded.still, decoded.animation)
+                loaded = decoded != null
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // the text form stays; a later render retries
+                // the blank box stays; asked again below
             } finally { emojiLoads.remove(emoji.id) }
+            // The emoji as it is then (an emoji.updated may have changed its picture; a deleted one is not asked).
+            pictureLoaded(target, emoji.id, loaded) { store.customEmoji[emoji.name]?.takeIf { it.id == emoji.id }?.let { requestEmojiImage(it, retrying = true) } }
         }
     }
 
+    /**
+     * M193 (docs/EMOJI.md §10, user report 2026-11-28: on a poor connection custom emoji stayed blank until the app was
+     * started again): a picture that could not be had is asked again by itself after a wait (5 s, 15 s, 45 s, 135 s;
+     * afterwards when it is drawn again, at most every 5 minutes), and at once when the connection comes back
+     * ([retryPictures]).
+     */
+    private fun pictureLoaded(target: Store, key: String, loaded: Boolean, retry: () -> Unit) {
+        if (store !== target) return
+        if (loaded) { pictureRetries.succeeded(key); return }
+        val wait = pictureRetries.failed(key, retry) ?: return
+        scope.launch {
+            delay(wait)
+            if (store === target) retry()
+        }
+    }
+
+    /** M193: the connection is back or the app came back: every picture that failed is asked again. */
+    private fun retryPictures() {
+        mediaRetry++
+        pictureRetries.takeAll().forEach { it() }
+    }
+
     /** M100: a pack's tab icon, once per version (kept on disk like the emoji: a version never changes its picture). */
-    fun loadPackTab(pack: jp.chikuwachat.android.api.EmojiPackOut) {
+    fun loadPackTab(pack: jp.chikuwachat.android.api.EmojiPackOut) = requestPackTab(pack, retrying = false)
+
+    private fun requestPackTab(pack: jp.chikuwachat.android.api.EmojiPackOut, retrying: Boolean) {
         val version = pack.tabVersion ?: return
         val server = activeKey ?: return
         val key = "${pack.id}:$version"
-        if (store.packTabImages.containsKey(key) || !emojiLoads.add(key)) return
+        if (store.packTabImages.containsKey(key) || (!retrying && pictureRetries.waiting(key)) || !emojiLoads.add(key)) return
         val target = store
         scope.launch {
+            var loaded = false
             try {
                 val decoded = emojiPictures.image(EmojiImageKey(server, "pack-${pack.id}", version, immutable = true, path = "/api/v1/emoji/packs/${pack.id}/tab"))
                 if (decoded != null) target.setPackTab(key, decoded.still)
+                loaded = decoded != null
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // the first emoji stands in
             } finally { emojiLoads.remove(key) }
+            pictureLoaded(target, key, loaded) { store.emojiPacks[pack.id]?.takeIf { it.tabVersion == version }?.let { requestPackTab(it, retrying = true) } }
         }
     }
 
