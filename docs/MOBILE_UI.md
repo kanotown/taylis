@@ -2217,3 +2217,43 @@ Desktop / Web のメッセージの中の編集欄も、`:` と `@` の候補と
   文字になっていた（投稿欄で `_@name_` と打っても同じ。以前からあり、M188 で目に付くようになった）。今は名前の末尾の
   `_` `.` `-` を外して探し、開きの `_` の後も読む（DATA_MODEL.md「本文の形式」、`apps/shared/mention-encode.json`）。
   ドキュメントの見たまま編集で太字などの中のメンションが `<@…>` のまま見えていたのも直した（WIKI.md §27.4）。
+
+## 31. 入力欄の音声入力のボタン（Desktop の macOS / Windows、2026-11-28、M194）
+
+利用者の希望：入力欄に声で入力したい。Slack・Teams・ChatGPT の作りを見たうえで、**OS の音声入力（ディクテーション）を始める
+ボタン** にした。音声メッセージ（録音を送るもの）ではない。話した内容を文字にするのは OS で、Taylis は音声を録音も送信もしない。
+
+- **形**：入力欄の下の道具の列（＋・Aa・絵文字・@・重要度）の最後に lucide の `Mic`。大きさと色は隣のボタンと同じ（h-7 w-7、
+  アイコン 15 px）。名前とツールチップは「音声入力：話した内容を文字にします（🎤 キー、または fn キーを 2 回でも）」（macOS）、
+  「音声入力：話した内容を文字にします（Win＋H でも）」（Windows）。英語・中国語も（`composer.dictation.*`）。Markdown の欄・
+  見たまま（リッチ）の欄・スレッドの返信のどれにも出る。Markdown のプレビュー中は押せない。
+- **押したとき**：まず入力欄にキーボードを移す。すでに入力欄にあれば選択範囲はそのまま（話した内容で置き換わる）、無ければ
+  カーソルを文末に置く。それから Tauri のコマンド `dictation_start`（`src-tauri/src/dictation.rs`）を呼ぶ。見たままの欄は
+  TipTap が次のフレームでフォーカスを移すので、それを待ってから呼ぶ。OS が打った文字は、キーボードで打ったときと同じ経路で
+  下書きに入る。
+  - macOS：メインスレッドで `[NSApp sendAction:@selector(startDictation:) to:nil from:nil]`（「編集」→「音声入力を開始」と
+    同じアクション）。NSApplication が受け、音声入力の入力メソッド（DictationIM）が first responder の WKWebView に書く。
+  - Windows：`SendInput` で Win＋H（音声入力）を押す。`windows` クレートは tauri が使っている 0.61 に機能を 1 つ足しただけ。
+  - どちらも Taylis のウィンドウが前面のときだけ（キーボードの操作は前面のアプリに届くため。Windows は tao の `is_focused` が
+    WebView2 にキーボードがある間 false になるので `GetForegroundWindow` で見る）。前面でない、または失敗したときは
+    「音声入力を始められませんでした（理由）」をエラーの知らせに出す。
+- **出さない所と理由**（`src/platform/dictation.ts` の `dictationOs()`：Tauri の中で、macOS か Windows のときだけ）：
+  - ブラウザ版（Web）：ページから OS の音声入力を始める手段がない。Chrome の Web Speech API は音声を Google のサーバに送るので、
+    研究室の会話には使わない。
+  - Linux：OS 共通の音声入力がない。
+  - iOS・Android：キーボードにマイクのキーがある。
+- **狭い入力欄**：ボタンが 1 つ増えるので、絵文字・@・重要度・マイクを「…」にたたむ列の幅を広げた（今までの 16rem を、マイクの
+  あるときはスレッド 17.5rem・チャンネル 19.375rem に。`Composer.tsx` の `FOLD`）。Chrome で「送信」「Send」「发送」の幅を測り、
+  どの幅でもボタンが送信ボタンにかからないことを確かめた。会話の最小幅（360 px）ではチャンネルの列は全部出る。スレッド欄が
+  330 px 未満のときは「…」の中の「音声入力」から。
+- **音声入力が切れているとき**：macOS は「音声入力を有効にしてもよろしいですか？」と自分で聞く（DictationIM の画面、
+  「今はしない」「OK」）。
+- **音声がどこで文字になるか**：OS の設定と機種による。利用者向けの説明（`website/docs/guide/messages.md` の「声で入力する」）
+  にも書いた。
+- **試験**：`tests/dictation.test.tsx`（どこに出るか、Markdown・見たまま・スレッドでのフォーカスとカーソル、見たままの欄は
+  フォーカスが移ってから呼ぶこと、失敗の知らせ、プレビュー中、「…」から、たたむ幅）。Rust は `cargo clippy`（macOS）と、
+  Windows のコードを `x86_64-pc-windows-msvc` 向けの作業用クレート（`dictation.rs` を `#[path]` で取り込み、tauri と windows
+  だけに依存）で `cargo clippy`。macOS の仕組みは、WKWebView に textarea と contenteditable を置いた作業用のアプリで、
+  スクリプトからフォーカスしてから `startDictation:` を送り、音声入力の画面（この Mac は音声入力が切れていたので、上の有効にするか
+  のプロンプト）が出ることを確かめた（2026-11-28）。**音声入力が有効な Mac で実際に文字が入るところと、Windows の動き（Win＋H で
+  音声入力のバーが出て入力欄に入ること）は、次の配布版で確かめる。**
