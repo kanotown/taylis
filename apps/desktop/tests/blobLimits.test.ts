@@ -4,10 +4,11 @@
  * what a file said it is for a download, a video or a viewer's PDF — so a server cannot use up the app's memory with a
  * body that never ends.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { blobLimitFor, INLINE_MEDIA_MAX_BYTES, readBlobLimited, ResponseTooLargeError, SMALL_IMAGE_MAX_BYTES } from "../src/api/blobLimits";
+import { blobLimitFor, IMAGE_STALL_MS, INLINE_MEDIA_MAX_BYTES, readBlobLimited, ResponseTooLargeError, SMALL_IMAGE_FETCH, SMALL_IMAGE_MAX_BYTES } from "../src/api/blobLimits";
 import { ApiClient } from "../src/api/client";
+import { NetworkError } from "../src/api/errors";
 
 const MB = 1024 * 1024;
 
@@ -79,6 +80,60 @@ describe("fetchBlob", () => {
     await expect(client(avatar).fetchBlob("/api/v1/users/u/avatar", undefined, SMALL_IMAGE_MAX_BYTES)).rejects.toBeInstanceOf(ResponseTooLargeError);
     const file = () => body(2, 1000, 2000).response;
     expect((await client(file).fetchBlob("/api/v1/attachments/a/content", undefined, blobLimitFor(2000))).size).toBe(2000);
+  });
+
+  describe("M193: a small picture that stalls fails instead of waiting for ever", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("no answer at all: a NetworkError after stallMs, the fetch aborted, even where the abort is ignored", async () => {
+      vi.useFakeTimers();
+      let signal: AbortSignal | undefined;
+      const api = new ApiClient("http://server", { fetchImpl: (_url, init) => { signal = init?.signal ?? undefined; return new Promise<Response>(() => {}); } });
+      api.accessToken = "token";
+      const read = api.fetchBlob("/api/v1/emoji/e/image?v=1", undefined, SMALL_IMAGE_MAX_BYTES, SMALL_IMAGE_FETCH);
+      const outcome = read.then(() => "ok", (err: unknown) => err);
+      await vi.advanceTimersByTimeAsync(IMAGE_STALL_MS - 1);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await outcome).toBeInstanceOf(NetworkError);
+      expect(signal?.aborted).toBe(true);
+    });
+
+    it("a body that stops half-way fails; a slow one that keeps coming is never cut off", async () => {
+      vi.useFakeTimers();
+      const trickle = (chunks: number, everyMs: number, stopAfter = Infinity) => {
+        let sent = 0;
+        return () => new Response(new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            if (sent >= chunks) return controller.close();
+            if (sent >= stopAfter) return new Promise<void>(() => {}); // the line goes quiet
+            await new Promise((resolve) => setTimeout(resolve, everyMs));
+            sent += 1;
+            controller.enqueue(new Uint8Array(10));
+          },
+        }));
+      };
+      // 10 chunks 20 s apart: 200 s in all, never 30 s without a byte.
+      const slow = client(trickle(10, 20_000)).fetchBlob("/t", undefined, undefined, { stallMs: 30_000 });
+      await vi.advanceTimersByTimeAsync(10 * 20_000 + 1);
+      expect((await slow).size).toBe(100);
+      // Two chunks, then nothing: fails 30 s after the last byte.
+      const stuck = client(trickle(10, 1_000, 2)).fetchBlob("/t", undefined, undefined, { stallMs: 30_000 }).then(() => "ok", (err: unknown) => err);
+      await vi.advanceTimersByTimeAsync(2_000 + 30_000);
+      expect(await stuck).toBeInstanceOf(NetworkError);
+    });
+
+    it("asks past the HTTP cache when told to; without options nothing changes (no signal, no timer)", async () => {
+      const inits: Array<RequestInit | undefined> = [];
+      const api = new ApiClient("http://server", { fetchImpl: async (_url, init) => { inits.push(init); return body(1, 10, 10).response; } });
+      api.accessToken = "token";
+      await api.fetchBlob("/a", undefined, undefined, { stallMs: 1000, reload: true });
+      await api.fetchBlob("/b");
+      expect(inits[0]?.cache).toBe("reload");
+      expect(inits[0]?.signal).toBeDefined();
+      expect(inits[1]?.cache).toBeUndefined();
+      expect(inits[1]?.signal).toBeUndefined();
+    });
   });
 
   it("the workspace icon (public) is read up to 2 MB", async () => {

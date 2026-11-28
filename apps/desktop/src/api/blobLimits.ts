@@ -10,6 +10,24 @@ export const SMALL_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 export const INLINE_MEDIA_MAX_BYTES = 50 * 1024 * 1024;
 
 /**
+ * M193 (2026-11-28, 「回線が悪いとカスタム絵文字などの画像が読めず、再起動まで戻らない」): a small picture (an emoji, a
+ * profile picture, a thumbnail) whose answer brings no byte for this long fails as a network error, to be asked again
+ * later, instead of waiting for ever (and holding its turn). It never limits the whole download: a slow line that
+ * keeps sending is not cut off.
+ */
+export const IMAGE_STALL_MS = 30_000;
+
+export interface BlobFetchOptions {
+  /** Fail (a NetworkError) when no byte has come for this long, before the answer or between its chunks. */
+  stallMs?: number;
+  /** Past the HTTP cache (`cache: "reload"`): a copy that would not draw is fetched anew. */
+  reload?: boolean;
+}
+
+/** How a small picture is read (with SMALL_IMAGE_MAX_BYTES, or the default limit for a thumbnail). */
+export const SMALL_IMAGE_FETCH: BlobFetchOptions = { stallMs: IMAGE_STALL_MS };
+
+/**
  * The limit for a file the server says is `declared` bytes (a download, a video, a viewer's PDF): room for `factor`
  * times that, never less than INLINE_MEDIA_MAX_BYTES; no limit when it says nothing. What the screen showed bounds
  * what is read.

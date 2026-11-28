@@ -1,4 +1,4 @@
-import { INLINE_MEDIA_MAX_BYTES, readBlobLimited, ResponseTooLargeError, SMALL_IMAGE_MAX_BYTES } from "./blobLimits";
+import { type BlobFetchOptions, INLINE_MEDIA_MAX_BYTES, readBlobLimited, ResponseTooLargeError, SMALL_IMAGE_MAX_BYTES } from "./blobLimits";
 import { ApiError, isRetryable, NetworkError } from "./errors";
 import { acceptLanguage } from "../i18n";
 import type { ActionAdminOut, ActionCreate, ActionInvocationOut, ActionInvokeOut, ActionListOut, ActionSettingsOut, ActionSettingsUpdate, ActionStatusListOut, ActionStatusOut, ActionUpdate } from "./types";
@@ -59,7 +59,8 @@ export const PART_TIMEOUT_MS = 600_000;
 export const REFRESH_GRACE_MS = 30_000;
 export const REFRESH_TIMEOUT_MS = 10_000;
 export const REFRESH_RETRY_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
-export { blobLimitFor, INLINE_MEDIA_MAX_BYTES, ResponseTooLargeError, SMALL_IMAGE_MAX_BYTES } from "./blobLimits";
+export { blobLimitFor, IMAGE_STALL_MS, INLINE_MEDIA_MAX_BYTES, ResponseTooLargeError, SMALL_IMAGE_FETCH, SMALL_IMAGE_MAX_BYTES } from "./blobLimits";
+export type { BlobFetchOptions } from "./blobLimits";
 
 /** Thin HTTP client: bearer auth, single-flight refresh on token_expired, structured errors. */
 export class ApiClient {
@@ -1894,22 +1895,41 @@ export class ApiClient {
    * Authenticated GET returning the raw body (thumbnails, downloads). `onProgress` (downloads, docs/PREVIEWS.md §9): called with the bytes read so far as the body streams in, and the
    * total from Content-Length (0 when the server sent none). `maxBytes`: read no more (ResponseTooLargeError):
    * INLINE_MEDIA_MAX_BYTES unless the caller says otherwise (SMALL_IMAGE_MAX_BYTES, blobLimitFor a declared size).
+   * `options.stallMs` (M193, small pictures): no byte for that long fails as a NetworkError, even when the platform's
+   * fetch ignores the abort; `options.reload`: past the HTTP cache.
    */
-  async fetchBlob(path: string, onProgress?: (loaded: number, total: number) => void, maxBytes = INLINE_MEDIA_MAX_BYTES): Promise<Blob> {
+  async fetchBlob(path: string, onProgress?: (loaded: number, total: number) => void, maxBytes = INLINE_MEDIA_MAX_BYTES, options: BlobFetchOptions = {}): Promise<Blob> {
     if (!this.accessToken && this.refreshToken) await this.refresh();
-    const send = async (): Promise<Response> =>
-      this.rawFetch(`${this.baseUrl}${path}`, { headers: this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {} });
-    let response = await send();
-    if (response.status === 401) {
-      await this.refresh();
-      response = await send();
-    }
-    if (!response.ok) throw await this.errorFromResponse(response);
+    const stall = options.stallMs ? new StallTimer(options.stallMs) : null;
+    const send = async (): Promise<Response> => {
+      stall?.kick();
+      return this.rawFetch(`${this.baseUrl}${path}`, {
+        headers: this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {},
+        ...(stall?.signal ? { signal: stall.signal } : {}),
+        ...(options.reload ? { cache: "reload" as RequestCache } : {}),
+      });
+    };
+    const read = async (): Promise<Blob> => {
+      let response = await send();
+      if (response.status === 401) {
+        stall?.pause(); // the refresh has its own limits
+        await this.refresh();
+        response = await send();
+      }
+      if (!response.ok) throw await this.errorFromResponse(response);
+      try {
+        // Every chunk is a sign of life: the stall timer starts again.
+        return await readBlobLimited(response, maxBytes, stall ? (loaded, total) => { stall.kick(); onProgress?.(loaded, total); } : onProgress);
+      } catch (err) {
+        if (err instanceof ResponseTooLargeError) throw err;
+        throw new NetworkError(err);
+      }
+    };
+    if (!stall) return read();
     try {
-      return await readBlobLimited(response, maxBytes, onProgress);
-    } catch (err) {
-      if (err instanceof ResponseTooLargeError) throw err;
-      throw new NetworkError(err);
+      return await Promise.race([read(), stall.expired]);
+    } finally {
+      stall.pause();
     }
   }
 
@@ -2646,6 +2666,39 @@ export function analyticsParams(query: AnalyticsMembersQuery): URLSearchParams {
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * M193: a read that brings nothing for `ms` (kick() at every sign of life) is over: the fetch is aborted and `expired`
+ * rejects with a NetworkError, so the caller is answered even where an abort would not end the fetch.
+ */
+class StallTimer {
+  private readonly abort = typeof AbortController === "function" ? new AbortController() : null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private fail: (error: NetworkError) => void = () => {};
+  readonly expired = new Promise<never>((_, reject) => {
+    this.fail = reject;
+  });
+
+  constructor(private readonly ms: number) {}
+
+  get signal(): AbortSignal | undefined {
+    return this.abort?.signal;
+  }
+
+  kick(): void {
+    this.pause();
+    this.timer = setTimeout(() => {
+      const error = new NetworkError(new Error(`no data for ${this.ms} ms`));
+      this.abort?.abort(error);
+      this.fail(error);
+    }, this.ms);
+  }
+
+  pause(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
 }
 
 /** A 2xx whose body is not what the API says: final (not retryable), named as the phones name it. */
