@@ -33,6 +33,8 @@ export type Fetcher = (path: string, options?: { reload?: boolean }) => Promise<
 export const MAX_FETCHES = 6;
 /** A failure that may pass is asked again after this long (also as soon as the connection comes back). */
 export const RETRY_AFTER_MS = 60_000;
+/** The device's store not answering by then counts as a miss (the image is fetched). */
+export const STORE_READ_TIMEOUT_MS = 5_000;
 export const STORE_MAX_ENTRIES = 3000;
 export const STORE_MAX_BYTES = 64 * 1024 * 1024;
 /** A stored image read again is marked used at most this often (a write per read would be wasted). */
@@ -247,9 +249,13 @@ function readStored(key: string): Promise<Blob | null> {
       batch = mine;
       queueMicrotask(() => {
         batch = null;
+        const answer = (found: Map<string, Blob> | null) => { for (const [k, waiters] of mine) for (const w of waiters) w(found?.get(k) ?? null); };
+        // M193: a store that does not answer (an IndexedDB blocked by another tab, or stuck) is a miss after a while:
+        // the network instead, never an emoji waiting for ever. A late answer changes nothing.
+        const timer = setTimeout(() => answer(null), STORE_READ_TIMEOUT_MS);
         target.getMany([...mine.keys()]).then(
-          (found) => { for (const [k, waiters] of mine) for (const w of waiters) w(found.get(k) ?? null); },
-          () => { for (const waiters of mine.values()) for (const w of waiters) w(null); },
+          (found) => { clearTimeout(timer); answer(found); },
+          () => { clearTimeout(timer); answer(null); },
         );
       });
     }

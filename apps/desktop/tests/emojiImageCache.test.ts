@@ -15,6 +15,7 @@ import {
   onImageRetry,
   RETRY_AFTER_MS,
   setEmojiImageStore,
+  STORE_READ_TIMEOUT_MS,
   toEvict,
 } from "../src/ui/emojiImageCache";
 
@@ -231,6 +232,18 @@ describe("M193: recovery on a poor connection (2026-11-28, 「再起動まで戻
     expect(heard).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it("a device store that never answers (IndexedDB blocked) counts as a miss after STORE_READ_TIMEOUT_MS", async () => {
+    vi.useFakeTimers();
+    setEmojiImageStore({ getMany: () => new Promise(() => {}), put: async () => {}, remove: async () => {}, clearServer: async () => {} });
+    const fetcher = vi.fn(async () => new Blob(["x"]));
+    const url = loadImageUrl(fetcher, ref("e1"));
+    await vi.advanceTimersByTimeAsync(STORE_READ_TIMEOUT_MS - 1);
+    expect(fetcher).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await url).toMatch(/^blob:/);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("a refusal (404) stays that version's answer: not asked again, not even on reconnect", async () => {

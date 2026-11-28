@@ -67,6 +67,8 @@ URL (`/messages/{id}/reactions/:name:`) にもそのまま入る。日本語は 
       ワークスペースの同期の接続がつながり直した、またはウィンドウの `online`、`platform/backOnline.ts`）と 60 秒後
       （`RETRY_AFTER_MS`。確実にオフラインなら `online` を待つ）に取り直し、画面にある絵文字は自分で読み直す
       （`onImageRetry`）。サーバの答え（404 など）はそのバージョンの間は取り直さない。
+    - IndexedDB が 5 秒答えなければ（ほかのタブに止められた、固まった）端末に無いものとしてネットワークから取る
+      （`STORE_READ_TIMEOUT_MS`）。
     - `<img>` が描けなかったら（`onError`：object URL が無効、壊れた写し）、メモリと IndexedDB から消し、HTTP の
       キャッシュを通さずに（`cache: "reload"`）1 回だけ取り直す。2 回目も描けなければそのバージョンは失敗のまま
       （くり返さない）。どの失敗でも `:name:` の文字で読める。
