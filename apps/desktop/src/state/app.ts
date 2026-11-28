@@ -1,5 +1,7 @@
 /** Application controller: login, session restore, and the sync engine lifecycle. */
-import { ApiClient, blobLimitFor, type DeviceInfo, SMALL_IMAGE_MAX_BYTES } from "../api/client";
+import { ApiClient, blobLimitFor, type DeviceInfo, SMALL_IMAGE_FETCH, SMALL_IMAGE_MAX_BYTES } from "../api/client";
+import { noteBackOnline } from "../platform/backOnline";
+import { failureMayPass } from "../ui/fetchLimiter";
 import { dndActive } from "../ui/dnd";
 import { calendarAlarmText } from "../sync/calendar";
 import { taskNoticeText } from "../ui/tasks";
@@ -99,6 +101,8 @@ export interface MessagePreviewEntry {
 /** How long a card is shown as read before a new look reads it again (an edit of the linked message), and a failure waits. */
 export const MESSAGE_PREVIEW_TTL_MS = 5 * 60_000;
 export const MESSAGE_PREVIEW_RETRY_MS = 60_000;
+/** M193: a link preview that failed on the network or was rate limited is asked again after this (or on reconnect). */
+export const LINK_PREVIEW_RETRY_MS = 60_000;
 /** Ids per POST /messages/previews (the server's MESSAGE_PREVIEW_BATCH). */
 export const MESSAGE_PREVIEW_BATCH = 20;
 
@@ -959,6 +963,14 @@ export class AppController {
 
   readonly linkPreviews = new Map<string, LinkPreviewOut | null>();
   private readonly previewLoads = new Map<string, Promise<void>>();
+  /**
+   * M193: the URLs whose preview failed in a way that may pass (offline, a timeout, rate limited, the server failing):
+   * no card for now, asked again when the connection comes back or LINK_PREVIEW_RETRY_MS later (before, such a card
+   * stayed missing until the app restarted, docs/ROADMAP.md §1). The server's own answer (no preview, a refusal) is
+   * kept for the session as before.
+   */
+  private readonly previewFailures = new Set<string>();
+  private previewRetryTimer: ReturnType<typeof setTimeout> | null = null;
   /** The workspace whose answers linkPreviews and attachmentMetas hold (emptied when another comes on screen). */
   private cachesServer: string | null = null;
   /** The cards waiting for a preview (M21): a preview arriving re-renders them only, not the whole app. */
@@ -979,8 +991,12 @@ export class AppController {
       .then((preview) => {
         if (this.api === api) this.linkPreviews.set(url, preview.status === "ok" ? preview : null); // not after a switch
       })
-      .catch(() => {
-        if (this.api === api) this.linkPreviews.set(url, null); // refused or rate limited: no card for this session
+      .catch((error: unknown) => {
+        if (this.api !== api) return;
+        this.linkPreviews.set(url, null); // no card for now
+        if (!failureMayPass(error)) return; // refused: not for this session
+        this.previewFailures.add(url);
+        this.previewRetryTimer ??= setTimeout(() => this.retryLinkPreviews(), LINK_PREVIEW_RETRY_MS);
       })
       .finally(() => {
         if (this.previewLoads.get(url) === load) this.previewLoads.delete(url);
@@ -988,6 +1004,19 @@ export class AppController {
       });
     this.previewLoads.set(url, load);
     return undefined;
+  }
+
+  /**
+   * M193: the previews that failed in a way that may pass are unknown again; their cards ask again once near the screen
+   * (LinkPreviewCard), so only what is looked at is fetched.
+   */
+  retryLinkPreviews(): void {
+    if (this.previewRetryTimer) clearTimeout(this.previewRetryTimer);
+    this.previewRetryTimer = null;
+    if (this.previewFailures.size === 0) return;
+    for (const url of this.previewFailures) if (this.linkPreviews.get(url) === null) this.linkPreviews.delete(url);
+    this.previewFailures.clear();
+    for (const listener of this.previewListeners) listener();
   }
 
   // --- message link cards (M185, docs/LINK_PREVIEWS.md §3) ------------------------------------
@@ -2416,13 +2445,15 @@ export class AppController {
     this.editing = null;
     this.openChannelRequest = null;
     this.totpRequired = false;
-    configureAvatars((path) => session.api.fetchBlob(path, undefined, SMALL_IMAGE_MAX_BYTES), session.serverUrl); // M14a: another workspace starts an empty cache
+    // M14a: another workspace starts an empty cache. M193: a picture that hangs fails after IMAGE_STALL_MS.
+    configureAvatars((path) => session.api.fetchBlob(path, undefined, SMALL_IMAGE_MAX_BYTES, SMALL_IMAGE_FETCH), session.serverUrl);
     // 2026-11-16: link previews (by URL) and attachment details (by id) are another workspace's server's answers;
     // they are not shown in this one (its server may name the same URL or id).
     if (this.cachesServer !== session.serverUrl) {
       this.cachesServer = session.serverUrl;
       this.linkPreviews.clear();
       this.previewLoads.clear();
+      this.previewFailures.clear();
       this.attachmentMetas.clear();
     }
     noteVersions(session.store.users.values());
@@ -2643,7 +2674,7 @@ export class AppController {
             userId: message.sender_id,
             name: sender,
             version: store.users.get(message.sender_id)?.avatar_updated_at ?? null,
-            fetchBlob: (path: string) => session.api.fetchBlob(path, undefined, SMALL_IMAGE_MAX_BYTES),
+            fetchBlob: (path: string) => session.api.fetchBlob(path, undefined, SMALL_IMAGE_MAX_BYTES, SMALL_IMAGE_FETCH),
             conversationId: channel.id,
             groupName: conversation,
             text: alone,
@@ -2674,10 +2705,22 @@ export class AppController {
       // In use: the open workspace, its window focused, and touched within the last minutes (platform/idle.ts).
       isActive: () => this.active === session && document.hasFocus() && !readerIdle(),
     });
+    let online = false;
     engine.subscribe(() => {
+      // M193: the open workspace's connection came (back) up: what failed on the network meanwhile is asked again
+      // (custom emoji, thumbnails, link previews), without a restart.
+      const now = engine.status === "online";
+      if (now && !online && this.active === session) this.networkBack();
+      online = now;
       if (this.active === session) this.emit();
     });
     return engine;
+  }
+
+  /** M193: the connection is back: pictures and link previews that failed on the network are asked for again. */
+  networkBack(): void {
+    noteBackOnline();
+    this.retryLinkPreviews();
   }
 
   /**

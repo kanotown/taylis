@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { SMALL_IMAGE_FETCH, SMALL_IMAGE_MAX_BYTES } from "../src/api/blobLimits";
+import { NetworkError } from "../src/api/errors";
 import type { CustomEmojiOut } from "../src/api/types";
+import { noteBackOnline } from "../src/platform/backOnline";
 import type { AppController } from "../src/state/app";
 import { CustomEmojiImage, customEmojiAspect, customEmojiBoxStyle } from "../src/ui/customEmoji";
 
@@ -20,6 +23,39 @@ describe("custom emoji image (M12f)", () => {
     expect(screen.queryByRole("img")).toBeNull(); // never the previous picture under the new name
     await waitFor(() => expect(screen.getByRole("img").getAttribute("alt")).toBe(":cat:"));
     expect(screen.getByRole("img").getAttribute("src")).toBe("blob:image-2");
+  });
+});
+
+describe("M193: an emoji that failed comes back without a restart (2026-11-28)", () => {
+  const emoji = (id: string, name: string): CustomEmojiOut => ({ id, name, kind: "image", content_type: "image/png", image_version: "v1", width: 32, height: 32, keywords: [], position: 0, created_by: "u", created_at: "" });
+
+  it("offline: `:name:` stays readable; when the connection comes back the image on screen loads by itself", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:back");
+    const fetchBlob = vi.fn().mockRejectedValueOnce(new NetworkError(new Error("offline"))).mockResolvedValue(new Blob(["x"]));
+    const controller = { api: { fetchBlob } } as unknown as AppController;
+    render(<CustomEmojiImage controller={controller} emoji={emoji("e-m193-back", "wave")} />);
+    expect(await screen.findByText(":wave:")).toBeTruthy();
+    expect(fetchBlob).toHaveBeenCalledWith("/api/v1/emoji/e-m193-back/image?v=v1", undefined, SMALL_IMAGE_MAX_BYTES, SMALL_IMAGE_FETCH);
+    act(() => noteBackOnline());
+    await waitFor(() => expect(screen.getByRole("img").getAttribute("src")).toBe("blob:back"));
+    expect(fetchBlob).toHaveBeenCalledTimes(2);
+  });
+
+  it("an image that will not draw is fetched once more past the HTTP cache, then shown as `:name:` (no loop)", async () => {
+    let next = 0;
+    URL.createObjectURL = vi.fn(() => `blob:draw-${++next}`);
+    URL.revokeObjectURL = vi.fn();
+    const fetchBlob = vi.fn(async () => new Blob(["x"]));
+    const controller = { api: { fetchBlob } } as unknown as AppController;
+    render(<CustomEmojiImage controller={controller} emoji={emoji("e-m193-broken", "cat")} />);
+    await waitFor(() => expect(screen.getByRole("img").getAttribute("src")).toBe("blob:draw-1"));
+    fireEvent.error(screen.getByRole("img"));
+    await waitFor(() => expect(screen.getByRole("img").getAttribute("src")).toBe("blob:draw-2"));
+    expect(fetchBlob).toHaveBeenLastCalledWith("/api/v1/emoji/e-m193-broken/image?v=v1", undefined, SMALL_IMAGE_MAX_BYTES, { ...SMALL_IMAGE_FETCH, reload: true });
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:draw-1");
+    fireEvent.error(screen.getByRole("img"));
+    expect(await screen.findByText(":cat:")).toBeTruthy();
+    expect(fetchBlob).toHaveBeenCalledTimes(2);
   });
 });
 

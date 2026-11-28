@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 
 import type { UserPublic } from "../api/types";
+import { onBackOnline } from "../platform/backOnline";
 
 type Fetcher = (path: string) => Promise<Blob>;
 
@@ -152,6 +153,13 @@ function evict(): void {
 function notify(): void {
   for (const listener of listeners) listener();
 }
+
+// M193: the connection came back: failed pictures are asked again now, not only RETRY_AFTER_MS after failing.
+onBackOnline(() => {
+  if (failed.size === 0) return;
+  failed.clear();
+  notify();
+});
 
 export function useAvatar(userId: string): AvatarPicture {
   const [, bump] = useState(0);

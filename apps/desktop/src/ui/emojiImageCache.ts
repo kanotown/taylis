@@ -7,7 +7,15 @@
  * Network fetches: at most MAX_FETCHES at once, the same image never twice at the same time; `?v=<version>` so the
  * response may be kept for good by the HTTP cache too. Without IndexedDB (a private window, the tests) only the memory
  * cache works, as before. A server without versions (older than 2026-10-15): memory only (its image may change).
+ *
+ * M193 (2026-11-28, 「回線が悪いとカスタム絵文字が読めず、再起動まで戻らない」): a fetch that hangs fails after the
+ * fetcher's stall timer (fetchBlob's `stallMs`) and gives its turn back. A failure that may pass (the network, a
+ * timeout, 429 / 5xx) is asked again when the connection comes back (backOnline.ts) and RETRY_AFTER_MS later; the
+ * images on screen load again by themselves (onImageRetry). A refusal (404 …) stays for that version. An image the
+ * <img> cannot draw (imageBroken) is forgotten here and on the device and fetched once more past the HTTP cache.
  */
+import { onBackOnline } from "../platform/backOnline";
+import { failureMayPass, FetchLimiter } from "./fetchLimiter";
 
 export type EmojiImageKind = "emoji" | "tab";
 
@@ -15,12 +23,16 @@ export type EmojiImageKind = "emoji" | "tab";
 export interface EmojiImageStore {
   getMany(keys: string[]): Promise<Map<string, Blob>>;
   put(key: string, server: string, blob: Blob): Promise<void>;
+  remove(key: string): Promise<void>;
   clearServer(server: string): Promise<void>;
 }
 
-export type Fetcher = (path: string) => Promise<Blob>;
+/** `reload`: past the HTTP cache (the copy it holds would not draw). */
+export type Fetcher = (path: string, options?: { reload?: boolean }) => Promise<Blob>;
 
 export const MAX_FETCHES = 6;
+/** A failure that may pass is asked again after this long (also as soon as the connection comes back). */
+export const RETRY_AFTER_MS = 60_000;
 export const STORE_MAX_ENTRIES = 3000;
 export const STORE_MAX_BYTES = 64 * 1024 * 1024;
 /** A stored image read again is marked used at most this often (a write per read would be wasted). */
@@ -28,11 +40,19 @@ const TOUCH_AFTER_MS = 24 * 60 * 60 * 1000;
 
 const urls = new Map<string, string>();
 const loading = new Map<string, Promise<string | null>>();
-const failed = new Set<string>();
+/** key → whether the failure may pass (asked again by retryFailedImages) or is that version's answer. */
+const failed = new Map<string, boolean>();
+/** Images the <img> could not draw once: fetched again past the HTTP cache (`reload`); a second time is a failure. */
+const redrawn = new Set<string>();
+const reloadNext = new Set<string>();
+/** key → the hooks showing that image, told when it is to be loaded again. */
+const retryListeners = new Map<string, Set<() => void>>();
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
 /** server|kind:id → the key of the version in `urls` (an older version's URL is revoked when a newer one loads). */
 const current = new Map<string, string>();
 /** Bumped per server when it is cleared: a fetch started before lands nowhere. */
 const generations = new Map<string, number>();
+let limiter = new FetchLimiter(MAX_FETCHES);
 
 let store: EmojiImageStore | null | undefined; // undefined: not opened yet
 
@@ -48,10 +68,13 @@ export function setEmojiImageStore(next: EmojiImageStore | null): void {
   urls.clear();
   loading.clear();
   failed.clear();
+  redrawn.clear();
+  reloadNext.clear();
   current.clear();
   generations.clear();
-  queue.length = 0;
-  active = 0;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  limiter = new FetchLimiter(MAX_FETCHES);
 }
 
 export function serverKey(baseUrl: string | undefined): string {
@@ -82,30 +105,98 @@ export function imageFailed(ref: ImageRef): boolean {
   return failed.has(imageKey(ref.server, ref.kind, ref.id, ref.version));
 }
 
-/** The image's object URL: from memory, IndexedDB, or the network (once, however many ask); null if it failed. */
+/**
+ * The image's object URL: from memory, IndexedDB, or the network (once, however many ask); null if it failed. An image
+ * the server refused (failureMayPass false) is not asked again for that version.
+ */
 export function loadImageUrl(fetcher: Fetcher, ref: ImageRef): Promise<string | null> {
   const key = imageKey(ref.server, ref.kind, ref.id, ref.version);
   const hit = urls.get(key);
   if (hit) return Promise.resolve(hit);
+  if (failed.get(key) === false) return Promise.resolve(null);
   let pending = loading.get(key);
   if (pending) return pending;
   const generation = generations.get(ref.server) ?? 0;
+  const reload = reloadNext.delete(key);
   pending = (async () => {
     try {
-      const stored = ref.version ? await readStored(key) : null;
-      const blob = stored ?? (await limited(() => fetcher(imagePath(ref.kind, ref.id, ref.version))));
+      const stored = ref.version && !reload ? await readStored(key) : null;
+      const path = imagePath(ref.kind, ref.id, ref.version);
+      const blob = stored ?? (await limiter.run(() => (reload ? fetcher(path, { reload: true }) : fetcher(path))));
       if ((generations.get(ref.server) ?? 0) !== generation) return null; // signed out meanwhile
       if (!stored && ref.version) void persistent()?.put(key, ref.server, blob).catch(() => {});
       return remember(ref, key, blob);
-    } catch {
-      failed.add(key);
+    } catch (err) {
+      if ((generations.get(ref.server) ?? 0) !== generation) return null;
+      const mayPass = failureMayPass(err);
+      failed.set(key, mayPass);
+      if (mayPass) retrySoon();
       return null;
     } finally {
-      loading.delete(key);
+      if (loading.get(key) === pending) loading.delete(key);
     }
   })();
   loading.set(key, pending);
   return pending;
+}
+
+/** The hooks showing `key` hear when it is to be loaded again (a retry, or a broken copy dropped). */
+export function onImageRetry(key: string, listener: () => void): () => void {
+  let set = retryListeners.get(key);
+  if (!set) retryListeners.set(key, (set = new Set()));
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (set.size === 0 && retryListeners.get(key) === set) retryListeners.delete(key);
+  };
+}
+
+function announce(key: string): void {
+  for (const listener of [...(retryListeners.get(key) ?? [])]) listener();
+}
+
+/**
+ * The connection came back (or RETRY_AFTER_MS passed): the images whose failure may pass are no longer failed, and the
+ * ones on screen load again. A refused one stays as it is.
+ */
+export function retryFailedImages(): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  const again = [...failed].filter(([, mayPass]) => mayPass).map(([key]) => key);
+  for (const key of again) failed.delete(key);
+  for (const key of again) announce(key);
+}
+
+function retrySoon(): void {
+  retryTimer ??= setTimeout(() => {
+    retryTimer = null;
+    // Offline for sure: the window's `online` event asks again (backOnline.ts) instead.
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    retryFailedImages();
+  }, RETRY_AFTER_MS);
+}
+
+onBackOnline(retryFailedImages);
+
+/**
+ * The <img> could not draw `ref` (its URL revoked, a bad copy kept): forgotten in memory and on the device and fetched
+ * once more past the HTTP cache. A second time it is that version's failure (drawn as `:name:`), never a loop.
+ */
+export function imageBroken(ref: ImageRef): void {
+  const key = imageKey(ref.server, ref.kind, ref.id, ref.version);
+  const url = urls.get(key);
+  if (url) URL.revokeObjectURL(url);
+  urls.delete(key);
+  const slot = `${ref.server}|${ref.kind}:${ref.id}`;
+  if (current.get(slot) === key) current.delete(slot);
+  void persistent()?.remove(key).catch(() => {});
+  if (redrawn.has(key)) {
+    failed.set(key, false);
+  } else {
+    redrawn.add(key);
+    reloadNext.add(key);
+  }
+  announce(key);
 }
 
 function remember(ref: ImageRef, key: string, blob: Blob): string {
@@ -132,7 +223,8 @@ export async function clearEmojiImages(server: string): Promise<void> {
     URL.revokeObjectURL(url);
     urls.delete(key);
   }
-  for (const key of [...failed]) if (key.startsWith(prefix)) failed.delete(key);
+  for (const key of [...failed.keys()]) if (key.startsWith(prefix)) failed.delete(key);
+  for (const set of [redrawn, reloadNext]) for (const key of [...set]) if (key.startsWith(prefix)) set.delete(key);
   for (const key of [...loading.keys()]) if (key.startsWith(prefix)) loading.delete(key);
   for (const slot of [...current.keys()]) if (slot.startsWith(prefix)) current.delete(slot);
   try {
@@ -165,22 +257,6 @@ function readStored(key: string): Promise<Blob | null> {
     waiters.push(resolve);
     batch.set(key, waiters);
   });
-}
-
-// ---- at most MAX_FETCHES network fetches at once ----
-
-const queue: Array<() => void> = [];
-let active = 0;
-
-async function limited<T>(task: () => Promise<T>): Promise<T> {
-  if (active >= MAX_FETCHES) await new Promise<void>((resolve) => queue.push(resolve));
-  active++;
-  try {
-    return await task();
-  } finally {
-    active--;
-    queue.shift()?.();
-  }
 }
 
 /** `rows` least recently used first: the keys to delete so that at most `maxEntries` and `maxBytes` stay. */
@@ -277,6 +353,13 @@ class IdbEmojiImageStore implements EmojiImageStore {
     tx.objectStore(STORE).put(row);
     await done(tx);
     this.trimSoon();
+  }
+
+  async remove(key: string): Promise<void> {
+    const db = await this.open();
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).delete(key);
+    await done(tx);
   }
 
   async clearServer(server: string): Promise<void> {

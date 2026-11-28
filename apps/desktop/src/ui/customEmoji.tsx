@@ -1,13 +1,13 @@
 import { type CSSProperties, useEffect, useState } from "react";
 
-import { SMALL_IMAGE_MAX_BYTES } from "../api/blobLimits";
+import { SMALL_IMAGE_FETCH, SMALL_IMAGE_MAX_BYTES } from "../api/blobLimits";
 import type { CustomEmojiOut, EmojiPackImportOut, EmojiPackOut, TextEmojiColor } from "../api/types";
 import { TEXT_EMOJI_COLOR_NAMES, TEXT_EMOJI_COLORS, TEXT_EMOJI_LABEL_MAX, textEmojiColors } from "./textEmoji";
 import type { AppController } from "../state/app";
 import { Button, cn, Field, Input, Modal } from "./primitives";
 import { useRef } from "react";
 import { packFromDrop, readZipPackFiles } from "./emojiPackSource";
-import { cachedImageUrl, type ImageRef, imageFailed, imageKey, loadImageUrl, serverKey } from "./emojiImageCache";
+import { cachedImageUrl, type Fetcher, imageBroken, type ImageRef, imageFailed, imageKey, loadImageUrl, onImageRetry, serverKey } from "./emojiImageCache";
 import { t } from "../i18n";
 
 /** Custom emoji (M12f): `:name:` in text and reactions renders as the uploaded image. */
@@ -55,34 +55,47 @@ function emojiRef(controller: AppController, emoji: CustomEmojiOut): ImageRef {
   return { server: serverKey(controller.api?.baseUrl), kind: "emoji", id: emoji.id, version: emoji.image_version };
 }
 
-/** The image's object URL (memory, then this device's store, then the network once); null if it failed. */
-export function loadCustomEmojiUrl(controller: AppController, emoji: CustomEmojiOut): Promise<string | null> {
-  return loadImageUrl((path) => controller.api!.fetchBlob(path, undefined, SMALL_IMAGE_MAX_BYTES), emojiRef(controller, emoji));
+/**
+ * How an emoji or a tab icon is fetched: at most 2 MB, and (M193) failing when no byte comes for IMAGE_STALL_MS, so a
+ * connection that hangs gives its turn back; `reload` past the HTTP cache (a copy that would not draw).
+ */
+function emojiFetcher(api: NonNullable<AppController["api"]>): Fetcher {
+  return (path, options) => api.fetchBlob(path, undefined, SMALL_IMAGE_MAX_BYTES, { ...SMALL_IMAGE_FETCH, ...options });
 }
 
-/** An object URL for `ref`: state is keyed, so a reused component never shows another image (or an older version). */
-function useImageUrl(controller: AppController, ref: ImageRef | null): string | null {
+/** The image's object URL (memory, then this device's store, then the network once); null if it failed. */
+export function loadCustomEmojiUrl(controller: AppController, emoji: CustomEmojiOut): Promise<string | null> {
+  return loadImageUrl(emojiFetcher(controller.api!), emojiRef(controller, emoji));
+}
+
+/**
+ * An object URL for `ref`: state is keyed, so a reused component never shows another image (or an older version).
+ * M193: loaded again when the cache says so (onImageRetry: the connection came back after a failure, or the <img>
+ * could not draw the copy); `broken` is the <img>'s onError.
+ */
+function useImageUrl(controller: AppController, ref: ImageRef | null): { url: string | null; broken: () => void } {
   const key = ref ? imageKey(ref.server, ref.kind, ref.id, ref.version) : null;
-  const [loaded, setLoaded] = useState<{ key: string; url: string | null } | null>(null);
-  const url = ref && key ? cachedImageUrl(ref) ?? (loaded?.key === key ? loaded.url : null) : null;
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<{ key: string; attempt: number; url: string | null } | null>(null);
+  const url = ref && key ? cachedImageUrl(ref) ?? (loaded?.key === key && loaded.attempt === attempt ? loaded.url : null) : null;
+  useEffect(() => (key ? onImageRetry(key, () => setAttempt((n) => n + 1)) : undefined), [key]);
   useEffect(() => {
     if (!ref || !key || cachedImageUrl(ref) || !controller.api) return;
     let live = true;
-    const api = controller.api;
-    void loadImageUrl((path) => api.fetchBlob(path, undefined, SMALL_IMAGE_MAX_BYTES), ref).then((next) => { if (live) setLoaded({ key, url: next }); });
+    void loadImageUrl(emojiFetcher(controller.api), ref).then((next) => { if (live) setLoaded({ key, attempt, url: next }); });
     return () => { live = false; };
-  }, [key, controller.api]);
-  return url;
+  }, [key, controller.api, attempt]);
+  return { url, broken: () => { if (ref) imageBroken(ref); } };
 }
 
 /** The image of `emoji`: a component reused for another emoji never shows the previous one (state is keyed by id). */
 export function useCustomEmojiUrl(controller: AppController, emoji: CustomEmojiOut): string | null {
-  return useImageUrl(controller, emojiRef(controller, emoji));
+  return useImageUrl(controller, emojiRef(controller, emoji)).url;
 }
 
 /** M100: a pack's tab icon (GET /emoji/packs/{id}/tab), cached per `tab_version`. */
 export function usePackTabUrl(controller: AppController, pack: EmojiPackOut): string | null {
-  return useImageUrl(controller, pack.tab_version ? { server: serverKey(controller.api?.baseUrl), kind: "tab", id: pack.id, version: pack.tab_version } : null);
+  return useImageUrl(controller, pack.tab_version ? { server: serverKey(controller.api?.baseUrl), kind: "tab", id: pack.id, version: pack.tab_version } : null).url;
 }
 
 /** M100 (docs/EMOJI.md §2): a wide image emoji is drawn wider at the same height, at most 3:1; never narrower than square. */
@@ -114,7 +127,7 @@ export function CustomEmojiImage(props: { controller: AppController; emoji: Cust
 }
 
 function CustomEmojiPicture({ controller, emoji, size = 20, className, inline = false, square = false }: { controller: AppController; emoji: CustomEmojiOut; size?: number | string; className?: string; inline?: boolean; square?: boolean }) {
-  const url = useCustomEmojiUrl(controller, emoji);
+  const { url, broken } = useImageUrl(controller, emojiRef(controller, emoji));
   if (!url && imageFailed(emojiRef(controller, emoji))) return <span className={cn("text-muted", className)}>:{emoji.name}:</span>;
   const aspect = square ? 1 : customEmojiAspect(emoji);
   const style = customEmojiBoxStyle(size, inline, aspect);
@@ -122,7 +135,7 @@ function CustomEmojiPicture({ controller, emoji, size = 20, className, inline = 
   if (!url) return <span aria-hidden data-custom-emoji={emoji.name} className={cn("inline-block shrink-0", className)} style={style} />;
   const px = typeof size === "number" ? size : undefined;
   const title = emoji.label ? `${emoji.label} :${emoji.name}:` : `:${emoji.name}:`;
-  return <img src={url} alt={`:${emoji.name}:`} title={title} width={px === undefined ? undefined : Math.round(px * aspect)} height={px} draggable={false} data-custom-emoji={emoji.name} className={cn("inline-block shrink-0", className)} style={{ ...style, objectFit: "contain" }} />;
+  return <img src={url} alt={`:${emoji.name}:`} title={title} width={px === undefined ? undefined : Math.round(px * aspect)} height={px} draggable={false} data-custom-emoji={emoji.name} className={cn("inline-block shrink-0", className)} style={{ ...style, objectFit: "contain" }} onError={broken} />;
 }
 
 /** The box of a custom emoji (also for the tests): see CustomEmojiImage. `aspect` = width / height (1 to 3). */
