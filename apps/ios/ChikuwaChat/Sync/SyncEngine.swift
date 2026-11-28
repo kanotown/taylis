@@ -115,6 +115,9 @@ final class SyncEngine {
     var onBadge: ((Int) -> Void)?
     /// A bootstrap, or a calendar or task event: what the 今日の予定・締切 widget shows may have changed.
     var onWidgetData: (() -> Void)?
+    /// M193: the connection is up (each connect, the first one too, after its bootstrap): pictures that could not be had
+    /// while it was down ask again (docs/EMOJI.md §10).
+    var onOnline: (() -> Void)?
     /// L8 (TIMES_FEED.md §5): every live message.created / .updated / .deleted of a channel the store knows, as it
     /// arrives (the Times feed keeps its rows with them).
     /// The reply's parent_thread rides along (review #11: the feed's parent counters move with it).
@@ -470,6 +473,7 @@ final class SyncEngine {
         calendar.online() // M52: the ranges on screen and the channels' counts read again (CALENDAR.md §5)
         tasks.online() // M56: the boards, 「自分のタスク」 and the calendar's tasks read again (TASKS.md §4)
         ai.online() // M66: the AI status, and the open summary's run read again (docs/AI.md §5)
+        onOnline?() // M193: custom emoji and thumbnails that failed while away
         // Open the conversation again: its links may have changed while away (M15f), and one opened while this
         // connection was starting (a tap during start-up) skipped its catch-up then; a synced one costs nothing.
         if let current = currentChannelId { Task { await openChannel(current) } }

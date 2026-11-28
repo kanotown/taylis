@@ -716,3 +716,114 @@ final class CustomEmojiDisplayTests: XCTestCase {
         return (0..<(width * height)).map { CGFloat(bytes[$0 * 4 + 3]) / 255 }
     }
 }
+
+/// M193 (docs/EMOJI.md §10, 2026-11-28 「回線が悪いとカスタム絵文字が出ず、再起動するまで戻らない」): a custom emoji whose
+/// picture could not be had is asked for again a little later (a few times) and whenever the connection comes back.
+@MainActor
+final class EmojiRetryTests: XCTestCase {
+    private let server = "https://emoji-retry.example.test"
+
+    /// What the stub server saw, and whether it answers (asked from URLSession's thread).
+    private final class Requests: @unchecked Sendable {
+        private let lock = NSLock()
+        private var timeouts: [TimeInterval] = []
+        private var up = false
+        var count: Int { lock.withLock { timeouts.count } }
+        var lastTimeout: TimeInterval? { lock.withLock { timeouts.last } }
+        func set(up: Bool) { lock.withLock { self.up = up } }
+        func answer(_ request: URLRequest, _ picture: Data) -> (Int, Data) {
+            lock.withLock {
+                timeouts.append(request.timeoutInterval)
+                return up ? (200, picture) : (-1, Data()) // -1: the connection dropped
+            }
+        }
+    }
+
+    override func tearDown() {
+        StubProtocol.handler = nil
+        EmojiImageCache.remove(server: server)
+        super.tearDown()
+    }
+
+    private func emoji(_ id: String) -> CustomEmojiOut {
+        CustomEmojiOut(id: id, name: id, contentType: "image/png", width: 8, height: 8, createdBy: "u", createdAt: "", imageVersion: "1")
+    }
+
+    private func controller(_ requests: Requests, emoji: [CustomEmojiOut]) -> AppController {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).pngData { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        StubProtocol.handler = { requests.answer($0, picture) }
+        let defaults = UserDefaults(suiteName: "emoji-retry-\(UUID().uuidString)")!
+        Workspaces.save(Workspaces.Saved(list: [Workspace(serverUrl: server, username: "bob")], active: server), to: defaults)
+        let controller = AppController(defaults: defaults)
+        controller.loadWorkspacesForTesting()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubProtocol.self]
+        let api = ApiClient(baseUrl: URL(string: server)!, session: URLSession(configuration: configuration))
+        api.accessToken = "access"
+        controller.api = api
+        controller.store.customEmoji = Dictionary(uniqueKeysWithValues: emoji.map { ($0.name, $0) })
+        return controller
+    }
+
+    private func wait(until condition: () -> Bool) async {
+        for _ in 0..<300 where !condition() { try? await Task.sleep(nanoseconds: 10_000_000) }
+    }
+
+    func testAMissingEmojiIsAskedAgainWhenTheConnectionComesBack() async {
+        let requests = Requests()
+        let e1 = emoji("e1"), gone = emoji("gone")
+        let controller = controller(requests, emoji: [e1, gone])
+        controller.emojiRetryDelays = [] // only the connection coming back asks again here
+        controller.loadEmojiImage(e1)
+        controller.loadEmojiImage(gone)
+        await wait { controller.emojiFailed.count == 2 }
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests.lastTimeout, EmojiImageCache.requestTimeout) // a stalled request gives its slot back sooner
+        XCTAssertNil(controller.store.emojiImages["e1"])
+        // Nothing asks again by itself (a reaction chip asks once, as it appears).
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(requests.count, 2)
+
+        // The connection is back; one of them was deleted meanwhile and is not asked for.
+        controller.store.customEmoji["gone"] = nil
+        requests.set(up: true)
+        let ticks = controller.backOnline
+        controller.connectionCameBack()
+        XCTAssertEqual(controller.backOnline, ticks + 1) // what the failed thumbnails watch
+        await wait { controller.store.emojiImages["e1"] != nil }
+        XCTAssertNotNil(controller.store.emojiImages["e1"])
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertTrue(controller.emojiFailed.isEmpty)
+    }
+
+    func testAMissingEmojiIsAskedAgainALittleLaterAFewTimes() async {
+        let requests = Requests()
+        let e1 = emoji("e1"), e2 = emoji("e2")
+        let controller = controller(requests, emoji: [e1, e2])
+        controller.emojiRetryDelays = [0.05, 0.05]
+        controller.loadEmojiImage(e1)
+        // Still down: the first try and the two later ones, then nothing more until the connection comes back.
+        await wait { requests.count == 3 && controller.emojiFailed["e1"] != nil }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertNil(controller.store.emojiImages["e1"])
+
+        requests.set(up: true)
+        controller.connectionCameBack()
+        await wait { controller.store.emojiImages["e1"] != nil }
+        XCTAssertEqual(requests.count, 4)
+
+        // A later failure starts over with the waits (none was missing any more): back without a reconnect.
+        controller.emojiRetryDelays = [0.5] // long enough to bring the server up first
+        requests.set(up: false)
+        controller.loadEmojiImage(e2)
+        await wait { controller.emojiFailed["e2"] != nil }
+        requests.set(up: true)
+        await wait { controller.store.emojiImages["e2"] != nil }
+        XCTAssertNotNil(controller.store.emojiImages["e2"])
+        XCTAssertEqual(requests.count, 6)
+    }
+}

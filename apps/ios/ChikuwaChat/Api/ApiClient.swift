@@ -765,16 +765,18 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
 
     /// Authenticated GET returning the raw body (thumbnails, downloads). `maxBytes`: the answer is read as it comes and
     /// refused (`response_too_large`) past that many bytes; nil for a file's own bytes (an attachment of any size).
-    func fetchData(_ path: String, maxBytes: Int? = nil) async throws -> Data {
-        try await requestData("GET", path, body: nil, contentType: nil, retry401: true, maxBytes: maxBytes).0
+    /// `timeout`: how long the request may wait for its next bytes (nil: URLSession's 60 s).
+    func fetchData(_ path: String, maxBytes: Int? = nil, timeout: TimeInterval? = nil) async throws -> Data {
+        try await requestData("GET", path, body: nil, contentType: nil, retry401: true, maxBytes: maxBytes, timeout: timeout).0
     }
 
     /// `fromFile` uploads the body from a file instead of `body` (large attachments).
     private func requestData(_ method: String, _ path: String, body: Data?, fromFile: URL? = nil, contentType: String?, retry401: Bool,
-                             maxBytes: Int? = nil) async throws -> (Data, Int) {
+                             maxBytes: Int? = nil, timeout: TimeInterval? = nil) async throws -> (Data, Int) {
         if accessToken == nil, refreshToken != nil { _ = try await refresh() }
         var request = URLRequest(url: try endpoint(path))
         request.httpMethod = method
+        if let timeout { request.timeoutInterval = timeout }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(UILanguage.shared.acceptLanguage, forHTTPHeaderField: "Accept-Language")
         if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
@@ -798,7 +800,8 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
         }
         if status == 401 && retry401 {
             _ = try await refresh()
-            return try await requestData(method, path, body: body, fromFile: fromFile, contentType: contentType, retry401: false, maxBytes: maxBytes)
+            return try await requestData(method, path, body: body, fromFile: fromFile, contentType: contentType, retry401: false, maxBytes: maxBytes,
+                                         timeout: timeout)
         }
         if !(200...299).contains(status) {
             struct Envelope: Decodable { struct Inner: Decodable { let code: String; let message: String }; let error: Inner }

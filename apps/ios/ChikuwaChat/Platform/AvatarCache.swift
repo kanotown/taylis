@@ -135,11 +135,22 @@ actor EmojiImageCache {
 
     /// The image's path: `?v=` names the version, so a long-lived HTTP cache answer is per version too.
     static func imagePath(id: String, version: String?) -> String {
-        guard let version, let escaped = version.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
-            return "/api/v1/emoji/\(id)/image"
-        }
-        return "/api/v1/emoji/\(id)/image?v=\(escaped)"
+        versioned("/api/v1/emoji/\(id)/image", version)
     }
+
+    /// A pack's tab icon at its `tab_version`, as `imagePath` (M193: it was asked without one, for the server's day).
+    static func tabPath(packId: String, version: String?) -> String {
+        versioned("/api/v1/emoji/packs/\(packId)/tab", version)
+    }
+
+    private static func versioned(_ path: String, _ version: String?) -> String {
+        guard let version, let escaped = version.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return path }
+        return path + "?v=" + escaped
+    }
+
+    /// M193: how long an emoji's request may wait for its next bytes (URLSession's 60 s otherwise). On a poor network a
+    /// stalled request held one of the `maxConcurrent` slots that long, and the emoji behind it waited in turn.
+    static let requestTimeout: TimeInterval = 20
 
     // MARK: loading
 

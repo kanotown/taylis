@@ -419,6 +419,7 @@ final class AppController {
         pinLists = PinLists()
         previewLoads = [:]
         emojiLoads = []
+        forgetFailedEmoji()
         AvatarCache.shared.reset()
         AlbumThumbnails.shared.clear() // per server: another workspace's photos never show here
         PushCenter.shared.pendingChannelId = nil
@@ -732,6 +733,11 @@ final class AppController {
         }
         // docs/DRIVE.md §29: drive uploads waiting for the network go on once the connection is back.
         engine.drive.onReconnect = { Task { await DriveUploadCenter.shared.online() } }
+        // M193: custom emoji and thumbnails that could not be had while the connection was down.
+        engine.onOnline = { [weak self, weak engine] in
+            guard let self, self.engine === engine else { return }
+            self.connectionCameBack()
+        }
         self.engine = engine
         engine.prepareConnection = { [weak self, weak engine] refresh in
             // §7.2: renew the access token only when it is missing, about to expire, or was refused (close 4001);
@@ -761,6 +767,9 @@ final class AppController {
     /// push token goes to every workspace and the other workspaces' badges are read again (WORKSPACES.md §6, §8).
     func didBecomeActive() {
         engine?.reconnectNow()
+        // M193: still connected (a short visit elsewhere): pictures missing are asked again now; otherwise the
+        // reconnect does it (SyncEngine.onOnline).
+        if engine?.status == .online { connectionCameBack() }
         refreshDeadlines() // M86: a deadline may have been added while away (offline: the reconnect reads it)
         guard booted else { return }
         Task {
@@ -1172,7 +1181,8 @@ final class AppController {
     }
 
     /// Fetches an emoji image once (scaled for inline text) into the store's cache. M100: a text emoji's pill is drawn
-    /// here instead (no request), so every place that shows a custom emoji's image shows the pill.
+    /// here instead (no request), so every place that shows a custom emoji's image shows the pill. M193: one that could
+    /// not be had is asked for again later (`emojiMissed`).
     func loadEmojiImage(_ emoji: CustomEmojiOut) {
         if emoji.isText {
             guard store.emojiImages[emoji.id] == nil, !emojiLoads.contains(emoji.id) else { return }
@@ -1196,11 +1206,15 @@ final class AppController {
             CustomEmoji.decode(data, pack: pack).map { DecodedEmoji(still: $0.still, animation: $0.animation) }
         }
         let path = EmojiImageCache.imagePath(id: emoji.id, version: emoji.imageVersion)
-        let fetch: () async throws -> Data = { try await api.fetchData(path, maxBytes: ApiClient.maxIconBytes) }
+        let fetch: () async throws -> Data = {
+            try await api.fetchData(path, maxBytes: ApiClient.maxIconBytes, timeout: EmojiImageCache.requestTimeout)
+        }
         Task {
             defer { if target === store { emojiLoads.remove(emoji.id) } }
-            guard let loaded = await cache.image(id: emoji.id, version: emoji.imageVersion, variant: variant, decode: decode, fetch: fetch),
-                  target === store else { return } // the workspace changed meanwhile
+            let loaded = await cache.image(id: emoji.id, version: emoji.imageVersion, variant: variant, decode: decode, fetch: fetch)
+            guard target === store else { return } // the workspace changed meanwhile
+            guard let loaded else { return emojiMissed(emoji) }
+            emojiGot(emoji.id)
             show(loaded.image, emoji.id, in: target)
             guard loaded.stale, let fresh = await cache.revalidate(id: emoji.id, variant: variant, decode: decode, fetch: fetch),
                   target === store else { return }
@@ -1213,6 +1227,69 @@ final class AppController {
         store.emojiImages[id] = picture.still
     }
 
+    // MARK: pictures on a poor network (M193)
+
+    /// M193 (docs/EMOJI.md §10, 2026-11-28 「回線が悪いとカスタム絵文字や画像が出ず、アプリを再起動するまで戻らない」): image
+    /// emoji whose picture could not be had (offline, a request that timed out), by id. Nothing asked for them again: a
+    /// reaction chip asks once, as it appears, and inline text only when its row happens to be drawn again. They are
+    /// asked again a little later (`emojiRetryDelays`) and whenever the connection comes back (`connectionCameBack`).
+    /// Not observed, as `emojiLoads` (written by loads that start in a view's body).
+    @ObservationIgnored private(set) var emojiFailed: [String: CustomEmojiOut] = [:]
+    @ObservationIgnored private var emojiRetry: Task<Void, Never>?
+    @ObservationIgnored private var emojiRetryRound = 0
+    /// The waits before asking again after a failure, one per round while they keep failing; after the last only the
+    /// connection coming back (or the app coming back to the front) asks again. Starts over once none is missing.
+    @ObservationIgnored var emojiRetryDelays: [TimeInterval] = [5, 20, 60]
+
+    /// Counts the connection coming back: the socket up again (`SyncEngine.onOnline`), or the app back in front with it
+    /// up. A thumbnail that failed watches it and asks again (`ThumbnailView`, `VideoTile`).
+    private(set) var backOnline = 0
+
+    /// The connection is up again, or the app is back in front while it is: what could not be had is asked for again.
+    func connectionCameBack() {
+        backOnline += 1
+        emojiRetryRound = 0
+        retryFailedEmoji()
+    }
+
+    private func emojiMissed(_ emoji: CustomEmojiOut) {
+        emojiFailed[emoji.id] = emoji
+        guard emojiRetry == nil, emojiRetryRound < emojiRetryDelays.count else { return }
+        let delay = emojiRetryDelays[emojiRetryRound], target = store
+        emojiRetryRound += 1
+        emojiRetry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard let self, !Task.isCancelled, self.store === target else { return }
+            self.emojiRetry = nil
+            self.retryFailedEmoji()
+        }
+    }
+
+    private func emojiGot(_ id: String) {
+        emojiFailed[id] = nil
+        if emojiFailed.isEmpty { emojiRetryRound = 0 }
+    }
+
+    private func retryFailedEmoji() {
+        emojiRetry?.cancel()
+        emojiRetry = nil
+        let failed = emojiFailed.values
+        emojiFailed = [:]
+        for emoji in failed {
+            // As the list has it now: one deleted meanwhile is not asked for.
+            guard let current = store.customEmoji[emoji.name], current.id == emoji.id else { continue }
+            loadEmojiImage(current)
+        }
+    }
+
+    /// The workspace on screen goes: nothing of its missing pictures is asked for again.
+    private func forgetFailedEmoji() {
+        emojiRetry?.cancel()
+        emojiRetry = nil
+        emojiFailed = [:]
+        emojiRetryRound = 0
+    }
+
     /// M100: a pack's tab icon, once per version (kept on disk as the emoji are).
     func loadPackTab(_ pack: EmojiPackOut) {
         guard let api, let serverUrl = activeServerUrl, let version = pack.tabVersion else { return }
@@ -1220,11 +1297,12 @@ final class AppController {
         guard store.packTabImages[key] == nil, !emojiLoads.contains(key) else { return }
         emojiLoads.insert(key)
         let cache = EmojiImageCache.forServer(serverUrl), target = store
+        let path = EmojiImageCache.tabPath(packId: pack.id, version: version)
         Task {
             defer { if target === store { emojiLoads.remove(key) } }
             guard let loaded = await cache.image(id: "tab-\(pack.id)", version: version, variant: "tab",
                                                  decode: { ImageDecoding.downsample($0, maxPixelSize: ImageDecoding.iconPixels).map { DecodedEmoji(still: $0) } },
-                                                 fetch: { try await api.fetchData("/api/v1/emoji/packs/\(pack.id)/tab", maxBytes: ApiClient.maxIconBytes) }),
+                                                 fetch: { try await api.fetchData(path, maxBytes: ApiClient.maxIconBytes, timeout: EmojiImageCache.requestTimeout) }),
                   target === store else { return }
             store.packTabImages[key] = loaded.image.still
         }

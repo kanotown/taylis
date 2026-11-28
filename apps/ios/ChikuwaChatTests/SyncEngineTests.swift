@@ -685,6 +685,23 @@ final class SyncEngineTests: XCTestCase {
         w.engine.stop()
     }
 
+    /// M193: the app hears of every connection, the first and each one after a drop (pictures that failed ask again).
+    func testEveryConnectIsToldOnce() async throws {
+        let w = makeWorld()
+        var online = 0
+        w.engine.onOnline = { online += 1 }
+        await w.engine.start()
+        await settle(w.engine)
+        XCTAssertEqual(online, 1)
+        w.server.disconnect(w.bob.id)
+        for _ in 0..<50 where online < 2 { await settle(w.engine) }
+        XCTAssertEqual(w.engine.status, .online)
+        XCTAssertEqual(online, 2)
+        await settle(w.engine)
+        XCTAssertEqual(online, 2)
+        w.engine.stop()
+    }
+
     func testPullToRefreshBootstrapsAgainAndCatchesUpTheOpenConversation() async throws {  // M37 (5)
         let w = makeWorld()
         await w.engine.start()
