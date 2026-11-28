@@ -4,7 +4,8 @@ import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, 
 import { blobLimitFor } from "../api/client";
 import type { AttachmentOut } from "../api/types";
 import type { AppController } from "../state/app";
-import { formatSize, keepOpenForToasts, ViewerFileButtons } from "./Attachments";
+import { formatSize, keepOpenForToasts, useNearScreen, ViewerFileButtons } from "./Attachments";
+import { cachedThumbnail, holdThumbnail } from "./thumbnailCache";
 import { PostedFileLine } from "./ChannelFiles";
 import { DOCUMENT_CARD_WIDTH, documentPreviewState, documentThumbBox, pageCountLabel } from "./attachmentLayout";
 import type { PDFDocumentProxy } from "./pdfLoader";
@@ -24,7 +25,10 @@ export function DocumentCard({ attachment, controller }: { attachment: Attachmen
   const state = documentPreviewState(attachment);
   const box = documentThumbBox(attachment);
   const [open, setOpen] = useState(false);
-  const thumb = usePreviewThumbnail(controller, attachment, state === "ready");
+  // M193: the first page is downloaded once the card comes within a screen of the view.
+  const page = useRef<HTMLButtonElement>(null);
+  const near = useNearScreen(page, state === "ready");
+  const thumb = usePreviewThumbnail(controller, attachment, state === "ready" && near);
   const pages = pageCountLabel(attachment.preview?.pages);
   const meta = [formatSize(attachment.size_bytes), pages].filter(Boolean).join(" · ");
   return (
@@ -35,6 +39,7 @@ export function DocumentCard({ attachment, controller }: { attachment: Attachmen
     >
       {state === "ready" && (
         <button
+          ref={page}
           type="button"
           className="block w-full overflow-hidden border-b border-line bg-white"
           style={box ? { height: box.height } : { aspectRatio: "4 / 3" }}
@@ -79,31 +84,33 @@ export function DocumentCard({ attachment, controller }: { attachment: Attachmen
   );
 }
 
+/**
+ * The first page's picture, from the session's thumbnail cache (M193, thumbnailCache.ts: at most 6 downloads at once,
+ * a stalled one fails, kept for scrolling back); one already kept is drawn at once even before `enabled`.
+ */
 function usePreviewThumbnail(controller: AppController, attachment: AttachmentOut, enabled: boolean): string | null {
   const api = controller.api;
-  const [url, setUrl] = useState<string | null>(null);
+  const path = `/api/v1/attachments/${attachment.id}/preview/thumbnail`;
+  const kept = api ? cachedThumbnail(api, path) : null;
+  const active = enabled || kept !== null;
+  const [loaded, setLoaded] = useState<{ api: unknown; path: string; url: string } | null>(null);
   useEffect(() => {
-    if (!enabled || !api) return;
-    let objectUrl: string | null = null;
+    if (!active || !api) return;
     let cancelled = false;
-    void (async () => {
-      try {
-        const blob = await api.fetchBlob(`/api/v1/attachments/${attachment.id}/preview/thumbnail`);
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      } catch {
-        // No picture: the box stays with its spinner-free name line below; the viewer still opens.
-        if (!cancelled) setUrl(null);
-      }
-    })();
+    const hold = holdThumbnail(api, path);
+    if (hold.url) setLoaded({ api, path, url: hold.url });
+    else {
+      hold.ready.then(
+        (url) => { if (!cancelled) setLoaded({ api, path, url }); },
+        () => {}, // No picture: the box stays with its spinner-free name line below; the viewer still opens.
+      );
+    }
     return () => {
       cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      setUrl(null);
+      hold.release();
     };
-  }, [api, attachment.id, enabled]);
-  return url;
+  }, [api, path, active]);
+  return kept ?? (loaded && loaded.api === api && loaded.path === path ? loaded.url : null);
 }
 
 export const PDF_ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];

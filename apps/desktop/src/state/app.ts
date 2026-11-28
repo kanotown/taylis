@@ -2,6 +2,7 @@
 import { ApiClient, blobLimitFor, type DeviceInfo, SMALL_IMAGE_FETCH, SMALL_IMAGE_MAX_BYTES } from "../api/client";
 import { noteBackOnline } from "../platform/backOnline";
 import { failureMayPass } from "../ui/fetchLimiter";
+import { clearThumbnails } from "../ui/thumbnailCache";
 import { dndActive } from "../ui/dnd";
 import { calendarAlarmText } from "../sync/calendar";
 import { taskNoticeText } from "../ui/tasks";
@@ -2448,13 +2449,14 @@ export class AppController {
     // M14a: another workspace starts an empty cache. M193: a picture that hangs fails after IMAGE_STALL_MS.
     configureAvatars((path) => session.api.fetchBlob(path, undefined, SMALL_IMAGE_MAX_BYTES, SMALL_IMAGE_FETCH), session.serverUrl);
     // 2026-11-16: link previews (by URL) and attachment details (by id) are another workspace's server's answers;
-    // they are not shown in this one (its server may name the same URL or id).
+    // they are not shown in this one (its server may name the same URL or id). M193: thumbnails (by id) too.
     if (this.cachesServer !== session.serverUrl) {
       this.cachesServer = session.serverUrl;
       this.linkPreviews.clear();
       this.previewLoads.clear();
       this.previewFailures.clear();
       this.attachmentMetas.clear();
+      clearThumbnails();
     }
     noteVersions(session.store.users.values());
     this.saveWorkspaces();
@@ -3809,6 +3811,7 @@ export class AppController {
     if (wasActive) {
       clearNotifications();
       configureAvatars(null);
+      clearThumbnails(); // M193: the conversations' pictures kept in memory
       this.active = null;
       this.messageFocus = null;
       this.editing = null;

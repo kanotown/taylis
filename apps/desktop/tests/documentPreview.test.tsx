@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { SMALL_IMAGE_FETCH } from "../src/api/blobLimits";
 import type { AttachmentOut } from "../src/api/types";
 import type { AppController } from "../src/state/app";
 import { AttachmentList } from "../src/ui/Attachments";
@@ -79,7 +80,7 @@ it("shows the first page in its final box with the name, size and page count, an
   expect(box.dataset["documentBox"]).toBe("256x200");
   expect(box.style.height).toBe("200px"); // reserved before the picture arrives
   expect(screen.getByText("2 KB · 3 ページ")).toBeTruthy();
-  expect(fetch).toHaveBeenCalledWith("/api/v1/attachments/d/preview/thumbnail");
+  expect(fetch).toHaveBeenCalledWith("/api/v1/attachments/d/preview/thumbnail", undefined, undefined, SMALL_IMAGE_FETCH); // M193: the stall timer
   deliver(new Blob());
   await waitFor(() => expect(box.querySelector("img")?.getAttribute("src")).toBe("blob:preview"));
   expect(box.style.height).toBe("200px");

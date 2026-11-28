@@ -1,5 +1,5 @@
 import { Download, ExternalLink, FileText, Film, FolderInput, HardDriveDownload, Image as ImageIcon, Images, Loader2, Music, Play, X } from "lucide-react";
-import { type FocusEvent, lazy, type PointerEvent, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type FocusEvent, lazy, type PointerEvent, type ReactNode, type RefObject, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { blobLimitFor } from "../api/blobLimits";
 import type { AttachmentOut } from "../api/types";
@@ -21,6 +21,8 @@ import { claimPlayback } from "./playbackFocus";
 import { useTransparentBackdrop } from "./transparency";
 import { useMediaSource } from "./useMediaSource";
 import { postedItemId, postedView } from "../drive/channelFiles";
+import { onBackOnline } from "../platform/backOnline";
+import { cachedThumbnail, dropThumbnail, holdThumbnail } from "./thumbnailCache";
 import { MovedPostedFile, PostedFileLine, RemovedPostedFile } from "./ChannelFiles";
 // Loaded when asked for: the viewers are in the share page's bundle too (share.html), which has no drive dialogs.
 const SaveToDriveDialog = lazy(() => import("./DriveConversation").then((module) => ({ default: module.SaveToDriveDialog })));
@@ -123,22 +125,48 @@ export function useAttachmentUrl(controller: AppController, attachment: Attachme
   return useAttachmentImage(controller, attachment, kind, enabled).url;
 }
 
-/** Keep failures separate from loading, and ignore responses from a previous image or attempt. */
+/**
+ * Keep failures separate from loading, and ignore responses from a previous image or attempt. M193: a thumbnail (or
+ * poster) comes from the session's thumbnail cache (thumbnailCache.ts: one download however many tiles show it, at
+ * most 6 at once, a download that stalls fails, kept for scrolling back); one already kept is drawn at once even
+ * before `enabled` (a tile not yet near the screen). A failed thumbnail is asked again when the connection comes back.
+ */
 export function useAttachmentImage(controller: AppController, attachment: AttachmentOut, kind: "thumbnail" | "content", enabled = true) {
   const api = controller.api;
   const [attempt, setAttempt] = useState(0);
   const key = `${attachment.id}/${kind}/${attempt}`;
+  const thumbnailPath = kind === "thumbnail" ? `/api/v1/attachments/${attachment.id}/thumbnail` : null;
+  const kept = thumbnailPath && api ? cachedThumbnail(api, thumbnailPath) : null;
+  const active = enabled || kept !== null;
   const [state, setState] = useState({ key, api, url: null as string | null, failed: false });
   useEffect(() => {
-    if (!enabled) return;
-    let objectUrl: string | null = null;
+    if (!active) return;
     let cancelled = false;
+    if (thumbnailPath) {
+      if (!api) {
+        setState({ key, api, url: null, failed: true });
+        return;
+      }
+      const hold = holdThumbnail(api, thumbnailPath);
+      setState({ key, api, url: hold.url, failed: false });
+      if (!hold.url) {
+        hold.ready.then(
+          (url) => { if (!cancelled) setState({ key, api, url, failed: false }); },
+          () => { if (!cancelled) setState({ key, api, url: null, failed: true }); },
+        );
+      }
+      return () => {
+        cancelled = true;
+        hold.release();
+      };
+    }
+    let objectUrl: string | null = null;
     setState({ key, api, url: null, failed: false });
     void (async () => {
       try {
         if (!api) throw new Error("No session");
-        // The original is read up to what the file says it is; a thumbnail up to fetchBlob's default (2026-11-16).
-        const blob = await (kind === "content" ? api.fetchBlob(`/api/v1/attachments/${attachment.id}/content`, undefined, blobLimitFor(attachment.size_bytes)) : api.fetchBlob(`/api/v1/attachments/${attachment.id}/${kind}`));
+        // The original is read up to what the file says it is (2026-11-16).
+        const blob = await api.fetchBlob(`/api/v1/attachments/${attachment.id}/content`, undefined, blobLimitFor(attachment.size_bytes));
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
         setState({ key, api, url: objectUrl, failed: false });
@@ -150,14 +178,41 @@ export function useAttachmentImage(controller: AppController, attachment: Attach
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [attachment.id, api, kind, enabled, key]);
-  const current = enabled && state.key === key && state.api === api;
+  }, [attachment.id, api, kind, active, key]);
+  const current = active && state.key === key && state.api === api;
+  const failed = current && state.failed;
+  // M193: back online, a failed thumbnail tries again by itself (the Retry button stays).
+  useEffect(() => (failed && thumbnailPath ? onBackOnline(() => setAttempt((value) => value + 1)) : undefined), [failed, thumbnailPath]);
   return {
-    url: current ? state.url : null,
-    failed: current && state.failed,
+    url: current ? (state.url ?? (state.failed ? null : kept)) : kept,
+    failed,
     retry: () => setAttempt((value) => value + 1),
-    onError: () => setState((value) => value.key === key && value.api === api ? { ...value, url: null, failed: true } : value),
+    onError: () => {
+      if (thumbnailPath && api) dropThumbnail(api, thumbnailPath); // a bad copy: downloaded again on a retry
+      setState((value) => value.key === key && value.api === api ? { ...value, url: null, failed: true } : value);
+    },
   };
+}
+
+/**
+ * M193: whether `ref`'s element has come within a screen of its scrolling view (once true it stays): a picture in a
+ * conversation starts downloading only then, so a channel of 500 rows no longer asks for every picture at once.
+ * True from the start without IntersectionObserver.
+ */
+export function useNearScreen(ref: RefObject<HTMLElement | null>, wanted = true): boolean {
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const element = ref.current;
+    if (!wanted || near || !element || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      setNear(true);
+    }, { root: scrollParent(element), rootMargin: "100% 0px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [wanted, near]);
+  return near;
 }
 
 /**
@@ -216,7 +271,10 @@ export function useViewerPicture(controller: AppController, attachment: Attachme
  * a cap, and the button is only as large as the image.
  */
 function Thumbnail({ attachment, controller, square = false, downloadable = true }: { attachment: AttachmentOut; controller: AppController; square?: boolean; downloadable?: boolean }) {
-  const { url, failed, retry, onError } = useAttachmentImage(controller, attachment, "thumbnail");
+  // M193: downloaded once the tile comes within a screen of the view (the list keeps up to 500 rows).
+  const tile = useRef<HTMLButtonElement>(null);
+  const near = useNearScreen(tile);
+  const { url, failed, retry, onError } = useAttachmentImage(controller, attachment, "thumbnail", near);
   const [open, setOpen] = useState(false);
   const reveal = useDownloadReveal();
   // Its final size from the start when the server knows the photo's (attachmentLayout.photoBox).
@@ -234,6 +292,7 @@ function Thumbnail({ attachment, controller, square = false, downloadable = true
         </div>
       ) : <div data-media-tile="" className={cn("relative max-w-full", square && "photo-tile")} {...reveal.handlers}>
       <button
+        ref={tile}
         type="button"
         className={cn("block max-w-full overflow-hidden rounded-xl border border-line bg-panel transition-shadow hover:shadow-md", square && "aspect-square w-full")}
         style={box ? { width: box.width, aspectRatio: `${box.width} / ${box.height}` } : undefined}
@@ -504,26 +563,12 @@ export function useVideoShape(attachment: AttachmentOut) {
 function VideoTile({ attachment, controller, downloadable = true }: { attachment: AttachmentOut; controller: AppController; downloadable?: boolean }) {
   const reveal = useDownloadReveal();
   const probe = useRef<HTMLButtonElement>(null);
-  const poster = useAttachmentImage(controller, attachment, "thumbnail", hasPoster(attachment));
+  // The poster (M193) and a small clip's first frame both wait until the tile nears the screen.
+  const near = useNearScreen(probe);
+  const poster = useAttachmentImage(controller, attachment, "thumbnail", hasPoster(attachment) && near);
   const inline = loadsInlineVideo(attachment, poster.failed);
-  const [near, setNear] = useState(false);
   const [open, setOpen] = useState(false);
   const [broken, setBroken] = useState(false);
-  useEffect(() => {
-    const element = probe.current;
-    if (!inline || near || !element) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setNear(true);
-      return;
-    }
-    const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      observer.disconnect();
-      setNear(true);
-    }, { root: scrollParent(element), rootMargin: "100% 0px" });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [inline, near]);
   const { url, failed } = useVideoSource(controller, attachment, inline && near);
   const shape = useVideoShape(attachment);
   const box = fitBox(shape?.width, shape?.height, VIDEO_TILE_MAX) ?? VIDEO_TILE_PLACEHOLDER;

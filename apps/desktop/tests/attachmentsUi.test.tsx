@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SMALL_IMAGE_FETCH } from "../src/api/blobLimits";
 import type { AttachmentOut } from "../src/api/types";
+import { noteBackOnline } from "../src/platform/backOnline";
 import type { AppController } from "../src/state/app";
 import { AttachmentList } from "../src/ui/Attachments";
 
@@ -21,7 +23,8 @@ it("shows failed fetches and retries the authenticated thumbnail request", async
   fireEvent.click(await screen.findByRole("button", { name: "再試行" }));
   expect(await screen.findByRole("img", { name: "result.png" })).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(fetch).toHaveBeenLastCalledWith("/api/v1/attachments/a/thumbnail");
+  // M193: a thumbnail that hangs fails after the stall timer.
+  expect(fetch).toHaveBeenLastCalledWith("/api/v1/attachments/a/thumbnail", undefined, undefined, SMALL_IMAGE_FETCH);
   fireEvent.error(screen.getByRole("img"));
   expect(screen.getByText("画像を読み込めませんでした")).toBeTruthy();
   cleanup();
@@ -98,6 +101,58 @@ it("keeps the full image viewer open while retrying a failed original", async ()
   await within(screen.getByRole("dialog")).findByRole("img");
   expect(fetch).toHaveBeenLastCalledWith("/api/v1/attachments/a/content", undefined, expect.any(Number)); // read up to the file's size (2026-11-16)
   expect(screen.getByRole("dialog")).toBeTruthy();
+});
+
+describe("M193: pictures in a long conversation (2026-11-28, 「大きなチャンネルでも快適に」)", () => {
+  /** IntersectionObserver as the WebView has it: the test says when a tile comes near the screen. */
+  const observed: Array<{ target: Element; fire: () => void }> = [];
+  beforeEach(() => {
+    observed.length = 0;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private readonly callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        observed.push({ target, fire: () => this.callback([{ isIntersecting: true, target } as unknown as IntersectionObserverEntry], this as unknown as IntersectionObserver) });
+      }
+      disconnect() {}
+    });
+  });
+
+  it("a photo is downloaded only once its tile nears the screen, and drawn at once when its row comes back", async () => {
+    const fetch = vi.fn(async () => new Blob(["x"]));
+    const ctl = controller(fetch);
+    const view = render(<AttachmentList attachments={[attachment]} controller={ctl} />);
+    expect(screen.getByRole("status", { name: "画像を読み込み中" })).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled(); // far from the screen: nothing yet
+    act(() => observed[0]!.fire());
+    expect(await screen.findByRole("img", { name: "result.png" })).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // The row unmounts (another conversation) and comes back: the kept picture, no spinner, no second download.
+    view.unmount();
+    render(<AttachmentList attachments={[attachment]} controller={ctl} />);
+    expect(screen.getByRole("img", { name: "result.png" }).getAttribute("src")).toBe("blob:photo");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("a failed photo tries again by itself when the connection comes back (the Retry button stays)", async () => {
+    const fetch = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(new Blob());
+    render(<AttachmentList attachments={[{ ...attachment, id: "back" }]} controller={controller(fetch)} />);
+    act(() => observed[0]!.fire());
+    expect(await screen.findByRole("button", { name: "再試行" })).toBeTruthy();
+    act(() => noteBackOnline());
+    expect(await screen.findByRole("img", { name: "result.png" })).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("a video's poster also waits for its tile to near the screen", async () => {
+    const fetch = vi.fn(async () => new Blob(["p"]));
+    const clip: AttachmentOut = { ...attachment, id: "clip", filename: "clip.mp4", content_type: "video/mp4", size_bytes: 90_000_000, has_thumbnail: true, has_poster: true, width: 1280, height: 720, duration_ms: 42_000 };
+    render(<AttachmentList attachments={[clip]} controller={controller(fetch)} />);
+    expect(fetch).not.toHaveBeenCalled();
+    act(() => observed[0]!.fire());
+    await waitFor(() => expect(document.querySelector("[data-video-poster]")).toBeTruthy());
+    expect(fetch).toHaveBeenCalledWith("/api/v1/attachments/clip/thumbnail", undefined, undefined, SMALL_IMAGE_FETCH);
+  });
 });
 
 describe("the download button over a photo or video (2026-10-07)", () => {

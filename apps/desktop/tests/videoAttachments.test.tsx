@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SMALL_IMAGE_FETCH } from "../src/api/blobLimits";
 import type { AttachmentOut } from "../src/api/types";
 import type { AppController } from "../src/state/app";
 import { AttachmentList, VideoViewer } from "../src/ui/Attachments";
@@ -207,7 +208,7 @@ describe("in a message", () => {
     });
     expect(poster.getAttribute("src")).toMatch(/^blob:media-/);
     expect(tile.querySelector("video")).toBeNull();
-    expect(fetchBlob).toHaveBeenCalledWith("/api/v1/attachments/v/thumbnail");
+    expect(fetchBlob).toHaveBeenCalledWith("/api/v1/attachments/v/thumbnail", undefined, undefined, SMALL_IMAGE_FETCH);
     expect((fetchBlob.mock.calls as unknown as string[][]).map((call) => call[0])).not.toContain("/api/v1/attachments/v/content");
     expect(tile.querySelector("[data-video-badge]")?.textContent).toBe("0:42 · 1.9 MB");
 

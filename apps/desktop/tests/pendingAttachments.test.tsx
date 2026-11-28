@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { SMALL_IMAGE_FETCH } from "../src/api/blobLimits";
 import type { AttachmentOut } from "../src/api/types";
 import type { AppController } from "../src/state/app";
 import { PendingAttachments } from "../src/ui/Attachments";
@@ -27,7 +28,7 @@ describe("uploads waiting in the composer (testers, 2026-09-29: thumbnails like 
     render(<PendingAttachments items={[photo, video, file]}uploading={1} controller={controller} onRemove={onRemove} />);
 
     await waitFor(() => expect(document.querySelector("img[src='blob:thumb']")).toBeTruthy());
-    expect(fetchBlob).toHaveBeenCalledWith("/api/v1/attachments/a1/thumbnail");
+    expect(fetchBlob).toHaveBeenCalledWith("/api/v1/attachments/a1/thumbnail", undefined, undefined, SMALL_IMAGE_FETCH);
     expect(screen.getByRole("status", { name: "アップロード中" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "IMG_0001.MOV を取り消す" }));
