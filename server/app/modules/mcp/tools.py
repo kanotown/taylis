@@ -27,10 +27,12 @@ from app.core.errors import AppError
 from app.core.ratelimit import RateLimiter
 from app.core.settings import Settings
 from app.core.time import utcnow
+from app.modules.attachments.blobstore import BlobStore
 from app.modules.attendance import service as attendance
 from app.modules.attendance.schemas import NOTE_MAX, AttendanceSet
 from app.modules.calendar import service as calendar
 from app.modules.channels.schemas import ChannelOut
+from app.modules.drive.uploads import DriveRuntime
 from app.modules.mcp.views import NOTICE, Directory, iso, message_view, permalink
 from app.modules.messages import service as messages
 from app.modules.messages.schemas import EMOJI_PATTERN, MAX_BODY_LENGTH, MessageCreate, MessageOut
@@ -73,6 +75,12 @@ class AuditNote:
     message_ids: set[uuid.UUID] = field(default_factory=set)
     # M198: the tasks and deadlines a call listed or changed.
     task_ids: set[uuid.UUID] = field(default_factory=set)
+    # M199: the events, reminders, canvases, pages and drive items (files and folders).
+    event_ids: set[uuid.UUID] = field(default_factory=set)
+    reminder_ids: set[uuid.UUID] = field(default_factory=set)
+    canvas_ids: set[uuid.UUID] = field(default_factory=set)
+    page_ids: set[uuid.UUID] = field(default_factory=set)
+    file_ids: set[uuid.UUID] = field(default_factory=set)
     result_count: int | None = None
 
 
@@ -91,6 +99,10 @@ class ToolContext:
     settings: Settings
     limiters: dict[str, RateLimiter]
     search_gate: asyncio.Semaphore | None
+    # M199: the drive's object store and runtime (reading a file's text, saving a file through
+    # the upload path); None where the app has none (a unit test's context).
+    blobs: BlobStore | None = None
+    drive: DriveRuntime | None = None
     note: AuditNote = field(default_factory=AuditNote)
 
     def limit(self, name: str) -> None:
@@ -313,6 +325,21 @@ def _private_hidden(channel: ChannelOut) -> ToolError:
 def visible(ctx: ToolContext, channel: ChannelOut | None) -> bool:
     """Public channels always; private channels, DMs and group DMs only when allowed."""
     return channel is not None and (channel.type == "public" or ctx.allow_private)
+
+
+def is_self_dm(ctx: ToolContext, channel: ChannelOut | None) -> bool:
+    """My DM with myself (自分との DM): where the app keeps my personal canvases (CANVAS.md §4.1)
+    and where a reminder without a message notes its text (M199, docs/MCP.md §13)."""
+    return (
+        channel is not None
+        and channel.type == "dm"
+        and list(channel.dm_user_ids or []) == [ctx.user_id]
+    )
+
+
+def personal_or_visible(ctx: ToolContext, channel: ChannelOut | None) -> bool:
+    """M199: like `visible`, and my own DM with myself always (a personal item is its owner's)."""
+    return visible(ctx, channel) or is_self_dm(ctx, channel)
 
 
 async def resolve_channel(ctx: ToolContext, directory: Directory, ref: str) -> ChannelOut:

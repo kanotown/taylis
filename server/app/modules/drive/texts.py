@@ -560,6 +560,13 @@ async def process_due(
     return 1
 
 
+async def stored(db: AsyncSession, version_id: uuid.UUID) -> DriveText | None:
+    """The text read from a file's version for the search (docs/MCP.md §13: an AI reads it
+    through read_file_text); None while it has not been read yet, or when nothing is read from
+    such a file."""
+    return await db.get(DriveText, version_id, populate_existing=True)
+
+
 async def forget_replaced_in_tx(db: AsyncSession, item_id: uuid.UUID, current: uuid.UUID) -> None:
     """A new current version of the item: the text of the others goes (only the current version
     is searched; the new one is read by the loop)."""

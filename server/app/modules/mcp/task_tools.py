@@ -530,17 +530,28 @@ def _note_task(ctx: ToolContext, task: TaskOut) -> None:
         ctx.note.channel_ids.add(task.channel_id)
 
 
-def _no_dm_board() -> ToolError:
+def _no_dm_board(
+    noun: str = "task board",
+    personal: str = "leave the channel out for your personal list",
+    code: str = "task_channel_unsupported",
+) -> ToolError:
     return ToolError(
-        "Direct messages have no task board: give a channel (#name), or leave the channel out "
-        "for your personal list.",
-        "task_channel_unsupported",
+        f"Direct messages have no {noun}: give a channel (#name), or {personal}.", code
     )
 
 
-async def resolve_board(ctx: ToolContext, directory: Directory, ref: str) -> ChannelOut:
+async def resolve_board(
+    ctx: ToolContext,
+    directory: Directory,
+    ref: str,
+    *,
+    noun: str = "task board",
+    personal: str = "leave the channel out for your personal list",
+    dm_code: str = "task_channel_unsupported",
+) -> ChannelOut:
     """A channel whose board the person may use: one of theirs, visible through MCP, not a DM.
-    By id or name (# optional); a name that fits several, or none, names the candidates."""
+    By id or name (# optional); a name that fits several, or none, names the candidates. M199:
+    the same for a channel's calendar or drive (`noun`, what a DM is told, `dm_code`)."""
     await directory.load_channels(ctx.user)
     text = ref.strip()
     channel: ChannelOut | None
@@ -548,7 +559,7 @@ async def resolve_board(ctx: ToolContext, directory: Directory, ref: str) -> Cha
         channel = directory.channels.get(uuid.UUID(text))
     except ValueError:
         if text.startswith("@"):
-            raise _no_dm_board() from None
+            raise _no_dm_board(noun, personal, dm_code) from None
         key = _norm(text.lstrip("#"))
         named = [
             c
@@ -591,10 +602,10 @@ async def resolve_board(ctx: ToolContext, directory: Directory, ref: str) -> Cha
     if not visible(ctx, channel):
         raise _private_hidden(channel)
     if channel.type not in BOARD_TYPES:
-        raise _no_dm_board()
+        raise _no_dm_board(noun, personal, dm_code)
     if channel.membership is None:
         raise ToolError(
-            f"You have not joined #{channel.name}; its task board is for its members. Join it in "
+            f"You have not joined #{channel.name}; its {noun} is for its members. Join it in "
             "Taylis first.",
             "not_a_member",
         )

@@ -104,6 +104,22 @@ async def levels_of(
     return {row[0]: int(row[1]) for row in (await db.execute(stmt)).all()}
 
 
+async def open_to_everyone(db: AsyncSession, page_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    """The pages the whole workspace may at least view (an effective `workspace` entry): the
+    "public" pages of WIKI.md §8.2, which an AI sees even when private conversations are kept from
+    it (docs/MCP.md §13). The others are shared with some people only (or with one)."""
+    ids = list(dict.fromkeys(page_ids))
+    if not ids:
+        return set()
+    E = WikiEffectiveGrant
+    rows = await db.execute(
+        select(E.page_id)
+        .where(E.page_id.in_(ids), E.principal_type == "workspace", E.level_rank >= LEVELS["view"])
+        .distinct()
+    )
+    return set(rows.scalars().all())
+
+
 def readable_ids(actor: User, min_rank: int = 1) -> Select[Any]:
     """The ids of the pages `actor` reaches at `min_rank` or more (trash not looked at): one
     query on wiki_effective_principal_idx, whatever the depth (WIKI.md §4.6)."""
