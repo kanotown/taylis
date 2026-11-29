@@ -376,8 +376,9 @@ async def test_protocol_handshake_listing_and_errors(
         "result": {},
     }
 
-    # tools/list: the read tools for a read token, all nineteen for a read and write one (M198:
-    # the tasks and deadlines, tests/test_mcp_tasks.py).
+    # tools/list: the read tools for a read token, all twenty-nine for a read and write one (M198:
+    # the tasks and deadlines, tests/test_mcp_tasks.py; M199: the calendar and reminders,
+    # tests/test_mcp_calendar.py).
     names = [t["name"] for t in (await _rpc(client, read, "tools/list")).json()["result"]["tools"]]
     assert names == [
         "search_messages",
@@ -389,11 +390,14 @@ async def test_protocol_handshake_listing_and_errors(
         "upcoming",
         "list_tasks",
         "list_deadlines",
+        "list_events",
+        "find_free_time",
+        "list_reminders",
     ]
     tools = {
         t["name"]: t for t in (await _rpc(client, write, "tools/list")).json()["result"]["tools"]
     }
-    assert len(tools) == 19
+    assert len(tools) == 29
     assert tools["search_messages"]["annotations"]["readOnlyHint"] is True
     post = tools["post_message"]
     assert post["annotations"]["readOnlyHint"] is False
