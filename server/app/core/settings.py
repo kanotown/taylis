@@ -265,6 +265,17 @@ class Settings(BaseSettings):
     ai_worker_interval_seconds: float = 2.0
     # docs/AI.md §4: the prompt text of a run is dropped after this many days (cost stays).
     ai_input_retention_days: int = 90
+    # Scheduled tasks of AI bots (docs/AI.md §15, M196): the loop that carries out their runs
+    # (planned by the scheduled loop) looks for work this often.
+    ai_task_interval_seconds: float = 5.0
+    # The paper sources (arXiv, OpenAlex, Crossref, PubMed, J-STAGE, journal feeds) need no key.
+    # PAPERS_CONTACT_EMAIL (optional): sent as Crossref's `mailto` and PubMed's `email`, nowhere
+    # else. The key files are optional too (a missing or empty file: keyless use): OpenAlex's free
+    # key raises its daily allowance, NCBI's raises PubMed's rate from 3 to 10 requests a second.
+    papers_contact_email: str = ""
+    papers_user_agent: str = "Taylis-Papers/1.0 (+https://github.com/chikuwachat)"
+    papers_openalex_api_key_file: str = "/run/secrets/openalex_api_key"
+    papers_ncbi_api_key_file: str = "/run/secrets/ncbi_api_key"
 
     # In-app calls on LiveKit (M130, docs/CALLS.md §3.4). Calls work only when the URL clients
     # connect to, the URL the app reaches RoomService on, the key and the secret are all set. The
