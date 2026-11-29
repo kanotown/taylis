@@ -46,10 +46,17 @@ export default defineConfig({
   clearScreen: false,
   // In a browser the app talks to its own origin (M12j); in development that is this server, which
   // forwards the API (and the WebSocket) to the backend. Tauri dev uses the URL typed at login.
+  // M195-2: the MCP endpoint and its OAuth (discovery, /oauth/*) too, as Caddy does, so an AI app's
+  // sign-in reaches the consent page (/connect/<id>) on the same origin.
   server: {
     port: 1420,
     strictPort: true,
-    proxy: { "/api": { target: process.env.CHIKUWA_API ?? "http://127.0.0.1:8000", ws: true } },
+    proxy: {
+      "/api": { target: process.env.CHIKUWA_API ?? "http://127.0.0.1:8000", ws: true },
+      "/oauth/": { target: process.env.CHIKUWA_API ?? "http://127.0.0.1:8000" },
+      "/.well-known/oauth-": { target: process.env.CHIKUWA_API ?? "http://127.0.0.1:8000" },
+      "^/mcp/?$": { target: process.env.CHIKUWA_API ?? "http://127.0.0.1:8000" },
+    },
   },
   build: {
     target: "es2022",

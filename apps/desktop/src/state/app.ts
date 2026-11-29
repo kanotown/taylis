@@ -18,6 +18,7 @@ import { configureAvatars, noteVersions } from "../ui/avatars";
 import { setThemeWorkspace } from "../ui/theme";
 import { findDmWith } from "../ui/mobileTabs";
 import { parseEntryPath } from "../ui/routes";
+import { forgetConsent, recalledConsent, rememberConsent } from "../ui/mcpConsent";
 import { COMMANDS, type ParsedCommand, parseDuration, SHRUG, splitStatus } from "../ui/commands";
 import { scheduleLabel } from "../ui/schedule";
 import { orderTemplates, readSchedule, scheduleUsage } from "../ui/templates";
@@ -292,10 +293,31 @@ export class AppController {
   private entryEquipment: string | null = null;
   /** The browser opened this page at a link (/m/, /c/, /p/, /e/, /d/, /eq/): MOBILE_UI.md §19.4 puts it in a tab of its own. */
   openedAtLink = false;
+  /**
+   * M195-2 (docs/MCP.md §11.5): an AI app's sign-in waiting for my answer (`/connect/<id>`, the browser only). Signed in,
+   * the consent page replaces the main screen until it is answered or set aside; kept across a Google sign-in's trip.
+   */
+  consentRequest: string | null = null;
+
+  /** The consent page is done (answered: the browser is leaving; or set aside): the main screen comes back. */
+  finishConsent(): void {
+    this.consentRequest = null;
+    forgetConsent();
+    this.emit();
+  }
 
   private takeEntryPath(): void {
     const entry = parseEntryPath(location.pathname);
-    if (!entry) return;
+    if (!entry) {
+      this.consentRequest = recalledConsent();
+      return;
+    }
+    if (entry.kind === "connect") {
+      this.consentRequest = entry.id;
+      rememberConsent(entry.id);
+      history.replaceState(null, "", "/");
+      return;
+    }
     this.openedAtLink = entry.kind !== "invite";
     if (entry.kind === "invite") this.entryInvite = entry.token;
     else if (entry.kind === "canvas") this.entryCanvas = entry.id;

@@ -4787,6 +4787,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp/oauth/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Oauth Request
+         * @description The consent page (/connect/<id>): which app asks, where the person goes back to, what it
+         *     asks for, and whether it can be approved (`state`). 404 oauth_request_not_found, 409
+         *     oauth_request_answered.
+         */
+        get: operations["oauth_request_api_v1_mcp_oauth_requests__request_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/oauth/requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Oauth Request
+         * @description Allow the app (what it asked for, or reading only): the page then goes to `redirect_to`,
+         *     the app's address with a one-time code. 403 mcp_disabled / mcp_not_allowed, 404, 409
+         *     oauth_request_answered / mcp_connection_limit, 410 oauth_request_expired.
+         */
+        post: operations["approve_oauth_request_api_v1_mcp_oauth_requests__request_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/oauth/requests/{request_id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deny Oauth Request
+         * @description Say no: the app hears access_denied at `redirect_to`. Also when the request has expired,
+         *     MCP is off or the person may not use it (the way back to the app). 404, 409 answered.
+         */
+        post: operations["deny_oauth_request_api_v1_mcp_oauth_requests__request_id__deny_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mcp/tokens": {
         parameters: {
             query?: never;
@@ -4796,7 +4861,8 @@ export interface paths {
         };
         /**
          * List Tokens
-         * @description My tokens that are not revoked (expired ones too), newest first; also while MCP is off.
+         * @description My tokens and AI app connections (kind oauth) that are not revoked (expired ones too),
+         *     newest first; also while MCP is off.
          */
         get: operations["list_tokens_api_v1_mcp_tokens_get"];
         put?: never;
@@ -4824,7 +4890,8 @@ export interface paths {
         post?: never;
         /**
          * Revoke Token
-         * @description It stops working at once (404 mcp_token_not_found when not mine or already revoked).
+         * @description It stops working at once (404 mcp_token_not_found when not mine or already revoked). For
+         *     an AI app's connection: 「接続を解除」 (its access and refresh tokens end).
          */
         delete: operations["revoke_token_api_v1_mcp_tokens__token_id__delete"];
         options?: never;
@@ -13678,6 +13745,71 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** McpOAuthApprove */
+        McpOAuthApprove: {
+            /**
+             * Scope
+             * @default read_write
+             * @enum {string}
+             */
+            scope: "read" | "read_write";
+        };
+        /**
+         * McpOAuthClientOut
+         * @description The AI app asking. Its name is what it says about itself: the page also names the hosts.
+         */
+        McpOAuthClientOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "cimd" | "dcr";
+            /** Loopback */
+            loopback: boolean;
+            /** Metadata Host */
+            metadata_host: string | null;
+            /** Name */
+            name: string;
+            /** Redirect Host */
+            redirect_host: string;
+        };
+        /**
+         * McpOAuthRedirectOut
+         * @description Where the page sends the browser: the app's redirect URI with the code (or the error).
+         */
+        McpOAuthRedirectOut: {
+            /** Redirect To */
+            redirect_to: string;
+        };
+        /**
+         * McpOAuthRequestOut
+         * @description GET /mcp/oauth/requests/{id}: what the consent page shows.
+         */
+        McpOAuthRequestOut: {
+            /** Allow Private */
+            allow_private: boolean;
+            client: components["schemas"]["McpOAuthClientOut"];
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "read" | "read_write";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "expired" | "mcp_disabled" | "not_allowed";
+        };
         /**
          * McpStatusOut
          * @description GET /mcp: whether this server's MCP is on, and the address to give the AI client.
@@ -13693,6 +13825,11 @@ export interface components {
             endpoint_url: string;
             /** Max Tokens */
             max_tokens: number;
+            /**
+             * Oauth
+             * @default false
+             */
+            oauth: boolean;
         };
         /** McpTokenCreate */
         McpTokenCreate: {
@@ -13716,6 +13853,8 @@ export interface components {
          * @description POST /mcp/tokens: the token itself, shown this once (only its hash is kept).
          */
         McpTokenCreated: {
+            /** Client Host */
+            client_host?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -13733,6 +13872,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Kind
+             * @default personal
+             * @enum {string}
+             */
+            kind: "personal" | "oauth";
             /** Last Used At */
             last_used_at: string | null;
             /** Name */
@@ -13747,6 +13892,8 @@ export interface components {
         };
         /** McpTokenOut */
         McpTokenOut: {
+            /** Client Host */
+            client_host?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -13764,6 +13911,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Kind
+             * @default personal
+             * @enum {string}
+             */
+            kind: "personal" | "oauth";
             /** Last Used At */
             last_used_at: string | null;
             /** Name */
@@ -27595,6 +27748,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["McpStatusOut"];
+                };
+            };
+        };
+    };
+    oauth_request_api_v1_mcp_oauth_requests__request_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpOAuthRequestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_oauth_request_api_v1_mcp_oauth_requests__request_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpOAuthApprove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpOAuthRedirectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deny_oauth_request_api_v1_mcp_oauth_requests__request_id__deny_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpOAuthRedirectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -570,6 +570,10 @@ export type McpTokenOut = components["schemas"]["McpTokenOut"];
 export type McpTokenCreate = components["schemas"]["McpTokenCreate"];
 export type McpTokenCreated = components["schemas"]["McpTokenCreated"];
 export type McpScope = McpTokenOut["scope"];
+/** M195-2 (docs/MCP.md §11.5): an AI app's sign-in waiting for the person's answer on the consent page. */
+export type McpOAuthRequestOut = components["schemas"]["McpOAuthRequestOut"];
+export type McpOAuthClientOut = components["schemas"]["McpOAuthClientOut"];
+export type McpOAuthRedirectOut = components["schemas"]["McpOAuthRedirectOut"];
 export type CalendarFeedOut = components["schemas"]["CalendarFeedOut"];
 export type CalendarFeedCreated = components["schemas"]["CalendarFeedCreated"];
 export type CalendarFeedScope = CalendarFeedOut["scope"];

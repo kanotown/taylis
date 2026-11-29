@@ -8,6 +8,7 @@ import { inviteLink } from "./invite";
 import { InviteScreen } from "./InviteScreen";
 import { LoginScreen } from "./LoginScreen";
 import { MainScreen } from "./MainScreen";
+import { McpConsentScreen } from "./McpConsentScreen";
 import { UpdateBanner } from "./UpdateBanner";
 import { ScreenTitleRow, ScreenTitleStrip } from "./WindowControls";
 import { overlayTitleBar } from "../platform/env";
@@ -44,6 +45,8 @@ export function App({ controller }: { controller: AppController }) {
       case "change_password":
         return <ChangePasswordScreen controller={controller} onDone={bump} />;
       case "main":
+        // M195-2: an AI app's sign-in waiting for my answer (the browser opened /connect/<id>) comes first.
+        if (controller.consentRequest) return <McpConsentScreen key={controller.consentRequest} controller={controller} requestId={controller.consentRequest} />;
         // A workspace switch mounts its own screen (open conversation, panes) from its engine.
         return <MainScreen key={`${controller.activeServer}|${controller.store.version === 0 ? "fresh" : "loaded"}`} controller={controller} />;
     }

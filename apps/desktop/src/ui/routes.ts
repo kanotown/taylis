@@ -1,9 +1,17 @@
-/** The browser build's entry URLs (M12j): a message permalink, a canvas link (M44), a Docs page (M121), a calendar event (CALENDAR.md §11), a drive item (M165), an equipment item's label (M173, `/eq/`) or an invite link opened in a browser. */
+/** The browser build's entry URLs (M12j): a message permalink, a canvas link (M44), a Docs page (M121), a calendar event (CALENDAR.md §11), a drive item (M165), an equipment item's label (M173, `/eq/`), an invite link opened in a browser, or (M195-2) an AI app's sign-in waiting for my answer (`/connect/<id>`). */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN = /^[A-Za-z0-9_-]{20,128}$/;
 
-export type EntryRoute = { kind: "message"; id: string } | { kind: "canvas"; id: string } | { kind: "page"; id: string } | { kind: "event"; id: string } | { kind: "drive"; id: string } | { kind: "equipment"; id: string } | { kind: "invite"; token: string };
+export type EntryRoute =
+  | { kind: "message"; id: string }
+  | { kind: "canvas"; id: string }
+  | { kind: "page"; id: string }
+  | { kind: "event"; id: string }
+  | { kind: "drive"; id: string }
+  | { kind: "equipment"; id: string }
+  | { kind: "invite"; token: string }
+  | { kind: "connect"; id: string };
 
 /** What `location.pathname` asks for; null for the app root or anything unknown. */
 export function parseEntryPath(pathname: string): EntryRoute | null {
@@ -21,5 +29,7 @@ export function parseEntryPath(pathname: string): EntryRoute | null {
   // M173 (docs/LENDING.md §13.5): an equipment item, the QR code on its label (`/e/` is a calendar event's).
   if (parts[0] === "eq" && UUID.test(parts[1]!)) return { kind: "equipment", id: parts[1]!.toLowerCase() };
   if (parts[0] === "invite" && TOKEN.test(parts[1]!)) return { kind: "invite", token: parts[1]! };
+  // M195-2 (docs/MCP.md §11.5): an AI app's sign-in, sent here by the server's /oauth/authorize (the consent page).
+  if (parts[0] === "connect" && UUID.test(parts[1]!)) return { kind: "connect", id: parts[1]!.toLowerCase() };
   return null;
 }

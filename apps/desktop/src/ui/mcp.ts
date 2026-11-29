@@ -39,3 +39,17 @@ export function shortDate(iso: string): string {
 export function headerValue(token: string): string {
   return `Bearer ${token}`;
 }
+
+/** M195-2: an AI app's OAuth connection (not a token made here); a server before M195-2 sends no kind. */
+export function isConnection(token: McpTokenOut): boolean {
+  return token.kind === "oauth";
+}
+
+/**
+ * Claude Code's command to add the server: without a token it signs in (OAuth, `/mcp` in Claude Code); with one it sends
+ * the header. The name `taylis` is what Claude Code calls the server.
+ */
+export function claudeCodeCommand(endpoint: string, token?: string): string {
+  const base = `claude mcp add --transport http taylis ${endpoint}`;
+  return token ? `${base} --header "Authorization: Bearer ${token}"` : base;
+}

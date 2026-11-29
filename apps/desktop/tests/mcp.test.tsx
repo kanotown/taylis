@@ -14,9 +14,11 @@ import { McpAdminSection, McpSection } from "../src/ui/McpSettings";
 import { headerValue, mcpEndpoint, mcpOn, withNewToken } from "../src/ui/mcp";
 import { menuSections } from "../src/ui/Settings";
 
-const STATUS: McpStatusOut = { enabled: true, allow_private: false, endpoint_url: "https://chat.example.ac.jp/mcp", can_create: true, max_tokens: 10 };
+// A server of M195-1 (before OAuth): `oauth` false.
+const STATUS: McpStatusOut = { enabled: true, allow_private: false, endpoint_url: "https://chat.example.ac.jp/mcp", can_create: true, max_tokens: 10, oauth: false };
 const OLD: McpTokenOut = {
   id: "t1",
+  kind: "personal",
   name: "ノート PC",
   scope: "read",
   created_at: "2026-11-01T01:00:00Z",
