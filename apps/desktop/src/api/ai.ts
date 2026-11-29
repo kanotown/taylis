@@ -158,6 +158,15 @@ export interface AiProviderOut {
   models: AiModel[];
 }
 
+/**
+ * M197 (docs/AI.md §16): the outside services' API keys an administrator enters in 管理 → AI → API キー. From the OpenAPI.
+ * The answers never carry a key: `hint` is its last 4 characters.
+ */
+export type ProviderKeysOut = components["schemas"]["ProviderKeysOut"];
+export type ProviderKeyOut = components["schemas"]["ProviderKeyOut"];
+export type KeyProvider = ProviderKeyOut["provider"];
+export type KeySource = ProviderKeyOut["source"];
+
 export interface AiAgentCreate {
   username: string;
   name: string;

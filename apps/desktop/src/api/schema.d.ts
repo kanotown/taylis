@@ -404,6 +404,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/ai/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Keys
+         * @description The services' keys (anthropic, openai, openalex, ncbi): where each comes from (file /
+         *     admin / none / unreadable), its last 4 characters, who set it and the last check. Never the
+         *     key. `can_store` false: the server has no SECRET_KEY of its own, nothing can be entered.
+         */
+        get: operations["list_keys_api_v1_admin_ai_keys_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ai/keys/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Key
+         * @description Store a key (write-only; encrypted with a key derived from SECRET_KEY). White space around
+         *     it is dropped. 400 provider_key_invalid (length, characters, the provider's prefix), 409
+         *     provider_key_file_managed (the server's file sets it), 409 provider_key_storage_unavailable.
+         */
+        put: operations["set_key_api_v1_admin_ai_keys__provider__put"];
+        post?: never;
+        /**
+         * Delete Key
+         * @description Remove the entered key (a file's key stays in use); idempotent. The service's new status.
+         */
+        delete: operations["delete_key_api_v1_admin_ai_keys__provider__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ai/keys/{provider}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Key
+         * @description 確かめる: one free authenticated request to the service with the key in use (6 a minute per
+         *     administrator). The result is kept (last_check_ok / last_check_error). 409
+         *     provider_key_not_set, 409 provider_key_unreadable.
+         */
+        post: operations["check_key_api_v1_admin_ai_keys__provider__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/ai/providers": {
         parameters: {
             query?: never;
@@ -15984,6 +16054,55 @@ export interface components {
              */
             type: "title" | "text" | "number" | "select" | "multi_select" | "date" | "person" | "checkbox" | "url" | "relation" | "created_time" | "updated_time" | "created_by" | "updated_by";
         };
+        /**
+         * ProviderKeyIn
+         * @description PUT: the key (write-only). Checked by the service (length, characters, the provider's
+         *     prefix), not here, so that a refusal never echoes it back.
+         */
+        ProviderKeyIn: {
+            /**
+             * Key
+             * Format: password
+             */
+            key: string;
+        };
+        /**
+         * ProviderKeyOut
+         * @description One service's key, without the key (docs/AI.md §16.4).
+         */
+        ProviderKeyOut: {
+            /** Hint */
+            hint: string | null;
+            /** Last Check Error */
+            last_check_error: string | null;
+            /** Last Check Ok */
+            last_check_ok: boolean | null;
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "anthropic" | "openai" | "openalex" | "ncbi";
+            /** Set At */
+            set_at: string | null;
+            /** Set By */
+            set_by: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "file" | "admin" | "none" | "unreadable";
+            /** Stored */
+            stored: boolean;
+        };
+        /** ProviderKeysOut */
+        ProviderKeysOut: {
+            /** Can Store */
+            can_store: boolean;
+            /** Providers */
+            providers: components["schemas"]["ProviderKeyOut"][];
+        };
         /** ProviderMethod */
         ProviderMethod: {
             /** Domains */
@@ -19602,6 +19721,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiTaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_keys_api_v1_admin_ai_keys_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeysOut"];
+                };
+            };
+        };
+    };
+    set_key_api_v1_admin_ai_keys__provider__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "anthropic" | "openai" | "openalex" | "ncbi";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderKeyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_key_api_v1_admin_ai_keys__provider__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "anthropic" | "openai" | "openalex" | "ncbi";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_key_api_v1_admin_ai_keys__provider__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "anthropic" | "openai" | "openalex" | "ncbi";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderKeyOut"];
                 };
             };
             /** @description Validation Error */

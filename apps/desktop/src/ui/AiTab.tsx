@@ -5,6 +5,7 @@ import { AI_CHARACTER_MAX, AI_EFFORTS, AI_MODELS, AI_PROVIDERS, type AiAgentCrea
 import { forEachPicked, refusePicked, takePicked } from "../platform/pickedFiles";
 import type { AppController } from "../state/app";
 import { formatUsd } from "./aiFormat";
+import { ApiKeysSection, goToApiKey } from "./AiKeys";
 import { AiTasksDialog } from "./AiTasks";
 import { Avatar } from "./Avatar";
 import { McpAdminSection } from "./McpSettings";
@@ -51,7 +52,7 @@ export function agentPatch(row: AiAgentOut, form: AgentForm): AiAgentUpdate {
   return patch;
 }
 
-/** Administration → AI (M65, docs/AI.md §6): the AI bots and this month's usage. */
+/** Administration → AI (M65, docs/AI.md §6): the API keys (M197, §16), the AI bots and this month's usage. */
 export function AiTab({ controller }: { controller: AppController }) {
   const [rows, setRows] = useState<AiAgentOut[] | null>(null);
   const [usage, setUsage] = useState<AiUsageOut | null>(null);
@@ -100,6 +101,15 @@ export function AiTab({ controller }: { controller: AppController }) {
 
   return (
     <div className="mt-4 space-y-4">
+      {/* M197 (docs/AI.md §16): the services' keys, entered here instead of a file on the server. */}
+      <ApiKeysSection
+        controller={controller}
+        onChanged={() => {
+          void load();
+          // A key came or went: the menus and the bots' marks follow (GET /ai/status).
+          void controller.engine?.ai.loadStatus();
+        }}
+      />
       <div className="flex items-center justify-between gap-3">
         <span className="text-sm text-muted">{t("aiAdmin.intro")}</span>
         <Button size="sm" className="shrink-0" onClick={() => setEditing("new")}>
@@ -119,7 +129,11 @@ export function AiTab({ controller }: { controller: AppController }) {
                   {row.is_default && <Badge tone="accent">{t("aiAdmin.defaultBadge")}</Badge>}
                   {row.allow_private && <Badge>{t("aiAdmin.privateOk")}</Badge>}
                   {row.web_search && <Badge>{t("aiAdmin.webSearchBadge")}</Badge>}
-                  {keyMissing(providers, row.model) && <Badge tone="danger">{t("aiAdmin.noKey")}</Badge>}
+                  {keyMissing(providers, row.model) && (
+                    <button type="button" className="rounded-full" title={t("aiKeys.goToKeys")} onClick={() => goToApiKey(aiProviderOf(row.model))}>
+                      <Badge tone="danger">{t("aiAdmin.noKey")}</Badge>
+                    </button>
+                  )}
                 </div>
                 <div className="truncate text-[11px] text-muted">
                   {aiModelLabel(row.model)} · {t("aiAdmin.effort")} {AI_EFFORTS.find((e) => e.value === row.effort)?.label ?? row.effort}
