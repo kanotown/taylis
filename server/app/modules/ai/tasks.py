@@ -153,7 +153,8 @@ async def _target_channel(db: AsyncSession, agent: AiAgent, channel_id: uuid.UUI
 
 async def _outs(db: AsyncSession, tasks: list[AiTask]) -> list[AiTaskOut]:
     open_runs = {
-        run.task_id: run.id for run in await task_repo.open_task_runs(db, [t.id for t in tasks])
+        run.task_id: run.id
+        for run in await task_repo.open_task_runs(db, [t.id for t in tasks], for_update=False)
     }
     last_ai_runs: dict[uuid.UUID, uuid.UUID] = {}
     for task in tasks:
@@ -174,9 +175,7 @@ async def _outs(db: AsyncSession, tasks: list[AiTask]) -> list[AiTaskOut]:
 
 async def list_tasks(db: AsyncSession, agent_id: uuid.UUID) -> list[AiTaskOut]:
     await _agent(db, agent_id)
-    outs = await _outs(db, await task_repo.list_tasks(db, agent_id))
-    await db.commit()  # the open runs were read FOR UPDATE
-    return outs
+    return await _outs(db, await task_repo.list_tasks(db, agent_id))
 
 
 async def _out(db: AsyncSession, task: AiTask) -> AiTaskOut:
@@ -923,6 +922,8 @@ async def _execute(
             len(digest.candidate_block(i, c, ctx.language)) for i, c in enumerate(candidates)
         )
         chars += len(ctx.instructions) + 2000
+        if runtime.get_provider(ctx.model) is None:  # before anything is reserved
+            raise _Fail(NO_KEY)
         ai_run_id = await _open_ai_run(database, runtime, ctx, chars)
         answer = await _choose(database, runtime, ctx, candidates, ai_run_id)
         entries = digest.entries_for(answer, candidates, ctx.language)

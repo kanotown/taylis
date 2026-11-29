@@ -100,17 +100,20 @@ async def recent_task_runs(db: AsyncSession, task_id: uuid.UUID, limit: int) -> 
     return list((await db.execute(stmt)).scalars().all())
 
 
-async def open_task_runs(db: AsyncSession, task_ids: list[uuid.UUID]) -> list[AiTaskRun]:
-    """The pending and running runs of these tasks, locked."""
+async def open_task_runs(
+    db: AsyncSession, task_ids: list[uuid.UUID], *, for_update: bool = True
+) -> list[AiTaskRun]:
+    """The pending and running runs of these tasks (locked unless only read for a list)."""
     if not task_ids:
         return []
     stmt = (
         select(AiTaskRun)
         .where(AiTaskRun.task_id.in_(task_ids), AiTaskRun.status.in_(("pending", "running")))
         .order_by(AiTaskRun.created_at)
-        .with_for_update()
         .execution_options(populate_existing=True)
     )
+    if for_update:
+        stmt = stmt.with_for_update()
     return list((await db.execute(stmt)).scalars().all())
 
 
