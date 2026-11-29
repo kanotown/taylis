@@ -1,11 +1,13 @@
 """Pages outside the API: the permalink landing pages for messages (M12b), canvases (M42), wiki
-pages (M120), drive items (M165) and equipment items (M173), and the invite page (M12h).
+pages (M120), drive items (M165), equipment items (M173) and tasks (M198), and the invite page
+(M12h).
 
 A permalink is `<server>/m/<message_id>`, `<server>/c/<canvas_id>`, `<server>/p/<page_id>`
 (a wiki page: GET /api/v1/wiki/pages/{id}, 404 for whoever cannot read it),
-`<server>/d/<item_id>` (a drive file or folder: GET /api/v1/drive/items/{id}, 404 likewise) or
+`<server>/d/<item_id>` (a drive file or folder: GET /api/v1/drive/items/{id}, 404 likewise),
 `<server>/eq/<item_id>` (an equipment item, the QR code on its label: GET
-/api/v1/lending/items/{id}).
+/api/v1/lending/items/{id}) or `<server>/t/<task_id>` (a task, the link the MCP tools give:
+GET /api/v1/tasks/{id}, 404 for whoever cannot see it).
 The apps recognise it in message bodies and open the message or canvas in place, reading it
 through the API, which checks the membership (a canvas: GET /api/v1/canvases/{id}, 403 / 404
 for others). A browser lands here and learns nothing about the target (no auth, no lookup, not
@@ -94,6 +96,16 @@ async def drive_permalink(item_id: str) -> HTMLResponse:
     """The landing page for a drive item's permalink (M165, docs/DRIVE.md §13.1): nothing about
     the file or folder, not even whether it exists."""
     return _landing(item_id, "ドライブのファイル", "見られるのは、そのドライブを使える人だけです")
+
+
+@router.get("/t/{task_id}", response_class=HTMLResponse, include_in_schema=False)
+async def task_link(task_id: str) -> HTMLResponse:
+    """The landing page of a task's link (M198, docs/MCP.md §12): the MCP tools hand it to the AI,
+    and the web client opens the task over its board. Nothing about the task, not even whether
+    it exists."""
+    return _landing(
+        task_id, "タスク", "見られるのは、そのボードのメンバーだけです（自分用のタスクは本人だけ）"
+    )
 
 
 @router.get("/eq/{item_id}", response_class=HTMLResponse, include_in_schema=False)
