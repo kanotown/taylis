@@ -7,7 +7,18 @@
  */
 import { errorMessageFor } from "./errors";
 import { ApiError, describeError } from "./errors";
+import type { components } from "./schema";
 import { t } from "../i18n";
+
+/** M196 (docs/AI.md §15): the AI bots' scheduled tasks (定期のしごと), for now the paper digest. From the OpenAPI. */
+export type AiTaskOut = components["schemas"]["AiTaskOut"];
+export type AiTaskCreate = components["schemas"]["AiTaskCreate"];
+export type AiTaskUpdate = components["schemas"]["AiTaskUpdate"];
+export type AiTaskRunOut = components["schemas"]["AiTaskRunOut"];
+export type AiTaskSources = components["schemas"]["AiTaskSources"];
+export type AiTaskVenue = components["schemas"]["AiTaskVenue"];
+export type AiTaskFeed = components["schemas"]["AiTaskFeed"];
+export type AiVenueOut = components["schemas"]["AiVenueOut"];
 
 /** docs/AI.md §14 (2026-10-10): claude-fable-5-1 and gpt-6-astra added. */
 export type AiModel = "claude-fable-5-1" | "claude-opus-5-5" | "claude-sonnet-5-5" | "claude-haiku-4-5" | "gpt-6-astra" | "gpt-6.1-sol" | "gpt-6-luna";

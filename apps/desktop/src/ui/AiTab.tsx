@@ -1,9 +1,11 @@
-import { Bot, ImageUp, Pencil, Trash2 } from "lucide-react";
+import { Bot, CalendarClock, ImageUp, Pencil, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { AI_CHARACTER_MAX, AI_EFFORTS, AI_MODELS, AI_PROVIDERS, type AiAgentCreate, type AiAgentOut, type AiAgentUpdate, type AiEffort, type AiModel, aiModelLabel, aiProviderLabel, type AiProviderName, aiProviderOf, type AiProviderOut, type AiUsageOut, defaultModelFor, describeAiError } from "../api/ai";
 import { forEachPicked, refusePicked, takePicked } from "../platform/pickedFiles";
 import type { AppController } from "../state/app";
+import { formatUsd } from "./aiFormat";
+import { AiTasksDialog } from "./AiTasks";
 import { Avatar } from "./Avatar";
 import { McpAdminSection } from "./McpSettings";
 import { Badge, Button, cn, Field, Input, Modal, Textarea } from "./primitives";
@@ -13,11 +15,7 @@ import { intlLocale, t } from "../i18n";
 
 const SELECT = "h-9 w-full rounded-lg border border-line bg-canvas px-3 text-sm";
 
-/** "$1.23": costs are small, so two decimals (four below a cent). */
-export function formatUsd(value: number): string {
-  if (value > 0 && value < 0.01) return `$${value.toFixed(4)}`;
-  return `$${value.toFixed(2)}`;
-}
+export { formatUsd };
 
 export interface AgentForm {
   name: string;
@@ -59,6 +57,8 @@ export function AiTab({ controller }: { controller: AppController }) {
   const [usage, setUsage] = useState<AiUsageOut | null>(null);
   const [editing, setEditing] = useState<AiAgentOut | "new" | null>(null);
   const [deleting, setDeleting] = useState<AiAgentOut | null>(null);
+  // M196 (docs/AI.md §15): the bot whose scheduled tasks are open.
+  const [tasksOf, setTasksOf] = useState<AiAgentOut | null>(null);
   const [busy, setBusy] = useState(false);
   // §12: which providers have a key; null when unknown (an older server: no marks at all).
   const [providers, setProviders] = useState<AiProviderOut[] | null>(null);
@@ -125,6 +125,9 @@ export function AiTab({ controller }: { controller: AppController }) {
                   {aiModelLabel(row.model)} · {t("aiAdmin.effort")} {AI_EFFORTS.find((e) => e.value === row.effort)?.label ?? row.effort}
                 </div>
               </div>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setTasksOf(row)}>
+                <CalendarClock size={14} /> {t("aiTasks.open")}
+              </Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(row)}>
                 <Pencil size={14} /> {t("canvas.edit")}
               </Button>
@@ -175,6 +178,7 @@ export function AiTab({ controller }: { controller: AppController }) {
           </div>
         </Modal>
       )}
+      {tasksOf && <AiTasksDialog controller={controller} agent={tasksOf} onClose={() => { setTasksOf(null); void load(); }} />}
       {/* M195-1 (docs/MCP.md §7): outside AI (Claude) reading Taylis as each member, with the member's own token. */}
       {controller.can("workspace.settings") && <McpAdminSection controller={controller} />}
     </div>
