@@ -358,7 +358,7 @@ async def test_check_against_a_mocked_service(
         if mode[0] == "down":
             raise httpx.ConnectError("connection refused", request=request)
         if mode[0] == "invalid":
-            # A body that echoes the key (as NCBI does) must not reach anything.
+            # A body that echoes the key (some services do) must not reach anything.
             return httpx.Response(
                 401, json={"error": f"invalid key {request.url} {request.headers}"}
             )
@@ -471,7 +471,7 @@ def test_status_codes_map_to_short_codes() -> None:
 
     assert outcome("anthropic", 200) == CheckResult(True)
     assert outcome("openai", 401).error == "invalid_key"
-    assert outcome("ncbi", 400).error == "invalid_key"  # NCBI's "API key invalid"
+    assert outcome("ncbi", 400).error == "invalid_key"  # a wrong api_key may be a 400
     assert outcome("openai", 400).error == "http_400"
     assert outcome("openalex", 403).error == "forbidden"
     assert outcome("openai", 429).error == "rate_limited"

@@ -1,15 +1,17 @@
 """確かめる (M197, docs/AI.md §16.4): one cheap authenticated request per service, to tell an
 administrator whether the key works. Only the status code is read: the answer's body and the
-client's exception text can carry the key (NCBI echoes `api_key`, OpenAI's 401 shows a masked key),
-so the outcome is a short fixed code.
+client's exception text may carry the key (the request URL holds NCBI's `api_key`; OpenAI's 401
+text shows a masked key), so the outcome is a short fixed code.
 
 - anthropic: GET https://api.anthropic.com/v1/models?limit=1 (x-api-key): lists models, free.
 - openai: GET https://api.openai.com/v1/models (Bearer): lists models, free.
 - openalex: GET https://api.openalex.org/rate-limit (Bearer): the key's budget, free (not counted).
 - ncbi: GET https://eutils.ncbi.nlm.nih.gov/entrez/eutils/einfo.fcgi?db=pubmed&api_key=…: free.
 
-A service may not refuse an unknown key (OpenAlex's documents do not say): then "ok" only means
-the request with the key was answered.
+Not confirmed (2026-11-29, docs/AI.md §16.4): whether OpenAlex refuses an unknown key (its
+documents do not say; if not, "ok" only means the request with the key was answered) and what
+E-utilities answers to a wrong key (its documents could not be read), so NCBI's 400 counts as an
+invalid key too.
 """
 
 import logging
@@ -63,7 +65,7 @@ def outcome(provider: str, status: int) -> CheckResult:
     """The result of an answer's HTTP status."""
     if 200 <= status < 300:
         return CheckResult(True)
-    if status == 401 or (provider == NCBI and status == 400):  # NCBI: "API key invalid" is a 400
+    if status == 401 or (provider == NCBI and status == 400):  # NCBI: a wrong api_key may be a 400
         return CheckResult(False, "invalid_key")
     if status == 403:
         return CheckResult(False, "forbidden")
