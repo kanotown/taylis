@@ -69,6 +69,9 @@ services:
       - ${ANTHROPIC_API_KEY_FILE:-./secrets/anthropic_api_key}:/run/secrets/anthropic_api_key:ro
       # OpenAI API キー (docs/AI.md §12。infra/.env の OPENAI_API_KEY_FILE で指定)。無ければ OpenAI のモデルのボットが「使えない」になるだけ
       - ${OPENAI_API_KEY_FILE:-./secrets/openai_api_key}:/run/secrets/openai_api_key:ro
+      # 論文のピックアップの任意の鍵 (M196、docs/AI.md §15.4)。無い・空なら鍵なしで使う
+      - ${OPENALEX_API_KEY_FILE:-./secrets/openalex_api_key}:/run/secrets/openalex_api_key:ro
+      - ${NCBI_API_KEY_FILE:-./secrets/ncbi_api_key}:/run/secrets/ncbi_api_key:ro
       # 在室状況の送信 Webhook の署名の鍵 (M140、docs/PRESENCE.md §5.3): 連携ごとに secret_name の名前のファイル (権限 644)
       - ${ATTENDANCE_SECRETS_DIR_HOST:-./secrets/attendance}:/run/secrets/attendance:ro
       # 操作ボタンの中継への署名の鍵 (M143、docs/ACTIONS.md §5): ボタンごとに secret_name の名前のファイル (権限 644)

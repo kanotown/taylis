@@ -44,7 +44,7 @@ current_tag() {
 prepare() {
   install -d -m 700 secrets
   local name
-  for name in apns_key.p8 fcm_service_account.json google_client_secret anthropic_api_key openai_api_key; do
+  for name in apns_key.p8 fcm_service_account.json google_client_secret anthropic_api_key openai_api_key openalex_api_key ncbi_api_key; do
     [ -e "secrets/$name" ] || install -m 644 /dev/null "secrets/$name"
   done
   [ -d emoji-presets ] || install -d -m 755 emoji-presets

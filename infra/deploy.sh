@@ -27,7 +27,7 @@ BACKUP_ROOT="${BACKUP_ROOT:-$HERE/backups}"
 # An empty file means "not configured" to the app; the administrator writes the key into it later.
 # Mode 644: the app in the container runs as uid 10001 and must read it; secrets/ itself is 700 (deploy only),
 # so nobody else on the host can reach the file.
-for optional in anthropic_api_key openai_api_key; do
+for optional in anthropic_api_key openai_api_key openalex_api_key ncbi_api_key; do
   if [ ! -e "secrets/$optional" ]; then
     install -m 644 /dev/null "secrets/$optional"
   elif [ -f "secrets/$optional" ] && [ ! -L "secrets/$optional" ]; then

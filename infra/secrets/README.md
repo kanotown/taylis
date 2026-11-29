@@ -7,6 +7,8 @@
 | `AuthKey_<KEYID>.p8` | APNs 認証キー (Apple Developer の Keys で発行。再ダウンロード不可) | `PUSH_APNS_KEY_PATH` (compose で `/run/secrets/apns_key.p8` にマウント) |
 | `anthropic_api_key` | Anthropic の API キー (1 行。M65 の AI 機能、docs/AI.md)。無ければ AI は「使えない」と表示されるだけ | `AI_API_KEY_FILE` (既定 `/run/secrets/anthropic_api_key`。compose が `infra/.env` の `ANTHROPIC_API_KEY_FILE` のファイルをマウント) |
 | `openai_api_key` | OpenAI の API キー (1 行。docs/AI.md §12)。モデルが OpenAI のボット用。無ければそのボットが「使えない」になるだけ | `AI_OPENAI_API_KEY_FILE` (既定 `/run/secrets/openai_api_key`。compose が `infra/.env` の `OPENAI_API_KEY_FILE` のファイルをマウント) |
+| `openalex_api_key` | 任意。OpenAlex の無料の API キー (1 行。M196 の論文のピックアップ、docs/AI.md §15.4)。無くても使える (1 日の上限が鍵なしより小さいだけ) | `PAPERS_OPENALEX_API_KEY_FILE` (既定 `/run/secrets/openalex_api_key`。compose が `infra/.env` の `OPENALEX_API_KEY_FILE` のファイルをマウント。権限 `644`) |
+| `ncbi_api_key` | 任意。NCBI (PubMed) の API キー (1 行。docs/AI.md §15.4)。無ければ毎秒 3 回まで、あれば 10 回まで | `PAPERS_NCBI_API_KEY_FILE` (既定 `/run/secrets/ncbi_api_key`。compose が `infra/.env` の `NCBI_API_KEY_FILE` のファイルをマウント。権限 `644`) |
 | `livekit_api_secret` | LiveKit の API シークレット (1 行。32 バイト以上の乱数。`openssl rand -base64 48`。M130 のアプリ内通話、docs/CALLS.md §7.4・§8.6)。サーバで通話を使うときだけ | `LIVEKIT_API_SECRET_FILE` (`docker-compose.livekit.yml` が `/run/secrets/livekit_api_secret` にマウント。権限 `644`) |
 | `livekit.env` | deploy.sh が `livekit_api_secret` と `.env` の `LIVEKIT_API_KEY` から作る (`LIVEKIT_KEYS=<key>: <secret>`、権限 `600`)。手で書かない | LiveKit のコンテナの `env_file` (LiveKit は他人が読める鍵ファイルを拒むため) |
 | `attendance/<名前>` | 在室状況の送信 Webhook の署名の鍵 (M140、docs/PRESENCE.md §5.3)。連携の「鍵の名前」と同じファイル名で 1 行 (16 バイト以上。`openssl rand -hex 32`)。権限 `644`、フォルダは `755` (deploy.sh が作る) | `ATTENDANCE_WEBHOOK_SECRETS_DIR` (既定 `/run/secrets/attendance`。compose がフォルダを読み取り専用でマウント) |
