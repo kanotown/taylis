@@ -50,6 +50,10 @@ class WorkspaceSettingsOut(BaseModel):
     # channel's drive (「投稿のファイル」), unless the channel's owner chose otherwise
     # (ChannelOut.files_to_drive).
     channel_files_to_drive: bool = True
+    # M195-1 (docs/MCP.md §2): 「Claude などの AI とつなぐ（MCP）」 is on (people can make tokens
+    # and /mcp answers), and whether private channels, DMs and group DMs reach it too.
+    mcp_enabled: bool = False
+    mcp_allow_private: bool = False
 
 
 # M90: at most this many default channels (a long list would bury a newcomer's sidebar).
@@ -96,6 +100,11 @@ class WorkspaceSettingsUpdate(BaseModel):
     # CF1 (docs/CHANNEL_FILES.md §9): 「チャンネルに投稿したファイルをチャンネルのドライブに
     # 保存する」; later posts only.
     channel_files_to_drive: bool | None = None
+    # M195-1 (docs/MCP.md §2): turning MCP off stops /mcp at once (tokens stay, unusable until it
+    # is on again); turning private off hides private channels, DMs and group DMs from the next
+    # call on.
+    mcp_enabled: bool | None = None
+    mcp_allow_private: bool | None = None
     # M117's meeting service, retired (docs/CALLS.md §11): sending it at all (an M117 desktop's
     # admin screen) is refused with 409 meeting_links_retired rather than silently dropped.
     meeting_base_url: str | None = None

@@ -80,6 +80,13 @@ class WorkspaceSettings(Base):
     channel_files_to_drive: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true")
     )
+    # M195-1 (docs/MCP.md §2): 「Claude などの AI とつなぐ（MCP）」. Off: /mcp refuses every call
+    # and no token can be made (the tokens stay and work again when it is turned back on).
+    mcp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # Private channels, DMs and group DMs reach the AI through /mcp only when this is on.
+    mcp_allow_private: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )

@@ -83,6 +83,8 @@ from app.modules.lending import notices as lending_notices
 from app.modules.lending.router import router as lending_router
 from app.modules.link_previews.fetcher import build_feed_fetcher, build_fetcher
 from app.modules.link_previews.router import router as link_previews_router
+from app.modules.mcp.endpoint import router as mcp_endpoint_router
+from app.modules.mcp.router import router as mcp_router
 from app.modules.messages import service as messages_service
 from app.modules.messages.router import router as messages_router
 from app.modules.moderation.router import router as moderation_router
@@ -685,6 +687,7 @@ def build_api_router() -> APIRouter:
     api.include_router(drive_public_router)
     api.include_router(search_router)
     api.include_router(ai_router)
+    api.include_router(mcp_router)
     api.include_router(analytics_router)
     api.include_router(notifications_router)
     api.include_router(sync_router)
@@ -811,6 +814,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "drive_part": RateLimiter(settings.drive_part_rate_limit_per_user),
         # M163 (docs/DRIVE.md §9.4): the share links' public side and new links.
         **drive_public.limiters(settings),
+        # M195-1 (docs/MCP.md §6): tool calls per token, and bad tokens per client address.
+        "mcp_call": RateLimiter(settings.mcp_rate_limit_per_token),
+        "mcp_auth_failure": RateLimiter(settings.mcp_auth_failure_rate_limit_per_ip),
     }
     # M48: Google sign-in when fully configured (docs/SSO.md §2), else None (the log says why).
     app.state.sso_google = build_google(settings)
@@ -939,5 +945,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
     app.include_router(health_router)
     app.include_router(pages_router)
+    # M195-1 (docs/MCP.md): the MCP endpoint, /mcp (outside /api/v1: what AI clients are given).
+    app.include_router(mcp_endpoint_router)
     app.include_router(build_api_router())
     return app

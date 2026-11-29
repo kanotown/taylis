@@ -2494,6 +2494,16 @@
             "title": "Legacy Sso Default Channels",
             "type": "array"
           },
+          "mcp_allow_private": {
+            "default": false,
+            "title": "Mcp Allow Private",
+            "type": "boolean"
+          },
+          "mcp_enabled": {
+            "default": false,
+            "title": "Mcp Enabled",
+            "type": "boolean"
+          },
           "meeting_base_url": {
             "anyOf": [
               {
@@ -6195,6 +6205,8 @@
                 "screen_share": false,
                 "video": false
               },
+              "mcp_allow_private": false,
+              "mcp_enabled": false,
               "preview_before_join": true,
               "show_membership_messages": true
             }
@@ -16557,6 +16569,197 @@
           "device"
         ],
         "title": "LoginRequest",
+        "type": "object"
+      },
+      "McpStatusOut": {
+        "description": "GET /mcp: whether this server's MCP is on, and the address to give the AI client.",
+        "properties": {
+          "allow_private": {
+            "title": "Allow Private",
+            "type": "boolean"
+          },
+          "can_create": {
+            "title": "Can Create",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "endpoint_url": {
+            "title": "Endpoint Url",
+            "type": "string"
+          },
+          "max_tokens": {
+            "title": "Max Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "allow_private",
+          "endpoint_url",
+          "can_create",
+          "max_tokens"
+        ],
+        "title": "McpStatusOut",
+        "type": "object"
+      },
+      "McpTokenCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_days": {
+            "default": 90,
+            "enum": [
+              30,
+              90,
+              365
+            ],
+            "title": "Expires In Days",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "scope": {
+            "default": "read",
+            "enum": [
+              "read",
+              "read_write"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "McpTokenCreate",
+        "type": "object"
+      },
+      "McpTokenCreated": {
+        "description": "POST /mcp/tokens: the token itself, shown this once (only its hash is kept).",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "read",
+              "read_write"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "created_at",
+          "expires_at",
+          "last_used_at",
+          "expired",
+          "token"
+        ],
+        "title": "McpTokenCreated",
+        "type": "object"
+      },
+      "McpTokenOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "read",
+              "read_write"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "scope",
+          "created_at",
+          "expires_at",
+          "last_used_at",
+          "expired"
+        ],
+        "title": "McpTokenOut",
         "type": "object"
       },
       "MemberAdd": {
@@ -28016,6 +28219,16 @@
               "video": false
             }
           },
+          "mcp_allow_private": {
+            "default": false,
+            "title": "Mcp Allow Private",
+            "type": "boolean"
+          },
+          "mcp_enabled": {
+            "default": false,
+            "title": "Mcp Enabled",
+            "type": "boolean"
+          },
           "meeting_base_url": {
             "anyOf": [
               {
@@ -28082,6 +28295,28 @@
               }
             ],
             "title": "In App Calls Enabled"
+          },
+          "mcp_allow_private": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Allow Private"
+          },
+          "mcp_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Enabled"
           },
           "meeting_base_url": {
             "anyOf": [
@@ -43558,6 +43793,151 @@
         "summary": "Get Link Preview",
         "tags": [
           "link-previews"
+        ]
+      }
+    },
+    "/api/v1/mcp": {
+      "get": {
+        "description": "Whether MCP is on here (and private conversations with it), the endpoint to register in\nthe AI client, and whether I may make tokens.",
+        "operationId": "mcp_status_api_v1_mcp_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mcp Status",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/v1/mcp/tokens": {
+      "get": {
+        "description": "My tokens that are not revoked (expired ones too), newest first; also while MCP is off.",
+        "operationId": "list_tokens_api_v1_mcp_tokens_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/McpTokenOut"
+                  },
+                  "title": "Response List Tokens Api V1 Mcp Tokens Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Tokens",
+        "tags": [
+          "mcp"
+        ]
+      },
+      "post": {
+        "description": "A new token, returned this once (only its hash is kept). 403 mcp_disabled while MCP is\noff, mcp_not_allowed for guests; 409 mcp_token_limit past the live tokens one may hold.",
+        "operationId": "create_token_api_v1_mcp_tokens_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpTokenCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpTokenCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Token",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/v1/mcp/tokens/{token_id}": {
+      "delete": {
+        "description": "It stops working at once (404 mcp_token_not_found when not mine or already revoked).",
+        "operationId": "revoke_token_api_v1_mcp_tokens__token_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Token Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Token",
+        "tags": [
+          "mcp"
         ]
       }
     },

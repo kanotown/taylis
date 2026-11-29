@@ -1900,6 +1900,41 @@
    "ja": "このファイルには表示用の画像がありません",
    "en": "This file has no display image.",
    "zh-Hans": "此文件没有显示用的图片。"
+  },
+  "insufficient_scope": {
+   "ja": "このトークンは読み取り専用です。書き込みもできるトークンを作ってください",
+   "en": "This token can only read. Make a token that can also write.",
+   "zh-Hans": "此令牌只能读取。请创建也能写入的令牌。"
+  },
+  "mcp_disabled": {
+   "ja": "このサーバでは AI とつなぐ（MCP）機能がオフになっています。管理者に相談してください",
+   "en": "Connecting AI (MCP) is turned off on this server. Ask an admin.",
+   "zh-Hans": "此服务器已关闭连接 AI（MCP）功能。请联系管理员。"
+  },
+  "mcp_not_allowed": {
+   "ja": "ゲストのアカウントでは AI とつなぐ（MCP）機能を使えません",
+   "en": "Guest accounts can't connect AI (MCP).",
+   "zh-Hans": "访客账号不能使用连接 AI（MCP）功能。"
+  },
+  "mcp_token_limit": {
+   "ja": "トークンの数が上限に達しました。使っていないものを取り消してください",
+   "en": "You have reached the token limit. Revoke ones you don't use.",
+   "zh-Hans": "令牌数量已达上限。请撤销不用的令牌。"
+  },
+  "mcp_token_not_found": {
+   "ja": "トークンが見つかりません（取り消し済みかもしれません）",
+   "en": "Token not found (it may have been revoked).",
+   "zh-Hans": "找不到该令牌（可能已被撤销）。"
+  },
+  "origin_not_allowed": {
+   "ja": "このサイトからは接続できません",
+   "en": "This site may not connect.",
+   "zh-Hans": "此网站不能连接。"
+  },
+  "token_revoked": {
+   "ja": "このトークンは取り消されました。新しいトークンを作ってください",
+   "en": "This token was revoked. Make a new one.",
+   "zh-Hans": "此令牌已被撤销。请创建新的令牌。"
   }
  },
  "status": {

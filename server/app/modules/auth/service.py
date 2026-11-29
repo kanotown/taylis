@@ -33,6 +33,7 @@ from app.modules.auth.schemas import (
     to_device_out,
     to_session_out,
 )
+from app.modules.mcp import tokens as mcp_tokens
 from app.modules.totp import service as totp
 from app.modules.users import service as users
 from app.modules.users.models import User
@@ -316,6 +317,8 @@ async def change_password(
     await repo.revoke_sessions(
         db, context.user.id, "password_changed", now, except_session_id=context.session.id
     )
+    # M195-1 (docs/MCP.md §4.3): the MCP tokens go with the other sessions.
+    await mcp_tokens.revoke_all_in_tx(db, context.user.id, "password_changed", now)
     await audit.record_in_tx(
         db,
         actor_id=context.user.id,
@@ -329,8 +332,10 @@ async def change_password(
 async def revoke_all_sessions(
     db: AsyncSession, user_id: uuid.UUID, reason: str, now: datetime
 ) -> int:
-    """Revoke all unrevoked sessions and disable their devices; the caller commits."""
+    """Revoke all unrevoked sessions and disable their devices, and (M195-1) the person's MCP
+    tokens; the caller commits. Returns the number of sessions."""
     await users.get_user(db, user_id, for_update=True)
+    await mcp_tokens.revoke_all_in_tx(db, user_id, reason, now)
     return await repo.revoke_sessions(db, user_id, reason, now)
 
 

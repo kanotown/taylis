@@ -167,6 +167,19 @@ class Settings(BaseSettings):
     canvas_trash_retention_days: int = 30
     ws_max_connections_per_user: int = 10
     ws_connect_rate_limit_per_ip: int = 30
+    # M195-1 (docs/MCP.md §6): tool calls per MCP token per minute (429 past it), requests with a
+    # missing or unknown token per client address per minute, and live tokens per person.
+    mcp_rate_limit_per_token: int = 60
+    mcp_auth_failure_rate_limit_per_ip: int = 30
+    mcp_max_tokens_per_user: int = 10
+    # Origins a browser-based MCP client may call /mcp from (comma separated), besides this server
+    # and CORS_ALLOW_ORIGINS. claude.ai calls from its servers, without an Origin.
+    mcp_allowed_origins: str = "https://claude.ai,https://claude.com"
+
+    @property
+    def mcp_origins(self) -> list[str]:
+        return [o.strip() for o in self.mcp_allowed_origins.split(",") if o.strip()]
+
     link_preview_timeout_seconds: float = 5.0  # each connect / read
     # The whole fetch (DNS, redirects, body): a server dripping bytes cannot hold it longer.
     link_preview_deadline_seconds: float = 10.0

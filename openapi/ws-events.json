@@ -10263,6 +10263,16 @@
                   "video": false
                 }
               },
+              "mcp_allow_private": {
+                "default": false,
+                "title": "Mcp Allow Private",
+                "type": "boolean"
+              },
+              "mcp_enabled": {
+                "default": false,
+                "title": "Mcp Enabled",
+                "type": "boolean"
+              },
               "meeting_base_url": {
                 "anyOf": [
                   {

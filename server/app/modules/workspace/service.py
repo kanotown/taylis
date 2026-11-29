@@ -59,6 +59,8 @@ SETTING_FIELDS = (
     "preview_before_join",
     "in_app_calls_enabled",
     "channel_files_to_drive",
+    "mcp_enabled",
+    "mcp_allow_private",
 )
 
 
@@ -95,7 +97,15 @@ async def settings(db: AsyncSession) -> WorkspaceSettingsOut:
         icon_version=icon_version_of(row.icon_key),
         in_app_calls=in_app_calls_of(row),
         channel_files_to_drive=row.channel_files_to_drive,
+        mcp_enabled=row.mcp_enabled,
+        mcp_allow_private=row.mcp_allow_private,
     )
+
+
+async def mcp_switches(db: AsyncSession) -> tuple[bool, bool]:
+    """M195-1 (docs/MCP.md §2): (MCP on, private conversations allowed); both off without a row."""
+    row = await _row(db)
+    return (False, False) if row is None else (row.mcp_enabled, row.mcp_allow_private)
 
 
 async def in_app_calls(db: AsyncSession) -> InAppCallsOut:
@@ -174,6 +184,8 @@ async def admin_settings(
         in_app_calls=in_app_calls_of(row),
         in_app_calls_enabled=row.in_app_calls_enabled,
         channel_files_to_drive=row.channel_files_to_drive,
+        mcp_enabled=row.mcp_enabled,
+        mcp_allow_private=row.mcp_allow_private,
         updated_at=row.updated_at,
         updated_by=row.updated_by,
         default_channel_ids=[c.id for c in usable],
