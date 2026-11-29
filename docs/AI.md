@@ -15,15 +15,24 @@ CLAUDE.md の「AI は最初の実装の範囲外」を、この文書を指す�
 逆向き（外の AI、たとえば claude.ai から、本人のトークンで Taylis を読み書きする MCP サーバ）は docs/MCP.md（M195）。
 外に送る範囲の考え方（非公開チャンネルと DM は許したときだけ）は §1 と同じ。
 
+API キーを管理画面（管理 →「AI」→「API キー」）で入れられるようにしたこと（M197、2026-11-29。§1 の決定を変えた）は §16。
+
 ## 1. 決めたこと (2026-10-02)
 
 | 項目 | 決めた案 | 採らなかった案 |
 |---|---|---|
 | 最初の範囲 | メンションに応えるボットと要約 | 過去の会話への質問 (検索 + 回答)、決定・タスクの取り出し (どちらも後で) |
-| API キー | サーバの秘密ファイル (`AI_API_KEY_FILE`、既定 `/run/secrets/anthropic_api_key`)。端末にも DB にも置かない | 管理画面で入力して DB に暗号化して保存 |
+| API キー | サーバの秘密ファイル (`AI_API_KEY_FILE`、既定 `/run/secrets/anthropic_api_key`)。端末にも DB にも置かない。**2026-11-29 に変更（M197、§16）**：管理画面でも入力でき、DB に暗号化して保存する（`SECRET_KEY` から作った鍵で AES-256-GCM）。空でない秘密ファイルがあればそちらが優先。端末には今も置かない | 管理画面で入力して DB に暗号化して保存（2026-10-02 には採らなかった。2026-11-29 に採った） |
 | モデル | 既定は Claude Opus 5.5 (`claude-opus-5-5`)。ボットごとに Claude Sonnet 5.5 / Claude Haiku 4.5 も選べる | 一つに固定 |
 | 事業者 (2026-10-02 追加) | Anthropic と OpenAI の両方。ボットごとにモデルで選ぶ (事業者はモデルから決まる。§12) | どちらか一つに固定 |
 | 送る範囲 | ボットを招いたチャンネルだけ。非公開チャンネルと DM は、ボットの設定で許したときだけ | すべての会話 |
+
+**API キーの決定の変更（2026-11-29、M197）**：利用者から「API キーが未設定と出てしまう。サーバ側でじゃなくて、管理者画面で
+API キーを適宜入力できるようにできないかな。Mattermost とかそういう風になっていたと思う」。サーバのシェルに入れない研究室
+（担当者が別にいる・SSH を使わない）では、秘密ファイルに 1 行書くことが AI を使う前の大きな壁になっていた。Mattermost の
+System Console と同じく、管理者が画面で入れられるようにする。秘密ファイルだけの案を採ったときの心配（DB の漏えい・バックアップ
+に鍵が入る）には、`SECRET_KEY` から作った鍵での暗号化・書き込み専用の API（キーは返さない、見えるのは最後の 4 文字）・監査・
+空でないファイルの優先（運用で鍵を管理するサーバは今までどおり固定）で応える。詳しくは §16。
 
 ## 2. 仕組み
 
@@ -193,12 +202,14 @@ AiUsageOut   = {month: "YYYY-MM", budget_usd: number, total_cost_usd: number, to
   /admin/ai/agents/{id}/avatar`。`model` に `claude-fable-5-1` と `gpt-6-astra`。§14.6。
 - （M196）ボットの「定期のしごと」（論文のピックアップ）の管理 API：`/admin/ai/agents/{id}/tasks`・`/admin/ai/tasks/{id}`・
   `/admin/ai/task-runs/{id}`・`/admin/ai/venues`。§15.9。
+- （M197）API キー：`GET /admin/ai/keys`・`PUT` / `DELETE /admin/ai/keys/{provider}`・`POST /admin/ai/keys/{provider}/check`。§16.4。
+  `GET /admin/ai/providers` の `configured` は、ファイルと管理画面のどちらのキーでも true。
 
 ## 6. 画面
 
 | 場所 | Desktop / Web | iOS / Android |
 |---|---|---|
-| 管理 | 管理 →「AI」: ボットの一覧・作成・編集 (名前、ユーザー名、性格、モデル、考える量、非公開を許す、有効)、今月の使用量 | なし (Desktop で) |
+| 管理 | 管理 →「AI」: ボットの一覧・作成・編集 (名前、ユーザー名、性格、モデル、考える量、非公開を許す、有効)、今月の使用量。（M197）一番上に「API キー」（§16.6） | なし (Desktop で) |
 | メンション | 候補にボット (「AI」の印) | 同じ |
 | 要約 | チャンネルの ⋯ に「要約」(未読 / 直近 1 日 / 直近 7 日)、スレッドの ⋯ に「このスレッドを要約」。結果はダイアログ (作成中は進み具合、終わったら Markdown) | 同じ (シート) |
 | チャンネルの詳細 | ボットがいれば §4 の注意書き | 同じ |
@@ -246,7 +257,7 @@ AiUsageOut   = {month: "YYYY-MM", budget_usd: number, total_cost_usd: number, to
   ボットの作成・変更・削除は `audit_logs`。使用量の `by_agent.input_tokens` はキャッシュの読み書きも含めた入力の合計。
   `month` の形が `YYYY-MM` でなければ 422 (FastAPI の検証)、ありえない月 (`2026-13`) は `400 validation_error`。
 - **秘密と設定**: `AI_API_KEY_FILE` (既定 `/run/secrets/anthropic_api_key`、compose は `infra/.env` の `ANTHROPIC_API_KEY_FILE` を
-  マウント)、`AI_MONTHLY_BUDGET_USD` (30)、`AI_USER_DAILY_RUNS` (50)、`AI_WORKER_INTERVAL_SECONDS` (2)、
+  マウント。2026-11-29 から、ファイルが空なら管理画面で入れたキーを使う：§16)、`AI_MONTHLY_BUDGET_USD` (30)、`AI_USER_DAILY_RUNS` (50)、`AI_WORKER_INTERVAL_SECONDS` (2)、
   `AI_INPUT_RETENTION_DAYS` (90。消すのは毎時の掃除のループ)。
 - **エラー文言**: `ai_unavailable` / `ai_budget_exceeded` / `ai_daily_limit` / `ai_private_not_allowed` / `ai_run_not_found` /
   `ai_agent_not_found` を apps/shared/errors.json に足し、3 端末の表を作り直した。
@@ -354,7 +365,8 @@ AiUsageOut   = {month: "YYYY-MM", budget_usd: number, total_cost_usd: number, to
   広げるだけ (戻すときは OpenAI のボットを `claude-opus-5-5` に戻す)。
 - **キー**: `AI_OPENAI_API_KEY_FILE` (既定 `/run/secrets/openai_api_key`、compose は `infra/.env` の `OPENAI_API_KEY_FILE` を
   マウント)。Anthropic と同じく、無い・空・ディレクトリなら「その事業者は使えない」だけで、サーバは起動する。キーは事業者ごとに
-  最初に使うときに読み、無ければ次の利用でまた見る。
+  最初に使うときに読み、無ければ次の利用でまた見る。（2026-11-29、§16）ファイルが無い・空なら、管理画面で入れたキーを使う。
+  どちらのキーも 1 つの解決（`ProviderKeys`）を通り、キーが変わればプロバイダを作り直す。
 - **使える / 使えない**: `available` = キーのある事業者の有効なボットが 1 体以上。要約の既定のボットは「キーのある最初の有効な
   ボット」(会話のメンバーのボットがいればそちらが先。§2.3、レビュー v0.1.18)。メンションされたボットの事業者にキーが無ければ、run を作らず「応答できませんでした: AI の API キーが設定されていません」。
 - **呼び方** (`OpenAIProvider`、公式 SDK の `AsyncOpenAI(api_key=…, max_retries=2, timeout=120)`):
@@ -655,7 +667,7 @@ AiAskTargetOut  = AiSummaryTargetOut と同じ形 {available, provider, model, a
 | 予定 | 毎日 / 毎週（曜日・時刻・タイムゾーン。定期投稿と同じ規則、RECURRING.md §7） | 毎月（後で）、cron の式 |
 | 実行 | 定期投稿の scheduled ループが予定を立て（1 つの予定に 1 回）、専用のループ（`ai-tasks`）が実行する | scheduled ループの中で実行する（取得とモデルで 1 分ほどかかり、リマインダーなどを止める） |
 | モデルと費用 | ボットのモデル・事業者・考える量。`ai_runs`（`kind = paper_digest`）に記録し、月の予算（§3）に数える。予算を超えるなら実行しない | タスク専用の予算 |
-| 鍵 | 新しい鍵は要らない。AI のキー（`infra/secrets/anthropic_api_key` など）をそのまま使い、情報源は鍵なし。OpenAlex と NCBI の鍵は任意 | 有料の索引サービス |
+| 鍵 | 新しい鍵は要らない。AI のキー（`infra/secrets/anthropic_api_key` など。2026-11-29 から管理画面でも入れられる、§16）をそのまま使い、情報源は鍵なし。OpenAlex と NCBI の鍵は任意 | 有料の索引サービス |
 | 送る範囲 | 書誌とタスクの「研究室の関心」だけ。研究室のメッセージは送らない（§15.10） | 会話から関心を読み取る |
 | Semantic Scholar | 使わない（§15.4） | 6 つ目の情報源にする |
 
@@ -740,7 +752,8 @@ AiAskTargetOut  = AiSummaryTargetOut と同じ形 {available, provider, model, a
 - **任意の鍵**：`PAPERS_OPENALEX_API_KEY_FILE`（既定 `/run/secrets/openalex_api_key`）と `PAPERS_NCBI_API_KEY_FILE`（既定
   `/run/secrets/ncbi_api_key`）。compose が `infra/.env` の `OPENALEX_API_KEY_FILE` / `NCBI_API_KEY_FILE`（既定は
   `infra/secrets/` の同じ名前）をマウントし、deploy.sh が空のファイルを作っておく。無い・空・ディレクトリなら鍵なし。使うたびに
-  読むので、置いたら再起動は要らない。どちらも無くても動く（今の量なら鍵なしの上限に届かない）。
+  読むので、置いたら再起動は要らない。どちらも無くても動く（今の量なら鍵なしの上限に届かない）。（2026-11-29、§16）
+  管理画面（管理 →「AI」→「API キー」）でも入れられる。空でないファイルがあればそちらが優先。
 - **まとめ方**（`papers.py`）：
   1. 同じ論文は 1 つに：DOI、arXiv の ID（arXiv の DOI `10.48550/arXiv.…` からも）、PMID、正規化した題名（NFKC・小文字・
      文字と数字だけ。20 字以上のときだけ。「Editorial」のような短い題名は同じ論文と見なさない）のどれかが同じなら、最初に
@@ -919,3 +932,150 @@ AiVenueOut      = {name, issn, openalex_id, publisher, type, works_count}
 - iOS / Android の管理画面（今は Desktop / Web だけ）。
 - フィードの条件付きの取得（ETag）と、何度も候補に出て選ばれない論文を減らすこと（今は投稿済みだけを落とす）。
 - ほかの種類のしごと（`kind`）。
+
+## 16. API キーの設定（M197、2026-11-29）
+
+利用者の要望（2026-11-29）：「API key が未設定と出てしまう。サーバ側でじゃなくて、管理者画面で API キーを適宜入力できるように
+できないかな。Mattermost とかそういう風になっていたと思う」。§1 の「キーはサーバの秘密ファイルだけ」を変えた（理由は §1 の下）。
+
+### 16.1 決めたこと（2026-11-29）
+
+| 項目 | 決めた案 | 採らなかった案 |
+|---|---|---|
+| 入れる場所 | 管理 →「AI」の一番上の「API キー」（Desktop / Web。iOS / Android には管理画面が無い） | サーバのファイルだけ（今までどおり） |
+| 対象 | Anthropic・OpenAI（ボット・要約・AI に聞く・論文のピックアップ）と、論文のピックアップの任意の OpenAlex・NCBI。1 つの仕組みを事業者の名前で分ける | AI の 2 つだけ |
+| 保存 | DB の `provider_keys` に AES-256-GCM で暗号化（鍵は `SECRET_KEY` から HKDF-SHA256 で作る）。平文で残すのは最後の 4 文字だけ | 平文で DB、別の鍵ファイル（マスター鍵）を足す、OS のキーチェーン |
+| 優先 | 空でない秘密ファイルが勝つ（運用で鍵を管理するサーバは今までどおり固定。画面では変えられない） | 画面で入れたものが勝つ |
+| 見せ方 | 書き込み専用。応答・画面・ログ・監査には最後の 4 文字だけ | 入れたキーを伏せ字で返す |
+| 確かめ | 「確かめる」で各事業者の無料の認証付きの要求を 1 回（§16.4） | 保存のときに必ず確かめる（事業者が落ちていると保存できない） |
+| 本人の確認 | 管理者だけ（`ai.manage`）と監査ログ。パスワードの入れ直しは求めない | 保存・削除の前にパスワードを入れ直す（下の理由） |
+
+パスワードの入れ直し（step-up）を使わない理由：Taylis には管理の操作で使う step-up の仕組みが無い（自分のパスワードの変更と
+2 要素の設定だけが、本人のパスワードを求める）。Google でサインインする管理者にはパスワードが無い。管理者のアカウントを
+乗っ取った人は、ボットの設定・ユーザーの権限など、ほかの管理の操作もすべてできる。キーを読み出す道は無い（書き込み専用）ので、
+乗っ取りで得られるのは「自分のキーに差し替える（費用を研究室に付ける・送る先を自分のアカウントにする）」ことまでで、それは
+監査ログ（`ai.key_set`）に残る。
+
+### 16.2 データ（移行 0137）
+
+- `provider_keys`：`provider`（主キー。`anthropic` / `openai` / `openalex` / `ncbi`）, `ciphertext`（GCM のタグ付き）,
+  `nonce`（12 バイト、保存のたびに新しい乱数）, `key_hint`（最後の 4 文字）, `set_by`（users、SET NULL）, `set_at`,
+  `last_checked_at`, `last_check_ok`, `last_check_error`（短い符号だけ。§16.4）。
+- 戻すと表ごと消える（入れたキーは無くなる。ファイルのキーはそのまま使える）。
+
+### 16.3 使うキーの決め方（`app/modules/provider_keys/service.py` の `ProviderKeys`）
+
+1. その事業者の秘密ファイル（`AI_API_KEY_FILE`・`AI_OPENAI_API_KEY_FILE`・`PAPERS_OPENALEX_API_KEY_FILE`・
+   `PAPERS_NCBI_API_KEY_FILE`）が空でなければ、それ。無い・空・ディレクトリ（compose が置く代わり）なら次へ。deploy.sh が作る
+   空のファイルは「無い」と同じ。
+2. `provider_keys` の行を復号したもの。復号できない（`SECRET_KEY` が違う・別のサーバに戻した・壊れた行）なら「読めない」で、
+   キーは無いのと同じ（ボットは「使えない」、論文の情報源は鍵なし）。例外にはしない。
+3. どちらも無ければ無し。
+
+- 使う側（`AiRuntime`・論文の `PaperHttp`）は必ずここを通る（`read_api_key` を直接読むところは無くした）。プロセスに 1 つで、
+  事業者ごとに 60 秒覚える。画面での保存・削除はその場で覚えを消すので、すぐに効く。ファイルを置いた・DB を戻したときは 60 秒
+  以内に効く（再起動は要らない。アプリのプロセスは 1 つ：ARCHITECTURE.md §7）。
+- `AiRuntime` はキーが変わったらその事業者のプロバイダを作り直す。キーが無くなれば「使えない」（`/ai/status` の
+  `available`、メンションの「応答できませんでした: AI の API キーが設定されていません」は今までどおり）。
+- `SECRET_KEY` がサーバ自身のものでない（開発で未設定のときの使い捨ての鍵、`main.py` の `_resolve_secret`）ときは何も保存
+  しない（`can_store = false`）。本番は 32 文字以上でないと起動しない。
+
+### 16.4 API（`/api/v1`、管理者だけ：`ai.manage`、ほかは `403 admin_required`）
+
+```
+ProviderKeyOut  = {provider: "anthropic"|"openai"|"openalex"|"ncbi",
+                   source: "file"|"admin"|"none"|"unreadable",
+                   hint: string|null（使っているキーの最後の 4 文字）, stored: bool（入れたキーの行がある。ファイルに隠れていても）,
+                   set_at, set_by, last_checked_at, last_check_ok: bool|null, last_check_error: string|null}
+ProviderKeysOut = {can_store: bool, providers: ProviderKeyOut[]（いつも 4 つ、この順）}
+ProviderKeyIn   = {key: string}（書き込み専用。OpenAPI では writeOnly・format password）
+```
+
+- `GET /admin/ai/keys` → `ProviderKeysOut`。キーそのものはどの応答にも無い。
+- `PUT /admin/ai/keys/{provider}` `{key}` → `ProviderKeyOut`。前後の空白・改行を落とし、ゆるく確かめる：8〜512 文字、
+  空白の無い ASCII の印字できる文字、Anthropic は `sk-ant-`、OpenAI は `sk-` で始まる（`sk-ant-` は OpenAI の欄では断る）。
+  だめなら `400 provider_key_invalid`（`details.reason`：`length` / `characters` / `prefix`。キーは返さない）。ファイルで
+  設定済みなら `409 provider_key_file_managed`、保存できないサーバは `409 provider_key_storage_unavailable`。置き換えると
+  前のキーの確かめの結果は消える。
+- `DELETE /admin/ai/keys/{provider}` → `ProviderKeyOut`（入れたキーを消す。ファイルのキーは残る。何度でも 200）。
+- `POST /admin/ai/keys/{provider}/check` → `ProviderKeyOut`。使っているキー（ファイルか入れたもの）で 1 回だけ要求し、状態
+  コードだけを見る（応答の本文と例外の文はキーを含みうるので読まない）。管理者ごとに 1 分 6 回（`429 rate_limited`）。
+  キーが無い `409 provider_key_not_set`、読めない `409 provider_key_unreadable`。結果は入れたキーなら行に、ファイルのキーなら
+  プロセスの間だけ覚える。
+
+| 事業者 | 確かめの要求（接続 5 秒・応答 10 秒・全体 15 秒で打ち切り、リダイレクトは追わない） |
+|---|---|
+| Anthropic | `GET https://api.anthropic.com/v1/models?limit=1`（`x-api-key`、`anthropic-version: 2023-06-01`）。無料 |
+| OpenAI | `GET https://api.openai.com/v1/models`（`Authorization: Bearer`）。無料 |
+| OpenAlex | `GET https://api.openalex.org/rate-limit`（`Authorization: Bearer`）。鍵の 1 日の予算を返す。公式の文書で「予算に数えない」 |
+| NCBI | `GET https://eutils.ncbi.nlm.nih.gov/entrez/eutils/einfo.fcgi?db=pubmed&retmode=json&tool=taylis&api_key=…`。無料 |
+
+- 結果の符号：2xx は成功。`invalid_key`（401。NCBI は 400 も）、`forbidden`（403）、`rate_limited`（429）、
+  `server_error`（5xx）、`timeout`、`network`、`http_<状態>`（ほか）。
+- 確かめられなかったこと（2026-11-29）：OpenAlex の文書は、知らない鍵を断るか黙って鍵なしとして扱うかを書いていない。断らない
+  なら、「使えます」は鍵を付けた要求に答えがあったことだけを意味する。NCBI の E-utilities の文書（NBK25497）はブラウザの確認に
+  阻まれて読めず、正しくない鍵への答えを確かめられなかった。鍵の誤りが 400 で返る場合に備えて、NCBI の 400 も `invalid_key`
+  とした。どちらも本物の鍵で試していない（テストはすべて偽の応答）。
+- 監査ログ：`ai.key_set`（`provider`・`hint`）、`ai.key_deleted`（`provider`）、`ai.key_checked`（`provider`・`source`・`ok`・
+  `error`）。対象は `provider_key` / 事業者の名前。キーは書かない。
+- 422 の応答は、ふつうは断った値（`input`）を返すが、この道（`/api/v1/admin/ai/keys`）とパスワードの名前の項目では返さない
+  （`app/core/errors.py`）。
+
+### 16.5 暗号化（`app/modules/provider_keys/crypto.py`）
+
+- 鍵：`HKDF-SHA256(SECRET_KEY, salt なし, info = "taylis/provider-keys/aes-256-gcm/v1")` の 32 バイト。`SECRET_KEY` のほかの使い道
+  （アクセストークン、アイコンの署名付きリンク、ドライブの共有のクッキー）と分けてある。
+- AES-256-GCM（`cryptography`。pyjwt[crypto] で入っていたもの。新しい依存は無い）。保存のたびに 96 ビットの乱数の nonce。
+  事業者の名前を関連データ（AAD）にするので、行を別の事業者に写しても復号できない。
+- `SECRET_KEY` を変える・別の `SECRET_KEY` のサーバに DB を戻すと、入れたキーはすべて「読めない」になる（§16.7）。
+  入れ直せば直る。
+
+### 16.6 画面（Desktop / Web、管理 →「AI」の一番上）
+
+- 4 つの事業者の行：名前、状態（「設定済み …abcd」・「サーバのファイルで設定済み（ここでは変えられません）」・「未設定」・
+  「読めません。入れ直してください」）、何に使うか、キーを取る場所へのリンク（Anthropic Console・OpenAI Platform・OpenAlex の
+  文書・NCBI のアカウントの設定）、パスワードの入力欄と「保存」「確かめる」「削除」（削除は確かめてから）、前の確かめの
+  結果と時刻（「使えることを確かめました（…）」・「使えませんでした：キーが正しくありません（…）」）、誰がいつ設定したか。
+- 上に「キーはこのサーバに暗号化して保存し、あとから見えるのは最後の 4 文字だけです。サーバのファイル（infra/secrets）で設定した
+  キーがあれば、そちらが使われます」。保存できないサーバでは入力欄を止めて理由を出す。
+- ファイルで設定済みの事業者は入力欄と「保存」を止める（「確かめる」はできる。入れたキーが隠れて残っていれば「削除」も）。
+- 保存・削除のあと、事業者の一覧（ボットの「API キー未設定」の印）と `/ai/status` を読み直す。ボットの行の「API キー未設定」を
+  押すと、その事業者の入力欄へ移る。モデルの選択の「API キーが設定されていません」にも「上の『API キー』で設定できます」を足した。
+- 古いサーバ（`GET /admin/ai/keys` が 404）では出さない。ja / en / zh-Hans。
+
+### 16.7 守ること
+
+- **DB だけが漏れた**（ダンプ・バックアップの持ち出し）：キーは暗号文で、`SECRET_KEY` が無ければ読めない。見えるのは最後の
+  4 文字と、誰がいつ設定したか。
+- **`SECRET_KEY` だけが漏れた**：アクセストークンを作れる（今までどおりの最大の被害）。入れたキーを読むには DB も要る。
+- **両方が漏れた**（サーバそのものの侵害）：キーは読める。ファイルのキーも同じく読めるので、ファイルだけの案と変わらない
+  （SECURITY.md §1 の範囲外）。漏れたら事業者の画面でキーを無効にし、入れ直す。
+- **管理者のアカウントの乗っ取り**：キーは読み出せない。差し替え・削除はできるが、監査ログに残る。研究室の費用を守るのは、
+  今までどおり月の予算（§3）と事業者側の上限。
+- **ログ**：キーはどのログにも出さない（保存・削除・確かめは事業者の名前と結果だけ。確かめの要求の例外は型の名前だけ）。
+  SQL のログ（`DEBUG=true` の開発用）に出るのは暗号文だけ。
+- 端末には今も置かない（応答に無い）。
+
+### 16.8 バックアップと復元
+
+- 入れたキーは PostgreSQL（`provider_keys`）に入るので、毎日の `pg_dump` に暗号文のまま入る。読めるのは同じ `SECRET_KEY` の
+  サーバだけ。**DB のバックアップと `infra/.env`（`SECRET_KEY`）を一緒に戻せるように控える**（`.env` は今までどおりバックアップ
+  とは別の安全な場所に）。
+- `SECRET_KEY` を無くした・新しくしたとき：入れたキーは「読めません。入れ直してください」になる（アプリは止まらない。AI は
+  キーを入れ直すまで使えない）。管理 →「AI」→「API キー」で入れ直す。ファイルのキーは影響を受けない。
+- 同じサーバの中の復元のリハーサル（`restore-rehearsal.sh`）は同じ `infra/.env` で立てるので、入れたキーも読める（秘密
+  ファイルのキーと同じ扱い）。別の機械の `offsite-rehearsal.sh` を別の `SECRET_KEY` で立てれば、入れたキーは「読めない」になる。
+- 別のサーバへ引っ越すときは、`infra/.env` の `SECRET_KEY` も写す（写さなければ入れ直す）。
+
+### 16.9 テスト
+
+- サーバ（`tests/test_provider_keys.py`。外のサービスは httpx の MockTransport か偽の確かめだけ）：暗号化の往復・AAD・違う
+  `SECRET_KEY`・壊れた行、保存できないサーバ、書き込み専用（応答・事業者の一覧・bootstrap・ワークスペースの設定・ログ（caplog）・
+  監査に、最後の 4 文字より多くが出ない）、前後の空白、ゆるい確かめ（422 でも値を返さない）、管理者だけ（メンバー・運営は
+  403）、ファイルの優先と編集の禁止、覚えの消え方（保存・削除はすぐ、裏の変更は 60 秒後）、別の `SECRET_KEY` で「読めない」
+  （`/ai/status` は落ちない）、確かめ（成功・401・時間切れ・つながらない・各事業者の要求の形・結果の保存・監査・1 分 6 回）、
+  ファイルのキーの確かめ、ボットが使えるかがキーに従う（キーが変わればプロバイダを作り直す）、論文の情報源が入れた OpenAlex・
+  NCBI の鍵を使う、OpenAPI の `writeOnly`。
+- Desktop（`tests/aiKeys.test.tsx`）：4 つの状態、ファイルのときの止め方、保存（前後の空白、入力欄が空に戻る、最後の 4 文字だけ）、
+  断られたときの文言、削除の確かめ、読めないキーの入れ直し、確かめの結果、保存できないサーバ、古いサーバ、管理 →「AI」の一番上
+  にあることと「API キー未設定」から入力欄へ移ること。

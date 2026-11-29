@@ -12,7 +12,7 @@ PostgreSQL と versitygw のポートはホストに公開しない。本番で�
 | 外部の未認証者 | 総当たりログイン、公開エンドポイントの悪用 | レートリミット、自由登録なし (管理者がユーザーを作成)、高エントロピートークン |
 | 認証済みの悪意あるメンバー | 所属外チャンネル / DM の閲覧、他人のファイル取得、他人になりすました投稿・編集、ロールの詐称 | すべてのアクセスをサーバ側でメンバーシップ判定、送信者・ロール・時刻はクライアントから受け取らない |
 | 端末 / トークンの盗難 | refresh token の再利用、放置端末からのアクセス | ローテーション + 再利用検知、セッション一覧と失効、短命 access token、端末ごとの資格情報の安全な保存 |
-| 管理者アカウントの侵害 | ユーザー操作、パスワードリセットの悪用 | 監査ログ、管理者操作の記録 (完全な防御は範囲外) |
+| 管理者アカウントの侵害 | ユーザー操作、パスワードリセットの悪用、AI などの API キーの差し替え（M197） | 監査ログ、管理者操作の記録 (完全な防御は範囲外)。入れた API キーは書き込み専用で読み出せない（§7.1） |
 | ドライブの外部共有リンクを持つ人 (M163) | リンクの転送・推測、共有した部分木の外の読み出し、回数の上限のすり抜け、悪いファイルの配布 | 256 ビットのトークン (SHA-256 だけ保存)、期限・パスワード・回数・取り消し、毎回の働く条件と部分木の確かめ、`attachment` / `nosniff` / `sandbox`、IP とリンクごとの速度制限 (§4「外部共有リンク」) |
 
 範囲外: サーバホスト自体の侵害、E2E 暗号化、DoS 耐性 (Caddy / ホスト側で対処)。
@@ -742,11 +742,12 @@ iOS は ATS の `NSAllowsArbitraryLoads`、Android は `usesCleartextTraffic="tr
 - 操作ボタンの中継への署名の鍵（M143、docs/ACTIONS.md §5）も同じく `ACTION_SECRETS_DIR`（既定 `/run/secrets/actions`）のファイルで、
   DB・API・監査・記録には鍵のファイル名だけが出る（管理の一覧はファイルがあるかの印 `secret_present` だけ）。
 
-- `SECRET_KEY`、DB パスワード、versitygw のルート認証情報 (`ROOT_ACCESS_KEY_ID` / `ROOT_SECRET_ACCESS_KEY`)、APNs の `.p8` 鍵、FCM サービスアカウント、Google でログインの client secret (M48)、Anthropic の API キー (M65、`AI_API_KEY_FILE`。DB にも端末にも置かない)、Team ID /
+- `SECRET_KEY`、DB パスワード、versitygw のルート認証情報 (`ROOT_ACCESS_KEY_ID` / `ROOT_SECRET_ACCESS_KEY`)、APNs の `.p8` 鍵、FCM サービスアカウント、Google でログインの client secret (M48)、Anthropic・OpenAI の API キー（M65・AI.md §12、`AI_API_KEY_FILE`・`AI_OPENAI_API_KEY_FILE`。2026-11-29 から管理画面でも入れられ、そのときは DB に暗号化して置く：§7.1。端末には置かない）、Team ID /
   Key ID / Bundle ID は環境変数またはマウントしたファイル (`/run/secrets/...`) で渡す。
   リポジトリにはコミットしない (`.env.example` のみ。`.gitignore` で `.env` と `*.p8` を除外)。
-- `SECRET_KEY` のローテーション: 変更すると access token が無効になるだけ (最大 15 分の影響)。
-  refresh token はハッシュ保存なので影響しない。
+- `SECRET_KEY` のローテーション: 変更すると access token が無効になる (最大 15 分の影響)。
+  refresh token はハッシュ保存なので影響しない。（M197）管理画面で入れた API キーは `SECRET_KEY` から作った鍵で暗号化して
+  あるので、変えると「読めません」になり、入れ直すまでその事業者は使えない（§7.1）。
 - ログに出さないもの: パスワード (仮パスワード含む)、トークン (access / refresh / push)、メッセージ本文、
   添付の内容。`DEBUG=true` は SQL のバインドパラメータをログに出すため開発専用とし、本番環境では無視する。
 - 自動デプロイ (infra/README.md「自動デプロイ」): 本番の秘密 (`.env`、`secrets/`、`deploy.conf`) は VPS にだけ置き、
@@ -759,6 +760,36 @@ iOS は ATS の `NSAllowsArbitraryLoads`、Android は `usesCleartextTraffic="tr
   - GHCR の取得にはワークフロー実行中だけ有効な `GITHUB_TOKEN` (packages: read) を使い、pull の後に
     `docker logout` する。長期のトークンをサーバに置かない。
   - ホスト鍵は `DEPLOY_KNOWN_HOSTS` で固定し (`StrictHostKeyChecking yes`)、初回接続の信頼に頼らない。
+
+### 7.1 管理画面で入れる API キー（M197、docs/AI.md §16）
+
+2026-11-29 に「API キーはサーバの秘密ファイルだけ」（docs/AI.md §1、2026-10-02）を変え、管理者が 管理 →「AI」→「API キー」で
+Anthropic・OpenAI・OpenAlex・NCBI のキーを入れられるようにした（サーバのシェルに入れない研究室のため。Mattermost の
+System Console と同じ）。守り方：
+
+- **保存**：`provider_keys` に AES-256-GCM で暗号化（鍵は `SECRET_KEY` から HKDF-SHA256 で作る。ほかの使い道と分ける
+  ラベル付き。保存のたびに乱数の nonce、事業者の名前を関連データに）。平文で残すのは最後の 4 文字だけ。`SECRET_KEY` が
+  サーバ自身のものでない（開発の使い捨て）ときは保存しない。
+- **優先**：空でない秘密ファイルが勝つ。ファイルで設定した事業者は画面で変えられない（`409 provider_key_file_managed`）。
+  運用で鍵を管理するサーバは今までどおり固定できる。
+- **書き込み専用**：どの応答にもキーは無い（`hint` は最後の 4 文字）。422 でも値を返さない。端末に届かない。ログに出さない
+  （事業者の名前と結果だけ。確かめの要求の失敗は例外の型の名前だけ。応答の本文は読まない）。SQL のログ（開発用の
+  `DEBUG=true`）に出るのも暗号文だけ。
+- **誰が**：管理者だけ（`ai.manage`。運営・メンバーは `403 admin_required`）。パスワードの入れ直し（step-up）は求めない：
+  Taylis に管理の操作の step-up が無く、Google でサインインする管理者にはパスワードが無いため（docs/AI.md §16.1）。
+- **監査**：`ai.key_set`（事業者・最後の 4 文字）・`ai.key_deleted`・`ai.key_checked`（事業者・ファイルか入れたものか・結果）。
+- **確かめ**：決まったホスト（api.anthropic.com・api.openai.com・api.openalex.org・eutils.ncbi.nlm.nih.gov）へ 1 回だけ、
+  全体 15 秒で打ち切り、リダイレクトを追わない。管理者ごとに 1 分 6 回。URL を利用者が決められないので SSRF の心配は無い。
+
+| 漏れたもの | 起きること |
+| --- | --- |
+| DB だけ（ダンプ・バックアップの持ち出し） | キーは暗号文で読めない。見えるのは最後の 4 文字と、誰がいつ設定したか |
+| `SECRET_KEY` だけ | アクセストークンを作れる（今までどおり）。入れたキーを読むには DB も要る |
+| DB と `SECRET_KEY`（サーバの侵害） | 入れたキーは読める。秘密ファイルのキーも同じく読めるので、ファイルだけのときと変わらない（§1 の範囲外）。事業者の画面でキーを無効にして入れ直す |
+| 管理者のアカウント | キーは読み出せない。差し替え（費用を研究室に付けたまま送り先を自分のアカウントにする）や削除はできるが監査ログに残る。費用は月の予算（docs/AI.md §3）で抑える |
+
+- **バックアップ**：DB のバックアップに暗号文のまま入る。戻したサーバで読むには同じ `SECRET_KEY` が要るので、`infra/.env`
+  をバックアップとは別の安全な場所に控え、一緒に戻せるようにする（website の「バックアップと復元」、docs/AI.md §16.8）。
 
 ## 8. ログと監査
 
@@ -775,6 +806,8 @@ iOS は ATS の `NSAllowsArbitraryLoads`、Android は `usesCleartextTraffic="tr
   `audit_logs` に記録する (M10)。M142: 記録には操作した人のその時のロール (`actor_role`) が付き、運営に開いた操作は
   すべて記録に残る (docs/ROLES.md §6)。ユーザー名の変更は本人のものも `user.username_changed` (`from`・`to`・`by`、times の
   改名があれば `times_channel {from, to}`) に残る (M96、§2.9)。
+- 管理画面で入れる API キーの保存・削除・確かめも `audit_logs` に記録する（`ai.key_set` / `ai.key_deleted` /
+  `ai.key_checked`。キーは書かない。最後の 4 文字だけ。M197、§7.1）。
 - キャンバスの削除・復元・編集の制限の変更・版の本文の消去も `audit_logs` に記録する (`canvas.delete` / `canvas.restore` /
   `canvas.edit_policy` / `canvas.revision_erased`、M41)。ゴミ箱からの完全削除は周期ジョブが `canvas.purge` (actor なし、
   会話・題名・削除者・版の数) を残す (M42)。
@@ -845,6 +878,7 @@ iOS は ATS の `NSAllowsArbitraryLoads`、Android は `usesCleartextTraffic="tr
 - 「AI に聞く」(M70、docs/AI.md §13): 送るのは、頼んだ人として検索して見つかったメッセージ (検索と同じ範囲: 自分がメンバーの会話と、ゲスト以外は未参加の公開チャンネル (アーカイブ済みも)。`is:times` は times に絞る) と、その親・前後。非公開チャンネル・DM・グループ DM は選んだボットが `allow_private` のときだけ (無ければ範囲から外し、件数だけを本人に知らせる)。答えと出典の抜粋は本人にだけ。
 - 送った本文 (`ai_runs.input`) は 90 日で消す (`AI_INPUT_RETENTION_DAYS`)。トークン数と費用は残る。
 - 費用の上限: 月の予算 (`AI_MONTHLY_BUDGET_USD`) と人ごとの 24 時間の回数 (`AI_USER_DAILY_RUNS`)。予算は run を作るときに見積もりを予約し (ロックの下)、待っている run の分も含めて超えないようにする。
+- API キー：サーバの秘密ファイル、または管理画面で入れて DB に暗号化して保存したもの（ファイルが優先。M197、§7.1）。
 - ボットの作成・変更・削除は `audit_logs` (`ai.agent_created` / `ai.agent_updated` / `ai.agent_deleted`)。ボットのアイコンの
   設定・削除も（`ai.agent_avatar_set` / `ai.agent_avatar_cleared`、docs/AI.md §14。画像の検査は人のアイコンと同じ）。
 - ドキュメントのページ（M120）はまだ AI に送らない。M126 で「AI に聞く」に足すときは、頼んだ人が読めるページだけ、全員に公開されて

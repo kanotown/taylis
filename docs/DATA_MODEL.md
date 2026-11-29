@@ -31,6 +31,7 @@ audit_logs *---1 users (actor)
 users 1---* mcp_tokens   (M195-1。MCP の入口 /mcp でだけ使うアクセストークン。M195-2: OAuth の接続も)
 mcp_oauth_clients 1---* mcp_tokens (kind 'oauth') 1---* mcp_oauth_tokens   (M195-2。OAuth のクライアントと発行したトークン)
 mcp_oauth_clients 1---* mcp_oauth_requests *---0..1 users   (M195-2。同意を待つ要求と使い捨てのコード)
+provider_keys *---0..1 users (set_by)   (M197。管理画面で入れた外のサービスの API キー。暗号化して事業者ごとに 1 行)
 ```
 
 ## 2. ID とシーケンスの役割
@@ -1862,6 +1863,28 @@ CREATE UNIQUE INDEX ai_task_items_key_uniq ON ai_task_items (task_id, key);
   予定は 1 回）。`ai-tasks` ループが run をリース付きで実行し、投稿・`ai_task_items`・run の終わりを 1 つのトランザクションで
   書く。投稿の `client_msg_id` はタスクと予定から作る（UUIDv5）。
 
+### provider_keys（管理画面で入れた API キー、M197、docs/AI.md §16、移行 0137）
+
+```sql
+CREATE TABLE provider_keys (
+  provider varchar(16) PRIMARY KEY,                -- anthropic / openai / openalex / ncbi
+  ciphertext bytea NOT NULL,                       -- AES-256-GCM（タグ付き）。鍵は SECRET_KEY から HKDF-SHA256、AAD は provider
+  nonce bytea NOT NULL,                            -- 12 バイト。保存のたびに新しい乱数
+  key_hint varchar(4) NOT NULL,                    -- 最後の 4 文字（平文で残すのはこれだけ）
+  set_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  set_at timestamptz NOT NULL DEFAULT now(),
+  last_checked_at timestamptz, last_check_ok boolean,
+  last_check_error varchar(32),                    -- invalid_key / forbidden / rate_limited / server_error / timeout / network / http_<状態>
+  CONSTRAINT ck_provider_keys_provider_values CHECK (provider IN ('anthropic', 'openai', 'openalex', 'ncbi')),
+  CONSTRAINT ck_provider_keys_nonce_length CHECK (octet_length(nonce) = 12)
+);
+```
+
+- 読むのは `ProviderKeys`（解決。空でない秘密ファイルが優先、60 秒覚えて変更で消す）と管理の API だけ。キーはどの応答にも
+  出さない。復号できない行（`SECRET_KEY` が違う）は「読めない」で、キーは無いのと同じ。
+- 置き換えると確かめの結果（`last_*`）は空になる。消すと行ごと消える。バックアップ（`pg_dump`）には暗号文のまま入り、読めるのは
+  同じ `SECRET_KEY` のサーバだけ。
+
 ### drafts (端末間で共有する下書き、M15d)
 
 ```sql
@@ -2950,6 +2973,7 @@ LIMIT $limit OFFSET $offset;
 | sessions / devices | ユーザー × 端末 | 失効 / 無効化から 30 日で削除 |
 | user_activity_hours (M116) | 1 人 1 日最大 24 行 (50 人 × 120 日で最大 14 万行、実際はずっと少ない) | 120 日で削除 |
 | ai_runs | 1 回ごとに 1 行 (入力は最大 6 万字) | 行は無期限 (費用の記録)。入力の本文は 90 日で消す (M65) |
+| provider_keys（M197） | 事業者ごとに 1 行（今は 4 行まで） | 管理者が消すまで |
 | ai_task_runs / ai_task_items (M196) | タスクの 1 回ごとに 1 行 / 投稿した論文ごとに 1 行 (週 1 回 5 件で年 260 行) | 行は無期限。run の候補は終わったら、本文と覚える論文は 1 日で消す |
 | canvases / canvas_revisions | 版 1 つ ≈ 本文の圧縮後 (約 1 万字で 9.6 KB)。1 時間の自動保存で約 700 版 | キャンバスは無期限 (ゴミ箱は 30 日で完全削除)。版は 24 時間後に整理 (M42) |
 

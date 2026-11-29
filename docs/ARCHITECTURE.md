@@ -185,6 +185,7 @@ server/
       notifications/     # notification_preferences, PushPlanner, PushSender, PushProvider 実装
       sync/              # GET /api/v1/sync/bootstrap (各モジュールの read-only 集約)
       ai/                # AI のボット (メンションへの返事) と要約、LlmProvider (Anthropic / テスト用の Fake)、worker (M65、docs/AI.md)。定期のしごと (tasks.py、論文の情報源 papers.py、選び方と投稿 digest.py。M196、AI.md §15)
+      provider_keys/     # 外のサービスの API キー (AI の事業者と論文の情報源): 管理画面で入れて DB に暗号化 (crypto.py、AES-256-GCM、鍵は SECRET_KEY から)、秘密ファイルと合わせた 1 つの解決 ProviderKeys (service.py)、確かめ (checks.py) (M197、docs/AI.md §16、D32)
       mcp/               # MCP サーバ: 入口 /mcp (endpoint.py、JSON-RPC、2 つの版)、本人のトークン (tokens.py、mcp_tokens)、道具 (tools.py。ほかのモジュールの service を呼ぶだけ)、返す形 (views.py)、OAuth の認可サーバ (oauth.py、入口は oauth_routes.py、CIMD の取得は cimd.py。M195-2) (M195、docs/MCP.md)
   migrations/            # Alembic
   tests/
@@ -203,6 +204,8 @@ server/
    対象ユーザー解決のため `users` を読み取り専用でクエリしてよい (`load_users`)。
    `reads` は未読数・メンション数の集計のため `messages` を読み取り専用でクエリしてよい (DATA_MODEL.md の COUNT)。
    `ai` は送る会話を組み立てるため `messages` を読み取り専用でクエリしてよい (M65、`search` と同じ考え)。
+   （M197、AI.md §16）`ai → provider_keys`（`AiRuntime` と論文の `PaperHttp` がキーを `ProviderKeys` で解決する）。
+   `provider_keys → audit, users.models`。`provider_keys` は ai に依存しない。
    （M196、AI.md §15）`ai → feeds.parser`（安全な XML の読み取り `parse_xml` と文字の整形）、`ai → link_previews.fetcher`
    （雑誌のフィードの SSRF の検査とフィードの取得）、`ai → recurring.schedule`（予定の計算。純粋な関数）、`ai → messages`
    （ボットの投稿）。どれも ai から一方向。
@@ -334,7 +337,7 @@ CPU を食う処理 (画像サムネイル生成、argon2) は `run_in_threadpoo
 | --- | --- | --- |
 | PostgreSQL | `pg_dump -Fc` を毎日 | outbox / push_deliveries を含めてよい (復元後に再処理されても冪等) |
 | オブジェクトストレージ | versitygw のデータディレクトリを毎日写す (`infra/backup.sh`)。増分で、前回から変わっていないファイルは前回のバックアップへのハードリンクにする (添付 7 GB でも 14 世代で 7 GB + 日々の増分。2026-09-28 に tar 全体から変更)。全ファイルの sha256 を添える。M164 (docs/DRIVE.md §16.2・§24): 大きさ・更新日時・inode が前回の一覧 (`objects.list`) と同じファイルはハードリンクにして sha256 も前回から引き継ぎ、写して計算するのは新しい・変わったファイルだけ (ドライブの 100 GB でも変わらない夜は数秒)。サーバの外へは `infra/offsite-backup.sh` (restic、SFTP かマウントしたディスク) で毎晩送り、別の機械で `offsite-rehearsal.sh` で戻せることを確かめる。オブジェクトは通常のファイルなので専用ツールは不要 | DB の後に取る。DB に無い blob は無害、DB にあって blob が無いものは復元後に検出する。拡張属性が失われてもアプリは PostgreSQL のメタデータを使うので影響しない |
-| 設定・秘密情報 | `.env` と秘密ファイルを別経路で保管 | リポジトリには置かない |
+| 設定・秘密情報 | `.env` と秘密ファイルを別経路で保管 | リポジトリには置かない。（M197）管理画面で入れた API キーは DB（`provider_keys`）に暗号文で入り、同じ `SECRET_KEY`（`.env`）でしか読めない。DB を戻すときは `.env` も一緒に戻す（違えば「読めません」になり、入れ直す。docs/AI.md §16.8） |
 
 復元は「DB 復元 → バケット復元 → app 起動 → `app.cli verify-attachments` で欠損 blob を報告」の順。
 手順書と復元リハーサルは M10 で整備する (`infra/README.md`)。
@@ -488,3 +491,4 @@ AI のループが publish する。失っても次の 3 秒で送り直すだ�
 | D29 | 外の AI（claude.ai のカスタムコネクタ）向けの MCP サーバを、同じアプリの中の 1 つのルート `/mcp` として手で書く。Streamable HTTP で状態を持たず、答えはいつも 1 つの JSON（SSE なし、セッションなし）。2026-07-28 の要求ごとの方式（`server/discover`、ヘッダの照合）と、`initialize` で始める 2025-11-25 以前の方式の両方に同じ入口で答える。認証は M195-1 では本人が作るアクセストークン（ハッシュだけ保存、`/mcp` でだけ有効）、M195-2 で OAuth を同じ `McpPrincipal` の後ろに足す。道具はトークンの人として既存の service を呼ぶだけで、非公開の会話は管理者が許すまで隠す（docs/MCP.md、2026-11-29 利用者の決定） | 公式の Python SDK のサーバは Starlette の別アプリと lifespan のタスクグループ、要求ごとの人の受け渡しの糊、依存の追加が要る。答えるのは JSON の要求と応答だけなので、手書きの方が小さく、認可・監査・回数を 1 か所に持てる。別のサービス（プロセス）にしないので、認可の規則（SECURITY.md §3）と検索の索引をそのまま使え、運用するものが増えない。2 つの版に答えると、今のクライアント（claude.ai、公式 SDK、MCP Inspector）と古いクライアントのどちらからでもつながる | 公式 SDK の FastMCP を載せる、MCP 専用の別プロセス・別コンテナ、REST の API をそのまま MCP に写す変換（道具の数が多すぎ、返す形が AI 向けでない）、最初から OAuth だけ（claude.ai の登録と認可サーバを先に全部作ることになる） |
 | D30 | MCP の OAuth（M195-2）は Taylis 自身が認可サーバになる（同じアプリ・同じオリジン、issuer = `PUBLIC_BASE_URL`）。認可コード + PKCE S256、公開クライアントだけ（CIMD と DCR）、`resource` は `/mcp` に固定。トークンは不透明な乱数で SHA-256 だけを保存（アクセス 1 時間、リフレッシュは交換と再利用の検知）。接続は `mcp_tokens` の `kind = 'oauth'` の行にして、一覧と失効の規則を個人のトークンと共有する。同意の画面はサーバの HTML でなく Web クライアントのページ（`/connect/<id>`）で、いつものサインインの後に REST の API で答える（docs/MCP.md §11、2026-11-29） | claude.ai の個人のプランはサインイン（OAuth）でしかつなげず、各人が自分としてつなぐには OAuth が要る。外の ID プロバイダを足すと運用するものが増え、MCP の仕様（CIMD・`resource`・`iss`）に合わせる設定も要る。同意の前のサインイン（パスワード・2 要素・Google の SSO・パスワード変更の強制）は Web クライアントにすべてあるので、ページにすると作り直さずに済む。JWT にしても失効を即時に効かせるには結局 DB を引き、署名鍵の管理が増える。`mcp_tokens` に載せると、パスワード変更・管理者の失効・匿名化での取り消しと設定の一覧がそのまま効く | 外の ID プロバイダ（Keycloak、Google）を認可サーバにする、署名つきの JWT、サーバが描く同意のフォーム、OAuth の接続を別の一覧・別の失効規則にする、管理者が作る事前登録のクライアントだけ |
 | D31 | AI のボットの「定期のしごと」（M196、論文のピックアップ）は、予定を scheduled ループで立て（タスクの行のロックと `(task_id, slot)` の一意の索引で 1 つの予定に 1 回、止まっていた間は 1 回）、実行は専用のループ `ai-tasks` が 1 件ずつリース付きで行う。候補はサーバが公開の書誌の API（arXiv・OpenAlex・Crossref・PubMed・J-STAGE、決まったホストだけ）と管理者が挙げた雑誌のフィード（リンクプレビューと同じ SSRF の検査）から取り、モデルは番号で選んで要約を書くだけ。投稿の題名・リンク・書誌はサーバが書誌から作る。費用は `ai_runs`（`kind = paper_digest`）で今の月の予算に数える（docs/AI.md §15、2026-11-29） | 取得とモデルで 1 分ほどかかるので、scheduled ループ（リマインダー・定期投稿）や AI の worker（メンションの返事）を止めない。予定を立てるのは短いトランザクションなので、落ちても二重にも抜けにもならない。モデルに番号だけを選ばせれば、存在しない論文や DOI を作れない。書誌の API は鍵が要らず、決まったホストなので SSRF の心配が無い（外の URL は管理者のフィードだけ） | scheduled ループの中で実行する、AI の worker の run に混ぜる（取得の段がなく、JSON の確かめとやり直しを足す必要がある）、モデルのネット検索だけで探す、Semantic Scholar（鍵なしの利用は全員で分け合う上限で混むと断られる） |
+| D32 | 外のサービスの API キー（AI の事業者・論文の情報源）は、サーバの秘密ファイルに加えて管理画面でも入れられ、DB（`provider_keys`）に AES-256-GCM で暗号化して置く。鍵は `SECRET_KEY` から HKDF-SHA256 で作る。空でない秘密ファイルが優先し、使う側はすべて 1 つの解決（`ProviderKeys`、60 秒の覚えを変更で消す）を通る。API は書き込み専用で、見せるのは最後の 4 文字だけ（M197、docs/AI.md §16、2026-11-29 利用者の要望で AI.md §1 の「ファイルだけ」を変更） | シェルに入れない研究室でも、Mattermost の System Console のように管理者が画面で入れられる。新しい秘密（マスター鍵のファイル）を足さずに、すでに必須の `SECRET_KEY` で守れる。DB の漏えいだけではキーが読めず、ファイルを優先すれば運用で鍵を管理するサーバの固定は崩れない。1 つの解決にまとめると、キーの変更がボット・要約・論文の取得にすぐ一様に効く | 秘密ファイルだけ（2026-10-02 の決定。シェルの無い研究室で使えない）、DB に平文、別のマスター鍵ファイル（運用するものが増え、無くすと同じく読めない）、画面で入れたキーをファイルより優先（運用の固定が崩れる）、キーを伏せ字で返す |
