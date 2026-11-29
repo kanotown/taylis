@@ -406,7 +406,7 @@ async def test_a_scheduled_run_posts_the_picks(
     assert len(posts) == 1
     body = posts[0].body
     assert body.startswith("**今週の論文ピックアップ（2 件）**")
-    assert f"**[{titles[1]}](" in body and f"**[{titles[0]}](" in body
+    assert f"**1.** [{titles[1]}](" in body and f"**2.** [{titles[0]}](" in body
     assert body.index(titles[1]) < body.index(titles[0])  # the model's order
     assert "研究室との関係：関係 2" in body
     assert "99" not in body.split("\n")[0]

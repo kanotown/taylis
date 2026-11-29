@@ -592,7 +592,7 @@ def test_post_text() -> None:
     weekly = digest.render_post(_entries(2), language="ja", period="weekly", limit=20_000)
     assert weekly.startswith("**今週の論文ピックアップ（2 件）**")
     assert (
-        "**[Paper (0) \\*bold\\*](https://doi.org/10.1/0%28x%29)** — A, B, C ほか, Journal, 2026-11-25"
+        "**1.** [Paper (0) *bold*](https://doi.org/10.1/0%28x%29) — A, B, C ほか, Journal, 2026-11-25"
         in weekly
     )
     assert "研究室との関係：歯の追跡に使える" in weekly

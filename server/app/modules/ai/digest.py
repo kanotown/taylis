@@ -327,17 +327,26 @@ def entries_for(answer: Answer, candidates: Sequence[Candidate], language: str) 
 
 
 def _link_text(title: str) -> str:
-    text = " ".join(title.split()).replace("[", "(").replace("]", ")")
-    return text.replace("*", "\\*")
+    """A title as a link's label: one line, no square brackets (a label holds no [ or ])."""
+    return " ".join(title.split()).replace("[", "(").replace("]", ")")
 
 
 def _link_url(url: str) -> str:
     return url.strip().replace(" ", "%20").replace("(", "%28").replace(")", "%29")
 
 
-def _entry_text(entry: PostEntry, language: str, summary_chars: int, relation_chars: int) -> str:
+def _entry_text(
+    number: int, entry: PostEntry, language: str, summary_chars: int, relation_chars: int
+) -> str:
+    # 「**1.** [title](url) — authors, venue, date」: Taylis' bold holds plain text only (a link
+    # inside ** is not drawn as a link, apps/shared/inline-format.json), so the number is bold
+    # and the title is the link.
     title = _link_text(entry.title)
-    head = f"**[{title}]({_link_url(entry.url)})**" if entry.url else f"**{title}**"
+    if entry.url:
+        link = f"[{title}]({_link_url(entry.url)})"
+    else:  # plain text: its * and _ stay as they are written
+        link = title.replace("*", "\\*").replace("_", "\\_")
+    head = f"**{number}.** {link}"
     meta = [m for m in (entry.authors, entry.venue, entry.published) if m]
     lines = [head + (" — " + ", ".join(meta) if meta else "")]
     if entry.summary and summary_chars > 0:
@@ -366,7 +375,10 @@ def render_post(entries: Sequence[PostEntry], *, language: str, period: str, lim
     text = ""
     for summary_chars, relation_chars in steps:
         blocks = [f"**{heading(language, period, len(entries))}**"]
-        blocks += [_entry_text(e, language, summary_chars, relation_chars) for e in entries]
+        blocks += [
+            _entry_text(i + 1, e, language, summary_chars, relation_chars)
+            for i, e in enumerate(entries)
+        ]
         tail = [_NOTE.get(language, _NOTE["ja"])]
         if credit:
             tail.append(JSTAGE_CREDIT)
