@@ -2,17 +2,19 @@
 (a read-only connection lists the read ones only). docs/MCP.md §5."""
 
 from app.modules.mcp.calendar_tools import CALENDAR_TOOLS
+from app.modules.mcp.doc_tools import DOC_TOOLS
 from app.modules.mcp.reminder_tools import REMINDER_TOOLS
 from app.modules.mcp.task_tools import TASK_TOOLS
 from app.modules.mcp.tools import MESSAGE_TOOLS, Tool
 
 # The families in order: conversations (M195), tasks and deadlines (M198), then (M199) the
-# calendar and reminders.
+# calendar, reminders, canvases and pages.
 FAMILIES: tuple[tuple[Tool, ...], ...] = (
     MESSAGE_TOOLS,
     TASK_TOOLS,
     CALENDAR_TOOLS,
     REMINDER_TOOLS,
+    DOC_TOOLS,
 )
 TOOLS: tuple[Tool, ...] = (
     *(t for family in FAMILIES for t in family if not t.write),
