@@ -1059,6 +1059,7 @@ export const ja = {
   "reservations.deleteHolders": " 利用中の {count} 人のシートは管理画面で手で外してください。",
   "common.close": "閉じる",
   "common.quoted": "「{text}」",
+  "tasks.openLink": "タスクを開く",
   "tasks.status.todo": "未着手",
   "tasks.status.doing": "進行中",
   "tasks.status.done": "完了",

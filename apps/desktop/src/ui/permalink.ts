@@ -80,12 +80,21 @@ export function parseEquipmentLink(baseUrl: string, url: string): string | null 
   return parseLink(baseUrl, url, "/eq/");
 }
 
+/** M198 (docs/MCP.md §12): a task's link `<server>/t/<id>`, which the MCP task tools give the AI; it opens the task over its board. */
+export function taskLink(baseUrl: string, taskId: string): string {
+  return `${baseUrl.replace(/\/+$/, "")}/t/${taskId}`;
+}
+
+export function parseTaskLink(baseUrl: string, url: string): string | null {
+  return parseLink(baseUrl, url, "/t/");
+}
+
 /**
  * The id when `url` is `<server><prefix><uuid>` on `baseUrl` (apps/shared/message-links.json): the same host (any case)
  * and port (the default one written out or not) and the server's path, http or https alike (2026-11-05: a link written
  * with the other scheme opened in the browser), then the UUID (any case), ending there or with `/` `?` `#`.
  */
-function parseLink(baseUrl: string, url: string, prefix: "/m/" | "/c/" | "/p/" | "/e/" | "/d/" | "/eq/"): string | null {
+function parseLink(baseUrl: string, url: string, prefix: "/m/" | "/c/" | "/p/" | "/e/" | "/d/" | "/eq/" | "/t/"): string | null {
   const base = serverPart(baseUrl);
   const link = serverPart(url);
   if (!base || !link || link.authority !== base.authority) return null;

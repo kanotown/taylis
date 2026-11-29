@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CalendarDays, MessageSquareText, Package } from "lucide-react";
+import { CalendarDays, ListChecks, MessageSquareText, Package } from "lucide-react";
 import type { CustomEmojiOut, GroupOut, UserPublic } from "../api/types";
 import type { AppController } from "../state/app";
 import { type Block, type EmphasisPiece, emphasisPieces, type ListItem, paragraphLayout, parseBlocks, type Token } from "./markdown";
@@ -7,7 +7,7 @@ import { replaceShortcodes } from "./emoji";
 import { CustomEmojiImage, splitCustomEmoji } from "./customEmoji";
 import { splitKeywords } from "./keywords";
 import { CanvasLinkCard } from "./CanvasLinkCard";
-import { attachmentRefId, pageRefId, parseCanvasLink, parseDriveLink, parseEquipmentLink, parseEventLink, parsePageLink, parsePermalink } from "./permalink";
+import { attachmentRefId, pageRefId, parseCanvasLink, parseDriveLink, parseEquipmentLink, parseEventLink, parsePageLink, parsePermalink, parseTaskLink } from "./permalink";
 import { DriveLinkCard } from "./DriveLinkCard";
 import { FileLinkChip, PageLinkChip } from "./PageLinkChip";
 import { openExternalLink } from "../platform/external";
@@ -387,6 +387,25 @@ export function inline(tokens: Token[], users: Map<string, UserPublic>, options:
               }}
             >
               <Package size={13} /> {token.label && token.label !== token.url ? token.label : t("lending.openItem")}
+            </button>
+          );
+        }
+        // M198 (docs/MCP.md §12): a task's link (the MCP tools give it to the AI, which may post it) opens the task.
+        const taskId = internalBase && controller ? parseTaskLink(internalBase, token.url) : null;
+        if (taskId && controller) {
+          return (
+            <button
+              key={i}
+              type="button"
+              data-task-link={taskId}
+              className="inline-flex items-center gap-1 rounded-md border border-line bg-panel px-1.5 py-0.5 align-baseline text-[13px] leading-5 text-accent hover:bg-accent-soft/40"
+              title={token.url}
+              onClick={(event) => {
+                event.stopPropagation();
+                void controller.openTaskLink(taskId);
+              }}
+            >
+              <ListChecks size={13} /> {token.label && token.label !== token.url ? token.label : t("tasks.openLink")}
             </button>
           );
         }

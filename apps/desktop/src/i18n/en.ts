@@ -1060,6 +1060,7 @@ export const en: Readonly<Record<MessageKey, string>> = {
   "reservations.deleteHolders": " Take the {count, plural, one {# person} other {# people}} using it out by hand in the admin console.",
   "common.close": "Close",
   "common.quoted": "“{text}”",
+  "tasks.openLink": "Open task",
   "tasks.status.todo": "To do",
   "tasks.status.doing": "In progress",
   "tasks.status.done": "Done",

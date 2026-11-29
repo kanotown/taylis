@@ -10,7 +10,7 @@ import type { MouseEvent, ReactNode } from "react";
 
 import type { AppController } from "../state/app";
 import { type EmphasisPiece, emphasisPieces, tokenizeInline, type Token } from "./markdown";
-import { parseCanvasLink, parseDriveLink, parseEquipmentLink, parseEventLink, parsePageLink, parsePermalink } from "./permalink";
+import { parseCanvasLink, parseDriveLink, parseEquipmentLink, parseEventLink, parsePageLink, parsePermalink, parseTaskLink } from "./permalink";
 import { openExternalLink } from "../platform/external";
 import { cn } from "./primitives";
 
@@ -87,6 +87,8 @@ export function openInternalLink(controller: AppController, base: string | null 
   if (drive) return void controller.openDriveLink(drive), true;
   const equipment = parseEquipmentLink(base, url);
   if (equipment) return controller.requestOpenLending({ itemId: equipment, loanId: null }), true;
+  const task = parseTaskLink(base, url);
+  if (task) return void controller.openTaskLink(task), true;
   return false;
 }
 

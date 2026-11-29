@@ -1060,6 +1060,7 @@ export const zhHans: Readonly<Record<MessageKey, string>> = {
   "reservations.deleteHolders": " 请在管理界面中手动移除正在使用的 {count} 人的席位。",
   "common.close": "关闭",
   "common.quoted": "“{text}”",
+  "tasks.openLink": "打开任务",
   "tasks.status.todo": "未开始",
   "tasks.status.doing": "进行中",
   "tasks.status.done": "已完成",

@@ -16,6 +16,8 @@ describe("browser entry routes (M12j)", () => {
     expect(parseEntryPath("/p/not-an-id")).toBeNull();
     expect(parseEntryPath(`/e/${id.toUpperCase()}`)).toEqual({ kind: "event", id }); // CALENDAR.md §11
     expect(parseEntryPath("/e/not-an-id")).toBeNull();
+    expect(parseEntryPath(`/t/${id.toUpperCase()}`)).toEqual({ kind: "task", id }); // M198
+    expect(parseEntryPath("/t/not-an-id")).toBeNull();
   });
 
   it("CALENDAR.md §11: event links `<server>/e/<id>` on this server only", () => {

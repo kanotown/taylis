@@ -291,7 +291,9 @@ export class AppController {
   private entryDrive: string | null = null;
   /** M173: an `/eq/<id>` equipment link (the QR code on a label) opened in the browser. */
   private entryEquipment: string | null = null;
-  /** The browser opened this page at a link (/m/, /c/, /p/, /e/, /d/, /eq/): MOBILE_UI.md §19.4 puts it in a tab of its own. */
+  /** M198 (docs/MCP.md §12): a `/t/<id>` task link (the MCP tools give it to the AI) opened in the browser. */
+  private entryTask: string | null = null;
+  /** The browser opened this page at a link (/m/, /c/, /p/, /e/, /d/, /eq/, /t/): MOBILE_UI.md §19.4 puts it in a tab of its own. */
   openedAtLink = false;
   /**
    * M195-2 (docs/MCP.md §11.5): an AI app's sign-in waiting for my answer (`/connect/<id>`, the browser only). Signed in,
@@ -325,6 +327,7 @@ export class AppController {
     else if (entry.kind === "event") this.entryEvent = entry.id;
     else if (entry.kind === "drive") this.entryDrive = entry.id;
     else if (entry.kind === "equipment") this.entryEquipment = entry.id;
+    else if (entry.kind === "task") this.entryTask = entry.id;
     else this.entryMessage = entry.id;
     history.replaceState(null, "", "/");
   }
@@ -345,6 +348,9 @@ export class AppController {
     const equipmentId = this.entryEquipment;
     this.entryEquipment = null;
     if (equipmentId) this.requestOpenLending({ itemId: equipmentId, loanId: null });
+    const taskId = this.entryTask;
+    this.entryTask = null;
+    if (taskId) await this.openTaskLink(taskId);
     const id = this.entryMessage;
     if (!id) return;
     this.entryMessage = null;
@@ -2574,7 +2580,7 @@ export class AppController {
     }
     void engine.start();
     this.reportDeviceOnce(session, engine);
-    if (this.active === session && (this.entryMessage || this.entryCanvas || this.entryPage || this.entryEvent || this.entryDrive)) {
+    if (this.active === session && (this.entryMessage || this.entryCanvas || this.entryPage || this.entryEvent || this.entryDrive || this.entryTask)) {
       // M12j: the browser has no local store; reveal once the first sync has brought the channels.
       const unsubscribe = engine.subscribe(() => {
         if (engine.status !== "online" || store.channels.size === 0) return;
@@ -3517,6 +3523,12 @@ export class AppController {
   requestOpenTask(taskId: string, channelId: string | null): void {
     this.openTaskRequest = { taskId, channelId };
     this.emit();
+  }
+
+  /** M198: a task's link `<server>/t/<id>`: read it (its board is not in the link), then open it over its board. */
+  async openTaskLink(taskId: string): Promise<void> {
+    const task = await this.loadTask(taskId);
+    if (task) this.requestOpenTask(task.id, task.channel_id);
   }
 
   /** A task to show (held, else read); null when it is gone or cannot be seen (the toast says so). */
