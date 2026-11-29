@@ -3153,3 +3153,11 @@ Android は**基準を満たす**（エミュレータの範囲で）。日本�
 - CI：`.github/workflows/ci.yml` の android ジョブは bundle を作らないので、`apps/desktop` で `npm ci && npm run build:mobile-editor` を
   先に走らせる 1 手（または desktop ジョブの成果物を渡す）が要る（この試作では ci.yml を触っていない）。
 - エミュレータ（SwiftShader）の数字で、実機は未計測。Gboard 以外の IME（ATOK・Samsung）も未計測。
+
+## 31. Claude から読む・書く（MCP、M199）
+
+Claude（claude.ai・Claude Code）から、MCP の道具でページを探し（`search_docs`、§8.1 と同じ検索）、読み（`read_page`、
+2 万字ずつ。木の中の場所と子ページも）、作り（`create_page`：最上位は全員か自分だけ、ページの下ならその共有を受け継ぐ。
+§4 の権限どおり）、末尾に追記できる（`append_to_page`：§7.1 の保存とマージ。人の同時の編集とマージされる）。置き換え・
+削除・移動の道具は無い。§8.2 と同じく、実効の権限に `workspace` の閲覧を含まない（一部の人にだけ共有した）ページは、
+管理者が非公開の会話を許したときだけ扱える（自分だけのページはいつも本人に）。詳しくは docs/MCP.md §13。

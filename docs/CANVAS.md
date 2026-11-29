@@ -1719,3 +1719,12 @@ VS Code や GitHub と同じく、行で対応させる。
   API・サーバの変更はない。
 - **テスト**：vitest canvasScreen（欄が先頭でフォーカスされる、プレースホルダの切り替え、Enter で作成、`canvasCreateTitle`）、
   iOS CanvasTests `testTheNameOfANewCanvas`、Android CanvasMarkdownTest `theNameOfANewCanvas`（`CanvasText.createTitle`）。
+
+## 27. Claude から読む・書く（MCP、M199）
+
+Claude（claude.ai・Claude Code）から、MCP の道具でキャンバスを探し（`search_docs`）、読み（`read_canvas`、2 万字ずつ）、
+作り（`create_canvas`。会話を指さなければ自分との DM の「個人のキャンバス」）、末尾に追記できる（`append_to_canvas`）。
+追記は読んだ版を base にした §4.4 の保存（3 方向のマージ）なので、同じときに人が編集していても、人のエディタが古い版の
+まま保存しても、いつもどおりマージされる。丸ごとの置き換え・削除・移動の道具は無い。§4.7 の権限（会話のメンバーだけ、
+編集の方針）と §4.8 の検索はアプリと同じ。非公開チャンネル・DM・グループ DM のキャンバスは、管理者が非公開の会話を
+許したときだけ（個人のキャンバスはいつも本人に）。詳しくは docs/MCP.md §13。
