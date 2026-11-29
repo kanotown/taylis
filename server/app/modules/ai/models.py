@@ -94,7 +94,8 @@ class AiRun(Base):
     __tablename__ = "ai_runs"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
-    kind: Mapped[str] = mapped_column(String(16))  # mention | summary | ask
+    # mention | summary | ask | paper_digest (a scheduled task's choice, docs/AI.md §15)
+    kind: Mapped[str] = mapped_column(String(16))
     # pending | running | done | failed
     status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
     agent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ai_agents.id"))
@@ -147,7 +148,9 @@ class AiRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
-        CheckConstraint("kind IN ('mention', 'summary', 'ask')", name="kind_values"),
+        CheckConstraint(
+            "kind IN ('mention', 'summary', 'ask', 'paper_digest')", name="kind_values"
+        ),
         CheckConstraint("status IN ('pending', 'running', 'done', 'failed')", name="status_values"),
         CheckConstraint(
             "reply_state IN ('pending', 'posted', 'failed')", name="reply_state_values"
@@ -198,3 +201,177 @@ class AiMentionInbox(Base):
     )
 
     __table_args__ = (Index("ai_mention_inbox_due_idx", "next_attempt_at"),)
+
+
+# --- scheduled tasks (定期のしごと, docs/AI.md §15, M196) -----------------------------------------
+
+MAX_TASK_NAME_LENGTH = 80
+MAX_INSTRUCTIONS_LENGTH = 4000
+
+
+class AiTask(Base):
+    """A scheduled task an administrator gives an AI bot (docs/AI.md §15): for now a paper digest
+    (find recent papers, let the bot's model pick the relevant ones, post them to a channel)."""
+
+    __tablename__ = "ai_tasks"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    agent_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ai_agents.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(16), default="paper_digest")
+    name: Mapped[str] = mapped_column(String(MAX_TASK_NAME_LENGTH))
+    channel_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("channels.id", ondelete="CASCADE"))
+    # The lab's interests in its own words (themes, what to leave out): sent to the model.
+    instructions: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Search phrases for the paper sources (["dental 3D model", "intraoral scan"]).
+    keywords: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    # {"kind": "daily", "time": "HH:MM"} | {"kind": "weekly", "weekdays": [0..6], "time": "HH:MM"}
+    schedule: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    tz: Mapped[str] = mapped_column(String(64), default="Asia/Tokyo")
+    max_items: Mapped[int] = mapped_column(SmallInteger, default=5, server_default="5")
+    # {"arxiv", "openalex", "crossref", "pubmed", "jstage", "web_search"}: each on or off.
+    sources: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    arxiv_categories: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    # Watched journals / conferences: [{"name", "issn", "openalex_id"}] (the last two optional).
+    venues: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    # Journals' own RSS / Atom feeds of new articles: [{"url", "name"}].
+    feeds: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    language: Mapped[str] = mapped_column(String(8), default="ja", server_default="ja")
+    post_when_empty: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # posted | empty | failed: the last run that ended (previews not counted).
+    last_status: Mapped[str | None] = mapped_column(String(16))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    last_run_id: Mapped[uuid.UUID | None] = mapped_column()
+    # The end of the period the last successful run looked through (the next one starts there).
+    covered_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('paper_digest')", name="kind_values"),
+        CheckConstraint(
+            f"char_length(name) BETWEEN 1 AND {MAX_TASK_NAME_LENGTH}", name="name_length"
+        ),
+        CheckConstraint(
+            f"char_length(instructions) <= {MAX_INSTRUCTIONS_LENGTH}", name="instructions_length"
+        ),
+        CheckConstraint("max_items BETWEEN 1 AND 10", name="max_items_range"),
+        CheckConstraint("last_status IN ('posted', 'empty', 'failed')", name="last_status_values"),
+        Index("ai_tasks_due_idx", "next_run_at", postgresql_where=text("enabled")),
+        Index("ai_tasks_agent_idx", "agent_id"),
+    )
+
+
+class AiTaskRun(Base):
+    """One run of a task (docs/AI.md §15): planned for a schedule slot (one per task and slot, a
+    unique index), or asked for by an administrator (今すぐ投稿 / 今すぐ試す). Carried out by the
+    task loop under a lease; the post's client_msg_id comes from the task and the slot."""
+
+    __tablename__ = "ai_task_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    task_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ai_tasks.id", ondelete="CASCADE"))
+    trigger: Mapped[str] = mapped_column(String(16))  # schedule | manual | preview
+    # The schedule slot (trigger = schedule), else when it was asked for.
+    slot: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # pending | running | posted | empty | preview | failed
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    attempts: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ai_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ai_runs.id", ondelete="SET NULL")
+    )
+    # The period looked through.
+    since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # While the run is open: the candidates (a retry does not fetch again); emptied when it ends
+    # (J-STAGE's terms: no copy of its data kept for 24 hours or more).
+    candidates: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    candidate_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Per source: {"arxiv": {"found": 12, "error": null}, ...}
+    source_counts: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    picked_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # The text to post, kept before posting (a crash does not call the model again), or the
+    # would-be post of a preview (dropped after a day).
+    body: Mapped[str | None] = mapped_column(Text)
+    # The picked papers to remember once posted ([{"key", "keys", "source", "title", "url"}]).
+    picks: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("trigger IN ('schedule', 'manual', 'preview')", name="trigger_values"),
+        CheckConstraint(
+            "status IN ('pending', 'running', 'posted', 'empty', 'preview', 'failed')",
+            name="status_values",
+        ),
+        # One run per schedule slot, whatever restarts or workers there are.
+        Index(
+            "ai_task_runs_slot_uniq",
+            "task_id",
+            "slot",
+            unique=True,
+            postgresql_where=text("trigger = 'schedule'"),
+        ),
+        Index(
+            "ai_task_runs_open_idx",
+            "created_at",
+            postgresql_where=text("status IN ('pending', 'running')"),
+        ),
+        Index("ai_task_runs_task_idx", "task_id", text("created_at DESC")),
+    )
+
+
+class AiTaskItem(Base):
+    """A paper a task has posted (docs/AI.md §15): never posted again by that task. `keys` are
+    all its identities (doi:…, arxiv:…, pmid:…, title:<hash>); `key` the first of them."""
+
+    __tablename__ = "ai_task_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    task_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ai_tasks.id", ondelete="CASCADE"))
+    key: Mapped[str] = mapped_column(String(300))
+    keys: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    # arxiv | openalex | crossref | pubmed | jstage | feed | web
+    source: Mapped[str] = mapped_column(String(16))
+    # NULL for J-STAGE (its terms: no copy of its data kept for 24 hours or more).
+    title: Mapped[str | None] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    posted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+
+    __table_args__ = (Index("ai_task_items_key_uniq", "task_id", "key", unique=True),)
