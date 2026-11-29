@@ -275,9 +275,10 @@ Taylis の機能を分野ごとに挙げます。断り書きのない機能は�
 
 使い方は [AI](guide/ai.md)、管理者向けの説明は [AI（管理者）](admin/ai.md) をご覧ください。
 
-- **Claude とつなぐ（MCP）**：管理者が有効にしたサーバでは、自分のトークンを作って claude.ai のカスタムコネクタに
-  登録すると、Claude から自分の Taylis を検索・閲覧したり、投稿したりできます（API キーは要りません。非公開チャンネルと
-  DM は管理者が許したときだけ）。[Claude とつなぐ](guide/connect-claude.md)
+- **Claude とつなぐ（MCP）**：管理者が有効にしたサーバでは、claude.ai のカスタムコネクタや Claude Code に Taylis を
+  登録してサインインで許可すると（トークンも使えます）、Claude から自分の Taylis を検索・閲覧したり、投稿したり
+  できます（API キーは要りません。非公開チャンネルと DM は管理者が許したときだけ）。
+  [Claude とつなぐ](guide/connect-claude.md)
 
 ## 移行（Slack / Mattermost / Notion）
 

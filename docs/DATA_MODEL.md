@@ -28,7 +28,9 @@ outbox_events (独立。channel_id / audience で配信先を持つ)
 push_deliveries *---1 devices   (event_id は outbox_events.id を参照するが FK は張らない)
 users 1---* notification_digest_items *---1 messages   (M192。止めていた間のメンション・DM)
 audit_logs *---1 users (actor)
-users 1---* mcp_tokens   (M195-1。MCP の入口 /mcp でだけ使うアクセストークン)
+users 1---* mcp_tokens   (M195-1。MCP の入口 /mcp でだけ使うアクセストークン。M195-2: OAuth の接続も)
+mcp_oauth_clients 1---* mcp_tokens (kind 'oauth') 1---* mcp_oauth_tokens   (M195-2。OAuth のクライアントと発行したトークン)
+mcp_oauth_clients 1---* mcp_oauth_requests *---0..1 users   (M195-2。同意を待つ要求と使い捨てのコード)
 ```
 
 ## 2. ID とシーケンスの役割
@@ -2549,27 +2551,83 @@ CREATE TABLE workspace_settings (
 `mcp_enabled` / `mcp_allow_private` (M195-1) は bootstrap・イベント・管理者の GET / PATCH に出す (端末の設定の一覧が
 「AI とつなぐ（MCP）」を出し入れする)。変えられるのは管理者だけ (`workspace.settings`)。
 
-### mcp_tokens（MCP のアクセストークン、M195-1、docs/MCP.md §4、移行 0134）
+### mcp_tokens（MCP のアクセストークンと OAuth の接続、M195-1・M195-2、docs/MCP.md §4・§11、移行 0134・0135）
 
 ```sql
 CREATE TABLE mcp_tokens (
   id             uuid PRIMARY KEY,                       -- UUIDv7
   user_id        uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind           varchar(16) NOT NULL DEFAULT 'personal' CHECK (kind IN ('personal')),  -- M195-2 (OAuth) が種類を足す
-  name           varchar(80) NOT NULL,                   -- 本人が付けた名前
+  kind           varchar(16) NOT NULL DEFAULT 'personal' CHECK (kind IN ('personal', 'oauth')),  -- 0135 で oauth
+  name           varchar(80) NOT NULL,                   -- personal: 本人が付けた名前。oauth: クライアントの名前
   scope          varchar(16) NOT NULL CHECK (scope IN ('read', 'read_write')),
-  token_hash     bytea NOT NULL UNIQUE,                  -- SHA-256(`tlp_…`)。トークンそのものは作った応答に 1 回だけ
-  created_at     timestamptz NOT NULL DEFAULT now(),
-  expires_at     timestamptz NOT NULL,                   -- 作成 + 30 / 90 / 365 日
+  token_hash     bytea UNIQUE,                           -- personal: SHA-256(`tlp_…`)。oauth: NULL (mcp_oauth_tokens)
+  created_at     timestamptz NOT NULL DEFAULT now(),     -- oauth: 接続した (コードを交換した) 時刻
+  expires_at     timestamptz NOT NULL,                   -- personal: 作成 + 30 / 90 / 365 日。oauth: リフレッシュのたびに +90 日、作成 + 365 日まで
   last_used_at   timestamptz,                            -- 最後の要求 (1 分に 1 回まで進める)
   revoked_at     timestamptz,
-  revoke_reason  varchar(32)                             -- user | password_changed | admin | anonymized
+  revoke_reason  varchar(32),                            -- user | password_changed | admin | anonymized | client | refresh_reuse | code_reuse
+  client_pk      uuid REFERENCES mcp_oauth_clients(id) ON DELETE CASCADE,  -- 0135。oauth: どのクライアント
+  resource       varchar(512),                           -- 0135。oauth: 発行した対象 (`<base>/mcp`、RFC 8707)
+  CHECK ((kind = 'personal' AND token_hash IS NOT NULL AND client_pk IS NULL)
+      OR (kind = 'oauth' AND token_hash IS NULL AND client_pk IS NOT NULL AND resource IS NOT NULL))
 );
 CREATE INDEX mcp_tokens_user_active_idx ON mcp_tokens (user_id) WHERE revoked_at IS NULL;
 ```
 
-取り消した行は残す (監査ログの `target_id` が指す)。1 人が同時に持てるのは期限内で取り消していない 10 個まで
-(`MCP_MAX_TOKENS_PER_USER`)。道具の呼び出しの記録は `audit_logs` (`action = mcp.tool_call`、本文なし)。
+取り消した行は残す（監査ログの `target_id` が指す）。1 人が同時に持てるのは期限内で取り消していない個人のトークン 10 個
+（`MCP_MAX_TOKENS_PER_USER`）と OAuth の接続 20 個（`MCP_MAX_OAUTH_CONNECTIONS_PER_USER`）。道具の呼び出しの記録は
+`audit_logs`（`action = mcp.tool_call`、本文なし）。取り消し（`revoke_all_in_tx`）は種類を問わずその人の行すべて。
+
+### mcp_oauth_clients / mcp_oauth_requests / mcp_oauth_tokens（MCP の OAuth、M195-2、docs/MCP.md §11、移行 0135）
+
+```sql
+CREATE TABLE mcp_oauth_clients (
+  id                   uuid PRIMARY KEY,                -- UUIDv7
+  client_id            varchar(512) NOT NULL UNIQUE,    -- cimd: 文書の https の URL。dcr: `tlc_…` (こちらが発行)
+  kind                 varchar(8) NOT NULL CHECK (kind IN ('cimd', 'dcr')),
+  name                 varchar(80) NOT NULL,            -- クライアントの自己申告 (制御文字を除く)
+  redirect_uris        jsonb NOT NULL,                  -- 文字列の配列 (cimd: 文書から、dcr: 登録から)
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  last_used_at         timestamptz,                     -- 最後に接続が作られた時刻。dcr で NULL のまま 30 日で消す
+  metadata_expires_at  timestamptz                      -- cimd: 文書を取り直す時刻 (5 分〜1 日)
+);
+CREATE INDEX mcp_oauth_clients_unused_idx ON mcp_oauth_clients (created_at) WHERE kind = 'dcr';
+
+CREATE TABLE mcp_oauth_requests (                       -- /oauth/authorize の要求と、許可されたらそのコード
+  id               uuid PRIMARY KEY,                    -- uuid4 (同意の画面の URL /connect/<id>)
+  client_pk        uuid NOT NULL REFERENCES mcp_oauth_clients(id) ON DELETE CASCADE,
+  redirect_uri     text NOT NULL,
+  state            text,                                -- 1024 字まで。そのまま返すだけ
+  code_challenge   varchar(64) NOT NULL,                -- PKCE S256
+  resource         varchar(512) NOT NULL,               -- `<base>/mcp`
+  scope            varchar(16) NOT NULL,                -- 求められた範囲: read | read_write
+  created_at       timestamptz NOT NULL DEFAULT now(),  -- 1 日で消す
+  expires_at       timestamptz NOT NULL,                -- 答える期限 (10 分)
+  decided_at       timestamptz,
+  decision         varchar(8),                          -- approved | denied
+  user_id          uuid REFERENCES users(id) ON DELETE CASCADE,
+  granted_scope    varchar(16),                         -- 本人が許した範囲
+  code_hash        bytea UNIQUE,                        -- SHA-256(コード)
+  code_expires_at  timestamptz,                         -- 許可 + 2 分
+  code_used_at     timestamptz,                         -- 1 回だけ
+  token_id         uuid REFERENCES mcp_tokens(id) ON DELETE SET NULL  -- コードで作った接続 (2 回目で取り消す)
+);
+CREATE INDEX mcp_oauth_requests_created_idx ON mcp_oauth_requests (created_at);
+
+CREATE TABLE mcp_oauth_tokens (                         -- 発行したアクセスとリフレッシュの組 (1 回の発行に 1 行)
+  id                 uuid PRIMARY KEY,                  -- UUIDv7
+  token_id           uuid NOT NULL REFERENCES mcp_tokens(id) ON DELETE CASCADE,  -- 接続 (kind 'oauth')
+  access_hash        bytea NOT NULL UNIQUE,             -- SHA-256(`tla_…`)
+  access_expires_at  timestamptz NOT NULL,              -- 発行 + 1 時間 (接続の期限まで)
+  refresh_hash       bytea NOT NULL UNIQUE,             -- SHA-256(`tlr_…`)。有効なのは接続の expires_at まで
+  refresh_used_at    timestamptz,                       -- 交換した時刻。また来たら再利用 (30 秒の再送だけ例外)
+  created_at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX mcp_oauth_tokens_token_idx ON mcp_oauth_tokens (token_id);
+```
+
+使用済みの組は、作ってから 90 日を過ぎたらその接続のリフレッシュのときに消す（それより古いリフレッシュトークンは
+どのみち期限切れ）。クライアントにはユーザーへの外部キーが無い（テストの TRUNCATE の一覧に入れる）。
 
 ### attendance_*（在室状況、M140、docs/PRESENCE.md §2）
 

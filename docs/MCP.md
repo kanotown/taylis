@@ -4,11 +4,12 @@ Taylis の中に MCP（Model Context Protocol）のサーバを置き、利用�
 Claude から自分の Taylis を読んだり（検索・チャンネル・スレッド・メンション・在室状況・予定）、操作したり（投稿・
 リアクション・自分の在室状況）できるようにする。Slack のコネクタと同じ使い方。
 
-**状態**：M195-1（個人のアクセストークン、サーバ・Desktop / Web）を実装（2026-11-29、移行 0134）。M195-2 で OAuth
-（claude.ai の「サインイン」）を足す。iOS / Android には画面を作らない（トークンは Desktop / Web で作る）。
+**状態**：M195-1（個人のアクセストークン、サーバ・Desktop / Web）を実装（2026-11-29、移行 0134）。M195-2（OAuth：
+claude.ai の「サインイン」と Claude Code のサインイン。トークンなしで、各人が自分としてつなぐ）を実装（2026-11-29、
+移行 0135、§11）。iOS / Android には画面を作らない（トークンと接続の一覧は Desktop / Web。同意の画面は Web）。
 
-関係する文書：docs/AI.md（Taylis の中の AI のボット。こちらは外の AI から Taylis を読む逆向き）、docs/SECURITY.md §19、
-docs/DATA_MODEL.md（`mcp_tokens`、`workspace_settings`）。
+関係する文書：docs/AI.md（Taylis の中の AI のボット。こちらは外の AI から Taylis を読む逆向き）、docs/SECURITY.md §2.11・
+§19、docs/DATA_MODEL.md（`mcp_tokens`、`mcp_oauth_*`、`workspace_settings`）、docs/SSO.md（同意の画面の前のサインイン）。
 
 ## 1. 決めたこと（2026-11-29、利用者と）
 
@@ -105,15 +106,14 @@ McpTokenCreated  = McpTokenOut + {token}
 （`revoke_reason` は `password_changed` / `admin` / `anonymized`）。アプリのログアウト（1 台の端末）では取り消さない。
 無効化された人のトークンは、取り消しの有無によらず `401 token_revoked`（毎回、人が有効かを確かめる）。
 
-### 4.4 M195-2（OAuth）への備え
+### 4.4 OAuth（M195-2）との関係
 
-- 入口の認証は `tokens.authenticate(db, 値) → McpPrincipal(user, token_id, kind, can_write)` の 1 か所。道具と入口は
-  `McpPrincipal` しか見ない。OAuth のアクセストークンは別の接頭辞（または署名つき）で同じ関数に足し、`kind = 'oauth'`
-  の行を `mcp_tokens` に置ける（`kind` の CHECK を広げる）。
-- `401` には今も `WWW-Authenticate: Bearer` を付けている。M195-2 で `resource_metadata="…/.well-known/oauth-protected-resource"`
-  を足し、保護リソースのメタデータ（RFC 9728）と認可サーバ（PKCE S256、CIMD か DCR、リダイレクト
-  `https://claude.ai/api/mcp/auth_callback`）を作る。範囲の不足は今も `403` と `WWW-Authenticate: Bearer
-  error="insufficient_scope"`（OAuth の段階的な範囲の引き上げにそのまま使える）。
+- 入口の認証は `tokens.authenticate(db, 値, resource=…) → McpPrincipal(user, token_id, kind, can_write)` の 1 か所。
+  道具と入口は `McpPrincipal` しか見ない。`tlp_` は個人のトークン、`tla_` は OAuth のアクセストークン（§11）。
+- OAuth の接続も `mcp_tokens` の行（`kind = 'oauth'`）なので、一覧・本人の取り消し・§4.3 の取り消しが同じに効く。
+  個人のトークンの上限（10 個）は `kind = 'personal'` だけを数える。
+- `401` は `WWW-Authenticate: Bearer resource_metadata="…", scope="mcp:read mcp:write"`（§11.2）。個人のトークンの
+  クライアントはこれを読まないので、今までどおり使える。
 
 ## 5. 道具（tools）
 
@@ -171,8 +171,9 @@ McpTokenCreated  = McpTokenOut + {token}
 - **非公開を隠す**：`mcp_allow_private` がオフのとき、`type` が `public` でない会話（`private`・`dm`・`group_dm`）を、
   一覧・読む・検索・メンション・予定とタスクから外し、名前で指したときは「管理者が通していない」と答える。本人の
   個人の予定とタスク（会話に属さないもの）は出す。件数だけは知らせる（`private_conversations_hidden`、
-  `private_matches_hidden`）。フォロー中のスレッドの未読数（`followed_threads`）は数だけで、非公開のスレッドも
-  含む（名前も中身も出さない）。
+  `private_matches_hidden`）。フォロー中のスレッドの未読数（`followed_threads`、`list_channels` と `my_mentions`）も、
+  隠している間は公開チャンネルのスレッドだけを数える（M195-1 では非公開のスレッドも数えていた。M195-2 で直した。
+  `threads.summary_for(public_only=…)`）。
 - **監査ログ**：呼び出しごとに `audit_logs` に `action = mcp.tool_call`、`actor_id` = 人、`target_type = mcp_token`、
   `target_id` = トークンの id、`details = {tool, token_id, channel_ids, message_ids, result_count, error}`
   （`channel_ids` は 50 個、`message_ids` は 100 個まで）。本文・検索の語・引数の文は残さない。書き込みの範囲が無くて断ったときも `error: insufficient_scope` で残す。
@@ -182,37 +183,70 @@ McpTokenCreated  = McpTokenOut + {token}
   （`MCP_AUTH_FAILURE_RATE_LIMIT_PER_IP`）で `429`。本文は 1 MB まで（`413`）。
 - **エラーコード**：401 `missing_token` / `invalid_token` / `token_expired` / `token_revoked`、403 `mcp_disabled` /
   `mcp_not_allowed` / `insufficient_scope` / `origin_not_allowed` / `password_change_required`、404
-  `mcp_token_not_found`、409 `mcp_token_limit`、413 `payload_too_large`、429 `rate_limited`。
+  `mcp_token_not_found`、409 `mcp_token_limit`、413 `payload_too_large`、429 `rate_limited`。OAuth の同意の API の
+  コードは §11.10。
 
 ## 7. 画面（Desktop / Web）
 
 - **設定 →「AI とつなぐ（MCP）」**（サーバで MCP がオンのときだけ一覧に出る。「アカウント」の次）：何ができるか、
   AI が読んだものは提供元（Claude なら Anthropic）に送られること、このサーバで非公開が見えるかどうか、MCP の URL
-  （コピー）、トークンを作る（名前・できること・期限）→ 1 回だけ見せる（コピー、`Bearer …` の値もコピー、claude.ai の
-  手順）、作ったトークンの一覧（範囲・作成日・最後の利用・期限、期限切れは薄く）と取り消し（確認あり）。ゲストには
+  （コピー）。M195-2 のサーバ（`GET /mcp` の `oauth: true`）では続けて：
+  - **claude.ai につなぐ（サインインで、トークンは不要）**：§8 の手順と、Claude Code のコマンド
+    `claude mcp add --transport http taylis <URL>`（コピー。Claude Code の `/mcp` でサインインする）。
+  - **トークンを作る（ヘッダーで送る AI クライアント向け）**：名前（既定「Claude Code」）・できること・期限 → 1 回だけ
+    見せる（コピー、Claude Code の `claude mcp add --transport http taylis <URL> --header "Authorization: Bearer tlp_…"`、
+    ヘッダーの値 `Bearer …`、Team / Enterprise の Request headers に個人のトークンを入れない注意）。
+  - **AI アプリとの接続**：OAuth の接続（アプリの名前・どこのものか（ホスト）・範囲・接続した日・最後の利用・期限）と
+    「接続を解除」（確認あり）。
+  - **作ったトークン**：個人のトークン（範囲・作成日・最後の利用・期限、期限切れは薄く）と取り消し（確認あり）。
+
+  M195-1 のサーバ（`oauth` が無い）には今までどおり、トークンと「Request headers」の手順だけを出す。ゲストには
   「使えません」、オフになったら「管理者がオンにすると使えます」（一覧と取り消しは出す）、古いサーバには「対応して
   いません」。
+- **同意の画面（Web、`/connect/<id>`、M195-2）**：§11.5。
 - **管理 →「AI」の下**：2 つのスイッチと説明、MCP の URL。
-- iOS / Android：画面なし（M195-1）。
+- iOS / Android：画面なし。
 
-## 8. claude.ai への登録（2026-11-29 に Anthropic の案内で確かめた）
+## 8. claude.ai・Claude Code への登録（2026-11-29 に Anthropic の案内で確かめた）
+
+### 8.1 claude.ai（サインイン。M195-2 から。トークンは要らない）
 
 1. claude.ai の **Customize → Connectors** で **＋（Add）→ Add custom connector**（Team / Enterprise では Owner が
-   **Organization settings → Connectors → Add → Custom → Web**）。
-2. 名前（例：Taylis）と **remote MCP server URL**（`https://<サーバ>/mcp`）を入れて **Continue**。
-3. **Authentication** は **No sign-in**、**Request headers** で名前 `authorization`、値 `Bearer tlp_…` を入れて **Add**。
-4. 会話の **＋ → Connectors** で Taylis をオンにする。書く道具は Claude が実行の前に許可を求める（「Allow always」は
+   **Organization settings → Connectors → Add → Custom → Web**。メンバーはその後 **Customize → Connectors** で
+   **Connect**）。
+2. 名前（例：Taylis）と **remote MCP server URL**（`https://<サーバ>/mcp`。末尾の `/` は付けない）を入れて **Continue**。
+3. 見つかった認証の設定はそのまま：**Authentication** はサインイン（Sign in now / when needed）、**OAuth client** は
+   **Use Claude's published identity（Recommended）**（CIMD）。**Register automatically**（DCR）でもつながる。
+   **Request headers** は空のまま。**Add**。
+4. **Connect** を押すと Taylis の同意の画面（§11.5）が開く。サインインしていなければいつものサインイン（パスワード・
+   Google）をしてから戻る。内容を確かめて「許可する」（読むだけにもできる）。claude.ai に戻ると接続済み。
+5. 会話の **＋ → Connectors** で Taylis をオンにする。書く道具は Claude が実行の前に許可を求める（「Allow always」は
    信頼できるときだけ）。使わない道具はコネクタの **Tool permissions** で **Blocked** にできる。
 
-注意：
+- 各人が自分としてつなぐ（Team / Enterprise でも、Owner が入れた共有の値ではない）。接続は Taylis の設定の
+  「AI アプリとの接続」に出て、そこで解除できる。claude.ai 側でコネクタを消しても、claude.ai が取り消し
+  （`/oauth/revoke`）を送らなければ Taylis の接続は使われないまま残る（90 日使われなければ切れる。気になれば設定で
+  解除する）。
+- **Use your own OAuth client** は使わない（このサーバは管理者が作るクライアントを持たない）。どうしても要るなら、
+  `POST /oauth/register` に `redirect_uris: ["https://claude.ai/api/mcp/auth_callback"]` を送って得た `client_id`
+  （公開クライアント、秘密なし）を入れればつながる。
+- claude.ai は Anthropic のクラウドから接続する（`160.79.104.0/21`）。サーバ（`/mcp`、`/.well-known/oauth-*`、
+  `/oauth/*`）はインターネットから 443 番で届き、別のホストへリダイレクトしないこと。
 
-- **Request headers は claude.ai ではベータ**で、一部の組織にしか出ない（出ないなら M195-2 の OAuth を待つ）。
-- Team / Enterprise では Owner が入れたヘッダーの値は**組織の全員で共有**され、全員がそのトークンの人として動く。
-  個人のトークンは個人のプラン（Free / Pro / Max）で使う。組織で使うのは OAuth（M195-2）から。
-- claude.ai は Anthropic のクラウドから接続する（`160.79.104.0/21`）。サーバはインターネットから 443 番で届く必要が
-  ある。
+### 8.2 claude.ai（Request headers。M195-1 の方法、ベータ）
+
+**Authentication** は **No sign-in**、**Request headers** で名前 `authorization`、値 `Bearer tlp_…`。Request headers は
+claude.ai ではベータで一部の組織にしか出ない。Team / Enterprise では Owner が入れた値が**組織の全員で共有**され、全員が
+そのトークンの人として動くので、個人のトークンは入れない（サインインでつなぐ）。
+
+### 8.3 Claude Code ほか
+
+- サインイン：`claude mcp add --transport http taylis https://<サーバ>/mcp` のあと、Claude Code の `/mcp` で Taylis を
+  選んでサインインする（Claude Code の CIMD、`http://localhost:<任意のポート>/callback` に戻る。同意の画面に
+  「このパソコンの中のプログラムに戻ります」と出る）。
+- トークン：`claude mcp add --transport http taylis https://<サーバ>/mcp --header "Authorization: Bearer tlp_…"`。
+- MCP Inspector など、ヘッダーを送れるほかの MCP クライアントでも同じ URL とトークンで使える。
 - **Claude Duet**：アカウントのコネクタを共有するとの報告があるが、確かめていない（日本で使えるかも未確認）。
-- Claude Code や MCP Inspector など、ヘッダーを送れるほかの MCP クライアントでも同じ URL とトークンで使える。
 
 ## 9. テスト
 
@@ -226,13 +260,247 @@ McpTokenCreated  = McpTokenOut + {token}
   ならない）・`add_reaction`、読むだけのトークンでの書き込みの拒否を確かめた。
 - Desktop：`tests/mcp.test.tsx`（一覧に出す条件、作成と 1 回だけの表示・コピー・手順、一覧と取り消し、オフ・ゲスト・
   古いサーバ・断られたとき、管理者のスイッチ、英語）。
+- M195-2 は §11.11。
 
 ## 10. 分かっている限界・これから
 
-- OAuth（claude.ai の「サインイン」、組織での利用）は M195-2。
 - 添付ファイルの中身、キャンバス、ドキュメント（ウィキ）、ドライブは読まない（名前だけ）。必要なら道具を足す。
 - 書く道具は投稿・リアクション・自分の在室状況だけ（編集・削除・予定やタスクの作成は無い）。
 - DM はすでにある 1 対 1 の DM だけ（`@ユーザー名`）。新しく DM を始めない。
 - 検索は関連度順だけ（新しい順は語なしで条件だけのとき）。ページ送りは無い（`limit` まで）。
 - 1 プロセスのメモリの回数制限（ARCHITECTURE.md §7 と同じ。複数プロセスにするときは数え方を共有する）。
 - 監査ログは消さない（数十人なら年に数十万行の見込み。増えたら保持期間を決める）。
+- OAuth（§11）：管理者が作る事前登録のクライアント、`private_key_jwt` の秘密鍵つきクライアント（claude.ai の
+  `/confidential_client` の文書）、Enterprise Managed Auth（ID プロバイダの主張での自動接続）、段階的な範囲の
+  引き上げ（読むだけの接続に書く道具を見せない）、ブラウザの中で動くクライアントのための CORS は作っていない。
+  claude.ai の本番の接続（公開のサーバからの CIMD / DCR）は、公開のデプロイで確かめる（§11.11）。
+
+## 11. OAuth（M195-2）
+
+claude.ai のカスタムコネクタは、ヘッダーを送れる（Request headers）のがベータの一部の組織だけで、個人のプランの
+利用者はサインイン（OAuth）でしかつなげない。OAuth なら各人が自分としてつなぎ、組織で共有するヘッダーも要らない。
+そこで Taylis 自身が MCP の認可サーバになり、`/mcp` のトークンを発行する。
+
+### 11.1 決めたこと（2026-11-29）
+
+| # | 項目 | 決めた案 | 採らなかった案 |
+| --- | --- | --- | --- |
+| 1 | 認可サーバ | **Taylis 自身**（同じアプリ・同じオリジン。issuer = `PUBLIC_BASE_URL`）。同意の前のサインインは Web のいつものサインイン（パスワード・TOTP・Google）をそのまま使う | 外の ID プロバイダ（Keycloak など）、Google をそのまま認可サーバにする |
+| 2 | クライアント | **CIMD**（`client_id` が https の URL の文書。claude.ai の「Use Claude's published identity」、Claude Code）と **DCR**（`/oauth/register`、claude.ai の「Register automatically」）。どちらも公開クライアント（秘密なし、PKCE） | 管理者が作る事前登録のクライアント（任意とされた。DCR で代わりが利く）、秘密つきのクライアント |
+| 3 | 戻り先 | `https` で `MCP_OAUTH_REDIRECT_HOSTS`（既定 `claude.ai,claude.com,loopback`）のホスト、または `loopback` のとき `http://localhost` / `127.0.0.1` / `[::1]` の任意のポート。登録した URI と完全一致（ループバックだけポートを無視） | 任意の https、ループバックを許さない（Claude Code が使えない） |
+| 4 | 範囲 | `mcp:read`（= `read`）と `mcp:write`（= `read_write`。読むことを含む）。claude.ai は 401 の `scope` に従って両方を求め、本人が同意の画面で「読むだけ」に下げられる | 道具ごとの範囲、段階的な引き上げ |
+| 5 | トークン | 不透明な乱数（`tla_` アクセス 1 時間、`tlr_` リフレッシュ 90 日・使うたびに交換）。**DB には SHA-256 だけ**。接続は `mcp_tokens` の `kind = 'oauth'` の行で、一覧・取り消し・パスワード変更などでの失効を個人のトークンと共有 | 署名つき JWT（失効を即時に効かせるには結局 DB を引く。秘密鍵の管理が増える）、別の一覧 |
+| 6 | 同意の画面 | **Web クライアントのページ** `/connect/<id>`（同じオリジン、SPA）。サーバの `/oauth/authorize` は要求を検めて保存し、ブラウザをそこへ送る。ページは REST の API（OpenAPI に載る）で読み・答える | サーバが描く HTML のフォーム（サインイン・2 要素・Google をもう一度作ることになる） |
+| 7 | オフのとき | MCP がオフなら `/mcp` は 401 でなく 403 を返すので、claude.ai はサインインを始めない。`/oauth/authorize` は説明のページ、`/oauth/register` は 403。発行済みの接続は消さない（個人のトークンと同じ。オンに戻すと使える）。リフレッシュもできる（使えるのは `/mcp` だけで、そこが断る） | 接続を消す |
+
+### 11.2 入口
+
+`/api/v1` の外（AI のクライアントが発見の手順で見つける。OpenAPI には載せない。`app/modules/mcp/oauth_routes.py`）：
+
+| 入口 | 中身 |
+| --- | --- |
+| `GET /.well-known/oauth-protected-resource`、`…/oauth-protected-resource/mcp` | RFC 9728。`resource` = `<PUBLIC_BASE_URL>/mcp`（正規形）、`authorization_servers` = [`<PUBLIC_BASE_URL>`]、`scopes_supported` = `mcp:read mcp:write`、`bearer_methods_supported` = `header`、`resource_name`。`Cache-Control: public, max-age=300` |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414。`issuer`、4 つの入口、`response_types_supported: ["code"]`、`grant_types_supported: ["authorization_code", "refresh_token"]`、`token_endpoint_auth_methods_supported: ["none"]`、`code_challenge_methods_supported: ["S256"]`、`client_id_metadata_document_supported: true`、`authorization_response_iss_parameter_supported: true`、`scopes_supported`（`offline_access` は載せない：リフレッシュトークンはいつも出す） |
+| `POST /mcp`（トークンなし・無効） | `401` と `WWW-Authenticate: Bearer resource_metadata="<base>/.well-known/oauth-protected-resource/mcp", scope="mcp:read mcp:write"`（無効・期限切れ・取り消しには `error="invalid_token"` も）。書く道具を読むだけの接続で呼ぶと `403` と `error="insufficient_scope", scope="mcp:read mcp:write", resource_metadata=…` |
+| `GET /oauth/authorize` | 下の §11.4。成功は `302` で `/connect/<id>`。クライアントや戻り先が信頼できないとき・MCP がオフのときは日英の説明のページ（`400` / `403`、リダイレクトしない）。それ以外の誤りは戻り先へ `error`・`error_description`・`state`・`iss` |
+| `POST /oauth/token` | `application/x-www-form-urlencoded`。`grant_type=authorization_code`（`code`・`redirect_uri`・`client_id`・`code_verifier`・任意の `resource`）と `refresh_token`（`refresh_token`・`client_id`・任意の `scope`・`resource`）。答えは `{access_token, token_type: "Bearer", expires_in, refresh_token, scope}`、`Cache-Control: no-store`。誤りは RFC 6749 の `{error, error_description}`（`invalid_grant`・`invalid_client`（401）・`invalid_request`・`invalid_scope`・`invalid_target`・`unsupported_grant_type`） |
+| `POST /oauth/register` | RFC 7591、JSON。`redirect_uris`（1〜10 個、§11.3 の規則）、`client_name`（無ければ戻り先のホスト）。`token_endpoint_auth_method` は何を求められても `none` で登録して返す。`201` と `{client_id (tlc_…), client_id_issued_at, client_name, redirect_uris, grant_types, response_types, token_endpoint_auth_method}`。誤りは `invalid_redirect_uri` / `invalid_client_metadata`、MCP がオフなら `403 access_denied` |
+| `POST /oauth/revoke` | RFC 7009。`token`（アクセスかリフレッシュ）と `client_id`。そのクライアントの接続ごと取り消す。知らないトークン・ほかのクライアントのものも `200`（何もしない）。個人のトークンは取り消さない |
+
+`/api/v1` の中（同意の画面が呼ぶ。ふつうのログイン。OpenAPI に載る）：
+
+```
+McpOAuthRequestOut = {id, client: {name, kind: "cimd" | "dcr", metadata_host, redirect_host, loopback},
+                      scope: "read" | "read_write", expires_at,
+                      state: "ready" | "expired" | "mcp_disabled" | "not_allowed", allow_private}
+McpOAuthApprove     = {scope: "read" | "read_write" (既定 read_write)}
+McpOAuthRedirectOut = {redirect_to}
+```
+
+- `GET /mcp/oauth/requests/{id}` → `McpOAuthRequestOut`。`404 oauth_request_not_found`、`409 oauth_request_answered`。
+- `POST /mcp/oauth/requests/{id}/approve` → `McpOAuthRedirectOut`（コード・`state`・`iss` 付きの戻り先）。
+  `403 mcp_disabled` / `mcp_not_allowed`、`404`、`409 oauth_request_answered` / `mcp_connection_limit`、`410
+  oauth_request_expired`。
+- `POST /mcp/oauth/requests/{id}/deny` → `McpOAuthRedirectOut`（`error=access_denied`）。期限切れ・オフ・ゲストでも
+  できる（AI アプリへ戻る道）。`404`、`409`。
+- `GET /mcp` に `oauth: true`（この版のサーバ）、`GET /mcp/tokens` の行に `kind`（`personal` / `oauth`）と
+  `client_host`。`DELETE /mcp/tokens/{id}` は接続の解除にも使う。
+
+### 11.3 クライアントと戻り先
+
+- **CIMD**：`client_id` が `https://` の URL（パスあり、フラグメント・クエリ・認証情報・`.` `..` なし、512 字まで）。
+  `/oauth/authorize` で文書を取りに行く：**https だけ、解決したアドレスがすべて公開のアドレス**（プライベート・
+  ループバック・リンクローカル・予約・`localhost`・`.local` を断る。リンクプレビューと同じ判定、SECURITY.md §14）、
+  **リダイレクトは追わない**、**5 KB まで**、取得全体で 5 秒（`MCP_OAUTH_CIMD_TIMEOUT_SECONDS`）。文書は JSON の
+  オブジェクトで、`client_id` が URL と完全に一致、`client_name` と `redirect_uris`（1〜20 個の絶対 URL）があり、
+  `client_secret` を持たず、`token_endpoint_auth_method` は無いか `none`、`grant_types` / `response_types` があれば
+  コードを含む。取れた文書は `mcp_oauth_clients`（`kind = 'cimd'`）に置き、`Cache-Control` の `max-age`（無ければ
+  1 時間、5 分〜1 日に丸める。`no-store` は 5 分）まで使う。取れない・正しくない文書は置かず、要求を断る。
+- **DCR**：`/oauth/register` は誰でも呼べる（サインインの前に登録するため）。アドレスごとに 1 時間 20 回
+  （`MCP_OAUTH_REGISTER_RATE_LIMIT_PER_IP_PER_HOUR`）。一度も接続されない登録は 30 日で消し、接続を待つ登録が 500 を
+  超えたら `503 temporarily_unavailable`。
+- **戻り先の規則**（登録と `/oauth/authorize` の両方で）：`https` で `MCP_OAUTH_REDIRECT_HOSTS` のどれかのホスト（`*`
+  なら任意の https）、または一覧に `loopback` があるとき `http://localhost`・`127.0.0.1`・`[::1]`（任意のポート）。
+  フラグメント・認証情報・ほかのスキームは断る。要求の `redirect_uri` は登録（文書）の URI と完全一致。ループバックは
+  ポートだけ無視（RFC 8252 §7.3。Claude Code は `http://localhost/callback` と `http://127.0.0.1/callback` を宣言し、
+  任意のポートで来る）。管理者が一覧を変えると、登録済みのクライアントの戻り先も次の要求から検め直す。
+- 同意の画面では、名前はクライアント自身の主張なので、**誰がその名前を出しているか**（CIMD の URL のホスト、または
+  「アプリが自分で名乗った」）と**戻り先のホスト**を必ず見せ、ループバックには警告を出す（MCP の仕様の MUST と、
+  Anthropic の案内の「名前でなく client_id のホストを示す」）。
+
+### 11.4 流れ
+
+1. claude.ai が `POST /mcp` → `401` と `resource_metadata` → 保護リソースのメタデータ → 認可サーバのメタデータ。
+2. CIMD なら `client_id` = Anthropic の文書の URL。DCR なら `/oauth/register`。
+3. ブラウザ（claude.ai のポップアップ）が `GET /oauth/authorize?response_type=code&client_id&redirect_uri&state&
+   code_challenge&code_challenge_method=S256&scope&resource`。サーバは MCP がオンか、クライアント（CIMD は取得）と
+   戻り先、`response_type`、PKCE（S256 だけ、43 字）、`state`（1024 字まで）、範囲（知らない範囲は `invalid_scope`。
+   `offline_access` は受けて無視。無ければ両方）、`resource`（正規形が `<base>/mcp` でなければ `invalid_target`。
+   無ければ `<base>/mcp`）を検め、要求を `mcp_oauth_requests` に 10 分置いて `302 /connect/<id>`。
+4. Web クライアントは `/connect/<id>` を覚え（sessionStorage。Google のサインインでタブが離れても戻ってくる）、
+   サインインしていなければいつものサインイン（パスワード・2 要素・Google）を経て、同意の画面を出す。
+5. 「許可する」で `approve`：使い捨てのコード（32 バイト、**2 分**、DB には SHA-256）を、クライアント・戻り先・PKCE の
+   challenge・resource・範囲・人に結んで作り、`redirect_uri?code&state&iss` へ。「拒否する」は `error=access_denied`。
+6. claude.ai が `POST /oauth/token`（`authorization_code`）：同じクライアント、同じ `redirect_uri`、`code_verifier` の
+   S256 が challenge と一致（定数時間の比較）、`resource` があれば一致、期限内。コードは 1 回だけ（2 回目は
+   `invalid_grant` で、1 回目で作った接続も取り消す）。人がまだ使えること（有効・人のロール・パスワード変更の強制
+   なし）。`mcp_tokens`（`kind = 'oauth'`、名前 = クライアントの名前、範囲、`resource`）と最初のトークンの組を作る。
+   監査 `mcp.token_created`（`kind: oauth`、名前・範囲・クライアントのホスト・期限。トークンは残さない）。
+7. 以後 `POST /mcp` に `Authorization: Bearer tla_…`。期限が近づくか `401` で claude.ai がリフレッシュする。
+
+### 11.5 同意の画面（Web、`/connect/<id>`）
+
+- 見出し「{アプリ名} が Taylis への接続を求めています」、アプリ名と「名前は {ホスト} が公開している説明によるもの」
+  （CIMD）か「名前はアプリが自分で名乗ったもの」（DCR）、**答えたあとに戻る先**（ホスト）、**あなた**（表示名と
+  @ユーザー名）、ループバックなら「このパソコンの中のプログラム（Claude Code など）に戻ります。自分で始めた接続で
+  なければ拒否してください」、**求めていること**（読む：見られるメッセージ・チャンネル・スレッド・メンション・
+  在室状況・予定。書く：投稿・リアクション・自分の在室状況）、**AI が読んだ内容は提供元（Claude なら Anthropic）に
+  送られる**ことと、このサーバで非公開の会話が見えるか、設定でいつでも解除できること。
+- ボタン：求めたのが読む・書くなら「許可する（読む・書く）」「読むだけ許可する」「拒否する」、読むだけなら
+  「許可する（読むだけ）」「拒否する」。答えたらブラウザは AI アプリの戻り先へ。
+- 許可できないとき（期限切れ・MCP がオフ・ゲストやボット）は理由と「AI アプリに戻る」（拒否として戻す）と
+  「Taylis を開く」。見つからない・答え済みは理由と「Taylis を開く」。接続の数の上限（409）は理由を出して留まる。
+- パスワードの変更を求められている人は、先に変更の画面（いつもどおり）。ページは CSP の `frame-ancestors 'none'`
+  （Web クライアントと同じ）で枠に入れられない。API はページのメモリの access token（Bearer）で呼ぶので、Cookie に
+  よる CSRF は無い。
+
+### 11.6 トークン・期限・保存・取り消し
+
+| もの | 形 | 期限 | 保存 |
+| --- | --- | --- | --- |
+| 認可の要求 | `mcp_oauth_requests.id`（uuid4、ページの URL） | 答えるまで 10 分。行は 1 日で消す | 要求の中身（秘密なし） |
+| コード | 32 バイトの乱数（base64url） | 2 分、1 回だけ | SHA-256 |
+| アクセストークン | `tla_` + 32 バイト | 1 時間（`MCP_OAUTH_ACCESS_TOKEN_MINUTES`） | SHA-256（`mcp_oauth_tokens.access_hash`） |
+| リフレッシュトークン | `tlr_` + 32 バイト | 接続の期限まで。接続はリフレッシュのたびに 90 日（`MCP_OAUTH_REFRESH_TOKEN_DAYS`）延び、作ってから 365 日（`MCP_OAUTH_CONNECTION_MAX_DAYS`）で終わる | SHA-256（`mcp_oauth_tokens.refresh_hash`） |
+
+- **交換（ローテーション）**：リフレッシュのたびに新しい組を出し、使ったリフレッシュトークンに `refresh_used_at` を
+  付ける。前のアクセストークンは自分の期限（1 時間以内）まで有効のまま（並行の呼び出しを壊さない）。
+- **再利用の検知**：使用済みのリフレッシュトークンがまた来たら、接続ごと取り消す（`revoke_reason = refresh_reuse`、
+  監査 `mcp.token_revoked`）。例外は、直前のリフレッシュの答えを受け取れなかった再送：使ってから **30 秒以内**で、
+  その次の組がまだ使われていなければ、もう一度新しい組を出し、その次の組を使用済みにする（セッションの §2.3 と同じ
+  考え方）。同じ接続のリフレッシュは行ロックで 1 つずつ。
+- **コードの再利用**：2 回目のコードは断り、1 回目で作った接続を取り消す（`code_reuse`）。
+- **取り消し**：本人が設定で「接続を解除」（`user`）、クライアントの `/oauth/revoke`（`client`）、パスワードの変更
+  （`password_changed`）、管理者の無効化・リセット・「セッションを失効」（`admin`）、匿名化（`anonymized`）。どれも
+  `mcp_tokens` の行を取り消すので、アクセスもリフレッシュも即座に効かなくなる。アプリのログアウトでは取り消さない。
+- **resource の結び付け**（RFC 8707）：接続は発行したときの `<base>/mcp`（正規形）を持ち、`/mcp` は自分の
+  `<base>/mcp` と一致しないトークンを `401 invalid_token` で断る（別のホスト名で来た要求は別の resource）。
+- `/mcp` の人の確かめは個人のトークンと同じ（有効・人のロール・パスワード変更の強制・MCP のスイッチを毎回）。
+- 1 人が同時に持てる OAuth の接続は 20（`MCP_MAX_OAUTH_CONNECTIONS_PER_USER`、期限内で取り消していないもの。個人の
+  トークンの 10 とは別）。超えると同意の画面で `409 mcp_connection_limit`。
+
+### 11.7 設定（環境変数）・上限・記録
+
+| 変数 | 既定 | 意味 |
+| --- | --- | --- |
+| `MCP_OAUTH_REDIRECT_HOSTS` | `claude.ai,claude.com,loopback` | 戻り先に許すホスト（カンマ区切り）。`loopback` は `http://localhost`・`127.0.0.1`・`[::1]` の任意のポート（Claude Code）、`*` は任意の https のホスト。Claude だけにするなら既定のまま、Claude Code を断るなら `loopback` を外す |
+| `MCP_OAUTH_ACCESS_TOKEN_MINUTES` | 60 | アクセストークンの期限 |
+| `MCP_OAUTH_REFRESH_TOKEN_DAYS` | 90 | リフレッシュのたびに延びる接続の期限 |
+| `MCP_OAUTH_CONNECTION_MAX_DAYS` | 365 | 接続の最長（過ぎたら本人がもう一度許可する） |
+| `MCP_MAX_OAUTH_CONNECTIONS_PER_USER` | 20 | 1 人の OAuth の接続の数 |
+| `MCP_OAUTH_AUTHORIZE_RATE_LIMIT_PER_IP` | 30 | `/oauth/authorize` のアドレスごと 1 分の回数（CIMD の取得を伴う） |
+| `MCP_OAUTH_TOKEN_RATE_LIMIT_PER_IP` | 60 | `/oauth/token` と `/oauth/revoke` のアドレスごと 1 分の回数（`429 slow_down`） |
+| `MCP_OAUTH_REGISTER_RATE_LIMIT_PER_IP_PER_HOUR` | 20 | `/oauth/register` のアドレスごと 1 時間の回数 |
+| `MCP_OAUTH_CIMD_TIMEOUT_SECONDS` | 5 | CIMD の取得の時間（I/O ごとと全体） |
+
+- `PUBLIC_BASE_URL` を必ず設定する（issuer・resource・戻りの `iss` がこれになる。末尾の `/` なし、パスなし）。無いと
+  要求の来たアドレスから作るので、プロキシの設定次第で揺れる。
+- claude.ai の発見・登録・トークンの入口の待ち時間は 10 秒（リフレッシュは 30 秒）。CIMD の取得は `/oauth/authorize`
+  （ブラウザ）でだけ行い、トークンの入口は DB だけで答える。
+- 記録：接続の作成・取り消しは監査ログ（`mcp.token_created` / `mcp.token_revoked`、`kind: oauth`）。DCR の登録・
+  CIMD の取得の失敗・拒否はアプリのログ（クライアントとホストだけ）。トークン・コード・`state` は残さない。アクセス
+  ログはパスだけ（`/oauth/authorize` のクエリは残らない。`/connect/<id>` の id は秘密ではない）。
+
+### 11.8 脅威と対策
+
+- **コードの横取り**：PKCE S256 が必須（`plain` は断る）、コードは 2 分・1 回・クライアントと戻り先に結ぶ。
+- **開いたリダイレクト**：戻り先は登録と完全一致、かつ許したホストだけ。信頼できないクライアント・戻り先には
+  リダイレクトせずページを出す。
+- **混同（mix-up）**：答えにいつも `iss`（RFC 9207）を付け、メタデータで宣言する。
+- **偽のクライアント**：名前は自己申告なので、CIMD のホスト（または「自分で名乗った」）と戻り先のホストを見せる。
+  claude.ai を装っても、戻り先は claude.ai（そこで `state` が合わず捨てられる）かループバックにしかならない。
+  ループバックは同じパソコンのどのプログラムでも受け取れるので警告を出す（Claude Code を使わない組織は
+  `loopback` を外す）。
+- **CIMD の取得による SSRF**：https・公開アドレスだけ・リダイレクトなし・5 KB・5 秒・回数制限。残るのは DNS
+  リバインディング（解決と接続の間で答えが変わる）で、リンクプレビューと同じく受け入れている。
+- **トークンの漏れ**：ハッシュだけ保存、アクセスは 1 時間、リフレッシュは交換と再利用の検知、`resource` で
+  ほかのサービスに使い回せない。URL（クエリ）では受け取らない。
+- **同意の画面への誘導**：攻撃者が自分のクライアントで作った要求のリンクを送っても、許可すればそのクライアントの
+  戻り先（許したホストだけ）にコードが行くだけ。画面は戻り先とアプリの出どころを見せる。枠に入れられない。
+- **DCR のごみ**：回数制限、使われない登録の掃除、待ちの上限。
+
+### 11.9 確かめた仕様（2026-11-29）
+
+- MCP Authorization、版 **2026-07-28**（`modelcontextprotocol.io/specification/2026-07-28/basic/authorization`、
+  Authorization Server Discovery・Client Registration・Security Considerations の各ページ）：保護リソースの
+  メタデータ（パスつきの well-known を先に試す）、`authorization_servers` の 1 つ目、PKCE S256 と
+  `code_challenge_methods_supported`、`resource`（RFC 8707）とトークンの対象の確かめ、公開クライアントの
+  リフレッシュトークンの交換、`iss`（RFC 9207、`authorization_response_iss_parameter_supported`）、CIMD を推奨
+  （`client_id_metadata_document_supported`）、DCR は 2026-07-28 で非推奨（少なくとも 12 か月は残る）、
+  `offline_access` を保護リソースの範囲に載せない、ループバックの警告と戻り先のホストの表示。
+- OAuth Client ID Metadata Document（draft-ietf-oauth-client-id-metadata-document-00）：`client_id` の URL の形、
+  文書の `client_id` の一致、秘密の禁止、キャッシュ（エラーと不正な文書は置かない）、5 KB の推奨、SSRF。
+- Anthropic「Authentication for connectors」（`claude.com/docs/connectors/building/authentication.md`、2026-11-29 に
+  読んだ版）と「Lazy authentication」「Troubleshoot your connector」：CIMD を選ぶのは `client_id_metadata_document_
+  supported: true` と `token_endpoint_auth_methods_supported` の `none` がそろうとき（無ければ DCR）、401 の
+  `resource_metadata` と `scope`、戻り先 `https://claude.ai/api/mcp/auth_callback`、Claude Code の CIMD
+  （`https://claude.ai/oauth/claude-code-client-metadata`、`http://localhost/callback` と `http://127.0.0.1/callback`、
+  ポートは無視して照合）、トークンの入口は form-urlencoded、`invalid_grant` で返す、リフレッシュトークンを交換する、
+  待ち時間 10 秒 / 30 秒、送信元 `160.79.104.0/21`、別ホストへのリダイレクトで Authorization が落ちる、発見の
+  キャッシュは約 5 分。
+- Anthropic ヘルプ「Get started with custom connectors using remote MCP」（2026-11-29 に「Updated this week」）：
+  追加の手順、OAuth client の 3 つの選択肢（Use Claude's published identity（Recommended）/ Register automatically /
+  Use your own OAuth client）、443 番だけ。
+- claude.ai（Web・Desktop・モバイル）自身の CIMD の URL は公開の文書に書かれていない。文書を取りに行く URL は
+  claude.ai が送る `client_id` しだいで、こちらは https の任意の URL を上の規則で受け付ける。
+
+### 11.10 エラーコード（同意の API、errors.json）
+
+`404 oauth_request_not_found`、`409 oauth_request_answered`、`410 oauth_request_expired`、`409 mcp_connection_limit`、
+ほかに `403 mcp_disabled` / `mcp_not_allowed`。OAuth の入口（`/oauth/*`）は RFC の `{error, error_description}` で、
+アプリの errors.json には載せない。
+
+### 11.11 テストと通しの確認
+
+- サーバ：`tests/test_mcp_oauth.py`（発見の文書と 401 の `WWW-Authenticate`、DCR → authorize → 同意の API → コード →
+  トークン → `/mcp` の読み書き、PKCE の誤り、コードのクライアント・戻り先・resource・期限への結び付け、2 回目の
+  コードで接続の取り消し、authorize の拒否（ページとリダイレクト、`state` と `iss`）、範囲の引き下げと 403 の
+  `insufficient_scope`、resource の結び付け（別のホスト名）、リフレッシュの交換・30 秒の再送・再利用の検知、
+  期限切れ、設定・RFC 7009・パスワード変更での取り消し、MCP オフ・ゲスト・期限切れ・接続の上限・拒否、DCR の戻り先の
+  規則と回数制限、CIMD（文書の取得とキャッシュ、ループバックのポート、正しくない文書と URL）、CIMD の取得の SSRF
+  （プライベート・ループバック・メタデータのアドレス、`localhost`・`.local`、http、5 KB 超、リダイレクト））。
+  `tests/test_mcp.py` にフォロー中のスレッドの数の直し。
+- Desktop：`tests/mcpOAuth.test.tsx`（`/connect/<id>` の読み取りと sessionStorage、同意の画面の表示・許可・読むだけ・
+  拒否・ループバックの警告・許可できない状態・失敗、英語、設定の接続の一覧と「接続を解除」、トークンなしの
+  claude.ai の手順と Claude Code のコマンド）。
+- 通しの確認（2026-11-29、worktree のサーバ、ポート 8196、使い捨ての DB）：公式の Python SDK 2.3.0 の OAuth の
+  クライアント（`OAuthClientProvider`）で、（A）DCR、（B）CIMD（Claude Code の公開の文書を、サーバが claude.ai から
+  実際に取得）の両方を通した：401 → 発見 → 登録 → authorize（`/connect/<id>`）→ 同意の API（人としてログインして
+  許可）→ 戻り先に `code`・`state`・`iss`（SDK が RFC 9207 の照合を通した）→ トークン → `tools/list`（読むだけの
+  接続には書く道具なし）・`search_messages`・`post_message` → 期限前のリフレッシュ（交換）→ 使用済みのリフレッシュ
+  トークンの再利用で接続ごと取り消し → RFC 7009 の取り消し。ブラウザ（Vite 1423 経由、ヘッドレス Chrome）では
+  サインインしていない状態から `/oauth/authorize` → ログイン画面 → 同意の画面 → 拒否・読むだけの許可で戻り先に
+  `error=access_denied` / `code`・`state`・`iss` が付くことを確かめた。
+- **公開のデプロイでしか確かめられないこと**：claude.ai から実際に接続する（claude.ai 自身の CIMD の URL と文書、
+  claude.ai が送る `scope` と `resource`、リフレッシュの間隔と並行、コネクタを消したときに `/oauth/revoke` を送るか、
+  Cloudflare などの前段が `/.well-known/` を通すか）。
