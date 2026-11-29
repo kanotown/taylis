@@ -5,15 +5,16 @@ token is shown once. It authenticates the MCP endpoint only (never the REST API)
 person: everything a tool reads or writes goes through the same services, and the same
 authorization, as the app.
 
-`authenticate` turns the bearer value of a request into an `McpPrincipal`. M195-2 (OAuth) adds its
-own kind of token there (another prefix, or a signed access token) and returns the same principal,
-so the endpoint and the tools do not change.
+`authenticate` turns the bearer value of a request into an `McpPrincipal`: a personal token, or
+(M195-2, docs/MCP.md §11) an OAuth access token (`tla_`, issued by oauth.py for one connection, a
+`mcp_tokens` row of kind 'oauth'). The endpoint and the tools see the principal only.
 """
 
 import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from urllib.parse import urlsplit
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,12 +24,15 @@ from app.core.roles import PERSON_ROLES
 from app.core.security import hash_token
 from app.core.time import utcnow
 from app.modules.audit import service as audit
-from app.modules.mcp.models import McpToken
+from app.modules.mcp.models import McpOAuthClient, McpOAuthToken, McpToken
 from app.modules.mcp.schemas import McpTokenCreate, McpTokenCreated, McpTokenOut
 from app.modules.users.models import User
 from app.modules.workspace import service as workspace
 
 TOKEN_PREFIX = "tlp_"
+# M195-2: OAuth access and refresh tokens (oauth.py).
+ACCESS_PREFIX = "tla_"
+REFRESH_PREFIX = "tlr_"
 # A bearer value longer than this is not one of ours (and is not hashed).
 MAX_TOKEN_LENGTH = 128
 # last_used_at moves at most once a minute (a burst of calls writes it once).
@@ -41,7 +45,7 @@ class McpPrincipal:
 
     user: User
     token_id: uuid.UUID
-    # 'personal' now; M195-2 adds 'oauth'.
+    # 'personal' (a token made in the settings) or 'oauth' (a connection an AI app made).
     kind: str
     can_write: bool
 
@@ -50,16 +54,30 @@ def new_secret() -> str:
     return TOKEN_PREFIX + secrets.token_urlsafe(32)
 
 
-def _out(row: McpToken, now: datetime) -> McpTokenOut:
+def _out(row: McpToken, now: datetime, host: str | None = None) -> McpTokenOut:
     return McpTokenOut(
         id=row.id,
+        kind=row.kind,  # type: ignore[arg-type]
         name=row.name,
         scope=row.scope,  # type: ignore[arg-type]
         created_at=row.created_at,
         expires_at=row.expires_at,
         last_used_at=row.last_used_at,
         expired=row.expires_at <= now,
+        client_host=host,
     )
+
+
+def client_host(client: McpOAuthClient | None) -> str | None:
+    """Where an OAuth connection came from: its metadata document's host, else the host it sends
+    the person back to."""
+    if client is None:
+        return None
+    source = client.client_id if client.kind == "cimd" else next(iter(client.redirect_uris), "")
+    try:
+        return (urlsplit(source).hostname or "").lower() or None
+    except ValueError:
+        return None
 
 
 def may_use(user: User) -> bool:
@@ -90,6 +108,7 @@ async def create_token(
         .select_from(McpToken)
         .where(
             McpToken.user_id == actor.id,
+            McpToken.kind == "personal",
             McpToken.revoked_at.is_(None),
             McpToken.expires_at > now,
         )
@@ -125,26 +144,25 @@ async def create_token(
 
 
 async def list_tokens(db: AsyncSession, actor: User) -> list[McpTokenOut]:
-    """GET /mcp/tokens: my tokens not revoked (expired ones too, marked), newest first. Works while
-    MCP is off, so they can still be reviewed and revoked."""
+    """GET /mcp/tokens: my tokens and (M195-2) my AI apps' OAuth connections not revoked (expired
+    ones too, marked), newest first. Works while MCP is off, so they can still be reviewed and
+    revoked."""
     rows = (
-        (
-            await db.execute(
-                select(McpToken)
-                .where(McpToken.user_id == actor.id, McpToken.revoked_at.is_(None))
-                .order_by(McpToken.created_at.desc(), McpToken.id.desc())
-            )
+        await db.execute(
+            select(McpToken, McpOAuthClient)
+            .outerjoin(McpOAuthClient, McpOAuthClient.id == McpToken.client_pk)
+            .where(McpToken.user_id == actor.id, McpToken.revoked_at.is_(None))
+            .order_by(McpToken.created_at.desc(), McpToken.id.desc())
         )
-        .scalars()
-        .all()
-    )
+    ).all()
     now = utcnow()
-    return [_out(row, now) for row in rows]
+    return [_out(row, now, client_host(client)) for row, client in rows]
 
 
 async def revoke_token(db: AsyncSession, actor: User, token_id: uuid.UUID) -> None:
-    """DELETE /mcp/tokens/{id}: it stops working at once. 404 mcp_token_not_found for a token
-    that is not mine or was already revoked."""
+    """DELETE /mcp/tokens/{id}: it stops working at once (an OAuth connection: its access and
+    refresh tokens). 404 mcp_token_not_found for a token that is not mine or was already
+    revoked."""
     row = (
         await db.execute(
             select(McpToken)
@@ -166,7 +184,7 @@ async def revoke_token(db: AsyncSession, actor: User, token_id: uuid.UUID) -> No
         action="mcp.token_revoked",
         target_type="mcp_token",
         target_id=row.id,
-        details={"name": row.name, "reason": "user"},
+        details={"name": row.name, "kind": row.kind, "reason": "user"},
     )
     await db.commit()
 
@@ -185,23 +203,51 @@ async def revoke_all_in_tx(db: AsyncSession, user_id: uuid.UUID, reason: str, no
     return len(result.all())
 
 
-async def authenticate(db: AsyncSession, raw: str) -> McpPrincipal:
-    """The person a bearer value acts as. 401 invalid_token (unknown), token_revoked (revoked,
-    or its person deactivated), token_expired; 403 mcp_not_allowed (a guest or a bot by now),
-    password_change_required (an administrator reset the password: the tokens were revoked
-    then, so only a token made in between could get here)."""
-    value = raw.strip()
-    if not value.startswith(TOKEN_PREFIX) or len(value) > MAX_TOKEN_LENGTH:
-        raise unauthorized("invalid_token", "Invalid MCP token")
-    row = (
-        await db.execute(select(McpToken).where(McpToken.token_hash == hash_token(value)))
+async def _oauth_grant(db: AsyncSession, value: str, resource: str) -> McpToken:
+    """The connection an OAuth access token belongs to. It must be live, and issued for this
+    server's MCP URL (RFC 8707: a token for another resource is refused)."""
+    pair = (
+        await db.execute(
+            select(McpOAuthToken).where(McpOAuthToken.access_hash == hash_token(value))
+        )
     ).scalar_one_or_none()
-    if row is None:
-        raise unauthorized("invalid_token", "Invalid MCP token")
+    row = await db.get(McpToken, pair.token_id) if pair is not None else None
+    if pair is None or row is None or row.kind != "oauth":
+        raise unauthorized("invalid_token", "Invalid access token")
     if row.revoked_at is not None:
-        raise unauthorized("token_revoked", "This MCP token was revoked")
-    if row.expires_at <= utcnow():
-        raise unauthorized("token_expired", "This MCP token has expired")
+        raise unauthorized("token_revoked", "This connection was revoked")
+    now = utcnow()
+    if pair.access_expires_at <= now or row.expires_at <= now:
+        raise unauthorized("token_expired", "The access token has expired")
+    if row.resource != resource:
+        raise unauthorized("invalid_token", "The access token was issued for another resource")
+    return row
+
+
+async def authenticate(db: AsyncSession, raw: str, *, resource: str) -> McpPrincipal:
+    """The person a bearer value acts as: a personal token (`tlp_`) or an OAuth access token
+    (`tla_`) issued for `resource` (this server's MCP URL). 401 invalid_token (unknown),
+    token_revoked (revoked, or its person deactivated), token_expired; 403 mcp_not_allowed (a
+    guest or a bot by now), password_change_required (an administrator reset the password: the
+    tokens were revoked then, so only a token made in between could get here)."""
+    value = raw.strip()
+    if len(value) > MAX_TOKEN_LENGTH:
+        raise unauthorized("invalid_token", "Invalid MCP token")
+    if value.startswith(ACCESS_PREFIX):
+        row = await _oauth_grant(db, value, resource)
+    else:
+        if not value.startswith(TOKEN_PREFIX):
+            raise unauthorized("invalid_token", "Invalid MCP token")
+        found = (
+            await db.execute(select(McpToken).where(McpToken.token_hash == hash_token(value)))
+        ).scalar_one_or_none()
+        if found is None:
+            raise unauthorized("invalid_token", "Invalid MCP token")
+        if found.revoked_at is not None:
+            raise unauthorized("token_revoked", "This MCP token was revoked")
+        if found.expires_at <= utcnow():
+            raise unauthorized("token_expired", "This MCP token has expired")
+        row = found
     user = await db.get(User, row.user_id)
     if user is None or not user.is_active:
         raise unauthorized("token_revoked", "This MCP token was revoked")

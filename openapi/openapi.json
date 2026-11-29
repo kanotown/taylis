@@ -16571,6 +16571,131 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "McpOAuthApprove": {
+        "additionalProperties": false,
+        "properties": {
+          "scope": {
+            "default": "read_write",
+            "enum": [
+              "read",
+              "read_write"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "title": "McpOAuthApprove",
+        "type": "object"
+      },
+      "McpOAuthClientOut": {
+        "description": "The AI app asking. Its name is what it says about itself: the page also names the hosts.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "cimd",
+              "dcr"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "loopback": {
+            "title": "Loopback",
+            "type": "boolean"
+          },
+          "metadata_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metadata Host"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "redirect_host": {
+            "title": "Redirect Host",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "metadata_host",
+          "redirect_host",
+          "loopback"
+        ],
+        "title": "McpOAuthClientOut",
+        "type": "object"
+      },
+      "McpOAuthRedirectOut": {
+        "description": "Where the page sends the browser: the app's redirect URI with the code (or the error).",
+        "properties": {
+          "redirect_to": {
+            "title": "Redirect To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_to"
+        ],
+        "title": "McpOAuthRedirectOut",
+        "type": "object"
+      },
+      "McpOAuthRequestOut": {
+        "description": "GET /mcp/oauth/requests/{id}: what the consent page shows.",
+        "properties": {
+          "allow_private": {
+            "title": "Allow Private",
+            "type": "boolean"
+          },
+          "client": {
+            "$ref": "#/components/schemas/McpOAuthClientOut"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "read",
+              "read_write"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "expired",
+              "mcp_disabled",
+              "not_allowed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "client",
+          "scope",
+          "expires_at",
+          "state",
+          "allow_private"
+        ],
+        "title": "McpOAuthRequestOut",
+        "type": "object"
+      },
       "McpStatusOut": {
         "description": "GET /mcp: whether this server's MCP is on, and the address to give the AI client.",
         "properties": {
@@ -16593,6 +16718,11 @@
           "max_tokens": {
             "title": "Max Tokens",
             "type": "integer"
+          },
+          "oauth": {
+            "default": false,
+            "title": "Oauth",
+            "type": "boolean"
           }
         },
         "required": [
@@ -16643,6 +16773,17 @@
       "McpTokenCreated": {
         "description": "POST /mcp/tokens: the token itself, shown this once (only its hash is kept).",
         "properties": {
+          "client_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Host"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -16660,6 +16801,15 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "personal",
+            "enum": [
+              "personal",
+              "oauth"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "last_used_at": {
@@ -16706,6 +16856,17 @@
       },
       "McpTokenOut": {
         "properties": {
+          "client_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Host"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -16723,6 +16884,15 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "personal",
+            "enum": [
+              "personal",
+              "oauth"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "last_used_at": {
@@ -43823,9 +43993,166 @@
         ]
       }
     },
+    "/api/v1/mcp/oauth/requests/{request_id}": {
+      "get": {
+        "description": "The consent page (/connect/<id>): which app asks, where the person goes back to, what it\nasks for, and whether it can be approved (`state`). 404 oauth_request_not_found, 409\noauth_request_answered.",
+        "operationId": "oauth_request_api_v1_mcp_oauth_requests__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpOAuthRequestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Oauth Request",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/v1/mcp/oauth/requests/{request_id}/approve": {
+      "post": {
+        "description": "Allow the app (what it asked for, or reading only): the page then goes to `redirect_to`,\nthe app's address with a one-time code. 403 mcp_disabled / mcp_not_allowed, 404, 409\noauth_request_answered / mcp_connection_limit, 410 oauth_request_expired.",
+        "operationId": "approve_oauth_request_api_v1_mcp_oauth_requests__request_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpOAuthApprove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpOAuthRedirectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Oauth Request",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
+    "/api/v1/mcp/oauth/requests/{request_id}/deny": {
+      "post": {
+        "description": "Say no: the app hears access_denied at `redirect_to`. Also when the request has expired,\nMCP is off or the person may not use it (the way back to the app). 404, 409 answered.",
+        "operationId": "deny_oauth_request_api_v1_mcp_oauth_requests__request_id__deny_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpOAuthRedirectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Deny Oauth Request",
+        "tags": [
+          "mcp"
+        ]
+      }
+    },
     "/api/v1/mcp/tokens": {
       "get": {
-        "description": "My tokens that are not revoked (expired ones too), newest first; also while MCP is off.",
+        "description": "My tokens and AI app connections (kind oauth) that are not revoked (expired ones too),\nnewest first; also while MCP is off.",
         "operationId": "list_tokens_api_v1_mcp_tokens_get",
         "responses": {
           "200": {
@@ -43901,7 +44228,7 @@
     },
     "/api/v1/mcp/tokens/{token_id}": {
       "delete": {
-        "description": "It stops working at once (404 mcp_token_not_found when not mine or already revoked).",
+        "description": "It stops working at once (404 mcp_token_not_found when not mine or already revoked). For\nan AI app's connection: 「接続を解除」 (its access and refresh tokens end).",
         "operationId": "revoke_token_api_v1_mcp_tokens__token_id__delete",
         "parameters": [
           {

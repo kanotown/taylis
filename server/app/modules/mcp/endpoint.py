@@ -11,8 +11,9 @@ Both eras of the protocol are served on the same endpoint (a "dual-era" server):
   between requests either way.
 
 Before any JSON-RPC: the Origin (when a browser sends one), whether MCP is on (403 mcp_disabled),
-the token (401, `WWW-Authenticate: Bearer`), and, for tool calls, the token's scope (403
-insufficient_scope) and its rate (429). Those answers are the app's usual JSON errors.
+the token (401 with `WWW-Authenticate: Bearer resource_metadata=…, scope=…`, which starts an AI
+app's OAuth sign-in, M195-2), and, for tool calls, the token's scope (403 insufficient_scope) and
+its rate (429). Those answers are the app's usual JSON errors.
 """
 
 import base64
@@ -33,7 +34,7 @@ from app.core.settings import Settings
 from app.core.time import utcnow
 from app.modules.audit import service as audit
 from app.modules.calendar.service import zone_for
-from app.modules.mcp import tokens
+from app.modules.mcp import oauth, tokens
 from app.modules.mcp.tokens import McpPrincipal
 from app.modules.mcp.tools import TOOLS, TOOLS_BY_NAME, ToolContext, ToolError, run_tool
 from app.modules.messages.router import public_base_url
@@ -119,6 +120,20 @@ def _client_ip(request: Request) -> str:
     return (request.client.host[:45] if request.client else None) or "unknown"
 
 
+def _challenge(request: Request, error: str | None = None, description: str | None = None) -> str:
+    """RFC 6750 §3 with RFC 9728 §5.1: where to find how to get a token (the protected resource
+    metadata) and the scopes to ask for. No error attribute when no token was sent."""
+    base = public_base_url(request)
+    params = []
+    if error is not None:
+        params.append(f'error="{error}"')
+        if description:
+            params.append(f'error_description="{description}"')
+    params.append(f'resource_metadata="{base}/.well-known/oauth-protected-resource/mcp"')
+    params.append(f'scope="{oauth.SCOPE_READ} {oauth.SCOPE_WRITE}"')
+    return "Bearer " + ", ".join(params)
+
+
 async def _authenticate(request: Request, db: Db) -> McpPrincipal:
     limiter = request.app.state.limiters["mcp_auth_failure"]
     ip = _client_ip(request)
@@ -128,14 +143,23 @@ async def _authenticate(request: Request, db: Db) -> McpPrincipal:
             raise unauthorized("missing_token", "An MCP token is required (Authorization: Bearer)")
         if not raw:
             raise unauthorized("invalid_token", "Invalid Authorization header")
-        return await tokens.authenticate(db, raw)
+        return await tokens.authenticate(
+            db, raw, resource=oauth.resource_for(public_base_url(request))
+        )
     except AppError as exc:
-        if exc.status == 401:
-            # Guessing is pointless (256 bits), but each guess costs a lookup: slow it down.
-            if not limiter.try_acquire(ip):
-                raise rate_limited(limiter.retry_after_seconds(ip)) from exc
-            log.warning("mcp authentication failed", extra={"ip": ip, "code": exc.code})
-        raise
+        if exc.status != 401:
+            raise
+        # Guessing is pointless (256 bits), but each guess costs a lookup: slow it down.
+        if not limiter.try_acquire(ip):
+            raise rate_limited(limiter.retry_after_seconds(ip)) from exc
+        log.warning("mcp authentication failed", extra={"ip": ip, "code": exc.code})
+        error = None if exc.code == "missing_token" else "invalid_token"
+        raise AppError(
+            401,
+            exc.code,
+            exc.message,
+            headers={"WWW-Authenticate": _challenge(request, error, exc.message)},
+        ) from exc
 
 
 def _instructions(principal: McpPrincipal, settings: Settings, allow_private: bool) -> str:
@@ -404,13 +428,19 @@ async def _call(
     user_id, token_id = user.id, principal.token_id
     if tool.write and not principal.can_write:
         await _audit(db, user_id, token_id, tool.name, None, "insufficient_scope")
+        message = (
+            "This connection may only read; connect again and allow writing to use this tool"
+            if principal.kind == "oauth"
+            else "This MCP token can only read; make a read and write token to use this tool"
+        )
         raise AppError(
             403,
             "insufficient_scope",
-            "This MCP token can only read; make a read and write token to use this tool",
+            message,
             headers={
-                "WWW-Authenticate": 'Bearer error="insufficient_scope", '
-                'error_description="This token can only read"'
+                "WWW-Authenticate": _challenge(
+                    request, "insufficient_scope", "This token can only read"
+                )
             },
         )
     limiter = request.app.state.limiters["mcp_call"]

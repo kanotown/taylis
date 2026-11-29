@@ -83,7 +83,9 @@ from app.modules.lending import notices as lending_notices
 from app.modules.lending.router import router as lending_router
 from app.modules.link_previews.fetcher import build_feed_fetcher, build_fetcher
 from app.modules.link_previews.router import router as link_previews_router
+from app.modules.mcp.cimd import build_cimd_fetcher
 from app.modules.mcp.endpoint import router as mcp_endpoint_router
+from app.modules.mcp.oauth_routes import router as mcp_oauth_router
 from app.modules.mcp.router import router as mcp_router
 from app.modules.messages import service as messages_service
 from app.modules.messages.router import router as messages_router
@@ -817,6 +819,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # M195-1 (docs/MCP.md §6): tool calls per token, and bad tokens per client address.
         "mcp_call": RateLimiter(settings.mcp_rate_limit_per_token),
         "mcp_auth_failure": RateLimiter(settings.mcp_auth_failure_rate_limit_per_ip),
+        # M195-2 (docs/MCP.md §11.7): the OAuth endpoints per client address.
+        "mcp_oauth_authorize": RateLimiter(settings.mcp_oauth_authorize_rate_limit_per_ip),
+        "mcp_oauth_token": RateLimiter(settings.mcp_oauth_token_rate_limit_per_ip),
+        "mcp_oauth_register": RateLimiter(
+            settings.mcp_oauth_register_rate_limit_per_ip_per_hour / 60,
+            burst=settings.mcp_oauth_register_rate_limit_per_ip_per_hour,
+        ),
     }
     # M48: Google sign-in when fully configured (docs/SSO.md §2), else None (the log says why).
     app.state.sso_google = build_google(settings)
@@ -836,6 +845,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         deadline_seconds=settings.link_preview_deadline_seconds,
         max_bytes=settings.link_preview_max_bytes,
         user_agent=settings.link_preview_user_agent,
+    )
+    # M195-2 (docs/MCP.md §11.3): OAuth clients' metadata documents (SSRF-checked; tests swap it).
+    app.state.cimd_fetcher = build_cimd_fetcher(
+        timeout_seconds=settings.mcp_oauth_cimd_timeout_seconds
     )
     app.state.feed_fetcher = build_feed_fetcher(
         timeout_seconds=settings.feed_timeout_seconds,
@@ -947,5 +960,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pages_router)
     # M195-1 (docs/MCP.md): the MCP endpoint, /mcp (outside /api/v1: what AI clients are given).
     app.include_router(mcp_endpoint_router)
+    # M195-2: OAuth for it (/.well-known/oauth-*, /oauth/*).
+    app.include_router(mcp_oauth_router)
     app.include_router(build_api_router())
     return app

@@ -1926,6 +1926,26 @@
       "en": "Token not found (it may have been revoked).",
       "zh-Hans": "找不到该令牌（可能已被撤销）。"
     },
+    "mcp_connection_limit": {
+      "ja": "AI アプリとの接続の数が上限に達しました。設定の「AI とつなぐ（MCP）」で使っていない接続を解除してください",
+      "en": "You have reached the limit of AI app connections. Disconnect ones you don't use under Settings → Connect AI (MCP).",
+      "zh-Hans": "与 AI 应用的连接数已达上限。请在设置的“连接 AI（MCP）”中断开不用的连接。"
+    },
+    "oauth_request_not_found": {
+      "ja": "この接続の依頼は見つかりません。AI アプリからもう一度つないでください",
+      "en": "This connection request was not found. Connect again from the AI app.",
+      "zh-Hans": "找不到此连接请求。请从 AI 应用重新连接。"
+    },
+    "oauth_request_answered": {
+      "ja": "この接続の依頼にはもう答えています。AI アプリの画面に戻ってください",
+      "en": "This connection request was already answered. Go back to the AI app.",
+      "zh-Hans": "此连接请求已答复。请返回 AI 应用。"
+    },
+    "oauth_request_expired": {
+      "ja": "この接続の依頼は期限が切れました。AI アプリからもう一度つないでください",
+      "en": "This connection request has expired. Connect again from the AI app.",
+      "zh-Hans": "此连接请求已过期。请从 AI 应用重新连接。"
+    },
     "origin_not_allowed": {
       "ja": "このサイトからは接続できません",
       "en": "This site may not connect.",

@@ -180,6 +180,30 @@ class Settings(BaseSettings):
     def mcp_origins(self) -> list[str]:
         return [o.strip() for o in self.mcp_allowed_origins.split(",") if o.strip()]
 
+    # M195-2 (docs/MCP.md §11): OAuth for the MCP endpoint. The hosts an OAuth client may send the
+    # person back to (comma separated): an https URL on one of these hosts; `loopback` for
+    # http://localhost, 127.0.0.1 and [::1] on any port (Claude Code and other native apps);
+    # `*` for any https host.
+    mcp_oauth_redirect_hosts: str = "claude.ai,claude.com,loopback"
+    # Lifetimes: an access token, a refresh token (renewed at each refresh), and a connection at
+    # most (the person approves again after it).
+    mcp_oauth_access_token_minutes: int = 60
+    mcp_oauth_refresh_token_days: int = 90
+    mcp_oauth_connection_max_days: int = 365
+    # Live OAuth connections a person may have at once (apart from the personal tokens).
+    mcp_max_oauth_connections_per_user: int = 20
+    # Per client address: /oauth/authorize and /oauth/token (+ /oauth/revoke) per minute, and
+    # registrations (/oauth/register) per hour.
+    mcp_oauth_authorize_rate_limit_per_ip: int = 30
+    mcp_oauth_token_rate_limit_per_ip: int = 60
+    mcp_oauth_register_rate_limit_per_ip_per_hour: int = 20
+    # A Client ID Metadata Document fetch: each I/O and the whole fetch, in seconds.
+    mcp_oauth_cimd_timeout_seconds: float = 5.0
+
+    @property
+    def mcp_oauth_redirect_host_list(self) -> list[str]:
+        return [h.strip().lower() for h in self.mcp_oauth_redirect_hosts.split(",") if h.strip()]
+
     link_preview_timeout_seconds: float = 5.0  # each connect / read
     # The whole fetch (DNS, redirects, body): a server dripping bytes cannot hold it longer.
     link_preview_deadline_seconds: float = 10.0
