@@ -5,7 +5,7 @@ from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 
 from app.core.db import Db
 from app.core.errors import rate_limited
-from app.modules.ai import service
+from app.modules.ai import service, tasks
 from app.modules.ai.llm import AiRuntime
 from app.modules.ai.schemas import (
     AiAgentCreate,
@@ -19,6 +19,13 @@ from app.modules.ai.schemas import (
     AiSummaryCreate,
     AiSummaryTargetOut,
     AiUsageOut,
+)
+from app.modules.ai.task_schemas import (
+    AiTaskCreate,
+    AiTaskOut,
+    AiTaskRunOut,
+    AiTaskUpdate,
+    AiVenueOut,
 )
 from app.modules.auth.deps import AiManager, CurrentUser
 from app.modules.search.schemas import MAX_QUERY_LENGTH
@@ -97,6 +104,72 @@ async def list_providers(_: AiManager, request: Request) -> list[AiProviderOut]:
     """The model providers (anthropic, openai): whether the server has each one's API key, and
     the models it serves (docs/AI.md §12)."""
     return service.providers(_runtime(request))
+
+
+# --- scheduled tasks (定期のしごと, docs/AI.md §15) ------------------------------------------
+
+
+@router.get("/admin/ai/agents/{agent_id}/tasks", response_model=list[AiTaskOut])
+async def list_tasks(agent_id: UUID, _: AiManager, db: Db) -> list[AiTaskOut]:
+    """A bot's scheduled tasks, oldest first, with their last run and any run under way."""
+    return await tasks.list_tasks(db, agent_id)
+
+
+@router.post("/admin/ai/agents/{agent_id}/tasks", response_model=AiTaskOut, status_code=201)
+async def create_task(agent_id: UUID, actor: AiManager, body: AiTaskCreate, db: Db) -> AiTaskOut:
+    """A new scheduled task (for now a paper digest). The bot joins the channel if it is not a
+    member yet; a DM is 400 ai_task_channel_unsupported, a private channel needs the bot's
+    allow_private (400 ai_private_not_allowed). At most 20 per bot (409 too_many_ai_tasks)."""
+    return await tasks.create_task(db, actor, agent_id, body)
+
+
+@router.patch("/admin/ai/tasks/{task_id}", response_model=AiTaskOut)
+async def update_task(task_id: UUID, actor: AiManager, body: AiTaskUpdate, db: Db) -> AiTaskOut:
+    """Only the fields sent change; a new schedule, zone or resuming plans from now."""
+    return await tasks.update_task(db, actor, task_id, body)
+
+
+@router.delete("/admin/ai/tasks/{task_id}", status_code=204)
+async def delete_task(task_id: UUID, actor: AiManager, db: Db) -> Response:
+    """The task, its runs and its remembered papers go; what it posted stays."""
+    await tasks.delete_task(db, actor, task_id)
+    return Response(status_code=204)
+
+
+@router.post("/admin/ai/tasks/{task_id}/run", response_model=AiTaskRunOut, status_code=202)
+async def run_task(task_id: UUID, actor: AiManager, db: Db) -> AiTaskRunOut:
+    """今すぐ投稿: a real run now (also while the task is paused); the next slot stays. Follow it
+    with GET /admin/ai/task-runs/{id}. 409 ai_task_busy while another run of it is open."""
+    return await tasks.request_run(db, actor, task_id, preview=False)
+
+
+@router.post("/admin/ai/tasks/{task_id}/preview", response_model=AiTaskRunOut, status_code=202)
+async def preview_task(task_id: UUID, actor: AiManager, db: Db) -> AiTaskRunOut:
+    """今すぐ試す: the whole run but the post; the would-be post comes back in the run's `body`
+    (kept for a day). Nothing is posted or remembered; the model call counts against the
+    month's budget."""
+    return await tasks.request_run(db, actor, task_id, preview=True)
+
+
+@router.get("/admin/ai/tasks/{task_id}/runs", response_model=list[AiTaskRunOut])
+async def list_task_runs(task_id: UUID, _: AiManager, db: Db) -> list[AiTaskRunOut]:
+    """The task's last 10 runs, newest first."""
+    return await tasks.list_runs(db, task_id)
+
+
+@router.get("/admin/ai/task-runs/{run_id}", response_model=AiTaskRunOut)
+async def get_task_run(run_id: UUID, _: AiManager, db: Db) -> AiTaskRunOut:
+    """One run (404 ai_task_run_not_found)."""
+    return await tasks.get_run(db, run_id)
+
+
+@router.get("/admin/ai/venues", response_model=list[AiVenueOut])
+async def lookup_venues(
+    _: AiManager, request: Request, q: str = Query(min_length=2, max_length=100)
+) -> list[AiVenueOut]:
+    """Journals and conferences whose name matches (OpenAlex), to fill a watched venue's ISSN
+    and OpenAlex id. 502 ai_venue_lookup_failed when OpenAlex does not answer."""
+    return await tasks.lookup_venues(request.app.state.paper_http, q)
 
 
 @router.get("/ai/status", response_model=AiStatusOut)

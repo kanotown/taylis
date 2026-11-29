@@ -27,7 +27,9 @@ from app.modules.activity.router import router as activity_router
 from app.modules.admin.router import router as admin_router
 from app.modules.ai import bot_typing as ai_bot_typing
 from app.modules.ai import service as ai_service
+from app.modules.ai import tasks as ai_tasks
 from app.modules.ai.llm import AiRuntime
+from app.modules.ai.papers import PaperHttp
 from app.modules.ai.router import router as ai_router
 from app.modules.analytics import activity as analytics_activity
 from app.modules.analytics.router import router as analytics_router
@@ -239,6 +241,11 @@ async def _purge_loop(app: FastAPI, stop: asyncio.Event) -> None:
             if purged_ai:
                 log.info("dropped the input of %d old AI runs", purged_ai)
             async with app.state.db.session_factory() as session:
+                # docs/AI.md §15.8: the texts of scheduled task runs a day after they ended.
+                purged_task_runs = await ai_tasks.purge(session, now=utcnow())
+            if purged_task_runs:
+                log.info("dropped the texts of %d AI task runs", purged_task_runs)
+            async with app.state.db.session_factory() as session:
                 # M116 (docs/ANALYTICS.md §2): the hourly activity rows past their retention.
                 purged_hours = await analytics_activity.purge_hours(
                     session, retention_days=settings.activity_retention_days, now=utcnow()
@@ -409,6 +416,12 @@ async def _scheduled_send_loop(app: FastAPI, stop: asyncio.Event) -> None:
             except Exception:
                 log.exception("collection nudging failed")
             try:
+                # docs/AI.md §15.3: one run per scheduled task and slot (the task loop runs it).
+                async with app.state.db.session_factory() as session:
+                    await ai_tasks.plan_due(session)
+            except Exception:
+                log.exception("AI task planning failed")
+            try:
                 async with app.state.db.session_factory() as session:
                     await task_deadlines.fire_notices(session)
             except Exception:
@@ -489,6 +502,26 @@ async def _ai_loop(app: FastAPI, stop: asyncio.Event) -> None:
             continue
         try:
             await asyncio.wait_for(stop.wait(), timeout=settings.ai_worker_interval_seconds)
+        except TimeoutError:
+            continue
+
+
+async def _ai_task_loop(app: FastAPI, stop: asyncio.Event) -> None:
+    """Scheduled tasks of AI bots (docs/AI.md §15, M196): carries out the runs the scheduled loop
+    planned (and the administrators' 今すぐ投稿 / 今すぐ試す), one at a time, again at once while
+    there are more. Its own loop: the paper sources and the model take a minute, which must not
+    hold up mention replies or reminders."""
+    settings: Settings = app.state.settings
+    while not stop.is_set():
+        claimed = 0
+        try:
+            claimed = await ai_tasks.process_due(app.state.db, app.state.ai, app.state.paper_http)
+        except Exception:
+            log.exception("AI task loop failed")
+        if claimed:
+            continue
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=settings.ai_task_interval_seconds)
         except TimeoutError:
             continue
 
@@ -606,6 +639,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         tasks.append(asyncio.create_task(_presence_sweep_loop(app, stop), name="presence-sweep"))
         tasks.append(asyncio.create_task(_scheduled_send_loop(app, stop), name="scheduled-send"))
         tasks.append(asyncio.create_task(_ai_loop(app, stop), name="ai-worker"))
+        tasks.append(asyncio.create_task(_ai_task_loop(app, stop), name="ai-tasks"))
         tasks.append(asyncio.create_task(_ai_typing_loop(app, stop), name="ai-typing"))
         tasks.append(asyncio.create_task(_feed_loop(app, stop), name="feeds"))
         tasks.append(
@@ -855,6 +889,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         deadline_seconds=settings.feed_deadline_seconds,
         max_bytes=settings.feed_max_bytes,
         user_agent=settings.feed_user_agent,
+    )
+    # M196 (docs/AI.md §15.4): the paper sources of the AI bots' scheduled tasks (fixed public
+    # services, spaced per host); the journal feeds an administrator lists go through the feed
+    # fetcher's SSRF guard. Tests swap it.
+    app.state.paper_http = PaperHttp(
+        user_agent=settings.papers_user_agent,
+        contact_email=settings.papers_contact_email,
+        openalex_key_file=settings.papers_openalex_api_key_file,
+        ncbi_key_file=settings.papers_ncbi_api_key_file,
+        feed_fetch=app.state.feed_fetcher,
     )
     # M140 (docs/PRESENCE.md §5): the webhook sender (SSRF-checked) and the event that wakes it.
     app.state.attendance_sender = attendance_webhooks.build_sender(settings)

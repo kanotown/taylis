@@ -241,8 +241,10 @@ _CLAIM = text(
         started_at = COALESCE(started_at, :now)
     WHERE id IN (
         SELECT id FROM ai_runs
-        WHERE (status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= :now))
-           OR (status = 'running' AND locked_until < :now)
+        WHERE ((status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= :now))
+           OR (status = 'running' AND locked_until < :now))
+          -- a scheduled task's call is carried out by the task loop (docs/AI.md §15)
+          AND kind <> 'paper_digest'
         ORDER BY created_at
         LIMIT :limit
         FOR UPDATE SKIP LOCKED

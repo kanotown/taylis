@@ -400,6 +400,11 @@ async def delete_agent(db: AsyncSession, actor: User, agent_id: uuid.UUID) -> No
     agent.is_default = False
     agent.updated_at = now
     await _cancel_open_runs(db, agent.id, AGENT_DELETED, now=now)
+    # docs/AI.md §15: its scheduled tasks go with it (tasks.py builds on this module, hence the
+    # import here).
+    from app.modules.ai import tasks as ai_tasks
+
+    await ai_tasks.delete_tasks_in_tx(db, agent.id)
     for channel_id in await channels.member_channel_ids(db, agent.bot_user_id):
         channel = await channels.require_channel(db, channel_id)
         await channels.remove_member_in_tx(db, channel, agent.bot_user_id)
@@ -1088,6 +1093,8 @@ async def _cancel_open_runs(
     A mention's notice is posted by the worker (when the bot still can)."""
     cancelled = 0
     for run in await repo.open_runs(db, agent_id, channel_id=channel_id, kind=kind):
+        if run.kind == "paper_digest":
+            continue  # a scheduled task's call: its own loop checks the bot again (§15)
         if private_only and not await _touches_private(db, run):
             continue
         await _finish(db, run, output=None, error=reason, now=now, post_now=False)
@@ -1204,6 +1211,10 @@ def _record_usage(run: AiRun, result: LlmResult) -> None:
     )
     run.cost_usd = Decimal(run.cost_usd or 0) + spent
     run.reserved_usd = max(Decimal(run.reserved_usd or 0) - spent, Decimal(0))
+
+
+# The scheduled tasks (tasks.py, docs/AI.md §15) record their model calls the same way.
+record_usage = _record_usage
 
 
 async def _mention_problem(db: AsyncSession, agent: AiAgent | None, run: AiRun) -> str | None:

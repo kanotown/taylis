@@ -106,10 +106,35 @@
    "en": "AI result not found.",
    "zh-Hans": "找不到 AI 结果。"
   },
+  "ai_task_busy": {
+   "ja": "この定期のしごとは実行中です。終わってからお試しください",
+   "en": "This scheduled task is already running. Try again when it has finished.",
+   "zh-Hans": "此定期任务正在运行。请在完成后再试。"
+  },
+  "ai_task_channel_unsupported": {
+   "ja": "定期のしごとの投稿先にはチャンネルを選んでください（DM は選べません）",
+   "en": "Choose a channel for a scheduled task to post to (not a DM).",
+   "zh-Hans": "请为定期任务选择要发布的频道（不能选择私信）。"
+  },
+  "ai_task_not_found": {
+   "ja": "定期のしごとが見つかりません",
+   "en": "Scheduled task not found.",
+   "zh-Hans": "找不到定期任务。"
+  },
+  "ai_task_run_not_found": {
+   "ja": "定期のしごとの実行が見つかりません",
+   "en": "Scheduled task run not found.",
+   "zh-Hans": "找不到定期任务的运行记录。"
+  },
   "ai_unavailable": {
    "ja": "このサーバでは AI を使えません",
    "en": "AI is not available on this server.",
    "zh-Hans": "此服务器不支持 AI。"
+  },
+  "ai_venue_lookup_failed": {
+   "ja": "雑誌・会議を探せませんでした。しばらくしてからお試しください",
+   "en": "Couldn't look up journals and conferences. Try again later.",
+   "zh-Hans": "无法查找期刊和会议。请稍后再试。"
   },
   "already_authenticated": {
    "ja": "すでにログインしています",
@@ -1390,6 +1415,11 @@
    "ja": "ログインし直してください",
    "en": "Log in again.",
    "zh-Hans": "请重新登录。"
+  },
+  "too_many_ai_tasks": {
+   "ja": "定期のしごとは 1 つのボットに 20 件までです",
+   "en": "A bot can have up to 20 scheduled tasks.",
+   "zh-Hans": "每个机器人最多 20 个定期任务。"
   },
   "too_many_attachments": {
    "ja": "添付は 10 件までです",
