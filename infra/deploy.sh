@@ -24,7 +24,8 @@ BACKUP_ROOT="${BACKUP_ROOT:-$HERE/backups}"
 
 # Optional secret files (the AI keys, docs/AI.md): compose bind-mounts each one, and a missing file would
 # make Docker create an empty root-owned directory in its place, which then stands in the way of the key.
-# An empty file means "not configured" to the app; the administrator writes the key into it later.
+# An empty file means "not configured" to the app: then the key an administrator entered in 管理 → AI → API キー is
+# used (docs/AI.md §16), or the key is written into the file later (a non-empty file wins).
 # Mode 644: the app in the container runs as uid 10001 and must read it; secrets/ itself is 700 (deploy only),
 # so nobody else on the host can reach the file.
 for optional in anthropic_api_key openai_api_key openalex_api_key ncbi_api_key; do

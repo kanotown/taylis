@@ -248,6 +248,10 @@ Android のプッシュは Firebase Cloud Messaging を使う (CLAUDE.md)。サ�
    バックアップ」。ドライブを使うなら必須)。`.env` と `secrets/` は別経路で保管する (`OFFSITE_INCLUDE_SECRETS=1` なら restic の
    暗号化の中に入れられる)。
 
+   管理画面で入れた API キー（M197、docs/AI.md §16）は DB の `provider_keys` に暗号文で入る。読めるのは同じ `SECRET_KEY`
+   （`.env`）のサーバだけなので、DB を戻すときは `.env` も一緒に戻す（違えば管理画面に「読めません。入れ直してください」と出て、
+   入れ直すまで AI は使えない。ほかには影響しない）。
+
 5. **復元** (`infra/restore.sh <backup dir>`: DB → バケット → app 起動 → `verify-attachments`)
 
    ```sh
