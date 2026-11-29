@@ -413,7 +413,7 @@ async def list_channels(ctx: ToolContext, args: ListChannelsArgs) -> dict[str, A
         row["last_message_time"] = iso(c.last_message_at, ctx.zone)
         rows.append(row)
     rows.sort(key=lambda r: r["last_message_time"] or "", reverse=True)
-    summary = await threads.summary_for(ctx.db, ctx.user_id)
+    summary = await threads.summary_for(ctx.db, ctx.user_id, public_only=not ctx.allow_private)
     out: dict[str, Any] = {
         "notice": NOTICE,
         "conversations": rows,
@@ -561,7 +561,7 @@ async def my_mentions(ctx: ToolContext, args: MentionsArgs) -> dict[str, Any]:
         flag = unread(m)
         if flag is not None:
             view["unread"] = flag
-    summary = await threads.summary_for(ctx.db, ctx.user_id)
+    summary = await threads.summary_for(ctx.db, ctx.user_id, public_only=not ctx.allow_private)
     ctx.note.result_count = len(views)
     return {
         "notice": NOTICE,

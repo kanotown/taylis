@@ -19,7 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.time import utcnow
-from app.modules.channels.models import ChannelMember  # read-only: follows need membership
+from app.modules.channels.models import (  # read-only: follows need membership
+    Channel,
+    ChannelMember,
+)
 from app.modules.messages.models import (  # read-only (ARCHITECTURE.md §5 exception)
     Message,
     mentions_of,
@@ -341,8 +344,11 @@ async def list_followed(
     return [(row[0], row[1]) for row in (await db.execute(stmt)).all()]
 
 
-async def summary(db: AsyncSession, user_id: uuid.UUID) -> tuple[int, int]:
-    """(followed threads with unread replies, of which with unread mentions)."""
+async def summary(
+    db: AsyncSession, user_id: uuid.UUID, *, public_only: bool = False
+) -> tuple[int, int]:
+    """(followed threads with unread replies, of which with unread mentions). `public_only`:
+    threads in public channels only (MCP while private conversations are hidden, docs/MCP.md §6)."""
     base = (
         select(func.count())
         .select_from(ThreadFollow)
@@ -354,6 +360,8 @@ async def summary(db: AsyncSession, user_id: uuid.UUID) -> tuple[int, int]:
             _member_of_thread_channel(),
         )
     )
+    if public_only:
+        base = base.join(Channel, Channel.id == Message.channel_id).where(Channel.type == "public")
     unread = base.where(_unread_reply_exists(user_id, mentioned=False))
     mentions = base.where(_unread_reply_exists(user_id, mentioned=True))
     return int((await db.execute(unread)).scalar_one()), int(

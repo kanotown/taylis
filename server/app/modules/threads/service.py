@@ -231,6 +231,10 @@ async def list_threads(
     )
 
 
-async def summary_for(db: AsyncSession, user_id: uuid.UUID) -> ThreadSummary:
-    unread, mentions = await repo.summary(db, user_id)
+async def summary_for(
+    db: AsyncSession, user_id: uuid.UUID, *, public_only: bool = False
+) -> ThreadSummary:
+    """The followed threads' unread counts; `public_only` leaves out threads of private
+    channels, DMs and group DMs (MCP while they are hidden)."""
+    unread, mentions = await repo.summary(db, user_id, public_only=public_only)
     return ThreadSummary(unread_count=unread, mention_count=mentions)

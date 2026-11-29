@@ -579,6 +579,34 @@ async def test_private_conversations_hidden_unless_allowed(
     )
 
 
+async def test_followed_thread_counts_leave_out_hidden_private_threads(
+    client: AsyncClient, db: AsyncSession, as_user: Callable[[User], None]
+) -> None:
+    """The unread replies of followed threads (list_channels, my_mentions) count threads of
+    private channels, DMs and group DMs only while the administrator lets them through."""
+    root, alice = await _setup(client, db, as_user)
+    bob = await make_user(db, "bob")
+    rooms = {
+        "general": await _channel(client, "general", [bob.id]),
+        "secret": await _channel(client, "secret", [bob.id], type="private"),
+    }
+    parents = {
+        name: (await _post(client, cid, f"{name} の相談"))["id"] for name, cid in rooms.items()
+    }
+    as_user(bob)
+    for name, cid in rooms.items():
+        await _post(client, cid, f"<@{alice.id}> {name} への返信", parent=parents[name])
+    as_user(alice)
+    token = (await _token(client, scope="read"))["token"]
+    for tool in ("list_channels", "my_mentions"):
+        hidden = await _ok(client, token, tool)
+        assert hidden["followed_threads"] == {"unread": 1, "mentions": 1}, tool
+    as_user(root)
+    await _switch(client, mcp_allow_private=True)
+    shown = await _ok(client, token, "list_channels")
+    assert shown["followed_threads"] == {"unread": 2, "mentions": 2}
+
+
 # --- the tools -----------------------------------------------------------------------------------
 
 
