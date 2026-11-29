@@ -854,6 +854,10 @@ iOS は ATS の `NSAllowsArbitraryLoads`、Android は `usesCleartextTraffic="tr
 
 メッセージ中の URL の Open Graph 情報はサーバが取りに行く (`GET /link-previews?url=`)。外部へ勝手に接続する
 機能 (ほかにチャンネルのフィード、M97) の制限を `app/modules/link_previews/fetcher.py` に集めている。
+（M196）AI のボットの論文のピックアップ（AI.md §15）も、管理者が挙げた雑誌のフィードをチャンネルのフィードと同じ取得
+（下の検査、30 秒、2 MB）で読む。フィードの URL は保存するときにも形（http(s)・認証情報なし・ローカルでない）を確かめる。
+書誌の API（arXiv・OpenAlex・Crossref・PubMed・J-STAGE）は決まった公開のホストだけで、利用者から URL を受け取らない
+（時間と大きさ（5 MB）の上限、リダイレクトは追わない）。XML はすべてフィードと同じ `parse_xml`（実体の宣言を拒否）で読む。
 
 - スキームは http / https のみ。URL に認証情報 (`user:pass@`) があれば拒否。
 - ホスト名は DNS 解決した **すべての** アドレスが公開アドレスであること (private / loopback / link-local /

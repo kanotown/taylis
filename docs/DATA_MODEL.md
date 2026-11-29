@@ -1792,6 +1792,75 @@ CREATE INDEX ai_runs_input_idx     ON ai_runs (created_at) WHERE input IS NOT NU
 - run は送る本文 (`input`) を作ってから入れる (要約は頼んだ時点で本人が読めるメッセージ、メンションはその時点の会話)。worker は
   `pending` (と `next_attempt_at` を過ぎたもの) と、リースの切れた `running` を拾う。
 - ボットの削除は論理削除 (ボットのユーザーは無効化、投稿はそのまま)。ai_runs はチャンネルの seq を使わない。
+- （M196、移行 0136）`ai_runs.kind` に `paper_digest`（定期のしごとのモデルの呼び出し。`requester_id` はボットのユーザー、
+  `input` は保存しない）。AI の worker はこの種類を拾わない（タスクのループが自分で呼ぶ）。
+
+### ai_tasks / ai_task_runs / ai_task_items（AI のボットの定期のしごと、M196、docs/AI.md §15）
+
+```sql
+CREATE TABLE ai_tasks (
+  id uuid PRIMARY KEY,
+  agent_id uuid NOT NULL REFERENCES ai_agents(id) ON DELETE CASCADE,
+  kind varchar(16) NOT NULL,                       -- paper_digest（今はこれだけ）
+  name varchar(80) NOT NULL,
+  channel_id uuid NOT NULL REFERENCES channels(id) ON DELETE CASCADE,   -- 投稿先
+  instructions text NOT NULL DEFAULT '',           -- 研究室の関心（≤ 4000 字）。モデルに送る
+  keywords jsonb NOT NULL DEFAULT '[]',            -- 検索の語（10 個まで）
+  schedule jsonb NOT NULL,                         -- {"kind": "daily", "time"} / {"kind": "weekly", "weekdays", "time"}
+  tz varchar(64) NOT NULL,
+  max_items smallint NOT NULL DEFAULT 5,           -- 1〜10
+  sources jsonb NOT NULL,                          -- {arxiv, openalex, crossref, pubmed, jstage, web_search}
+  arxiv_categories jsonb NOT NULL DEFAULT '[]',
+  venues jsonb NOT NULL DEFAULT '[]',              -- 注目の雑誌・会議 [{name, issn, openalex_id}]
+  feeds jsonb NOT NULL DEFAULT '[]',               -- 雑誌のフィード [{url, name}]
+  language varchar(8) NOT NULL DEFAULT 'ja',       -- ja / en / zh-Hans
+  post_when_empty boolean NOT NULL DEFAULT false,
+  enabled boolean NOT NULL DEFAULT true,
+  next_run_at timestamptz NOT NULL, last_run_at timestamptz,
+  last_status varchar(16), last_error text, last_run_id uuid,   -- posted / empty / failed（試しの回は数えない）
+  covered_until timestamptz,                       -- 前の成功した回が見た期間の終わり
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at, updated_at timestamptz NOT NULL
+);
+CREATE INDEX ai_tasks_due_idx ON ai_tasks (next_run_at) WHERE enabled;
+CREATE INDEX ai_tasks_agent_idx ON ai_tasks (agent_id);
+
+CREATE TABLE ai_task_runs (
+  id uuid PRIMARY KEY,
+  task_id uuid NOT NULL REFERENCES ai_tasks(id) ON DELETE CASCADE,
+  trigger varchar(16) NOT NULL,                    -- schedule / manual（今すぐ投稿）/ preview（今すぐ試す）
+  slot timestamptz NOT NULL,                       -- 予定の時刻（手で頼んだ回は頼んだ時刻）
+  status varchar(16) NOT NULL DEFAULT 'pending',   -- pending / running / posted / empty / preview / failed
+  requested_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  attempts smallint NOT NULL DEFAULT 0, next_attempt_at timestamptz, locked_until timestamptz,
+  ai_run_id uuid REFERENCES ai_runs(id) ON DELETE SET NULL,
+  since timestamptz, until timestamptz,            -- 見た期間
+  candidates jsonb,                                -- 実行中だけ（やり直しで取り直さない）。終わると NULL
+  candidate_count int NOT NULL DEFAULT 0, source_counts jsonb, picked_count int NOT NULL DEFAULT 0,
+  body text, picks jsonb,                          -- 投稿する本文 / 試しの「投稿される内容」と覚える論文。終わって 1 日で NULL
+  message_id uuid REFERENCES messages(id) ON DELETE SET NULL,
+  error text, created_at timestamptz NOT NULL, started_at timestamptz, finished_at timestamptz
+);
+CREATE UNIQUE INDEX ai_task_runs_slot_uniq ON ai_task_runs (task_id, slot) WHERE trigger = 'schedule';  -- 1 つの予定に 1 回
+CREATE INDEX ai_task_runs_open_idx ON ai_task_runs (created_at) WHERE status IN ('pending', 'running');
+CREATE INDEX ai_task_runs_task_idx ON ai_task_runs (task_id, created_at DESC);
+
+CREATE TABLE ai_task_items (
+  id uuid PRIMARY KEY,
+  task_id uuid NOT NULL REFERENCES ai_tasks(id) ON DELETE CASCADE,
+  key varchar(300) NOT NULL,                       -- 最初の ID（doi:… / arxiv:… / pmid:… / title:<hash>）
+  keys jsonb NOT NULL,                             -- すべての ID（どれかが同じ候補は二度と出さない）
+  source varchar(16) NOT NULL,                     -- arxiv / openalex / crossref / pubmed / jstage / feed / web
+  title text, url text,                            -- J-STAGE のものは NULL（規約：24 時間以上保存しない）
+  message_id uuid REFERENCES messages(id) ON DELETE SET NULL,
+  posted_at timestamptz NOT NULL
+);
+CREATE UNIQUE INDEX ai_task_items_key_uniq ON ai_task_items (task_id, key);
+```
+
+- scheduled ループがタスクの行をロックして予定の run を入れ、同じトランザクションで `next_run_at` を進める（止まっていた間の
+  予定は 1 回）。`ai-tasks` ループが run をリース付きで実行し、投稿・`ai_task_items`・run の終わりを 1 つのトランザクションで
+  書く。投稿の `client_msg_id` はタスクと予定から作る（UUIDv5）。
 
 ### drafts (端末間で共有する下書き、M15d)
 
@@ -2881,6 +2950,7 @@ LIMIT $limit OFFSET $offset;
 | sessions / devices | ユーザー × 端末 | 失効 / 無効化から 30 日で削除 |
 | user_activity_hours (M116) | 1 人 1 日最大 24 行 (50 人 × 120 日で最大 14 万行、実際はずっと少ない) | 120 日で削除 |
 | ai_runs | 1 回ごとに 1 行 (入力は最大 6 万字) | 行は無期限 (費用の記録)。入力の本文は 90 日で消す (M65) |
+| ai_task_runs / ai_task_items (M196) | タスクの 1 回ごとに 1 行 / 投稿した論文ごとに 1 行 (週 1 回 5 件で年 260 行) | 行は無期限。run の候補は終わったら、本文と覚える論文は 1 日で消す |
 | canvases / canvas_revisions | 版 1 つ ≈ 本文の圧縮後 (約 1 万字で 9.6 KB)。1 時間の自動保存で約 700 版 | キャンバスは無期限 (ゴミ箱は 30 日で完全削除)。版は 24 時間後に整理 (M42) |
 
 ## 6. 将来の追加候補 (スキーマ上の置き場所だけ決めておく)
