@@ -207,7 +207,7 @@ class Drives:
         """MCP's rule on top of the drive's: a private channel's drive only when allowed."""
         if location.kind != "channel":
             return True
-        await self.directory.load_channels(self.ctx.user, unjoined_public=False)
+        await self.directory.load_channels(self.ctx.user)
         return visible(self.ctx, self.directory.channels.get(location.channel_id))  # type: ignore[arg-type]
 
     async def check(self, rights: Access) -> None:
@@ -421,7 +421,7 @@ def _snippet(parts: list[Any] | None) -> str | None:
 async def search_files(ctx: ToolContext, args: SearchFilesArgs) -> dict[str, Any]:
     drives = Drives(ctx)
     directory = drives.directory
-    await directory.load_channels(ctx.user, unjoined_public=False)
+    await directory.load_channels(ctx.user)
     location_id = None
     if args.drive:
         location = await drives.root(args.drive.strip().strip("/"), make=False)
