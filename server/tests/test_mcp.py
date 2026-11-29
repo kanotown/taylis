@@ -20,7 +20,8 @@ from app.core.time import utcnow
 from app.events.models import OutboxEvent
 from app.modules.audit.models import AuditLog
 from app.modules.mcp.models import McpToken
-from app.modules.mcp.tools import TOOLS, input_schema
+from app.modules.mcp.registry import TOOLS
+from app.modules.mcp.tools import input_schema
 from app.modules.messages.models import Message
 from app.modules.users.models import User
 from tests.helpers import make_user
@@ -375,7 +376,8 @@ async def test_protocol_handshake_listing_and_errors(
         "result": {},
     }
 
-    # tools/list: the read tools for a read token, all ten for a read and write one.
+    # tools/list: the read tools for a read token, all nineteen for a read and write one (M198:
+    # the tasks and deadlines, tests/test_mcp_tasks.py).
     names = [t["name"] for t in (await _rpc(client, read, "tools/list")).json()["result"]["tools"]]
     assert names == [
         "search_messages",
@@ -385,11 +387,13 @@ async def test_protocol_handshake_listing_and_errors(
         "my_mentions",
         "attendance",
         "upcoming",
+        "list_tasks",
+        "list_deadlines",
     ]
     tools = {
         t["name"]: t for t in (await _rpc(client, write, "tools/list")).json()["result"]["tools"]
     }
-    assert len(tools) == 10
+    assert len(tools) == 19
     assert tools["search_messages"]["annotations"]["readOnlyHint"] is True
     post = tools["post_message"]
     assert post["annotations"]["readOnlyHint"] is False
@@ -850,11 +854,31 @@ async def test_audit_rows_name_ids_not_text(
     assert used[0]["last_used_at"] is not None
 
 
+def _schema_titles(node: Any, *, properties: bool = False) -> list[str]:
+    """pydantic's `title` keys left in a schema (a property may be called title: M198's tasks)."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        if not properties and "title" in node:
+            found.append(json.dumps(node["title"]))
+        for key, value in node.items():
+            if properties:
+                found += _schema_titles(value)
+            else:
+                found += _schema_titles(value, properties=key == "properties")
+    elif isinstance(node, list):
+        for value in node:
+            found += _schema_titles(value)
+    return found
+
+
 def test_tool_schemas_are_plain() -> None:
     for tool in TOOLS:
         schema = input_schema(tool.args)
         assert schema["type"] == "object" and schema["additionalProperties"] is False
         dumped = json.dumps(schema)
-        assert '"title"' not in dumped and "anyOf" not in dumped, tool.name
+        assert not _schema_titles(schema) and "anyOf" not in dumped, tool.name
+        # Every argument the model must send is described (a `title` argument once went missing).
+        assert set(schema.get("required", [])) <= set(schema["properties"]), tool.name
+        assert all("description" in p for p in schema["properties"].values()), tool.name
         assert '"default": null' not in dumped, tool.name
         assert tool.description and tool.title
