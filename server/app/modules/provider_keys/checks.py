@@ -14,6 +14,7 @@ E-utilities answers to a wrong key (its documents could not be read), so NCBI's 
 invalid key too.
 """
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -24,7 +25,9 @@ from app.modules.provider_keys.models import ANTHROPIC, NCBI, OPENAI, OPENALEX
 
 log = logging.getLogger("app.provider_keys")
 
+# Each step (connect 5 s, the answer's head 10 s), and the whole request at most 15 s.
 CHECK_TIMEOUT = 10.0
+CHECK_DEADLINE = 15.0
 USER_AGENT = "Taylis-KeyCheck/1.0"
 
 
@@ -85,15 +88,16 @@ class HttpChecker:
     async def __call__(self, provider: str, key: str) -> CheckResult:
         url, params, headers = _request(provider, key)
         try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(CHECK_TIMEOUT, connect=5.0),
-                headers={"User-Agent": USER_AGENT, "Accept": "application/json", **headers},
-                transport=self._transport,
-                follow_redirects=False,
-            ) as client:
-                async with client.stream("GET", url, params=params) as response:
-                    return outcome(provider, response.status_code)
-        except httpx.TimeoutException:
+            async with asyncio.timeout(CHECK_DEADLINE):
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(CHECK_TIMEOUT, connect=5.0),
+                    headers={"User-Agent": USER_AGENT, "Accept": "application/json", **headers},
+                    transport=self._transport,
+                    follow_redirects=False,
+                ) as client:
+                    async with client.stream("GET", url, params=params) as response:
+                        return outcome(provider, response.status_code)
+        except (TimeoutError, httpx.TimeoutException):
             return CheckResult(False, "timeout")
         except httpx.HTTPError:
             return CheckResult(False, "network")

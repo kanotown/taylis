@@ -2,6 +2,7 @@
 a key derived from SECRET_KEY, a non-empty secret file wins, one resolver with a cache that a change
 clears, write-only, checked against a mocked service. Nothing here reaches a real service."""
 
+import asyncio
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -476,6 +477,18 @@ def test_status_codes_map_to_short_codes() -> None:
     assert outcome("openalex", 403).error == "forbidden"
     assert outcome("openai", 429).error == "rate_limited"
     assert outcome("anthropic", 529).error == "server_error"
+
+
+async def test_a_check_has_an_overall_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.modules.provider_keys import checks
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(5)
+        return httpx.Response(200)
+
+    monkeypatch.setattr(checks, "CHECK_DEADLINE", 0.05)
+    result = await HttpChecker(transport=httpx.MockTransport(slow))("openai", OPENAI_KEY)
+    assert result == CheckResult(False, "timeout")
 
 
 async def test_the_openapi_marks_the_key_write_only(client: AsyncClient) -> None:
