@@ -81,7 +81,7 @@ describe("the settings section", () => {
     expect(row.textContent).toContain("読むだけ");
     expect(row.textContent).toContain("まだ使われていません");
 
-    fireEvent.click(screen.getByLabelText("読む・書く（投稿・リアクション・自分の在室状況の変更も）"));
+    fireEvent.click(screen.getByLabelText("読む・書く（投稿・リアクション・自分の在室状況の変更、タスクと締切の作成・変更・完了も）"));
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "365" } });
     fireEvent.click(screen.getByRole("button", { name: "トークンを作る" }));
     await waitFor(() => expect(createMcpToken).toHaveBeenCalledWith({ name: "Claude", scope: "read_write", expires_in_days: 365 }));
