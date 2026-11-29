@@ -215,3 +215,10 @@ iOS と Android の両方。サーバの変更は無し (M85 のまま)。Deskto
 - カレンダーの締切の行に ⏰。
 - 「締切」の iCal 購読 (CALENDAR.md の購読 URL に締切を入れる)。
 - 通知の時刻を選ぶ (今は 9:00 固定)。
+
+## 10. Claude から操作する（MCP、M198）
+
+Claude（claude.ai・Claude Code）から、MCP の道具で締切を一覧・作成・変更・完了にできる（`list_deadlines`・
+`create_deadline`・`update_deadline`・`complete_deadline`、戻すのはタスクと同じ `reopen_task`）。締切はタスクなので、
+§2 の作れる人・§4 の事前の通知の計画（作成・変更・完了・戻すのたびに `sync_notices`）・ボットの投稿はアプリと同じに
+効く。`notice_days` も指定できる（既定 7・3・1・0）。消す道具は無い（削除はアプリで）。詳しくは docs/MCP.md §12。
