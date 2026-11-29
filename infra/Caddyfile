@@ -120,6 +120,17 @@
 		reverse_proxy app:8000
 	}
 
+	# The MCP endpoint (M195-1, docs/MCP.md): AI clients such as claude.ai POST JSON-RPC here from their own servers,
+	# with the person's token in the Authorization header (never in the URL). Without this handle /mcp would fall
+	# through to the web client below. The app answers GET with 405 (no server-to-client stream).
+	@mcp path /mcp /mcp/
+	handle @mcp {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy app:8000
+	}
+
 	# M104: the public account deletion page (the store listings' "delete account URL"), served by the app.
 	handle /account-deletion {
 		reverse_proxy app:8000
