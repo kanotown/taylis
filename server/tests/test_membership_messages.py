@@ -288,6 +288,8 @@ async def test_admin_settings_api_audit_event_and_bootstrap(
         "calls_enabled": False,
         "meeting_base_url": None,
         "channel_files_to_drive": True,  # CF1
+        "mcp_enabled": False,  # M195-1
+        "mcp_allow_private": False,
     }
 
     as_user(admin)
@@ -331,6 +333,8 @@ async def test_admin_settings_api_audit_event_and_bootstrap(
             "calls_enabled": False,
             "meeting_base_url": None,
             "channel_files_to_drive": True,
+            "mcp_enabled": False,
+            "mcp_allow_private": False,
         }
     }
     # Nothing changed: no audit, no event.
