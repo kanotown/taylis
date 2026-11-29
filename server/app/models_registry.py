@@ -27,6 +27,7 @@ from app.modules.mcp import models as _mcp_models
 from app.modules.messages import models as _message_models
 from app.modules.moderation import models as _moderation_models
 from app.modules.notifications import models as _notification_models
+from app.modules.provider_keys import models as _provider_key_models
 from app.modules.recurring import models as _recurring_models
 from app.modules.reservations import models as _reservation_models
 from app.modules.sidebar import models as _sidebar_models
@@ -67,6 +68,7 @@ __all__ = [
     "_message_models",
     "_moderation_models",
     "_notification_models",
+    "_provider_key_models",
     "_recurring_models",
     "_reservation_models",
     "_sidebar_models",

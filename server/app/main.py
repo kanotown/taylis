@@ -100,6 +100,9 @@ from app.modules.notifications.relay import RateLimiter as PushRelayLimiter
 from app.modules.notifications.relay import router as push_relay_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.notifications.sender import PushSender
+from app.modules.provider_keys import service as provider_keys
+from app.modules.provider_keys.checks import HttpChecker as ProviderKeyChecker
+from app.modules.provider_keys.router import router as provider_keys_router
 from app.modules.recurring import service as recurring
 from app.modules.recurring.router import router as recurring_router
 from app.modules.reminders import service as reminders
@@ -723,6 +726,7 @@ def build_api_router() -> APIRouter:
     api.include_router(drive_public_router)
     api.include_router(search_router)
     api.include_router(ai_router)
+    api.include_router(provider_keys_router)
     api.include_router(mcp_router)
     api.include_router(analytics_router)
     api.include_router(notifications_router)
@@ -732,7 +736,11 @@ def build_api_router() -> APIRouter:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = _resolve_secret(settings or get_settings())
+    given = settings or get_settings()
+    # A SECRET_KEY of the server's own (not development's throw-away one, _resolve_secret): keys
+    # entered in the admin screen are encrypted with it (docs/AI.md §16), so only then.
+    own_secret = len(given.secret_key) >= 32
+    settings = _resolve_secret(given)
     configure_logging(settings.log_level, settings.log_json)
 
     app = FastAPI(
@@ -781,10 +789,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # M65: an AI bot without allow_private stays out of private channels and DMs; channels does
     # not depend on ai, so its router gets the check here.
     app.state.ai_private_guard = ai_service.check_private_allowed
-    # M65: the model provider, built from the key file on first use (docs/AI.md §2.4).
+    # M197 (docs/AI.md §16): the outside services' keys, from the server's secret files (they
+    # win) or entered in 管理 → AI → API キー (encrypted with a key derived from SECRET_KEY; only
+    # when the server has a SECRET_KEY of its own, not development's throw-away one).
+    app.state.provider_keys = provider_keys.ProviderKeys(
+        app.state.db,
+        files={
+            "anthropic": settings.ai_api_key_file,
+            "openai": settings.ai_openai_api_key_file,
+            "openalex": settings.papers_openalex_api_key_file,
+            "ncbi": settings.papers_ncbi_api_key_file,
+        },
+        secret_key=settings.secret_key if own_secret else None,
+    )
+    app.state.provider_key_checker = ProviderKeyChecker()
+    # M65: the model provider, built on first use from the provider's key (docs/AI.md §2.4, §16).
     app.state.ai = AiRuntime(
-        settings.ai_api_key_file,
-        openai_key_file=settings.ai_openai_api_key_file,
+        keys=app.state.provider_keys,
         monthly_budget_usd=settings.ai_monthly_budget_usd,
         user_daily_runs=settings.ai_user_daily_runs,
     )
@@ -851,6 +872,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # M163 (docs/DRIVE.md §9.4): the share links' public side and new links.
         **drive_public.limiters(settings),
         # M195-1 (docs/MCP.md §6): tool calls per token, and bad tokens per client address.
+        # M197 (docs/AI.md §16.4): 確かめる of the services' keys, per administrator per minute.
+        "provider_key_check": RateLimiter(6),
         "mcp_call": RateLimiter(settings.mcp_rate_limit_per_token),
         "mcp_auth_failure": RateLimiter(settings.mcp_auth_failure_rate_limit_per_ip),
         # M195-2 (docs/MCP.md §11.7): the OAuth endpoints per client address.
@@ -896,8 +919,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.paper_http = PaperHttp(
         user_agent=settings.papers_user_agent,
         contact_email=settings.papers_contact_email,
-        openalex_key_file=settings.papers_openalex_api_key_file,
-        ncbi_key_file=settings.papers_ncbi_api_key_file,
+        keys=app.state.provider_keys,
         feed_fetch=app.state.feed_fetcher,
     )
     # M140 (docs/PRESENCE.md §5): the webhook sender (SSRF-checked) and the event that wakes it.

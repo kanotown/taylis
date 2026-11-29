@@ -88,7 +88,8 @@ GONE_CHANNEL = "投稿先のチャンネルがありません"
 ARCHIVED = "投稿先のチャンネルはアーカイブされています"
 NOT_MEMBER = "ボットが投稿先のチャンネルから外されています"
 PRIVATE_REVOKED = "このボットは非公開のチャンネルに投稿できなくなりました"
-NO_KEY = "AI の API キーが設定されていません"
+# docs/AI.md §16: shown in the admin screen, so it says where the key is entered.
+NO_KEY = "AI の API キーが設定されていません（管理 →「AI」→「API キー」）"
 OVER_BUDGET = "今月の AI の利用上限に達しました"
 ALL_SOURCES_FAILED = "どの情報源からも取得できませんでした"
 REFUSED = "安全のための判断で応答が止められました"
@@ -765,7 +766,7 @@ async def _choose(
     ai_run_id: uuid.UUID,
 ) -> digest.Answer:
     """Ask the bot's model to pick; once more when the answer is not the JSON asked for."""
-    provider = runtime.get_provider(ctx.model)
+    provider = await runtime.get_provider(ctx.model)
     if provider is None:
         raise _Fail(NO_KEY)
     user = digest.user_prompt(
@@ -922,7 +923,7 @@ async def _execute(
             len(digest.candidate_block(i, c, ctx.language)) for i, c in enumerate(candidates)
         )
         chars += len(ctx.instructions) + 2000
-        if runtime.get_provider(ctx.model) is None:  # before anything is reserved
+        if await runtime.get_provider(ctx.model) is None:  # before anything is reserved
             raise _Fail(NO_KEY)
         ai_run_id = await _open_ai_run(database, runtime, ctx, chars)
         answer = await _choose(database, runtime, ctx, candidates, ai_run_id)

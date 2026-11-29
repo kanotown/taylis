@@ -103,7 +103,7 @@ async def get_usage(
 async def list_providers(_: AiManager, request: Request) -> list[AiProviderOut]:
     """The model providers (anthropic, openai): whether the server has each one's API key, and
     the models it serves (docs/AI.md §12)."""
-    return service.providers(_runtime(request))
+    return await service.providers(_runtime(request))
 
 
 # --- scheduled tasks (定期のしごと, docs/AI.md §15) ------------------------------------------

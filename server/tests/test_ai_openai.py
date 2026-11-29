@@ -36,7 +36,8 @@ def _only(app: FastAPI, tmp_path: Any, **providers: FakeProvider) -> AiRuntime:
     """The runtime with exactly these vendors configured (no key files at all)."""
     runtime: AiRuntime = app.state.ai
     runtime.provider = None
-    runtime.key_files = {"anthropic": str(tmp_path / "none-a"), "openai": str(tmp_path / "none-o")}
+    runtime.keys.files = {"anthropic": str(tmp_path / "none-a"), "openai": str(tmp_path / "none-o")}
+    runtime.keys.invalidate()
     runtime.providers = dict(providers)
     return runtime
 
@@ -75,20 +76,20 @@ def test_cost_for_the_openai_rows() -> None:
     ) == Decimal("5")
 
 
-def test_provider_routing_by_model(tmp_path: Any) -> None:
+async def test_provider_routing_by_model(tmp_path: Any) -> None:
     assert provider_of("claude-opus-5-5") == "anthropic" and provider_of("gpt-6-luna") == "openai"
     key = tmp_path / "openai_key"
     key.write_text("sk-test\n")
     runtime = AiRuntime(str(tmp_path / "missing"), openai_key_file=str(key))
-    assert runtime.available
-    assert runtime.configured("openai") and not runtime.configured("anthropic")
-    sol = runtime.get_provider("gpt-6.1-sol")
-    assert isinstance(sol, OpenAIProvider) and runtime.get_provider("gpt-6-luna") is sol
-    assert runtime.get_provider("claude-opus-5-5") is None
+    assert await runtime.available()
+    assert await runtime.configured("openai") and not await runtime.configured("anthropic")
+    sol = await runtime.get_provider("gpt-6.1-sol")
+    assert isinstance(sol, OpenAIProvider) and await runtime.get_provider("gpt-6-luna") is sol
+    assert await runtime.get_provider("claude-opus-5-5") is None
     both = AiRuntime(str(key), openai_key_file=str(key))
-    assert isinstance(both.get_provider("claude-haiku-4-5"), AnthropicProvider)
+    assert isinstance(await both.get_provider("claude-haiku-4-5"), AnthropicProvider)
     # A directory (compose's stand-in for a missing file) is "not configured".
-    assert not AiRuntime(str(tmp_path), openai_key_file=str(tmp_path)).available
+    assert not await AiRuntime(str(tmp_path), openai_key_file=str(tmp_path)).available()
 
 
 # --- OpenAIProvider against a stubbed SDK client ------------------------------------------------

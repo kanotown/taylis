@@ -3,17 +3,19 @@
 `LlmProvider` is all the rest of the module sees: one request in, the text and the token counts
 out, or an `LlmError` that says whether trying again later may help. `AnthropicProvider` and
 `OpenAIProvider` (docs/AI.md §12) wrap the official SDKs; `FakeProvider` answers tests without the
-network. Each bot's model decides its provider (`provider_of`); each provider has its own key file.
+network. Each bot's model decides its provider (`provider_of`); each provider has its own key (a
+secret file, or one an administrator entered: docs/AI.md §16).
 """
 
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 from typing import Any, Protocol
 
 import anthropic
 import openai
+
+from app.modules.provider_keys.service import ProviderKeys
 
 log = logging.getLogger("app.ai")
 
@@ -450,17 +452,6 @@ class FakeProvider:
         )
 
 
-def read_api_key(path: str) -> str | None:
-    """The key from the secret file, or None (missing, unreadable, a directory, or empty)."""
-    if not path:
-        return None
-    try:
-        key = Path(path).read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    return key or None
-
-
 def provider_of(model: str) -> str:
     """The provider of a model id (unknown ids are Anthropic's, the original default)."""
     return MODEL_PROVIDERS.get(model, ANTHROPIC)
@@ -468,49 +459,64 @@ def provider_of(model: str) -> str:
 
 class AiRuntime:
     """What the API and the worker need from the outside world: one provider per vendor, each
-    built lazily from its own key file (docs/AI.md §12). A missing key leaves that vendor's bots
-    unavailable (checked again on the next use, so a key added later is picked up without a
-    restart). Tests set `provider` (answers every model) or `providers[name]` directly."""
+    built lazily from its key (docs/AI.md §12), which `keys` resolves: the server's secret file,
+    else the key an administrator entered (docs/AI.md §16). A missing key leaves that vendor's bots
+    unavailable; a key added, replaced or removed counts from the next use (the resolver's cache is
+    cleared by the change, a provider is rebuilt when its key differs). Tests set `provider`
+    (answers every model), `providers[name]` or `factory` directly."""
 
     def __init__(
         self,
-        key_file: str,
+        key_file: str = "",
         *,
         openai_key_file: str = "",
         monthly_budget_usd: float = 30.0,
         user_daily_runs: int = 50,
+        keys: ProviderKeys | None = None,
     ) -> None:
-        self.key_files = {ANTHROPIC: key_file, OPENAI: openai_key_file}
+        # Without a resolver (tools, tests): the two key files only.
+        self.keys = keys or ProviderKeys.files_only({ANTHROPIC: key_file, OPENAI: openai_key_file})
         self.providers: dict[str, LlmProvider] = {}
         self.provider: LlmProvider | None = None
+        self.factory: Callable[[str, str], LlmProvider] = _build_provider
+        self._built: dict[str, tuple[str, LlmProvider]] = {}
         # docs/AI.md §3 (AI_MONTHLY_BUDGET_USD, AI_USER_DAILY_RUNS).
         self.monthly_budget_usd = monthly_budget_usd
         self.user_daily_runs = user_daily_runs
 
-    def _named(self, name: str) -> LlmProvider | None:
+    async def _named(self, name: str) -> LlmProvider | None:
         if self.provider is not None:
             return self.provider
-        if name not in self.providers:
-            key = read_api_key(self.key_files.get(name, ""))
-            if key is None:
-                return None
-            log.info("AI: %s enabled (API key read from the secret file)", name)
-            self.providers[name] = (
-                AnthropicProvider(key) if name == ANTHROPIC else OpenAIProvider(key)
-            )
-        return self.providers[name]
+        if name in self.providers:
+            return self.providers[name]
+        resolved = await self.keys.lookup(name)
+        if resolved.key is None:
+            self._built.pop(name, None)
+            return None
+        built = self._built.get(name)
+        if built is None or built[0] != resolved.key:
+            log.info("AI: %s enabled (API key from %s)", name, resolved.source)
+            built = (resolved.key, self.factory(name, resolved.key))
+            self._built[name] = built
+        return built[1]
 
-    def get_provider(self, model: str) -> LlmProvider | None:
+    async def get_provider(self, model: str) -> LlmProvider | None:
         """The provider that serves `model`, or None when its key is not configured."""
-        return self._named(provider_of(model))
+        return await self._named(provider_of(model))
 
-    def configured(self, name: str) -> bool:
-        return self._named(name) is not None
+    async def configured(self, name: str) -> bool:
+        return await self._named(name) is not None
 
-    def serves(self, model: str) -> bool:
-        return self.get_provider(model) is not None
+    async def serves(self, model: str) -> bool:
+        return await self.get_provider(model) is not None
 
-    @property
-    def available(self) -> bool:
+    async def available(self) -> bool:
         """At least one provider has a key."""
-        return any(self.configured(name) for name in PROVIDERS)
+        for name in PROVIDERS:
+            if await self.configured(name):
+                return True
+        return False
+
+
+def _build_provider(name: str, key: str) -> LlmProvider:
+    return AnthropicProvider(key) if name == ANTHROPIC else OpenAIProvider(key)

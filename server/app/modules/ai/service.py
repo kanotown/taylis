@@ -456,12 +456,13 @@ async def usage(db: AsyncSession, runtime: AiRuntime, month: str | None) -> AiUs
     )
 
 
-def providers(runtime: AiRuntime) -> list[AiProviderOut]:
-    """docs/AI.md §12: which providers have a key (admin only; the key itself never leaves)."""
+async def providers(runtime: AiRuntime) -> list[AiProviderOut]:
+    """docs/AI.md §12: which providers have a key, from the file or entered by an administrator
+    (§16; admin only; the key itself never leaves)."""
     return [
         AiProviderOut(
             name=name,  # type: ignore[arg-type]
-            configured=runtime.configured(name),
+            configured=await runtime.configured(name),
             models=[m for m, p in MODEL_PROVIDERS.items() if p == name],  # type: ignore[misc]
         )
         for name in PROVIDERS
@@ -493,7 +494,8 @@ async def check_private_allowed(
 
 async def _usable_agents(db: AsyncSession, runtime: AiRuntime) -> list[AiAgent]:
     """Enabled bots whose provider has a key, oldest first."""
-    return [a for a in await repo.list_agents(db, enabled_only=True) if runtime.serves(a.model)]
+    agents = await repo.list_agents(db, enabled_only=True)
+    return [a for a in agents if await runtime.serves(a.model)]
 
 
 def _default_of(usable: list[AiAgent]) -> AiAgent:
@@ -550,7 +552,11 @@ async def summary_target(
 
 async def status(db: AsyncSession, runtime: AiRuntime) -> AiStatusOut:
     agents = await repo.list_agents(db, enabled_only=True)
-    available = any(runtime.serves(a.model) for a in agents)
+    available = False
+    for agent in agents:
+        if await runtime.serves(agent.model):
+            available = True
+            break
     budget_left = await month_committed(db, utcnow()) < _budget(runtime)
     return AiStatusOut(
         available=available,
@@ -938,7 +944,7 @@ async def handle_mention(
     problem: str | None = None
     text: str | None = None
     reserve = Decimal(0)
-    if not runtime.serves(agent.model):
+    if not await runtime.serves(agent.model):
         problem = "ai_unavailable"
     else:
         text = await _mention_input(db, message, sender, channel)
@@ -1281,7 +1287,7 @@ async def _prepare(
         assert agent is not None
         # The stored target (runs from before 0062 without one: the bot's model).
         model = run.model or agent.model
-        if not runtime.serves(model):  # its provider lost its key: no switch to another one
+        if not await runtime.serves(model):  # its provider lost its key: no switch to another one
             return None, _LIMIT_NOTICES["ai_unavailable"]
         if await month_committed(db, run.created_at) > _budget(runtime):
             return None, _LIMIT_NOTICES["ai_budget_exceeded"]
@@ -1333,7 +1339,7 @@ async def _execute(
     result: LlmResult | None = None
     failure: LlmError | None = None
     if request is not None:
-        provider = runtime.get_provider(request.model)
+        provider = await runtime.get_provider(request.model)
         try:
             if provider is None:  # the key went away since _prepare
                 raise LlmError(_LIMIT_NOTICES["ai_unavailable"], retryable=False)

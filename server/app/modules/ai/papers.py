@@ -31,9 +31,9 @@ from xml.etree.ElementTree import Element
 
 import httpx
 
-from app.modules.ai.llm import read_api_key
 from app.modules.feeds.parser import FeedParseError, clip, parse_xml, strip_html
 from app.modules.link_previews.fetcher import FeedFetcher, PreviewError, UrlNotAllowed
+from app.modules.provider_keys.service import ProviderKeys
 
 log = logging.getLogger("app.ai.papers")
 
@@ -289,6 +289,7 @@ class PaperHttp:
         contact_email: str = "",
         openalex_key_file: str = "",
         ncbi_key_file: str = "",
+        keys: ProviderKeys | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         sleep: Sleep = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
@@ -296,9 +297,12 @@ class PaperHttp:
     ) -> None:
         self.user_agent = user_agent
         self.contact_email = contact_email.strip()
-        # Optional keys, read when used (a file added later counts without a restart).
-        self.openalex_key_file = openalex_key_file
-        self.ncbi_key_file = ncbi_key_file
+        # Optional keys, resolved when used (docs/AI.md §15.4, §16): the server's file, else the
+        # one an administrator entered; a key added later counts without a restart. Without a
+        # resolver (tests, tools): the two files only.
+        self.keys = keys or ProviderKeys.files_only(
+            {"openalex": openalex_key_file, "ncbi": ncbi_key_file}
+        )
         self._transport = transport
         self._sleep = sleep
         self._clock = clock
@@ -306,16 +310,14 @@ class PaperHttp:
         self._locks: dict[str, asyncio.Lock] = {}
         self.feed_fetch = feed_fetch
 
-    @property
-    def openalex_key(self) -> str | None:
-        return read_api_key(self.openalex_key_file)
+    async def openalex_key(self) -> str | None:
+        return await self.keys.resolve("openalex")
 
-    @property
-    def ncbi_key(self) -> str | None:
-        return read_api_key(self.ncbi_key_file)
+    async def ncbi_key(self) -> str | None:
+        return await self.keys.resolve("ncbi")
 
-    def _gap(self, host: str) -> float:
-        if host == "eutils.ncbi.nlm.nih.gov" and self.ncbi_key:
+    async def _gap(self, host: str) -> float:
+        if host == "eutils.ncbi.nlm.nih.gov" and await self.ncbi_key():
             return NCBI_GAP_WITH_KEY
         return HOST_GAPS.get(host, 1.0)
 
@@ -325,7 +327,7 @@ class PaperHttp:
         host = urlsplit(url).hostname or ""
         lock = self._locks.setdefault(host, asyncio.Lock())
         async with lock:
-            wait = self._last.get(host, -1e9) + self._gap(host) - self._clock()
+            wait = self._last.get(host, -1e9) + await self._gap(host) - self._clock()
             if wait > 0:
                 await self._sleep(wait)
             try:
@@ -525,10 +527,15 @@ def _openalex_dates(spec: SearchSpec) -> str:
     )
 
 
+async def _openalex_headers(http: PaperHttp) -> dict[str, str] | None:
+    key = await http.openalex_key()
+    return {"Authorization": f"Bearer {key}"} if key else None
+
+
 async def fetch_openalex(http: PaperHttp, spec: SearchSpec) -> SourceResult:
     """The phrases (one search), then the watched venues (by ISSN, by OpenAlex source id)."""
     result = SourceResult(OPENALEX)
-    headers = {"Authorization": f"Bearer {http.openalex_key}"} if http.openalex_key else None
+    headers = await _openalex_headers(http)
     base = {"per_page": FETCH_PER_REQUEST, "select": OPENALEX_SELECT}
     if spec.keywords:
         params = {**base, "search": _openalex_or(spec.keywords), "filter": _openalex_dates(spec)}
@@ -581,7 +588,7 @@ async def lookup_venues(http: PaperHttp, query: str) -> list[dict[str, Any]]:
         "per_page": 8,
         "select": "id,display_name,issn_l,issn,host_organization_name,type,works_count",
     }
-    headers = {"Authorization": f"Bearer {http.openalex_key}"} if http.openalex_key else None
+    headers = await _openalex_headers(http)
     return parse_openalex_sources(
         await http.get_json(OPENALEX_SOURCES_URL, params, headers=headers)
     )
@@ -671,12 +678,13 @@ async def fetch_crossref(http: PaperHttp, spec: SearchSpec) -> SourceResult:
 # --- PubMed --------------------------------------------------------------------------------------
 
 
-def _pubmed_params(http: PaperHttp) -> dict[str, Any]:
+async def _pubmed_params(http: PaperHttp) -> dict[str, Any]:
     params: dict[str, Any] = {"tool": PUBMED_TOOL}
     if http.contact_email:
         params["email"] = http.contact_email
-    if http.ncbi_key:
-        params["api_key"] = http.ncbi_key
+    key = await http.ncbi_key()
+    if key:
+        params["api_key"] = key
     return params
 
 
@@ -781,7 +789,7 @@ async def fetch_pubmed(http: PaperHttp, spec: SearchSpec) -> SourceResult:
     the Entrez date), then one efetch for the abstracts."""
     result = SourceResult(PUBMED)
     common = {
-        **_pubmed_params(http),
+        **await _pubmed_params(http),
         "db": "pubmed",
         "datetype": "edat",
         "mindate": spec.since.strftime("%Y/%m/%d"),
@@ -808,7 +816,7 @@ async def fetch_pubmed(http: PaperHttp, spec: SearchSpec) -> SourceResult:
     result.requests += 1
     root = await http.get_xml(
         PUBMED_FETCH_URL,
-        {**_pubmed_params(http), "db": "pubmed", "id": ",".join(ids), "retmode": "xml"},
+        {**await _pubmed_params(http), "db": "pubmed", "id": ",".join(ids), "retmode": "xml"},
     )
     by_id = {c.pmid: c for c in parse_pubmed(root, watched_issns=issns)}
     result.candidates = [by_id[i] for i in ids if i in by_id]  # esearch's order (relevance)

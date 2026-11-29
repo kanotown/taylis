@@ -1056,6 +1056,31 @@
       "en": "Couldn't reach Google. Try again later.",
       "zh-Hans": "与 Google 通信失败。请稍后再试。"
     },
+    "provider_key_file_managed": {
+      "ja": "このキーはサーバのファイルで設定されているため、ここでは変えられません",
+      "en": "This key is set in a file on the server and can't be changed here.",
+      "zh-Hans": "此密钥由服务器上的文件设置，无法在此更改。"
+    },
+    "provider_key_invalid": {
+      "ja": "API キーの形が正しくありません。サービスの画面でコピーしたキーを、そのまま 1 行で貼り付けてください",
+      "en": "This doesn't look like an API key for this service. Paste the key exactly as copied from the service, on one line.",
+      "zh-Hans": "这看起来不是该服务的 API 密钥。请将从服务页面复制的密钥原样粘贴为一行。"
+    },
+    "provider_key_not_set": {
+      "ja": "このサービスの API キーはまだ設定されていません",
+      "en": "No API key is set for this service yet.",
+      "zh-Hans": "尚未设置此服务的 API 密钥。"
+    },
+    "provider_key_storage_unavailable": {
+      "ja": "このサーバには SECRET_KEY が設定されていないため、API キーを保存できません。サーバの担当者に連絡してください",
+      "en": "This server has no SECRET_KEY set, so API keys can't be stored. Contact the server's operator.",
+      "zh-Hans": "此服务器未设置 SECRET_KEY，因此无法保存 API 密钥。请联系服务器管理员。"
+    },
+    "provider_key_unreadable": {
+      "ja": "保存した API キーを読めません。入れ直してください",
+      "en": "The stored API key can't be read. Enter it again.",
+      "zh-Hans": "无法读取已保存的 API 密钥。请重新输入。"
+    },
     "rate_limited": {
       "ja": "操作が多すぎます。少し待ってからお試しください",
       "en": "Too many requests. Wait a moment and try again.",

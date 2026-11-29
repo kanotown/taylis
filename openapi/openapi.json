@@ -21729,6 +21729,154 @@
         "title": "PropertyOut",
         "type": "object"
       },
+      "ProviderKeyIn": {
+        "description": "PUT: the key (write-only). Checked by the service (length, characters, the provider's\nprefix), not here, so that a refusal never echoes it back.",
+        "properties": {
+          "key": {
+            "format": "password",
+            "title": "Key",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "ProviderKeyIn",
+        "type": "object"
+      },
+      "ProviderKeyOut": {
+        "description": "One service's key, without the key (docs/AI.md §16.4).",
+        "properties": {
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "last_check_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check Error"
+          },
+          "last_check_ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check Ok"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "provider": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "openalex",
+              "ncbi"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "set_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set At"
+          },
+          "set_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set By"
+          },
+          "source": {
+            "enum": [
+              "file",
+              "admin",
+              "none",
+              "unreadable"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "stored": {
+            "title": "Stored",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "source",
+          "hint",
+          "stored",
+          "set_at",
+          "set_by",
+          "last_checked_at",
+          "last_check_ok",
+          "last_check_error"
+        ],
+        "title": "ProviderKeyOut",
+        "type": "object"
+      },
+      "ProviderKeysOut": {
+        "properties": {
+          "can_store": {
+            "title": "Can Store",
+            "type": "boolean"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderKeyOut"
+            },
+            "title": "Providers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "can_store",
+          "providers"
+        ],
+        "title": "ProviderKeysOut",
+        "type": "object"
+      },
       "ProviderMethod": {
         "properties": {
           "domains": {
@@ -30754,6 +30902,203 @@
           }
         ],
         "summary": "Create Task",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/admin/ai/keys": {
+      "get": {
+        "description": "The services' keys (anthropic, openai, openalex, ncbi): where each comes from (file /\nadmin / none / unreadable), its last 4 characters, who set it and the last check. Never the\nkey. `can_store` false: the server has no SECRET_KEY of its own, nothing can be entered.",
+        "operationId": "list_keys_api_v1_admin_ai_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeysOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Keys",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/admin/ai/keys/{provider}": {
+      "delete": {
+        "description": "Remove the entered key (a file's key stays in use); idempotent. The service's new status.",
+        "operationId": "delete_key_api_v1_admin_ai_keys__provider__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "openalex",
+                "ncbi"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Key",
+        "tags": [
+          "ai"
+        ]
+      },
+      "put": {
+        "description": "Store a key (write-only; encrypted with a key derived from SECRET_KEY). White space around\nit is dropped. 400 provider_key_invalid (length, characters, the provider's prefix), 409\nprovider_key_file_managed (the server's file sets it), 409 provider_key_storage_unavailable.",
+        "operationId": "set_key_api_v1_admin_ai_keys__provider__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "openalex",
+                "ncbi"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderKeyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Key",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/admin/ai/keys/{provider}/check": {
+      "post": {
+        "description": "確かめる: one free authenticated request to the service with the key in use (6 a minute per\nadministrator). The result is kept (last_check_ok / last_check_error). 409\nprovider_key_not_set, 409 provider_key_unreadable.",
+        "operationId": "check_key_api_v1_admin_ai_keys__provider__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "openalex",
+                "ncbi"
+              ],
+              "title": "Provider",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderKeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Check Key",
         "tags": [
           "ai"
         ]

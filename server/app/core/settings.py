@@ -254,9 +254,11 @@ class Settings(BaseSettings):
     activity_flush_interval_seconds: float = 60.0
     activity_retention_days: int = 120
 
-    # AI (docs/AI.md, M65): the Anthropic API key lives in a secret file only (never the DB or the
-    # clients); without it the AI features report unavailable. Budget per calendar month (UTC)
-    # and runs per person per rolling 24 hours (mentions and summaries together).
+    # AI (docs/AI.md, M65): the Anthropic API key from a secret file, or (M197, docs/AI.md §16)
+    # entered by an administrator in 管理 → AI → API キー and stored encrypted with a key derived
+    # from SECRET_KEY; a non-empty file wins. Never on the clients. Without a key the AI features
+    # report unavailable. Budget per calendar month (UTC) and runs per person per rolling 24 hours
+    # (mentions and summaries together).
     ai_api_key_file: str = "/run/secrets/anthropic_api_key"
     # docs/AI.md §12: the OpenAI key, for bots whose model is an OpenAI one (same rules).
     ai_openai_api_key_file: str = "/run/secrets/openai_api_key"
@@ -270,8 +272,9 @@ class Settings(BaseSettings):
     ai_task_interval_seconds: float = 5.0
     # The paper sources (arXiv, OpenAlex, Crossref, PubMed, J-STAGE, journal feeds) need no key.
     # PAPERS_CONTACT_EMAIL (optional): sent as Crossref's `mailto` and PubMed's `email`, nowhere
-    # else. The key files are optional too (a missing or empty file: keyless use): OpenAlex's free
-    # key raises its daily allowance, NCBI's raises PubMed's rate from 3 to 10 requests a second.
+    # else. The key files are optional too (a missing or empty file: keyless use, or the key an
+    # administrator entered, docs/AI.md §16): OpenAlex's free key raises its daily allowance,
+    # NCBI's raises PubMed's rate from 3 to 10 requests a second.
     papers_contact_email: str = ""
     papers_user_agent: str = "Taylis-Papers/1.0 (+https://github.com/chikuwachat)"
     papers_openalex_api_key_file: str = "/run/secrets/openalex_api_key"

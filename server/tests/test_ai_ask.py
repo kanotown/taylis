@@ -341,7 +341,8 @@ async def test_limits_and_availability(
     await _post(client, cid, "ゼミの資料")
     # No key: unavailable (target and POST).
     _runtime(app).provider = None
-    _runtime(app).key_files = {"anthropic": "/nonexistent", "openai": "/nonexistent"}
+    _runtime(app).keys.files = {"anthropic": "/nonexistent", "openai": "/nonexistent"}
+    _runtime(app).keys.invalidate()
     _runtime(app).providers = {}
     target = (await client.get(f"{API}/ai/ask/target", params={"q": "ゼミ"})).json()
     assert target["available"] is False and target["reason"] == "ai_unavailable"

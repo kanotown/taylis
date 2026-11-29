@@ -15,12 +15,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.time import utcnow
 from app.events.models import OutboxEvent
 from app.modules.ai import service as ai
-from app.modules.ai.llm import AiRuntime, FakeProvider, LlmError, read_api_key
+from app.modules.ai.llm import AiRuntime, FakeProvider, LlmError
 from app.modules.ai.models import AiRun
 from app.modules.ai.pricing import cost_usd, price_model
 from app.modules.ai.prompts import keep_newest
 from app.modules.channels.models import Channel, ChannelMember
 from app.modules.messages.models import Message
+from app.modules.provider_keys.service import read_key_file
 from app.modules.reads.models import ReadState
 from app.modules.users.models import User
 from tests.helpers import make_user
@@ -155,21 +156,23 @@ def test_keep_newest_within_the_limit() -> None:
     assert len(kept[0]) == 10 and omitted == 0
 
 
-def test_the_key_file(tmp_path: Any) -> None:
-    assert read_api_key(str(tmp_path / "missing")) is None
-    assert read_api_key(str(tmp_path)) is None  # a directory (docker's stand-in for a missing file)
+async def test_the_key_file(tmp_path: Any) -> None:
+    assert read_key_file(str(tmp_path / "missing")) is None
+    assert (
+        read_key_file(str(tmp_path)) is None
+    )  # a directory (docker's stand-in for a missing file)
     empty = tmp_path / "empty"
     empty.write_text("  \n")
-    assert read_api_key(str(empty)) is None
+    assert read_key_file(str(empty)) is None
     key = tmp_path / "key"
     key.write_text("sk-ant-test\n")
-    assert read_api_key(str(key)) == "sk-ant-test"
+    assert read_key_file(str(key)) == "sk-ant-test"
     runtime = AiRuntime(str(key))
-    opus = runtime.get_provider("claude-opus-5-5")
-    assert runtime.available and opus is not None
-    assert opus is runtime.get_provider("claude-opus-5-5")
-    assert runtime.get_provider("gpt-6.1-sol") is None  # no OpenAI key file
-    assert not AiRuntime(str(tmp_path / "missing")).available
+    opus = await runtime.get_provider("claude-opus-5-5")
+    assert await runtime.available() and opus is not None
+    assert opus is await runtime.get_provider("claude-opus-5-5")
+    assert await runtime.get_provider("gpt-6.1-sol") is None  # no OpenAI key file
+    assert not await AiRuntime(str(tmp_path / "missing")).available()
 
 
 # --- admin --------------------------------------------------------------------------------------

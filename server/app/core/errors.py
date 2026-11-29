@@ -116,6 +116,21 @@ def localized(request: Request, status: int, code: str, message: str) -> str:
     return i18n.error_text(code, request_locale(request), status) or message
 
 
+# A 422 lists the refused values (`input`); not for a request that may carry a secret: the API
+# keys an administrator enters (M197, docs/AI.md §16.4) and fields named like a password.
+_SECRET_BODY_PATHS = ("/api/v1/admin/ai/keys",)
+_SECRET_FIELDS = frozenset({"password", "current_password", "new_password", "key"})
+
+
+def _carries_secrets(path: str, errors: list[Any]) -> bool:
+    if path.startswith(_SECRET_BODY_PATHS):
+        return True
+    return any(
+        isinstance(e, dict) and any(part in _SECRET_FIELDS for part in e.get("loc", ()))
+        for e in errors
+    )
+
+
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError) -> JSONResponse:
@@ -129,12 +144,15 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = list(exc.errors())
+        if _carries_secrets(request.url.path, errors):
+            errors = [{k: v for k, v in e.items() if k != "input"} for e in errors]
         return JSONResponse(
             status_code=422,
             content=error_body(
                 "validation_error",
                 localized(request, 422, "validation_error", "Invalid request"),
-                {"errors": jsonable_encoder(exc.errors())},
+                {"errors": jsonable_encoder(errors)},
             ),
         )
 

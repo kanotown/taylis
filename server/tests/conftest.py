@@ -36,6 +36,8 @@ if _WORKER:
     TEST_DATABASE_URL = _url.render_as_string(hide_password=False)
 TABLES = [
     "workspace_settings",
+    # M197: the entered API keys (set_by is SET NULL, so name it rather than rely on CASCADE).
+    "provider_keys",
     # M195-2: OAuth clients have no foreign key to users (their requests and tokens go with them).
     "mcp_oauth_clients",
     # M140: the settings row and the workspace's states have no foreign key to users.
