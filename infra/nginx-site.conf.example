@@ -38,6 +38,8 @@ server {
     # not written at all (the masked access log still has the 502). Uncomment to keep share tokens out of error_log.
     # error_log /var/log/nginx/chikuwachat-error.log crit;
 
+    # Everything goes to Caddy, including /mcp, /oauth/* and /.well-known/oauth-* (AI clients' sign-in, docs/MCP.md
+    # §11). Don't answer /.well-known/ here (an acme-challenge location for certbot is fine: it is a different path).
     location / {
         proxy_pass http://127.0.0.1:18080;
         proxy_http_version 1.1;

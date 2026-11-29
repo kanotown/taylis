@@ -131,6 +131,17 @@
 		reverse_proxy app:8000
 	}
 
+	# OAuth for the MCP endpoint (M195-2, docs/MCP.md §11): the discovery documents AI clients read first, and the
+	# authorization, token, registration and revocation endpoints. Without this handle they would fall through to the web
+	# client below (index.html instead of JSON). The consent page itself (/connect/<id>) is the web client's.
+	@oauth path /oauth/* /.well-known/oauth-authorization-server /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/*
+	handle @oauth {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy app:8000
+	}
+
 	# M104: the public account deletion page (the store listings' "delete account URL"), served by the app.
 	handle /account-deletion {
 		reverse_proxy app:8000
