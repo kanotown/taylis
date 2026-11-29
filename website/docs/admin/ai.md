@@ -66,3 +66,10 @@ AI_USER_DAILY_RUNS=50
 - 送った内容と返事は記録に残り、入力の本文は 90 日で消します（費用と件数は残します）。
 
 詳しくは [docs/AI.md](https://github.com/kanotown/taylis/blob/main/docs/AI.md) をご覧ください。
+
+## Claude などの外の AI とつなぐ（MCP）
+
+上の機能とは逆向きに、メンバーが自分のトークンで Claude（claude.ai）などから Taylis を読んだり投稿したりできるように
+する機能です。管理 →「AI」の下の **「Claude などの AI とつなぐ（MCP）」** で有効にします（既定はオフ。非公開チャンネルと
+DM を通すかは別のスイッチ）。API キーは要りません。手順と注意は [Claude とつなぐ](../guide/connect-claude.md) を
+見てください。

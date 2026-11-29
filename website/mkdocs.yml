@@ -138,6 +138,7 @@ nav:
       - 備品の貸し出し: guide/lending.md
       - 在室状況と操作ボタン: guide/attendance.md
       - AI: guide/ai.md
+      - Claude とつなぐ: guide/connect-claude.md
       - ホーム画面のウィジェット: guide/widgets.md
       - 通知の設定: guide/notifications.md
       - サイドバーと表示: guide/sidebar.md

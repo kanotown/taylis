@@ -28,6 +28,7 @@ outbox_events (独立。channel_id / audience で配信先を持つ)
 push_deliveries *---1 devices   (event_id は outbox_events.id を参照するが FK は張らない)
 users 1---* notification_digest_items *---1 messages   (M192。止めていた間のメンション・DM)
 audit_logs *---1 users (actor)
+users 1---* mcp_tokens   (M195-1。MCP の入口 /mcp でだけ使うアクセストークン)
 ```
 
 ## 2. ID とシーケンスの役割
@@ -2529,6 +2530,8 @@ CREATE TABLE workspace_settings (
   icon_key                  text,                            -- M93 (0074) ワークスペースのアイコン (オブジェクトストアの `workspace-icon/<uuid7>`、256 px の PNG)。NULL = 無し (頭文字のタイル)
   meeting_base_url          text,                            -- M117 (0091) 通話の会議サービス。M130 (0097) で既定を外し、値をすべて NULL にした (使わない。M136 で列を消す)
   in_app_calls_enabled      boolean NOT NULL DEFAULT true,   -- M130 (0097) 「アプリ内通話」。サーバに LiveKit の設定がある時だけ効く (docs/CALLS.md)
+  mcp_enabled               boolean NOT NULL DEFAULT false,  -- M195-1 (0134) 「AI とつなぐ（MCP）」。false: /mcp とトークンの作成を断る (docs/MCP.md §2)
+  mcp_allow_private         boolean NOT NULL DEFAULT false,  -- M195-1 (0134) 非公開チャンネル・DM・グループ DM も MCP の道具に出す
   updated_at                timestamptz NOT NULL DEFAULT now(),
   updated_by                uuid REFERENCES users(id) ON DELETE SET NULL
 );
@@ -2543,6 +2546,30 @@ CREATE TABLE workspace_settings (
 `in_app_calls_enabled` (M130) は bootstrap・イベントの `workspace_settings` に `in_app_calls: {enabled, video, screen_share}`
 として出す (`enabled` = この値 かつ サーバに LiveKit の設定がある)。M117 の `calls_enabled` はいつも false、
 `meeting_base_url` はいつも null で出す (公開済みの M117 のクライアントのため。docs/CALLS.md §11)。
+`mcp_enabled` / `mcp_allow_private` (M195-1) は bootstrap・イベント・管理者の GET / PATCH に出す (端末の設定の一覧が
+「AI とつなぐ（MCP）」を出し入れする)。変えられるのは管理者だけ (`workspace.settings`)。
+
+### mcp_tokens（MCP のアクセストークン、M195-1、docs/MCP.md §4、移行 0134）
+
+```sql
+CREATE TABLE mcp_tokens (
+  id             uuid PRIMARY KEY,                       -- UUIDv7
+  user_id        uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind           varchar(16) NOT NULL DEFAULT 'personal' CHECK (kind IN ('personal')),  -- M195-2 (OAuth) が種類を足す
+  name           varchar(80) NOT NULL,                   -- 本人が付けた名前
+  scope          varchar(16) NOT NULL CHECK (scope IN ('read', 'read_write')),
+  token_hash     bytea NOT NULL UNIQUE,                  -- SHA-256(`tlp_…`)。トークンそのものは作った応答に 1 回だけ
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  expires_at     timestamptz NOT NULL,                   -- 作成 + 30 / 90 / 365 日
+  last_used_at   timestamptz,                            -- 最後の要求 (1 分に 1 回まで進める)
+  revoked_at     timestamptz,
+  revoke_reason  varchar(32)                             -- user | password_changed | admin | anonymized
+);
+CREATE INDEX mcp_tokens_user_active_idx ON mcp_tokens (user_id) WHERE revoked_at IS NULL;
+```
+
+取り消した行は残す (監査ログの `target_id` が指す)。1 人が同時に持てるのは期限内で取り消していない 10 個まで
+(`MCP_MAX_TOKENS_PER_USER`)。道具の呼び出しの記録は `audit_logs` (`action = mcp.tool_call`、本文なし)。
 
 ### attendance_*（在室状況、M140、docs/PRESENCE.md §2）
 
