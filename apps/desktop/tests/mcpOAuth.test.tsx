@@ -71,8 +71,9 @@ describe("the consent page", () => {
     expect(page.textContent).toContain("名前は claude.ai が公開している説明によるものです");
     expect(page.textContent).toContain("答えたあとに戻る先claude.ai");
     expect(page.textContent).toContain("加納 徹 @kano");
-    expect(page.textContent).toContain("メッセージ・チャンネル・スレッド・メンション・在室状況・予定・タスク・締切を読む");
-    expect(page.textContent).toContain("タスクと締切を作る・変える・完了にする（削除はしない）"); // M198
+    expect(page.textContent).toContain("メッセージ・チャンネル・スレッド・メンション・在室状況・予定・タスク・締切・リマインダー・キャンバス・ページ・ドライブのファイルを読む"); // M199
+    expect(page.textContent).toContain("タスクと締切を作る・変える・完了にする"); // M198
+    expect(page.textContent).toContain("キャンバスやページを作る・末尾に追記する・ドライブにテキストのファイルを保存する（削除・置き換え・移動はしない）"); // M199
     expect(page.textContent).toContain("あなたとして投稿する");
     expect(page.textContent).toContain("Anthropic");
     expect(page.textContent).toContain("AI から見えるのは公開チャンネルだけです");
