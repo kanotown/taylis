@@ -397,7 +397,6 @@ async def test_protocol_handshake_listing_and_errors(
     assert post["inputSchema"]["required"] == ["channel", "text"]
     assert post["inputSchema"]["additionalProperties"] is False
     assert post["inputSchema"]["properties"]["thread_root_id"] == {
-        "default": None,
         "description": "Reply in this message's thread instead of the channel.",
         "format": "uuid",
         "type": "string",
@@ -829,4 +828,5 @@ def test_tool_schemas_are_plain() -> None:
         assert schema["type"] == "object" and schema["additionalProperties"] is False
         dumped = json.dumps(schema)
         assert '"title"' not in dumped and "anyOf" not in dumped, tool.name
+        assert '"default": null' not in dumped, tool.name
         assert tool.description and tool.title

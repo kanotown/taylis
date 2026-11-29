@@ -160,6 +160,8 @@ def input_schema(model: type[BaseModel]) -> dict[str, Any]:
                 if len(kept) == 1 and len(kept) < len(options):
                     del node["anyOf"]
                     node = {**kept[0], **node}
+            if "default" in node and node["default"] is None:
+                del node["default"]  # left out = not given (null is not of the field's type)
             return node
         if isinstance(node, list):
             return [clean(v) for v in node]
