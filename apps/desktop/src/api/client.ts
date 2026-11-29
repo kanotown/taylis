@@ -5,6 +5,7 @@ import type { ActionAdminOut, ActionCreate, ActionInvocationOut, ActionInvokeOut
 import type { AttendanceAdminSettingsOut, AttendanceBoardOut, AttendanceDeliveryOut, AttendanceEntryOut, AttendanceIntegrationCreate, AttendanceIntegrationCreated, AttendanceIntegrationOut, AttendanceIntegrationUpdate, AttendanceLogPage, AttendanceSettingsUpdate, AttendanceStateCreate, AttendanceStateOut, AttendanceStateUpdate, AttendanceTokenOut } from "./types";
 import type { ActivityFilter, ActivityListOut, ActivitySummaryOut, AckPendingOut, AckRemindOut, AdminUserCreate, AdminUserCreated, AdminUserOut, AdminUserUpdate, AttachmentOut, AuthMethodsOut, BookmarkListOut, BookmarkStateOut, BootstrapOut, LegacyCallOut, CalendarEventCreate, CalendarEventOut, CalendarEventUpdate, CalendarFeedCreated, CalendarFeedOut, CalendarFeedScope, CalendarOccurrenceUpdate, CanvasCreate, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasSaveIn, CanvasSaveOut, CanvasSearchOut, CanvasTemplateCreate, CanvasTemplateOut, CanvasTemplateUpdate, CanvasUpdate, ChannelLinkOut, ChannelOut, ChannelReadStateOut, ChannelUpdate, CustomEmojiOut, CustomEmojiUpdate, DeltaOut, DmCloseStateOut, DmPinStateOut, EmojiPackImportOut, EmojiPackOut, TextEmojiCreate, DraftOut, FavoriteStateOut, FeedBotOut, FeedBotUpdate, FeedCreate, FeedOut, FeedUpdate, FileListOut, GroupCreate, GroupOut, GroupUpdate, HistoryOut, InviteAccept, InviteCreate, InviteCreated, InviteOut, InvitePreviewOut, LabProfileOut, LabProfilePut, LinkPreviewOut, MemberOut, MemberRole, MentionListOut, MessageOut, MessagePreviewsOut, MessageRevisionOut, MyLabProfileUpdate, NotificationLevel, NotificationPreferenceOut, OccurrenceScope, PollAnswersIn, PollCreate, PoolCreate, PoolOut, PoolUpdate, ReadAllScope, ReadStateOut, RecurringPostCreate, RecurringPostOut, RecurringPostUpdate, RecurringRunOut, ReminderCreate, ReminderOut, RolloverApply, RolloverOut, RolloverPreviewOut, ScheduledCreate, ScheduledOut, SearchOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarDefaultOut, SidebarSort, SidebarSectionOut, TemplateCreate, TemplateOut, SubtaskUpdate, TaskColumnCreate, TaskColumnOut, TaskColumnUpdate, TaskCreate, TaskMove, TaskOut, TaskUpdate, TemplateUpdate, TemporaryPasswordOut, ThreadFilter, ThreadListOut, ThreadState, ThreadsReadAllOut, TimesFeedOut, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UnreadSummaryOut, UserMe, UserPublic, UserUpdate, WebhookCreate, WebhookCreated, WebhookOut, WebhookUpdate, AdminWorkspaceSettingsOut, WorkspaceSettingsUpdate, DefaultChannelsApplyOut, WorkflowCreate, WorkflowOut, WorkflowSubmit, WorkflowTemplateOut, WorkflowUpdate, AdminPageOut, PageCreate, PageItem, PageMeta, PageMove, PageOut, PageRef, PageRevisionMeta, PageRevisionOut, PageRevisionPage, PageSaveIn, PageSaveOut, PageSearchOut, PageUpdate, WikiAccessOut, WikiAccessUpdate, WikiChangesOut, WikiMoveOut, WikiTreeOut, DatabaseOut, DbSchemaChange, DbViewIn, DbRowQuery, DbCsvExport, DbRowQueryOut, DbRowCreate, DbRowWithRefs, DbRowMove, DbRowDetail, DbRowRef, WikiTemplatesOut, PageDuplicate, PageDuplicateOut, PageTemplateApply } from "./types";
 import type { AiAgentCreate, AiAgentOut, AiAgentUpdate, AiAskCreate, AiAskTargetOut, AiProviderOut, AiRunOut, AiStatusOut, AiSummaryCreate, AiSummaryTargetOut, AiUsageOut } from "./ai";
+import type { McpStatusOut, McpTokenCreate, McpTokenCreated, McpTokenOut } from "./types";
 import type { SendOptions } from "../sync/types";
 import type { PresenceUpdate, TestNotificationOut } from "./types";
 import type { AccountDeletion, AdminReportOut, BlockOut, BlockStateOut, GeneralReportAck, GeneralReportCreate, ReportAck, ReportCreate } from "./types";
@@ -487,6 +488,26 @@ export class ApiClient {
 
   deleteCalendarFeed(feedId: string): Promise<void> {
     return this.request("DELETE", `/api/v1/calendar/ical-feeds/${feedId}`);
+  }
+
+  // --- 「AI とつなぐ（MCP）」 (M195-1, docs/MCP.md §4) ----------------------------------------
+
+  /** Whether MCP is on here, its endpoint, and whether I may make tokens (404 on a server before M195-1). */
+  mcpStatus(): Promise<McpStatusOut> {
+    return this.request("GET", "/api/v1/mcp");
+  }
+
+  mcpTokens(): Promise<McpTokenOut[]> {
+    return this.request("GET", "/api/v1/mcp/tokens");
+  }
+
+  /** A new token; the token itself is in this answer only. */
+  createMcpToken(body: McpTokenCreate): Promise<McpTokenCreated> {
+    return this.request("POST", "/api/v1/mcp/tokens", body);
+  }
+
+  revokeMcpToken(tokenId: string): Promise<void> {
+    return this.request("DELETE", `/api/v1/mcp/tokens/${tokenId}`);
   }
 
   // --- tasks (TASKS.md §3, M55) -------------------------------------------------------------

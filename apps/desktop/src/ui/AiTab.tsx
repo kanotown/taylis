@@ -5,6 +5,7 @@ import { AI_CHARACTER_MAX, AI_EFFORTS, AI_MODELS, AI_PROVIDERS, type AiAgentCrea
 import { forEachPicked, refusePicked, takePicked } from "../platform/pickedFiles";
 import type { AppController } from "../state/app";
 import { Avatar } from "./Avatar";
+import { McpAdminSection } from "./McpSettings";
 import { Badge, Button, cn, Field, Input, Modal, Textarea } from "./primitives";
 import { usernameHint } from "./username";
 import { intlLocale, t } from "../i18n";
@@ -174,6 +175,8 @@ export function AiTab({ controller }: { controller: AppController }) {
           </div>
         </Modal>
       )}
+      {/* M195-1 (docs/MCP.md §7): outside AI (Claude) reading Taylis as each member, with the member's own token. */}
+      {controller.can("workspace.settings") && <McpAdminSection controller={controller} />}
     </div>
   );
 }

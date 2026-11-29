@@ -4766,6 +4766,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mcp Status
+         * @description Whether MCP is on here (and private conversations with it), the endpoint to register in
+         *     the AI client, and whether I may make tokens.
+         */
+        get: operations["mcp_status_api_v1_mcp_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tokens
+         * @description My tokens that are not revoked (expired ones too), newest first; also while MCP is off.
+         */
+        get: operations["list_tokens_api_v1_mcp_tokens_get"];
+        put?: never;
+        /**
+         * Create Token
+         * @description A new token, returned this once (only its hash is kept). 403 mcp_disabled while MCP is
+         *     off, mcp_not_allowed for guests; 409 mcp_token_limit past the live tokens one may hold.
+         */
+        post: operations["create_token_api_v1_mcp_tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke Token
+         * @description It stops working at once (404 mcp_token_not_found when not mine or already revoked).
+         */
+        delete: operations["revoke_token_api_v1_mcp_tokens__token_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mentions": {
         parameters: {
             query?: never;
@@ -8355,6 +8421,16 @@ export interface components {
              * @default []
              */
             legacy_sso_default_channels: string[];
+            /**
+             * Mcp Allow Private
+             * @default false
+             */
+            mcp_allow_private: boolean;
+            /**
+             * Mcp Enabled
+             * @default false
+             */
+            mcp_enabled: boolean;
             /** Meeting Base Url */
             meeting_base_url?: string | null;
             /**
@@ -9692,6 +9768,8 @@ export interface components {
              *         "screen_share": false,
              *         "video": false
              *       },
+             *       "mcp_allow_private": false,
+             *       "mcp_enabled": false,
              *       "preview_before_join": true,
              *       "show_membership_messages": true
              *     }
@@ -13599,6 +13677,102 @@ export interface components {
             totp_code?: string | null;
             /** Username */
             username: string;
+        };
+        /**
+         * McpStatusOut
+         * @description GET /mcp: whether this server's MCP is on, and the address to give the AI client.
+         */
+        McpStatusOut: {
+            /** Allow Private */
+            allow_private: boolean;
+            /** Can Create */
+            can_create: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Endpoint Url */
+            endpoint_url: string;
+            /** Max Tokens */
+            max_tokens: number;
+        };
+        /** McpTokenCreate */
+        McpTokenCreate: {
+            /**
+             * Expires In Days
+             * @default 90
+             * @enum {integer}
+             */
+            expires_in_days: 30 | 90 | 365;
+            /** Name */
+            name: string;
+            /**
+             * Scope
+             * @default read
+             * @enum {string}
+             */
+            scope: "read" | "read_write";
+        };
+        /**
+         * McpTokenCreated
+         * @description POST /mcp/tokens: the token itself, shown this once (only its hash is kept).
+         */
+        McpTokenCreated: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Expired */
+            expired: boolean;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "read" | "read_write";
+            /** Token */
+            token: string;
+        };
+        /** McpTokenOut */
+        McpTokenOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Expired */
+            expired: boolean;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "read" | "read_write";
         };
         /** MemberAdd */
         MemberAdd: {
@@ -17974,6 +18148,16 @@ export interface components {
              *     }
              */
             in_app_calls: components["schemas"]["InAppCallsOut"];
+            /**
+             * Mcp Allow Private
+             * @default false
+             */
+            mcp_allow_private: boolean;
+            /**
+             * Mcp Enabled
+             * @default false
+             */
+            mcp_enabled: boolean;
             /** Meeting Base Url */
             meeting_base_url?: string | null;
             /**
@@ -17998,6 +18182,10 @@ export interface components {
             default_channel_ids?: string[] | null;
             /** In App Calls Enabled */
             in_app_calls_enabled?: boolean | null;
+            /** Mcp Allow Private */
+            mcp_allow_private?: boolean | null;
+            /** Mcp Enabled */
+            mcp_enabled?: boolean | null;
             /** Meeting Base Url */
             meeting_base_url?: string | null;
             /** Preview Before Join */
@@ -27379,6 +27567,108 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["LinkPreviewOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mcp_status_api_v1_mcp_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpStatusOut"];
+                };
+            };
+        };
+    };
+    list_tokens_api_v1_mcp_tokens_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpTokenOut"][];
+                };
+            };
+        };
+    };
+    create_token_api_v1_mcp_tokens_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpTokenCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpTokenCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_token_api_v1_mcp_tokens__token_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -1,4 +1,4 @@
-import { AppWindow, Bell, BellDot, FolderDown, BellOff, Building2, ChevronDown, ChevronRight, ChevronUp, GripVertical, EyeOff, Flag, ImagePlus, Info, Keyboard, Laptop, ListTodo, Lock, LogOut, Monitor, Moon, Newspaper, Palette, Plus, Rows3, ShieldCheck, Smartphone, SmilePlus, UserRound } from "lucide-react";
+import { AppWindow, Bell, BellDot, FolderDown, BellOff, Building2, ChevronDown, ChevronRight, ChevronUp, GripVertical, EyeOff, Flag, ImagePlus, Info, Keyboard, Laptop, ListTodo, Lock, LogOut, Monitor, Moon, Newspaper, Palette, Plug, Plus, Rows3, ShieldCheck, Smartphone, SmilePlus, UserRound } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { SessionOut, TotpStatusOut } from "../api/types";
@@ -11,6 +11,8 @@ import type { AppController } from "../state/app";
 import { hostLabel, signInName, type WorkspaceEntry } from "../state/workspaces";
 import { WorkspaceIcon } from "./workspaceIcons";
 import { AdminBody } from "./AdminDialog";
+import { McpSection } from "./McpSettings";
+import { mcpOn } from "./mcp";
 import { AvatarCropDialog } from "./AvatarCropDialog";
 import { Avatar } from "./Avatar";
 import { MyStatusMenu } from "./MyStatusMenu";
@@ -47,7 +49,7 @@ import { versionLabel } from "../state/updates";
  * section's screen (YouView); the wide layout's settings dialog keeps the same list on the left and the chosen section
  * on the right. Same items, same order, everywhere.
  */
-export type SettingsSection = "status" | "pause" | "quiet" | "notifications" | "appearance" | "input" | "profile" | "account" | "workspaces" | "about" | "admin";
+export type SettingsSection = "status" | "pause" | "quiet" | "notifications" | "appearance" | "input" | "profile" | "account" | "mcp" | "workspaces" | "about" | "admin";
 
 export const SECTION_TITLES: Record<SettingsSection, string> = {
   get status() { return t("settings.section.status"); },
@@ -58,14 +60,18 @@ export const SECTION_TITLES: Record<SettingsSection, string> = {
   get input() { return t("settings.section.input"); },
   get profile() { return t("settings.section.profile"); },
   get account() { return t("settings.section.account"); },
+  get mcp() { return t("settings.section.mcp"); },
   get workspaces() { return t("settings.section.workspaces"); },
   get about() { return t("settings.section.about"); },
   get admin() { return t("settings.section.admin"); },
 };
 
-/** The pushed screens after the two quick ones, in the list's order (このアプリについて in the desktop app, 管理 only for admins and managers, M142). */
-export function menuSections(isAdmin: boolean, desktop: boolean = isTauri()): SettingsSection[] {
-  return ["notifications", "appearance", "input", "profile", "account", "workspaces", ...(desktop ? (["about"] as const) : []), ...(isAdmin ? (["admin"] as const) : [])];
+/**
+ * The pushed screens after the two quick ones, in the list's order (このアプリについて in the desktop app, 管理 only for admins
+ * and managers, M142; 「AI とつなぐ（MCP）」 while the server has it on, M195-1).
+ */
+export function menuSections(isAdmin: boolean, desktop: boolean = isTauri(), mcp: boolean = false): SettingsSection[] {
+  return ["notifications", "appearance", "input", "profile", "account", ...(mcp ? (["mcp"] as const) : []), "workspaces", ...(desktop ? (["about"] as const) : []), ...(isAdmin ? (["admin"] as const) : [])];
 }
 
 const SECTION_ICONS: Record<SettingsSection, ReactNode> = {
@@ -77,6 +83,7 @@ const SECTION_ICONS: Record<SettingsSection, ReactNode> = {
   input: <Keyboard size={18} />,
   profile: <UserRound size={18} />,
   account: <Lock size={18} />,
+  mcp: <Plug size={18} />,
   workspaces: <Building2 size={18} />,
   about: <Info size={18} />,
   admin: <ShieldCheck size={18} />,
@@ -209,7 +216,7 @@ export function SettingsList({ controller, variant, selected = null, onSelect, o
         </button>
       </div>
       {group([row("pause"), row("quiet")], t("settings.list.quick"))}
-      {group(menuSections(controller.canAdminister).map((section) => row(section, page ? sectionSubtitle(section) : undefined)), t("settings.list.items"))}
+      {group(menuSections(controller.canAdminister, isTauri(), mcpOn(controller.store.workspaceSettings)).map((section) => row(section, page ? sectionSubtitle(section) : undefined)), t("settings.list.items"))}
       {/* M119 (docs/MODERATION.md §3.1): always visible, guests too (Google Play's child safety standards). */}
       {group(
         <li>
@@ -253,6 +260,8 @@ function sectionSubtitle(section: SettingsSection): string | undefined {
       return t("settings.subtitle.profile");
     case "account":
       return t("settings.subtitle.account");
+    case "mcp":
+      return t("settings.subtitle.mcp");
     case "about":
       return t("settings.subtitle.about");
     default:
@@ -303,6 +312,8 @@ export function SettingsSectionBody({ controller, section, onDone }: { controlle
       return <ProfileSection controller={controller} />;
     case "account":
       return <AccountSection controller={controller} />;
+    case "mcp":
+      return <McpSection controller={controller} />;
     case "workspaces":
       return <WorkspacesSection controller={controller} />;
     case "about":
