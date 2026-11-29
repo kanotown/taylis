@@ -320,6 +320,20 @@ def test_journal_feeds_are_read() -> None:
         papers.parse_journal_feed(BOMB)
 
 
+def test_sciencedirect_listing_is_authors_and_date_not_an_abstract() -> None:
+    feed = b"""<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+<title>ScienceDirect Publication: Journal of Dentistry</title>
+<item><title><![CDATA[Marginal adaptation of ceramic veneers]]></title>
+<link>https://www.sciencedirect.com/science/article/pii/S0300571226007270?dgcid=rss_sd_all</link>
+<description><![CDATA[<p>Publication date: February 2027</p><p><b>Source:</b> Journal of Dentistry, Volume 177</p><p>Author(s): Keunbada Son, Yuseong Sim</p>]]></description>
+</item></channel></rss>"""
+    (entry,) = papers.parse_journal_feed(feed, name="Journal of Dentistry")
+    assert entry.abstract == ""
+    assert entry.authors == ["Keunbada Son", "Yuseong Sim"]
+    assert entry.published == "2027-02"
+    assert entry.venue == "Journal of Dentistry"
+
+
 # --- merging, trimming ---------------------------------------------------------------------------
 
 

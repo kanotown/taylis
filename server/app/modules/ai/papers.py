@@ -929,6 +929,26 @@ def _feed_doi(item: Element, link: str | None) -> str | None:
     return None
 
 
+_LISTING = re.compile(
+    r"^Publication date:\s*(?P<date>.+?)\s+Source:\s*(?P<source>.+?)"
+    r"(?:\s+Author\(s\):\s*(?P<authors>.+))?$"
+)
+_MONTH_NAMES = (
+    "january february march april may june july august september october november december"
+).split()
+
+
+def _month_year(text: str) -> str | None:
+    """「February 2027」 / 「1 February 2027」 as 2027-02 / 2027-02-01."""
+    match = re.search(r"(?:(\d{1,2})\s+)?([A-Za-z]+)\s+(\d{4})", text)
+    if match is None or match.group(2).lower() not in _MONTH_NAMES:
+        return None
+    month = _MONTH_NAMES.index(match.group(2).lower()) + 1
+    if match.group(1):
+        return f"{match.group(3)}-{month:02d}-{int(match.group(1)):02d}"
+    return f"{match.group(3)}-{month:02d}"
+
+
 def _feed_item(
     item: Element, *, title: str, link: str | None, summary: str, date_text: str, venue: str | None
 ) -> Candidate | None:
@@ -939,14 +959,24 @@ def _feed_item(
     authors += [_text(a.find(f"{{{ATOM}}}name")) for a in item.findall(f"{{{ATOM}}}author")]
     item_venue = _first(item, f"{{{PRISM}}}publicationName", f"{{{PRISM_OLD}}}publicationName")
     doi = _feed_doi(item, link)
+    abstract = strip_html(summary)
+    published = _feed_date(date_text)
+    # ScienceDirect's feeds describe an article as 「Publication date: February 2027 Source: …
+    # Author(s): A, B」: the authors and the date, not an abstract.
+    listing = _LISTING.match(abstract)
+    if listing is not None:
+        if not authors and listing.group("authors"):
+            authors = [a.strip() for a in listing.group("authors").split(",")]
+        published = published or _month_year(listing.group("date"))
+        abstract = ""
     return Candidate(
         source=FEED,
         title=clip(title, 300),
         url=link or doi_url(doi),
         authors=[a for a in authors if a][:20],
         venue=item_venue or venue,
-        published=_feed_date(date_text),
-        abstract=strip_html(summary),
+        published=published,
+        abstract=abstract,
         doi=doi,
         arxiv_id=arxiv_id_of(link) if link and "arxiv.org/abs/" in link else None,
         watched=True,
