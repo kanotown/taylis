@@ -3424,6 +3424,862 @@
         "title": "AiSummaryTargetOut",
         "type": "object"
       },
+      "AiTaskCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "arxiv_categories": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Arxiv Categories",
+            "type": "array"
+          },
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/AiTaskFeed"
+            },
+            "maxItems": 10,
+            "title": "Feeds",
+            "type": "array"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 4200,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Keywords",
+            "type": "array"
+          },
+          "kind": {
+            "const": "paper_digest",
+            "default": "paper_digest",
+            "title": "Kind",
+            "type": "string"
+          },
+          "language": {
+            "default": "ja",
+            "enum": [
+              "ja",
+              "en",
+              "zh-Hans"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "max_items": {
+            "default": 5,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Items",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "post_when_empty": {
+            "default": false,
+            "title": "Post When Empty",
+            "type": "boolean"
+          },
+          "schedule": {
+            "discriminator": {
+              "mapping": {
+                "daily": "#/components/schemas/DailySchedule",
+                "weekly": "#/components/schemas/WeeklySchedule"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DailySchedule"
+              },
+              {
+                "$ref": "#/components/schemas/WeeklySchedule"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/AiTaskSources"
+          },
+          "tz": {
+            "default": "Asia/Tokyo",
+            "maxLength": 64,
+            "title": "Tz",
+            "type": "string"
+          },
+          "venues": {
+            "items": {
+              "$ref": "#/components/schemas/AiTaskVenue"
+            },
+            "maxItems": 20,
+            "title": "Venues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "channel_id",
+          "schedule"
+        ],
+        "title": "AiTaskCreate",
+        "type": "object"
+      },
+      "AiTaskFeed": {
+        "additionalProperties": false,
+        "description": "A journal's RSS / Atom feed of new articles (a public http(s) address: checked again,\nwith DNS and every redirect, each time it is fetched).",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "url": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "AiTaskFeed",
+        "type": "object"
+      },
+      "AiTaskOut": {
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "arxiv_categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Arxiv Categories",
+            "type": "array"
+          },
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/AiTaskFeed"
+            },
+            "title": "Feeds",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "kind": {
+            "const": "paper_digest",
+            "title": "Kind",
+            "type": "string"
+          },
+          "language": {
+            "enum": [
+              "ja",
+              "en",
+              "zh-Hans"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "last_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Cost Usd"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "posted",
+                  "empty",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Status"
+          },
+          "max_items": {
+            "title": "Max Items",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_run_at": {
+            "format": "date-time",
+            "title": "Next Run At",
+            "type": "string"
+          },
+          "open_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Run Id"
+          },
+          "post_when_empty": {
+            "title": "Post When Empty",
+            "type": "boolean"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DailySchedule"
+              },
+              {
+                "$ref": "#/components/schemas/WeeklySchedule"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/AiTaskSources"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "venues": {
+            "items": {
+              "$ref": "#/components/schemas/AiTaskVenue"
+            },
+            "title": "Venues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "kind",
+          "name",
+          "channel_id",
+          "instructions",
+          "keywords",
+          "schedule",
+          "tz",
+          "max_items",
+          "sources",
+          "arxiv_categories",
+          "venues",
+          "feeds",
+          "language",
+          "post_when_empty",
+          "enabled",
+          "next_run_at",
+          "last_run_at",
+          "last_status",
+          "last_error",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AiTaskOut",
+        "type": "object"
+      },
+      "AiTaskRunOut": {
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "candidate_count": {
+            "title": "Candidate Count",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "picked_count": {
+            "title": "Picked Count",
+            "type": "integer"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "source_counts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AiTaskSourceCount"
+            },
+            "title": "Source Counts",
+            "type": "object"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "posted",
+              "empty",
+              "preview",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "task_id": {
+            "format": "uuid",
+            "title": "Task Id",
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "schedule",
+              "manual",
+              "preview"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          }
+        },
+        "required": [
+          "id",
+          "task_id",
+          "trigger",
+          "status",
+          "requested_by",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "since",
+          "until",
+          "candidate_count",
+          "picked_count",
+          "source_counts",
+          "message_id",
+          "body",
+          "error"
+        ],
+        "title": "AiTaskRunOut",
+        "type": "object"
+      },
+      "AiTaskSourceCount": {
+        "description": "What one source gave a run: candidates found (before merging), and its error if any.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "found": {
+            "default": 0,
+            "title": "Found",
+            "type": "integer"
+          },
+          "requests": {
+            "default": 0,
+            "title": "Requests",
+            "type": "integer"
+          }
+        },
+        "title": "AiTaskSourceCount",
+        "type": "object"
+      },
+      "AiTaskSources": {
+        "additionalProperties": false,
+        "description": "Where candidates come from (each on or off). The journal feeds are read whenever some are\nlisted. web_search: the bot's provider may search the web for more (docs/AI.md §15.5).",
+        "properties": {
+          "arxiv": {
+            "default": true,
+            "title": "Arxiv",
+            "type": "boolean"
+          },
+          "crossref": {
+            "default": true,
+            "title": "Crossref",
+            "type": "boolean"
+          },
+          "jstage": {
+            "default": false,
+            "title": "Jstage",
+            "type": "boolean"
+          },
+          "openalex": {
+            "default": true,
+            "title": "Openalex",
+            "type": "boolean"
+          },
+          "pubmed": {
+            "default": false,
+            "title": "Pubmed",
+            "type": "boolean"
+          },
+          "web_search": {
+            "default": false,
+            "title": "Web Search",
+            "type": "boolean"
+          }
+        },
+        "title": "AiTaskSources",
+        "type": "object"
+      },
+      "AiTaskUpdate": {
+        "additionalProperties": false,
+        "description": "Fields left out stay.",
+        "properties": {
+          "arxiv_categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arxiv Categories"
+          },
+          "channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Id"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "feeds": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AiTaskFeed"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feeds"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "maxLength": 4200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "keywords": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keywords"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ja",
+                  "en",
+                  "zh-Hans"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "max_items": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Items"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "post_when_empty": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post When Empty"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "daily": "#/components/schemas/DailySchedule",
+                    "weekly": "#/components/schemas/WeeklySchedule"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DailySchedule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WeeklySchedule"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "sources": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiTaskSources"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tz": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tz"
+          },
+          "venues": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AiTaskVenue"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venues"
+          }
+        },
+        "title": "AiTaskUpdate",
+        "type": "object"
+      },
+      "AiTaskVenue": {
+        "additionalProperties": false,
+        "description": "A watched journal or conference: by name, with an ISSN and / or an OpenAlex source id\n(S…) to ask the sources for its new papers directly.",
+        "properties": {
+          "issn": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issn"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "openalex_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AiTaskVenue",
+        "type": "object"
+      },
       "AiUsageByAgent": {
         "properties": {
           "agent_id": {
@@ -3534,6 +4390,75 @@
           "by_user"
         ],
         "title": "AiUsageOut",
+        "type": "object"
+      },
+      "AiVenueOut": {
+        "description": "A journal / conference that matches a name (OpenAlex's sources): to fill a watched\nvenue's ISSN and OpenAlex id.",
+        "properties": {
+          "issn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issn"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "openalex_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Id"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "works_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Works Count"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AiVenueOut",
         "type": "object"
       },
       "AlbumAddIn": {
@@ -8976,6 +9901,27 @@
           }
         },
         "title": "CustomEmojiUpdate",
+        "type": "object"
+      },
+      "DailySchedule": {
+        "additionalProperties": false,
+        "description": "Every day at `time` (HH:MM).",
+        "properties": {
+          "kind": {
+            "const": "daily",
+            "title": "Kind",
+            "type": "string"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "time"
+        ],
+        "title": "DailySchedule",
         "type": "object"
       },
       "DatabaseLimits": {
@@ -29703,6 +30649,116 @@
         ]
       }
     },
+    "/api/v1/admin/ai/agents/{agent_id}/tasks": {
+      "get": {
+        "description": "A bot's scheduled tasks, oldest first, with their last run and any run under way.",
+        "operationId": "list_tasks_api_v1_admin_ai_agents__agent_id__tasks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiTaskOut"
+                  },
+                  "title": "Response List Tasks Api V1 Admin Ai Agents  Agent Id  Tasks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Tasks",
+        "tags": [
+          "ai"
+        ]
+      },
+      "post": {
+        "description": "A new scheduled task (for now a paper digest). The bot joins the channel if it is not a\nmember yet; a DM is 400 ai_task_channel_unsupported, a private channel needs the bot's\nallow_private (400 ai_private_not_allowed). At most 20 per bot (409 too_many_ai_tasks).",
+        "operationId": "create_task_api_v1_admin_ai_agents__agent_id__tasks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiTaskCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Task",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/admin/ai/providers": {
       "get": {
         "description": "The model providers (anthropic, openai): whether the server has each one's API key, and\nthe models it serves (docs/AI.md §12).",
@@ -29729,6 +30785,305 @@
           }
         ],
         "summary": "List Providers",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/admin/ai/task-runs/{run_id}": {
+      "get": {
+        "description": "One run (404 ai_task_run_not_found).",
+        "operationId": "get_task_run_api_v1_admin_ai_task_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Task Run",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/admin/ai/tasks/{task_id}": {
+      "delete": {
+        "description": "The task, its runs and its remembered papers go; what it posted stays.",
+        "operationId": "delete_task_api_v1_admin_ai_tasks__task_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Task",
+        "tags": [
+          "ai"
+        ]
+      },
+      "patch": {
+        "description": "Only the fields sent change; a new schedule, zone or resuming plans from now.",
+        "operationId": "update_task_api_v1_admin_ai_tasks__task_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiTaskUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Task",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/admin/ai/tasks/{task_id}/preview": {
+      "post": {
+        "description": "今すぐ試す: the whole run but the post; the would-be post comes back in the run's `body`\n(kept for a day). Nothing is posted or remembered; the model call counts against the\nmonth's budget.",
+        "operationId": "preview_task_api_v1_admin_ai_tasks__task_id__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Task",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/admin/ai/tasks/{task_id}/run": {
+      "post": {
+        "description": "今すぐ投稿: a real run now (also while the task is paused); the next slot stays. Follow it\nwith GET /admin/ai/task-runs/{id}. 409 ai_task_busy while another run of it is open.",
+        "operationId": "run_task_api_v1_admin_ai_tasks__task_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Task",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/admin/ai/tasks/{task_id}/runs": {
+      "get": {
+        "description": "The task's last 10 runs, newest first.",
+        "operationId": "list_task_runs_api_v1_admin_ai_tasks__task_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiTaskRunOut"
+                  },
+                  "title": "Response List Task Runs Api V1 Admin Ai Tasks  Task Id  Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Task Runs",
         "tags": [
           "ai"
         ]
@@ -29785,6 +31140,60 @@
           }
         ],
         "summary": "Get Usage",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/admin/ai/venues": {
+      "get": {
+        "description": "Journals and conferences whose name matches (OpenAlex), to fill a watched venue's ISSN\nand OpenAlex id. 502 ai_venue_lookup_failed when OpenAlex does not answer.",
+        "operationId": "lookup_venues_api_v1_admin_ai_venues_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 2,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiVenueOut"
+                  },
+                  "title": "Response Lookup Venues Api V1 Admin Ai Venues Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Lookup Venues",
         "tags": [
           "ai"
         ]

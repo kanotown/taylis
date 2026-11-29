@@ -378,6 +378,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/ai/agents/{agent_id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tasks
+         * @description A bot's scheduled tasks, oldest first, with their last run and any run under way.
+         */
+        get: operations["list_tasks_api_v1_admin_ai_agents__agent_id__tasks_get"];
+        put?: never;
+        /**
+         * Create Task
+         * @description A new scheduled task (for now a paper digest). The bot joins the channel if it is not a
+         *     member yet; a DM is 400 ai_task_channel_unsupported, a private channel needs the bot's
+         *     allow_private (400 ai_private_not_allowed). At most 20 per bot (409 too_many_ai_tasks).
+         */
+        post: operations["create_task_api_v1_admin_ai_agents__agent_id__tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/ai/providers": {
         parameters: {
             query?: never;
@@ -399,6 +425,113 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/ai/task-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Task Run
+         * @description One run (404 ai_task_run_not_found).
+         */
+        get: operations["get_task_run_api_v1_admin_ai_task_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ai/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Task
+         * @description The task, its runs and its remembered papers go; what it posted stays.
+         */
+        delete: operations["delete_task_api_v1_admin_ai_tasks__task_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Task
+         * @description Only the fields sent change; a new schedule, zone or resuming plans from now.
+         */
+        patch: operations["update_task_api_v1_admin_ai_tasks__task_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/ai/tasks/{task_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Task
+         * @description 今すぐ試す: the whole run but the post; the would-be post comes back in the run's `body`
+         *     (kept for a day). Nothing is posted or remembered; the model call counts against the
+         *     month's budget.
+         */
+        post: operations["preview_task_api_v1_admin_ai_tasks__task_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ai/tasks/{task_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Task
+         * @description 今すぐ投稿: a real run now (also while the task is paused); the next slot stays. Follow it
+         *     with GET /admin/ai/task-runs/{id}. 409 ai_task_busy while another run of it is open.
+         */
+        post: operations["run_task_api_v1_admin_ai_tasks__task_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ai/tasks/{task_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Task Runs
+         * @description The task's last 10 runs, newest first.
+         */
+        get: operations["list_task_runs_api_v1_admin_ai_tasks__task_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/ai/usage": {
         parameters: {
             query?: never;
@@ -411,6 +544,27 @@ export interface paths {
          * @description A month's use (UTC month; default this one): per bot and per person.
          */
         get: operations["get_usage_api_v1_admin_ai_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ai/venues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Venues
+         * @description Journals and conferences whose name matches (OpenAlex), to fill a watched venue's ISSN
+         *     and OpenAlex id. 502 ai_venue_lookup_failed when OpenAlex does not answer.
+         */
+        get: operations["lookup_venues_api_v1_admin_ai_venues_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8828,6 +8982,308 @@ export interface components {
             /** Reason */
             reason: string | null;
         };
+        /** AiTaskCreate */
+        AiTaskCreate: {
+            /** Arxiv Categories */
+            arxiv_categories?: string[];
+            /**
+             * Channel Id
+             * Format: uuid
+             */
+            channel_id: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Feeds */
+            feeds?: components["schemas"]["AiTaskFeed"][];
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            /** Keywords */
+            keywords?: string[];
+            /**
+             * Kind
+             * @default paper_digest
+             * @constant
+             */
+            kind: "paper_digest";
+            /**
+             * Language
+             * @default ja
+             * @enum {string}
+             */
+            language: "ja" | "en" | "zh-Hans";
+            /**
+             * Max Items
+             * @default 5
+             */
+            max_items: number;
+            /** Name */
+            name: string;
+            /**
+             * Post When Empty
+             * @default false
+             */
+            post_when_empty: boolean;
+            /** Schedule */
+            schedule: components["schemas"]["DailySchedule"] | components["schemas"]["WeeklySchedule"];
+            sources?: components["schemas"]["AiTaskSources"];
+            /**
+             * Tz
+             * @default Asia/Tokyo
+             */
+            tz: string;
+            /** Venues */
+            venues?: components["schemas"]["AiTaskVenue"][];
+        };
+        /**
+         * AiTaskFeed
+         * @description A journal's RSS / Atom feed of new articles (a public http(s) address: checked again,
+         *     with DNS and every redirect, each time it is fetched).
+         */
+        AiTaskFeed: {
+            /** Name */
+            name?: string | null;
+            /** Url */
+            url: string;
+        };
+        /** AiTaskOut */
+        AiTaskOut: {
+            /**
+             * Agent Id
+             * Format: uuid
+             */
+            agent_id: string;
+            /** Arxiv Categories */
+            arxiv_categories: string[];
+            /**
+             * Channel Id
+             * Format: uuid
+             */
+            channel_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Feeds */
+            feeds: components["schemas"]["AiTaskFeed"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Instructions */
+            instructions: string;
+            /** Keywords */
+            keywords: string[];
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "paper_digest";
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "ja" | "en" | "zh-Hans";
+            /** Last Cost Usd */
+            last_cost_usd?: number | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Run At */
+            last_run_at: string | null;
+            /** Last Status */
+            last_status: ("posted" | "empty" | "failed") | null;
+            /** Max Items */
+            max_items: number;
+            /** Name */
+            name: string;
+            /**
+             * Next Run At
+             * Format: date-time
+             */
+            next_run_at: string;
+            /** Open Run Id */
+            open_run_id?: string | null;
+            /** Post When Empty */
+            post_when_empty: boolean;
+            /** Schedule */
+            schedule: components["schemas"]["DailySchedule"] | components["schemas"]["WeeklySchedule"];
+            sources: components["schemas"]["AiTaskSources"];
+            /** Tz */
+            tz: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Venues */
+            venues: components["schemas"]["AiTaskVenue"][];
+        };
+        /** AiTaskRunOut */
+        AiTaskRunOut: {
+            /** Body */
+            body: string | null;
+            /** Candidate Count */
+            candidate_count: number;
+            /** Cost Usd */
+            cost_usd?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Message Id */
+            message_id: string | null;
+            /** Picked Count */
+            picked_count: number;
+            /** Requested By */
+            requested_by: string | null;
+            /** Since */
+            since: string | null;
+            /** Source Counts */
+            source_counts: {
+                [key: string]: components["schemas"]["AiTaskSourceCount"];
+            };
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "running" | "posted" | "empty" | "preview" | "failed";
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "schedule" | "manual" | "preview";
+            /** Until */
+            until: string | null;
+        };
+        /**
+         * AiTaskSourceCount
+         * @description What one source gave a run: candidates found (before merging), and its error if any.
+         */
+        AiTaskSourceCount: {
+            /** Error */
+            error?: string | null;
+            /**
+             * Found
+             * @default 0
+             */
+            found: number;
+            /**
+             * Requests
+             * @default 0
+             */
+            requests: number;
+        };
+        /**
+         * AiTaskSources
+         * @description Where candidates come from (each on or off). The journal feeds are read whenever some are
+         *     listed. web_search: the bot's provider may search the web for more (docs/AI.md §15.5).
+         */
+        AiTaskSources: {
+            /**
+             * Arxiv
+             * @default true
+             */
+            arxiv: boolean;
+            /**
+             * Crossref
+             * @default true
+             */
+            crossref: boolean;
+            /**
+             * Jstage
+             * @default false
+             */
+            jstage: boolean;
+            /**
+             * Openalex
+             * @default true
+             */
+            openalex: boolean;
+            /**
+             * Pubmed
+             * @default false
+             */
+            pubmed: boolean;
+            /**
+             * Web Search
+             * @default false
+             */
+            web_search: boolean;
+        };
+        /**
+         * AiTaskUpdate
+         * @description Fields left out stay.
+         */
+        AiTaskUpdate: {
+            /** Arxiv Categories */
+            arxiv_categories?: string[] | null;
+            /** Channel Id */
+            channel_id?: string | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Feeds */
+            feeds?: components["schemas"]["AiTaskFeed"][] | null;
+            /** Instructions */
+            instructions?: string | null;
+            /** Keywords */
+            keywords?: string[] | null;
+            /** Language */
+            language?: ("ja" | "en" | "zh-Hans") | null;
+            /** Max Items */
+            max_items?: number | null;
+            /** Name */
+            name?: string | null;
+            /** Post When Empty */
+            post_when_empty?: boolean | null;
+            /** Schedule */
+            schedule?: (components["schemas"]["DailySchedule"] | components["schemas"]["WeeklySchedule"]) | null;
+            sources?: components["schemas"]["AiTaskSources"] | null;
+            /** Tz */
+            tz?: string | null;
+            /** Venues */
+            venues?: components["schemas"]["AiTaskVenue"][] | null;
+        };
+        /**
+         * AiTaskVenue
+         * @description A watched journal or conference: by name, with an ISSN and / or an OpenAlex source id
+         *     (S…) to ask the sources for its new papers directly.
+         */
+        AiTaskVenue: {
+            /** Issn */
+            issn?: string | null;
+            /** Name */
+            name: string;
+            /** Openalex Id */
+            openalex_id?: string | null;
+        };
         /** AiUsageByAgent */
         AiUsageByAgent: {
             /**
@@ -8877,6 +9333,25 @@ export interface components {
             total_cost_usd: number;
             /** Total Runs */
             total_runs: number;
+        };
+        /**
+         * AiVenueOut
+         * @description A journal / conference that matches a name (OpenAlex's sources): to fill a watched
+         *     venue's ISSN and OpenAlex id.
+         */
+        AiVenueOut: {
+            /** Issn */
+            issn?: string | null;
+            /** Name */
+            name: string;
+            /** Openalex Id */
+            openalex_id?: string | null;
+            /** Publisher */
+            publisher?: string | null;
+            /** Type */
+            type?: string | null;
+            /** Works Count */
+            works_count?: number | null;
         };
         /**
          * AlbumAddIn
@@ -10804,6 +11279,19 @@ export interface components {
             pack_id?: string | null;
             /** Position */
             position?: number | null;
+        };
+        /**
+         * DailySchedule
+         * @description Every day at `time` (HH:MM).
+         */
+        DailySchedule: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "daily";
+            /** Time */
+            time: string;
         };
         /** DatabaseLimits */
         DatabaseLimits: {
@@ -19061,6 +19549,72 @@ export interface operations {
             };
         };
     };
+    list_tasks_api_v1_admin_ai_agents__agent_id__tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_task_api_v1_admin_ai_agents__agent_id__tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiTaskCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_providers_api_v1_admin_ai_providers_get: {
         parameters: {
             query?: never;
@@ -19077,6 +19631,194 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiProviderOut"][];
+                };
+            };
+        };
+    };
+    get_task_run_api_v1_admin_ai_task_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_task_api_v1_admin_ai_tasks__task_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_task_api_v1_admin_ai_tasks__task_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiTaskUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_task_api_v1_admin_ai_tasks__task_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_task_api_v1_admin_ai_tasks__task_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_task_runs_api_v1_admin_ai_tasks__task_id__runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -19099,6 +19841,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiUsageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_venues_api_v1_admin_ai_venues_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiVenueOut"][];
                 };
             };
             /** @description Validation Error */
