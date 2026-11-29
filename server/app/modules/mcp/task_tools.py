@@ -890,7 +890,7 @@ def _repeat_note(created: bool, keyed: bool, noun: str) -> str | None:
         return f"This idempotency_key was used before: this is the {noun} made then."
     return (
         f"A {noun} with this title was made here by this connection in the last 10 minutes: "
-        "this is that one, nothing new was made. Use update_ to change it, or give an "
+        f"this is that one, nothing new was made. Use update_{noun} to change it, or give an "
         "idempotency_key to make another."
     )
 
