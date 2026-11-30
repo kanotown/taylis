@@ -103,9 +103,8 @@ async def demo_state(session: AsyncSession, review_username: str) -> str:
     found = await _scalar(session, "SELECT count(*) FROM users WHERE username = ANY(:n)", n=names)
     if not found:
         return "empty"
-    pool = await _scalar(
-        session, "SELECT count(*) FROM reservation_pools WHERE name = :n", n=c.POOL_NAME
-    )
+    # Any pool, not the pool's name: a seed made before the name changed is still complete.
+    pool = await _scalar(session, "SELECT count(*) FROM reservation_pools")
     return "complete" if found == len(names) and pool else "partial"
 
 

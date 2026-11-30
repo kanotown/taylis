@@ -14,7 +14,7 @@ WORKSPACE_NAME = "Taylis デモ研究室"
 WORKSPACE_NAME_EN = "Taylis Demo Lab"
 DEMO_WORKSPACE_NAMES = (WORKSPACE_NAME, WORKSPACE_NAME_EN)
 TZ = "Asia/Tokyo"
-POOL_NAME = "Claude Premium シート（デモ）"
+POOL_NAME = "実験用 PC（デモ）"
 
 
 @dataclass(frozen=True)
@@ -141,9 +141,7 @@ class ChannelSpec:
 CHANNELS: tuple[ChannelSpec, ...] = (
     ChannelSpec("general", "お知らせ", "tanaka", "public", "研究室全体へのお知らせ"),
     ChannelSpec("meeting", "研究ミーティング", "tanaka", "public", "毎週月曜 13:00〜 進捗共有"),
-    ChannelSpec(
-        "equip", "機材予約", "suzuki", "public", "GPU サーバ・実験機材・Claude シートの予約"
-    ),
+    ChannelSpec("equip", "機材予約", "suzuki", "public", "GPU サーバ・実験用 PC・実験機材の予約"),
     ChannelSpec(
         "papers", "論文紹介", "watanabe", "public", "読んだ論文を気軽に共有 / papers (JA・EN)"
     ),
@@ -271,7 +269,7 @@ POSTS: tuple[Post, ...] = (
         "general",
         "suzuki",
         (0, "10:40"),
-        "Claude Premium シートの予約ができるようになりました（左の「予約」から）。\n"
+        "実験用 PC の予約ができるようになりました（左の「予約」から）。\n"
         "時間を決めて予約するか、今すぐ使いたいときは順番待ちに入ってください。担当は鈴木と田中です。",
         reactions={"🎉": ("takahashi", "nakamura")},
     ),
