@@ -353,6 +353,9 @@ struct SearchView: View {
     /// M71: the 「AI に聞く」 sheet, and a cited message to open once it has gone.
     @State private var askSheet: AskSheetMode?
     @State private var askOpen: AiSourceOut?
+    /// Where the words being typed would go as a question (GET /ai/ask/target), for the 「AI に聞く」 suggestion. Kept while
+    /// the next words are read, so the row does not blink at each key.
+    @State private var typedAskTarget: AiAskTargetOut?
 
     private var store: Store { controller.store }
     private var recentKey: String { controller.recentSearchKey }
@@ -369,6 +372,15 @@ struct SearchView: View {
         params.q = text
         return params
     }
+
+    /// The field as the search Return would run (the words trimmed), and as the question 「AI に聞く」 would send.
+    private var typedParams: SearchParams {
+        var params = draft
+        params.q = params.words
+        return params
+    }
+
+    private var typedQuestion: String { AskRules.question(typedParams, usernameOf: { store.users[$0]?.username }) }
 
     var body: some View {
         NavigationStack(path: pathBinding) {
@@ -480,9 +492,24 @@ struct SearchView: View {
         if searchPresented && editing {
             // Suggestions as the screen's own list, not `.searchSuggestions`: that one is a results controller UIKit
             // animates in alongside the first keyboard, which crashes inside UIKit (iOS 27, _SwiftUILayerDelegate).
-            List { suggestionRows }
-                .listStyle(.insetGrouped)
-                .scrollDismissesKeyboard(.immediately)
+            List {
+                askSuggestion
+                suggestionRows
+            }
+            .listStyle(.insetGrouped)
+            .scrollDismissesKeyboard(.immediately)
+            // Where the typed words would go, read again a moment after typing stops (and when the AI status changes).
+            .task(id: "\(typedQuestion)|\(typedParams.channelId ?? "")|\(controller.aiHub?.summaryAvailable == true)|\(controller.aiHub?.askTargetEpoch ?? 0)") {
+                guard let hub = controller.aiHub, hub.summaryAvailable, !typedParams.words.isEmpty else {
+                    typedAskTarget = nil
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled else { return }
+                let target = await hub.loadAskTarget(question: typedQuestion, channelId: typedParams.channelId)
+                guard !Task.isCancelled else { return }
+                typedAskTarget = target
+            }
         } else if model.params != nil {
             SearchResultsView(controller: controller, model: model,
                               onUpdate: { change in update(change) },
@@ -499,6 +526,45 @@ struct SearchView: View {
     }
 
     // MARK: suggestions and the start page
+
+    /// 「AI に聞く」 above the suggestions while words are typed (2026-12-03: it showed only on the results, after Return,
+    /// so people did not find it). Like the bar over the results: only while AI can be used and the server told where the
+    /// question would go; the line under it says where (or, in red, why it cannot be asked, the row then disabled).
+    @ViewBuilder
+    private var askSuggestion: some View {
+        if let hub = controller.aiHub, hub.summaryAvailable, !typedParams.words.isEmpty, let target = typedAskTarget {
+            let question = typedQuestion
+            Section {
+                Button { askTyped(question) } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("AI に聞く：「\(question)」").lineLimit(2)
+                            if let line = AskRules.targetLine(target) {
+                                Text(line).font(.footnote).foregroundStyle(target.available ? Color.secondary : Color.red)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    } icon: {
+                        Image(systemName: "sparkles").foregroundStyle(Color.accentColor)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .foregroundStyle(.primary)
+                .disabled(!AskRules.canAsk(target) || hub.ask?.phase.inProgress == true)
+            }
+        }
+    }
+
+    /// The 「AI に聞く」 suggestion: the search runs as Return would (its results and the bar stay behind the answer, to come
+    /// back to it), and the question goes at once, its answer in the sheet.
+    private func askTyped(_ question: String) {
+        guard let hub = controller.aiHub else { return }
+        let params = typedParams
+        run(params, remember: true)
+        Task { await hub.startAsk(AiAskRequest(question: question, channelId: params.channelId)) }
+        askSheet = .answer
+    }
 
     @ViewBuilder
     private var suggestionRows: some View {
