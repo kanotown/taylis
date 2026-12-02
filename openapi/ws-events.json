@@ -484,6 +484,16 @@
         "type": "object"
       }
     },
+    "ai.status_updated": {
+      "audience": "all",
+      "consumes_seq": false,
+      "data": {
+        "description": "`ai.status_updated` (audience all, docs/AI.md §5): a bot or a provider's key changed, so\n`GET /ai/status` may answer differently. Nothing is carried: read it again.",
+        "properties": {},
+        "title": "AiStatusUpdatedData",
+        "type": "object"
+      }
+    },
     "attendance.config_updated": {
       "audience": "all (not guests)",
       "consumes_seq": false,

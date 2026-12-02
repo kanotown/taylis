@@ -109,6 +109,15 @@ final class AiHub {
     /// Connected (start or reconnect): the status again, and the open sheet's run if events may have been missed.
     func online() { Task { await resync() } }
 
+    /// ai.status_updated (docs/AI.md §5): an administrator changed a bot or entered / removed a provider's key. The status
+    /// again without waiting for the next connection (the menus, the badges and 「AI に聞く」 follow), and where questions
+    /// and the summaries on screen would go.
+    func statusUpdated() async {
+        await refreshStatus()
+        askTargetEpoch += 1
+        for channelId in targets.keys { await loadTarget(channelId) }
+    }
+
     func resync() async {
         if let run = summary?.run, !run.isFinished { await reread(run.id) }
         if let run = ask?.run, !run.isFinished { await rereadAsk(run.id) }

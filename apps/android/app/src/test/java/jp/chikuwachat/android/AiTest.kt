@@ -124,6 +124,22 @@ class AiTest {
         w.finish()
     }
 
+    @Test fun statusUpdatedReadsTheStatusAgainWithoutReconnecting() = runBlocking {
+        val w = world(status = AiStatusOut(available = false, summaryAvailable = false)) // no key yet
+        assertEquals(1, w.api.aiStatusCalls)
+        assertFalse(w.engine.ai.available)
+        w.server.aiStatus = AiStatusOut(true, true, listOf(AiAgentPublic("agent-1", w.botId, "ちくわ", "claude-sonnet-5-5"))) // the key entered
+        w.server.emitAiStatusUpdated()
+        w.server.emitAiStatusUpdated() // two in a row: read once
+        repeat(100) { if (!w.engine.ai.available) kotlinx.coroutines.delay(20) }
+        assertTrue(w.engine.ai.available)
+        assertTrue(w.engine.ai.summaryAvailable)
+        assertEquals("ちくわ", w.engine.ai.agentName(w.botId))
+        kotlinx.coroutines.delay(400)
+        assertEquals(2, w.api.aiStatusCalls)
+        w.finish()
+    }
+
     @Test fun aServerWithoutAiHidesEverything() = runBlocking {
         val w = world()
         w.server.aiStatus = null // 404 from now on

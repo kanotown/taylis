@@ -1045,6 +1045,11 @@ export class FakeServer {
     this.emit(new Set(this.users.keys()), { type: "event", id: ++this.eventId, event: "actions.updated", ts: now(), channel_id: null, seq: null, data: {} });
   }
 
+  /** docs/AI.md §5: ai.status_updated to everyone (a bot or a provider's key changed). */
+  emitAiStatusUpdated(): void {
+    this.emit(new Set(this.users.keys()), { type: "event", id: ++this.eventId, event: "ai.status_updated", ts: now(), channel_id: null, seq: null, data: {} });
+  }
+
   /** M143 §12: a group's state to everyone (the real server: who may press a button of the group). */
   emitActionStatus(status: ActionStatusOut): void {
     this.emit(new Set(this.users.keys()), { type: "event", id: ++this.eventId, event: "actions.status_updated", ts: now(), channel_id: null, seq: null, data: status as unknown as Record<string, unknown> });

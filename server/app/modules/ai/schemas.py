@@ -111,6 +111,11 @@ class AiStatusOut(BaseModel):
     agents: list[AiAgentPublic]
 
 
+class AiStatusUpdatedData(BaseModel):
+    """`ai.status_updated` (audience all, docs/AI.md §5): a bot or a provider's key changed, so
+    `GET /ai/status` may answer differently. Nothing is carried: read it again."""
+
+
 class AiProviderOut(BaseModel):
     """docs/AI.md §12 (admin only): a provider, whether its key file is configured, its models."""
 

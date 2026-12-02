@@ -335,6 +335,18 @@ final class SyncEngine {
         }
     }
 
+    /// ai.status_updated comes in bursts (an administrator editing several bots): one read, 300 ms after the first.
+    private var aiStatusReload: Task<Void, Never>?
+    private func scheduleAiStatusReload() {
+        guard aiStatusReload == nil else { return }
+        aiStatusReload = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self else { return }
+            self.aiStatusReload = nil
+            await self.ai.statusUpdated()
+        }
+    }
+
     /// GET /attendance started, and the latest one whose answer the store took (an older answer never overwrites).
     private var attendanceReads = 0
     private var attendanceKept = 0
@@ -901,6 +913,8 @@ final class SyncEngine {
             drive.applyEvent(frame.event, frame.data)
         case "ai.run_updated":  // M66 (docs/AI.md §5): my summary's state; M71: my question's
             ai.applyEvent(frame.data)
+        case "ai.status_updated":  // docs/AI.md §5: a bot or a provider's key changed; no contents: read the status again
+            scheduleAiStatusReload()
         case "sidebar.updated":
             struct Payload: Decodable { let sections: [SidebarSectionOut]; let defaults: [SidebarDefaultOut]? }
             let payload = try frame.data.decode(Payload.self)

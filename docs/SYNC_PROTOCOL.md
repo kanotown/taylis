@@ -290,6 +290,7 @@
 | `task.due` | user | — | `{ task_id, channel_id, channel_name, title, due_on }` (M55)。担当 (自分用は自分) の未完了のタスクの期限の日の 8:00。1 回だけ。アプリ内でも通知する |
 | `draft.updated` | user | — | `{ channel_id, parent_id, body, updated_at, deleted }` (M15d)。自分の端末が下書きを保存 / 削除した (`deleted` なら `body` は空)。取り込み方は §8 |
 | `ai.run_updated` | user (頼んだ人) | — | `{ run: AiRunOut }` (M65、docs/AI.md §5)。要約の状態が変わるたび (running、done、failed)。メンションの run は出さない (返事はふつうのメッセージ)。取りこぼしうるので、開いている要約は再接続のあと `GET /ai/runs/{id}` で読み直す |
+| `ai.status_updated` | all | — | `{}`（docs/AI.md §5、2026-12-03）。管理者が AI のボットを作る・変える・消す、または Anthropic / OpenAI の API キーを入れる・消した。`GET /ai/status` を読み直す（続けて届いたものは 300 ms でまとめる）。取りこぼしても次の接続で読み直す |
 | `reminder.updated` | user | — | `{ reminder: ReminderOut }` (M12e)。作成 / 発火 (fired) / 完了 / 取消。fired の行は「リマインダー」一覧の先頭に出し、アプリ内でも通知する。`kind` は `personal` / `ack` (L4) / `collect` (L6: 回収の締切後の催促。本人にだけ届く) |
 | `thread.updated` | user (フォロワー) | — | `ThreadState` + `reason: "reply" \| "deleted" \| "read" \| "follow"` (THREADS.md §4)。一覧の行と「スレッド」バッジはこの値で置き換える。`read` / `follow` は本人の全端末にだけ届く。`read` ではアクティビティのバッジも取り直す (そのスレッドの返信・メンションが既読になる、MOBILE_UI.md §6.4) |
 | `threads.read_all` | user | — | `{ summary: { unread_count, mention_count }, threads: [{ parent_id, channel_id, last_read_seq, unread_count, mention_count }] }` (2026-10-09、THREADS.md §3.2)。自分の他端末の「スレッド」一覧の「すべて既読にする」(`POST /threads/read-all`)。位置が動いたスレッドだけを並べる。保持している行の位置を進め (下げない)、数を置き換え、バッジは `summary`。アクティビティのバッジも取り直す (`thread.updated` の `read` と同じ) |

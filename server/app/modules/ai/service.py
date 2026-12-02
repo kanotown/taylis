@@ -39,7 +39,7 @@ from app.events.outbox import write_outbox
 from app.modules.admin import service as admin
 from app.modules.ai import ask, prompts
 from app.modules.ai import repository as repo
-from app.modules.ai.events import AI_RUN_UPDATED, AiRunUpdatedData
+from app.modules.ai.events import AI_RUN_UPDATED, AiRunUpdatedData, emit_status_updated
 from app.modules.ai.llm import (
     MODEL_PROVIDERS,
     OPENAI,
@@ -280,6 +280,7 @@ async def create_agent(db: AsyncSession, actor: User, data: AiAgentCreate) -> Ai
             target_id=agent.id,
             details={"name": agent.name, "model": agent.model, "bot_user_id": str(bot.id)},
         )
+        await emit_status_updated(db)
         username = bot.username
         await db.commit()
     except IntegrityError as exc:
@@ -333,6 +334,7 @@ async def update_agent(
         target_id=agent.id,
         details={"fields": sorted(data.model_fields_set)},
     )
+    await emit_status_updated(db)
     bot_user = await users.get_user(db, agent.bot_user_id)
     await db.commit()
     return _agent_out(agent, bot_user)
@@ -417,6 +419,7 @@ async def delete_agent(db: AsyncSession, actor: User, agent_id: uuid.UUID) -> No
         target_id=agent.id,
         details={"name": agent.name},
     )
+    await emit_status_updated(db)
     await db.commit()
 
 

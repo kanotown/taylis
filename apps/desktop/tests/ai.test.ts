@@ -1,5 +1,5 @@
 /** M65 (docs/AI.md §5): the AI rules (pure) and the hub on a real SyncEngine against the fake server. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { aiRunCaption, describeAiError, type AiRunOut, summaryTargetLine } from "../src/api/ai";
 import { ERROR_MESSAGES } from "../src/api/errorMessages";
@@ -156,6 +156,19 @@ describe("the hub on the engine", () => {
     api.aiStatus = async () => { throw new NetworkError(new Error("offline")); };
     await engine.ai.loadStatus();
     expect(store.aiStatus?.available).toBe(true);
+  });
+
+  it("ai.status_updated reads the status again without reconnecting (a key entered while the app was open)", async () => {
+    const { engine, store, server } = await setup({ agent: false });
+    await engine.start();
+    await settle(engine, () => store.aiStatus !== null);
+    expect(store.aiStatus?.available).toBe(false);
+    const agent = server.createAiAgent({ username: "ai-new", name: "新しい AI", character: "", model: "claude-sonnet-5-5" });
+    server.emitAiStatusUpdated();
+    server.emitAiStatusUpdated(); // two in a row: one read 300 ms later
+    await vi.waitFor(() => expect(store.aiStatus?.available).toBe(true), { timeout: 2000 });
+    expect(store.aiAgentOf(agent.bot_user_id)?.name).toBe("新しい AI");
+    engine.stop();
   });
 
   it("without a bot (or a key) nothing is available", async () => {

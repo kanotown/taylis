@@ -19,6 +19,7 @@ from app.core.ratelimit import RateLimiter
 from app.main import create_app
 from app.modules.ai import papers
 from app.modules.ai.llm import AiRuntime, FakeProvider, LlmProvider
+from app.events.models import OutboxEvent
 from app.modules.audit.models import AuditLog
 from app.modules.provider_keys.checks import CheckResult, HttpChecker
 from app.modules.provider_keys.crypto import KeyBox
@@ -560,6 +561,35 @@ async def test_the_ai_bots_follow_the_entered_key(
     assert (await client.delete(f"{KEYS}/anthropic")).status_code == 200
     assert (await client.get(f"{API}/ai/status")).json()["available"] is False
     assert await runtime.get_provider("claude-opus-5-5") is None
+
+
+async def test_a_model_key_change_tells_every_open_app(
+    app: FastAPI,
+    client: AsyncClient,
+    db: AsyncSession,
+    as_user: Callable[[User], None],
+    tmp_path: Path,
+) -> None:
+    """docs/AI.md §5: entering or removing an Anthropic / OpenAI key sends ai.status_updated (the
+    AI may become usable or stop); the paper services' keys and a no-op removal do not."""
+    _no_files(app, tmp_path)
+    await _admin(db, as_user)
+
+    async def count() -> int:
+        rows = await db.execute(
+            select(OutboxEvent).where(OutboxEvent.event_type == "ai.status_updated")
+        )
+        return len(rows.scalars().all())
+
+    assert (await _put(client, "anthropic", ANTHROPIC_KEY)).status_code == 200
+    assert await count() == 1
+    assert (await _put(client, "openalex", OPENALEX_KEY)).status_code == 200
+    assert (await client.delete(f"{KEYS}/openalex")).status_code == 200
+    assert await count() == 1
+    assert (await client.delete(f"{KEYS}/anthropic")).status_code == 200
+    assert await count() == 2
+    assert (await client.delete(f"{KEYS}/anthropic")).status_code == 200  # nothing to remove
+    assert await count() == 2
 
 
 async def test_the_paper_digest_uses_the_entered_openalex_and_ncbi_keys(

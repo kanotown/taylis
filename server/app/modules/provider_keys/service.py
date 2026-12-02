@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import Database
 from app.core.errors import bad_request, conflict
 from app.core.time import utcnow
+from app.modules.ai.events import emit_status_updated
 from app.modules.audit import service as audit
 from app.modules.provider_keys.checks import Checker, CheckResult
 from app.modules.provider_keys.crypto import KeyBox
@@ -255,6 +256,13 @@ async def status_of(db: AsyncSession, keys: ProviderKeys, provider: str) -> Prov
     return _status(keys, provider, await _row(db, provider))
 
 
+async def _announce(db: AsyncSession, provider: str) -> None:
+    """docs/AI.md §5: a model provider's key decides whether the AI can be used, so open apps
+    are told to read GET /ai/status again (the paper services' keys do not change it)."""
+    if provider in (ANTHROPIC, OPENAI):
+        await emit_status_updated(db)
+
+
 async def set_key(
     db: AsyncSession, keys: ProviderKeys, actor: User, provider: str, raw: str
 ) -> ProviderKeyOut:
@@ -294,6 +302,7 @@ async def set_key(
         target_id=provider,
         details={"provider": provider, "hint": hint_of(key)},
     )
+    await _announce(db, provider)
     await db.commit()
     keys.invalidate(provider)
     log.info("provider key set", extra={"provider": provider, "user_id": str(actor.id)})
@@ -316,6 +325,7 @@ async def delete_key(
             target_id=provider,
             details={"provider": provider},
         )
+        await _announce(db, provider)
         log.info("provider key deleted", extra={"provider": provider, "user_id": str(actor.id)})
     await db.commit()
     keys.invalidate(provider)

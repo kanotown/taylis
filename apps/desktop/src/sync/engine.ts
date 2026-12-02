@@ -290,6 +290,7 @@ export class SyncEngine {
   private lendingReadSeq = 0;
   /** M143: actions.updated comes in bursts too (a reorder, several edits): one read for them. */
   private actionsReload: ReturnType<typeof setTimeout> | null = null;
+  private aiStatusReload: ReturnType<typeof setTimeout> | null = null;
   /** Review v0.1.37 #6: the newest reservation read started, and the one whose answer is shown. */
   private reservationReadSeq = 0;
   private reservationShownSeq = 0;
@@ -1213,6 +1214,10 @@ export class SyncEngine {
       case "ai.run_updated":
         this.ai.applyEvent(frame.data as unknown as AiRunUpdated);
         return;
+      case "ai.status_updated":
+        // docs/AI.md §5: a bot or a provider's key changed; the menus, the badges and 「AI に聞く」 follow without reconnecting.
+        this.scheduleAiStatusReload();
+        return;
       case "session.revoked":
         this.signOut();
         return;
@@ -1531,6 +1536,14 @@ export class SyncEngine {
     } catch (err) {
       console.warn("could not load the action buttons", err);
     }
+  }
+
+  private scheduleAiStatusReload(): void {
+    if (this.aiStatusReload !== null) return;
+    this.aiStatusReload = setTimeout(() => {
+      this.aiStatusReload = null;
+      if (this.status === "online") void this.ai.loadStatus();
+    }, 300);
   }
 
   private scheduleActionsReload(): void {

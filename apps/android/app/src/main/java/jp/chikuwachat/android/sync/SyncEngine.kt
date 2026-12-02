@@ -1094,7 +1094,7 @@ class SyncEngine(
                 if (frame.event == "task.updated" || frame.event == "task.deleted" || frame.event == "task.assigned") onPlanChanged?.invoke()
             }
             // M66 (docs/AI.md §5): my summary's run moved on (to me only, outside the channel seq).
-            "ai.run_updated" -> ai.applyEvent(frame.event, frame.data)
+            "ai.run_updated", "ai.status_updated" -> ai.applyEvent(frame.event, frame.data)
             "draft.updated" -> drafts.applyEvent(Codec.snake.decodeFromJsonElement(DraftUpdated.serializer(), frame.data))
             "sidebar.updated" -> {
                 val rows = Codec.snake.decodeFromJsonElement(ListSerializer(SidebarSectionOut.serializer()), frame.data["sections"] ?: return)

@@ -13,6 +13,8 @@ import jp.chikuwachat.android.api.Codec
 import jp.chikuwachat.android.api.ErrorTexts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -317,10 +319,34 @@ class AiHub(
     // --- events ---------------------------------------------------------------------------------------
 
     fun applyEvent(event: String, data: JsonObject) {
+        if (event == "ai.status_updated") {
+            scheduleStatusReload()
+            return
+        }
         if (event != "ai.run_updated") return
         val run = runCatching { Codec.snake.decodeFromJsonElement(AiRunUpdated.serializer(), data).run }
             .onFailure { Log.w("AiHub", "unreadable ai.run_updated", it) }.getOrNull() ?: return
         put(run)
+    }
+
+    private var statusReload: Job? = null
+    private var statusDirty = false
+
+    /**
+     * docs/AI.md §5: ai.status_updated (a bot or a provider's key changed): read the status again without waiting for the
+     * next connection, so the menus, the badges and 「AI に聞く」 follow. Several within 300 ms are read once.
+     */
+    private fun scheduleStatusReload() {
+        if (api == null) return
+        statusDirty = true
+        if (statusReload?.isActive == true) return
+        statusReload = scope.launch {
+            while (statusDirty) {
+                delay(300)
+                statusDirty = false
+                loadStatus()
+            }
+        }
     }
 
     private fun put(run: AiRunOut) {
@@ -353,6 +379,9 @@ class AiHub(
     }
 
     fun stop() {
+        statusReload?.cancel()
+        statusReload = null
+        statusDirty = false
         status = null
         summary = null
         targets = emptyMap()

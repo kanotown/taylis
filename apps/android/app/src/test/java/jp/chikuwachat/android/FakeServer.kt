@@ -1285,6 +1285,11 @@ class FakeServer {
         }))
     }
 
+    /** docs/AI.md §5: ai.status_updated to everyone (a bot or a provider's key changed). */
+    fun emitAiStatusUpdated() {
+        emit(users.keys.toSet(), event("ai.status_updated", null, null, JsonObject(emptyMap())))
+    }
+
     private fun event(name: String, channelId: String?, seq: Int?, data: JsonObject): JsonObject = buildJsonObject {
         put("type", "event"); put("id", ++eventId); put("event", name); put("ts", now())
         put("channel_id", channelId?.let { JsonPrimitive(it) } ?: JsonNull)

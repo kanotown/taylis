@@ -252,6 +252,28 @@ final class AiHubTests: XCTestCase {
         XCTAssertNil(none.status)
     }
 
+    /// docs/AI.md §5: ai.status_updated (a key entered while the app was open): the status, where questions go and the
+    /// summary targets on screen are read again without reconnecting.
+    func testStatusUpdatedReadsTheStatusAndTheTargetsAgain() async {
+        let api = FakeAiApi()
+        let hub = AiHub(api: api)
+        await hub.refreshStatus()
+        XCTAssertFalse(hub.summaryAvailable)
+        api.target = .success(AiSummaryTargetOut(available: false, provider: nil, model: nil, agentName: nil, reason: "ai_unavailable"))
+        await hub.loadTarget("c1")
+        XCTAssertEqual(hub.target("c1")?.available, false)
+        let epoch = hub.askTargetEpoch
+        api.status = .success(AiStatusOut(available: true, summaryAvailable: true, agents: [agent]))
+        api.target = .success(AiSummaryTargetOut(available: true, provider: "anthropic", model: "claude-sonnet-5-5", agentName: "ちくわ", reason: nil))
+        await hub.statusUpdated()
+        XCTAssertTrue(hub.summaryAvailable)
+        XCTAssertTrue(hub.isAiBot("u-bot"))
+        XCTAssertEqual(hub.askTargetEpoch, epoch + 1)
+        XCTAssertEqual(hub.target("c1")?.available, true)
+        XCTAssertEqual(api.statusReads, 2)
+        XCTAssertEqual(api.targetReads, ["c1", "c1"])
+    }
+
     func testASummaryGoesPendingRunningDoneAndNeverBack() async {
         let api = FakeAiApi()
         let hub = AiHub(api: api)

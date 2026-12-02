@@ -20,6 +20,7 @@ from app.modules.ai.models import AiRun
 from app.modules.ai.pricing import cost_usd, price_model
 from app.modules.ai.prompts import keep_newest
 from app.modules.channels.models import Channel, ChannelMember
+from app.modules.channels.service import resolve_event_audience
 from app.modules.messages.models import Message
 from app.modules.provider_keys.service import read_key_file
 from app.modules.reads.models import ReadState
@@ -176,6 +177,37 @@ async def test_the_key_file(tmp_path: Any) -> None:
 
 
 # --- admin --------------------------------------------------------------------------------------
+
+
+async def _status_events(db: AsyncSession) -> list[OutboxEvent]:
+    rows = await db.execute(
+        select(OutboxEvent)
+        .where(OutboxEvent.event_type == "ai.status_updated")
+        .order_by(OutboxEvent.id)
+    )
+    return list(rows.scalars().all())
+
+
+async def test_a_bot_change_tells_every_open_app(
+    client: AsyncClient, db: AsyncSession, as_user: Callable[[User], None]
+) -> None:
+    """docs/AI.md §5: adding, changing or deleting a bot sends ai.status_updated to everyone, so
+    open apps read GET /ai/status again instead of waiting for their next connection."""
+    root = await make_user(db, "root", role="admin")
+    as_user(root)
+    agent = await _agent(client)
+    events = await _status_events(db)
+    assert len(events) == 1 and events[0].payload == {}
+    audience = await resolve_event_audience(db, events[0])
+    assert audience.kind == "all"
+    changed = await client.patch(f"{API}/admin/ai/agents/{agent['id']}", json={"enabled": False})
+    assert changed.status_code == 200, changed.text
+    assert (await client.delete(f"{API}/admin/ai/agents/{agent['id']}")).status_code == 204
+    assert len(await _status_events(db)) == 3
+    # Reading is not a change.
+    assert (await client.get(f"{API}/admin/ai/agents")).status_code == 200
+    assert (await client.get(f"{API}/ai/status")).status_code == 200
+    assert len(await _status_events(db)) == 3
 
 
 async def test_admin_crud_and_who_may(

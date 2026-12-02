@@ -224,6 +224,8 @@ EVENT_CATALOG: dict[str, tuple[type[BaseModel], str, bool]] = {
         False,
     ),
     ai_events.AI_RUN_UPDATED: (ai_events.AiRunUpdatedData, "user (the requester)", False),
+    # docs/AI.md §5: a bot or a key changed; GET /ai/status again.
+    ai_events.AI_STATUS_UPDATED: (ai_events.AiStatusUpdatedData, "all", False),
     workspace_events.WORKSPACE_SETTINGS_UPDATED: (
         workspace_events.WorkspaceSettingsUpdatedData,
         "all",

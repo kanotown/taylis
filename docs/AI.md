@@ -196,6 +196,12 @@ AiUsageOut   = {month: "YYYY-MM", budget_usd: number, total_cost_usd: number, to
 - イベント `ai.run_updated` `{run: AiRunOut}`: 宛先は頼んだ人 (の全端末)。要約の状態が変わるたび (running、done、failed)。
   メンションの run はイベントを出さない (返事はふつうのメッセージとして届く)。
 - 端末は再接続のあと、開いている要約のダイアログがあれば `GET /ai/runs/{id}` で読み直す (イベントは取りこぼしうる)。
+- (2026-12-03 で追加) イベント `ai.status_updated` `{}`: 宛先は全員。管理者がボットを作る・変える・消す、または
+  Anthropic / OpenAI の API キーを入れる・消すたび (同じトランザクションで outbox に書く)。受けた端末は `GET /ai/status` を
+  読み直す (続けて届いたものは 300 ms でまとめる)。これまでは接続のたびにしか読まなかったので、キーを入れる前から開いていた
+  アプリは、つなぎ直すまで AI の入口が出なかった (2026-12-01 のデモで起きた)。論文の検索用のキー (OpenAlex・NCBI) は
+  状態を変えないので出さない。今月の予算を使い切ったときも出さない (送り先を読む `…/target` が `ai_budget_exceeded` を返す)。
+  取りこぼしても、次の接続で読み直すので正しさは変わらない。
 - 古いサーバ (`/ai/status` が 404) では AI の入口を出さない。
 - (M70) 「AI に聞く」: `POST /ai/ask`・`GET /ai/ask/target`・`AiRunOut.question` / `sources`・`kind = "ask"`。§13.5。
 - (§14) `POST /admin/ai/agents` と `PATCH` に `web_search` / `is_default`、ボットのアイコンの `POST` / `DELETE
@@ -302,8 +308,8 @@ AiUsageOut   = {month: "YYYY-MM", budget_usd: number, total_cost_usd: number, to
 - **型**: §5 の型は `apps/desktop/src/api/ai.ts` に手で書いた (サーバと並行で作ったため openapi にまだ無い)。サーバが入ったら
   `npm run gen:api` の `schema.d.ts` に切り替える (名前はそのまま)。AI のエラーコードの日本語も、`apps/shared/errors.json` に
   入るまではここに持つ (errors.json にあればそちらを使う)。
-- **状態**: 接続のたび (起動・再接続) に `GET /ai/status`。404 (とそのほかの 4xx) は「AI なし」として入口をすべて隠す。
-  ネットワークや 5xx の失敗では前の値を保つ。ストアに持つ (保存はしない)。
+- **状態**: 接続のたび (起動・再接続) と `ai.status_updated` を受けたとき (§5) に `GET /ai/status`。404 (とそのほかの 4xx) は
+  「AI なし」として入口をすべて隠す。ネットワークや 5xx の失敗では前の値を保つ。ストアに持つ (保存はしない)。
 - **「AI」の印**: `status.agents` (有効なボット) の `bot_user_id` で決める。メッセージ・メンションの候補・ユーザーの
   ポップオーバー・メンバー一覧・管理のユーザー一覧で BOT の代わりに出す。止めた・消したボットの過去の投稿は BOT に戻る。
 - **管理 →「AI」**: `/ai/status` が読めたサーバでだけ出す (`available = false` でも出す。最初のボットを作るため)。編集の
@@ -320,8 +326,8 @@ AiUsageOut   = {month: "YYYY-MM", budget_usd: number, total_cost_usd: number, to
 
 ## 10. 実装で決めたこと (M66 iOS)
 
-- `AiHub` (Sync/AiHub.swift) をエンジンが持つ。接続のたび (起動・再接続) に `GET /ai/status`。答えが来るまでと 404 のあいだは
-  AI の入口をすべて隠す。404 以外の失敗は前の状態のまま。
+- `AiHub` (Sync/AiHub.swift) をエンジンが持つ。接続のたび (起動・再接続) と `ai.status_updated` を受けたとき (§5) に
+  `GET /ai/status`。答えが来るまでと 404 のあいだは AI の入口をすべて隠す。404 以外の失敗は前の状態のまま。
 - 「AI」の印: `/ai/status` の `agents[].bot_user_id` に入っている人。メッセージの行 (BOT の代わり)、メンションの候補
   (`Candidate.kind = "ai"`)、メンバー一覧、プロフィール (「AI のボット」)。
 - 「要約」は `summary_available` で、かつ自分がメンバーの会話だけに出す。場所はチャンネルの ⋯、チャンネルの詳細の「AI」の欄、
@@ -338,7 +344,8 @@ AiUsageOut   = {month: "YYYY-MM", budget_usd: number, total_cost_usd: number, to
 
 ## 11. 実装で決めたこと (M66 Android)
 
-- `sync/Ai.kt` の `AiHub` を `SyncEngine` に持たせる (タスクの `TaskHub` と同じ形)。接続のたびに `GET /ai/status` を読み、
+- `sync/Ai.kt` の `AiHub` を `SyncEngine` に持たせる (タスクの `TaskHub` と同じ形)。接続のたびと `ai.status_updated` を
+  受けたとき (§5) に `GET /ai/status` を読み、
   `ai.run_updated` を受け、開いている要約の run が終わっていなければ `GET /ai/runs/{id}` で読み直す。状態の読み込みに失敗したとき
   (404 以外) は前の値のまま (最初から失敗なら何も出さない)。404 は AI の無いサーバとして、入口をすべて隠す。
 - 「AI」の印は `/ai/status` の `agents[].bot_user_id` で決める (role だけでは受信 Webhook と見分けられない)。メッセージの行では
