@@ -5645,6 +5645,22 @@
         }
       }
     },
+    "\"%@\" を AI に聞く" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask AI about \"%@\""
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "就“%@”问 AI"
+          }
+        }
+      }
+    },
     "#" : {
       "shouldTranslate" : false
     },
@@ -9593,6 +9609,22 @@
         }
       }
     },
+    "AI に聞く：「%@」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask AI: “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "问 AI：“%@”"
+          }
+        }
+      }
+    },
     "AI のボット" : {
       "localizations" : {
         "en" : {
@@ -10622,6 +10654,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在消息中搜索“%@”"
+          }
+        }
+      }
+    },
+    "「%@」を AI に聞く" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask AI about “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "就“%@”问 AI"
           }
         }
       }

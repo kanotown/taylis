@@ -327,6 +327,8 @@ struct SearchView: View {
     var initial: SearchParams? = nil
     /// M78: the results tab `initial` shows first (the home's 「キャンバス」 searches the canvases' bodies).
     var initialTab: SearchTab? = nil
+    /// 2026-12-03: `initial` came from 「AI に聞く」 in 移動・検索: its words are asked as the results open.
+    var initialAsk = false
     /// The 検索 tab (MOBILE_UI.md §6.2): its stack, kept by MainView (the tab tapped again pops it, the tab's front
     /// conversation is the open one); nil: the sheet, with its own stack and 「閉じる」.
     var tabPath: Binding<[SearchStackRoute]>? = nil
@@ -461,6 +463,14 @@ struct SearchView: View {
             if let initial, model.params == nil, !initial.isEmpty {
                 if let initialTab { model.tab = initialTab }
                 run(initial, remember: true)
+                if initialAsk, let hub = controller.aiHub {
+                    let params = model.params ?? initial
+                    let question = AskRules.question(params, usernameOf: { store.users[$0]?.username })
+                    Task { await hub.startAsk(AiAskRequest(question: question, channelId: params.channelId)) }
+                    // The sheet once the screen has come up (presenting it as the screen appears can be refused).
+                    try? await Task.sleep(for: .milliseconds(350))
+                    askSheet = .answer
+                }
             }
         }
         .onChange(of: focusRequest?.wrappedValue ?? false, initial: true) { _, asked in

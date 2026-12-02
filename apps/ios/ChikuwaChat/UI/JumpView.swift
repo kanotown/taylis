@@ -122,6 +122,9 @@ struct JumpView: View {
     /// search) is handed to the tab, there is no 「キャンセル」 and the field is not focused when the tab shows. Nil (the
     /// iPad's cover): the search shows here, in place of the list.
     var onSearch: ((SearchParams) -> Void)? = nil
+    /// The 検索 tab: 「"語" を AI に聞く」, handed to the tab like a search, the question asked as the results open. Nil (the
+    /// iPad's cover): shown here, like a search.
+    var onAsk: ((SearchParams) -> Void)? = nil
     /// The 検索 tab: set to ask for the field's focus (the tab tapped again, the home's 「移動・検索」); set back once taken.
     var focusRequest: Binding<Bool>? = nil
     private var inTab: Bool { onSearch != nil }
@@ -132,6 +135,11 @@ struct JumpView: View {
     @State private var recentSearches: [SearchParams] = []
     /// The message search on screen instead of the jump list.
     @State private var searching: SearchParams?
+    /// The search on screen came from 「AI に聞く」: it asks as it opens.
+    @State private var searchingAsks = false
+    /// Where the typed words would go as a question (GET /ai/ask/target), for 「AI に聞く」. Kept while the next words are
+    /// read, so the row does not blink at each key.
+    @State private var askTarget: AiAskTargetOut?
     @State private var opening = false
 
     private var store: Store { controller.store }
@@ -139,7 +147,7 @@ struct JumpView: View {
 
     var body: some View {
         if let searching {
-            SearchView(controller: controller, initial: searching)
+            SearchView(controller: controller, initial: searching, initialAsk: searchingAsks)
         } else {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
@@ -154,6 +162,19 @@ struct JumpView: View {
                 .listStyle(.plain)
                 .environment(\.defaultMinListRowHeight, Self.rowHeight)
                 .scrollDismissesKeyboard(.immediately)
+                // Where the typed words would go as a question, read a moment after typing stops (and when the AI status
+                // changes), as on the results screen's suggestions (SearchView).
+                .task(id: "\(query)|\(controller.aiHub?.summaryAvailable == true)|\(controller.aiHub?.askTargetEpoch ?? 0)") {
+                    guard let hub = controller.aiHub, hub.summaryAvailable, !query.isEmpty else {
+                        askTarget = nil
+                        return
+                    }
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard !Task.isCancelled else { return }
+                    let target = await hub.loadAskTarget(question: query, channelId: nil)
+                    guard !Task.isCancelled else { return }
+                    askTarget = target
+                }
             }
             .background(Color(.systemBackground))
             .onAppear {
@@ -294,6 +315,37 @@ struct JumpView: View {
             .listRowSeparator(.hidden)
             .listRowInsets(ChannelListView.rowInsets)
             .accessibilityLabel("「\(query)」をメッセージ検索")
+            askRow
+        }
+    }
+
+    /// 「"語" を AI に聞く」 under the message search (2026-12-03: on the iPhone the 検索 tab opens here, and the question
+    /// was only offered on the results). Only while AI can be used and the server told where the question would go; the
+    /// line under it says where (or, in red, why it cannot be asked, the row then disabled).
+    @ViewBuilder
+    private var askRow: some View {
+        if let hub = controller.aiHub, hub.summaryAvailable, let target = askTarget {
+            Button { askAi() } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "sparkles").foregroundStyle(Color.accentColor).frame(width: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\"\(Text(query).bold())\" を AI に聞く").lineLimit(1)
+                        if let line = AskRules.targetLine(target) {
+                            Text(line).font(.caption).foregroundStyle(target.available ? Color.secondary : Color.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .listRowSeparator(.hidden)
+            .listRowInsets(ChannelListView.rowInsets)
+            .disabled(!AskRules.canAsk(target) || hub.ask?.phase.inProgress == true)
+            .accessibilityLabel("「\(query)」を AI に聞く")
         }
     }
 
@@ -331,7 +383,24 @@ struct JumpView: View {
     }
 
     private func search(_ params: SearchParams) {
+        searchingAsks = false
         if let onSearch { onSearch(params) } else { searching = params }
+    }
+
+    /// 「AI に聞く」: the message search for the words, which asks them as it opens (the answer in its sheet, the results
+    /// and their 「AI に聞く」 bar behind).
+    private func askAi() {
+        guard !query.isEmpty else { return }
+        focused = false
+        let params = SearchParams(q: query)
+        if let onAsk {
+            onAsk(params)
+        } else if let onSearch {
+            onSearch(params)
+        } else {
+            searchingAsks = true
+            searching = params
+        }
     }
 }
 
@@ -346,6 +415,8 @@ struct SearchTabView: View {
     let command: SearchCommand
     /// The results on screen instead of the list.
     @State private var searching: SearchParams?
+    /// They came from 「AI に聞く」: the question is asked as they open.
+    @State private var searchingAsks = false
     /// A new search over results already on screen: the results screen starts again.
     @State private var searchSerial = 0
     /// A fresh start empties the list's field (a new JumpView).
@@ -358,13 +429,18 @@ struct SearchTabView: View {
     var body: some View {
         Group {
             if let searching {
-                SearchView(controller: controller, initial: searching, tabPath: $path, focusRequest: $resultsFocus,
-                           onLeave: { self.searching = nil })
+                SearchView(controller: controller, initial: searching, initialAsk: searchingAsks, tabPath: $path,
+                           focusRequest: $resultsFocus, onLeave: { self.searching = nil })
                     .id(searchSerial)
             } else {
                 NavigationStack(path: $path) {
                     JumpView(controller: controller, onOpen: { path.append(.channel($0)) }, onSearch: { params in
                         searchSerial += 1
+                        searchingAsks = false
+                        searching = params
+                    }, onAsk: { params in
+                        searchSerial += 1
+                        searchingAsks = true
                         searching = params
                     }, focusRequest: $listFocus)
                     .id(listSerial)
