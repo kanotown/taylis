@@ -16,10 +16,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ratelimit import RateLimiter
+from app.events.models import OutboxEvent
 from app.main import create_app
 from app.modules.ai import papers
 from app.modules.ai.llm import AiRuntime, FakeProvider, LlmProvider
-from app.events.models import OutboxEvent
 from app.modules.audit.models import AuditLog
 from app.modules.provider_keys.checks import CheckResult, HttpChecker
 from app.modules.provider_keys.crypto import KeyBox

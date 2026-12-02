@@ -5,7 +5,7 @@ changes (running, done, failed). Mention runs emit nothing: their reply is an or
 
 ai.status_updated goes to everyone when an administrator adds, changes or deletes a bot, or enters
 or removes a provider's key: open apps read GET /ai/status again instead of waiting for their next
-connection (a month's budget running out is not announced: the targets answer ai_budget_exceeded)."""
+connection (a month's budget running out is not announced: the targets say ai_budget_exceeded)."""
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
