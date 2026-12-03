@@ -8,13 +8,15 @@ from app.core.db import Db
 from app.core.errors import rate_limited, request_locale
 from app.modules.auth.deps import CurrentUser
 from app.modules.users.models import User
-from app.modules.wiki import service, templates
+from app.modules.wiki import favorites, service, templates
 from app.modules.wiki.db_schemas import PageDuplicateOut
 from app.modules.wiki.schemas import (
     AccessOut,
     AccessUpdate,
     AdminPageOut,
     ChangesOut,
+    FavoriteIn,
+    FavoritesOut,
     MoveOut,
     PageConflictResponse,
     PageContentSave,
@@ -215,8 +217,42 @@ async def save_page_content(
 @router.patch("/wiki/pages/{page_id}", response_model=PageOut)
 async def update_page(page_id: UUID, user: CurrentUser, body: PageUpdate, db: Db) -> PageOut:
     """Title, icon and (M145) `is_template` (edit level). 400 wiki_template_invalid: a page
-    template is a top-level page without subpages, a row template a row of its database."""
+    template is a top-level page without subpages, a row template a row of its database.
+    M157 (WIKI.md §33): the cover and its position, 全幅・小さな文字・フォント (edit), and
+    `locked` (full: 403 page_manage_restricted otherwise). A locked page refuses everything but
+    the lock (409 wiki_page_locked) unless the same request unlocks it; 400 invalid_page_cover."""
     return await service.update(db, user, page_id, body)
+
+
+@router.get("/wiki/favorites", response_model=FavoritesOut)
+async def wiki_favorites(user: CurrentUser, db: Db) -> FavoritesOut:
+    """M157 (WIKI.md §33): my 「お気に入り」 in my order, only the live pages I can read now."""
+    return await favorites.list_favorites(db, user)
+
+
+@router.put(
+    "/wiki/pages/{page_id}/favorite",
+    response_model=FavoritesOut,
+    responses={201: {"model": FavoritesOut, "description": "Starred now"}},
+)
+async def favorite_page(
+    page_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    response: Response,
+    body: FavoriteIn | None = None,
+) -> FavoritesOut:
+    """M157: star a page I can read (at the end of my list; 201), or move a starred one just
+    before / after another of mine (200). Answers my whole list; wiki.favorites.updated to me."""
+    out, created = await favorites.set_favorite(db, user, page_id, body or FavoriteIn())
+    response.status_code = 201 if created else 200
+    return out
+
+
+@router.delete("/wiki/pages/{page_id}/favorite", response_model=FavoritesOut)
+async def unfavorite_page(page_id: UUID, user: CurrentUser, db: Db) -> FavoritesOut:
+    """M157: take a page out of my favorites (no change when it was not there)."""
+    return await favorites.remove_favorite(db, user, page_id)
 
 
 @router.post("/wiki/pages/{page_id}/move", response_model=MoveOut)

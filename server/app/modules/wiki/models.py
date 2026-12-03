@@ -63,6 +63,20 @@ class WikiPage(Base):
     # M145 (WIKI.md §22.3, migration 0108): a page template (top-level, out of the tree, search
     # and backlinks; GET /wiki/templates) or a database's row template (out of its query).
     is_template: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    # M157 (WIKI.md §33, migration 0142): the cover (an image attached to this page) and where it
+    # is cut (0 its top … 100 its bottom); the look everyone sees (全幅・小さな文字・フォント).
+    cover_attachment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("attachments.id", ondelete="SET NULL")
+    )
+    cover_offset: Mapped[int] = mapped_column(SmallInteger, default=50, server_default=text("50"))
+    full_width: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    small_text: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    font: Mapped[str] = mapped_column(String(8), default="default", server_default="default")
+    # M157: locked (Notion's ページのロック): nothing of the page changes until someone with full
+    # access unlocks it (a database: its schema and views too; its rows stay editable).
+    locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    locked_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     updated_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(
@@ -241,6 +255,24 @@ class WikiPropLegacy(Base):
     prop_id: Mapped[str] = mapped_column(String(24))
     prop_type: Mapped[str] = mapped_column(String(16))
     value: Mapped[Any] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+
+
+class WikiFavorite(Base):
+    """M157 (WIKI.md §33): a page one person starred (「お気に入り」), in their order (a fractional
+    key, ordering.py). Listed only while they can read it and it is not in the trash."""
+
+    __tablename__ = "wiki_favorites"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    page_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("wiki_pages.id", ondelete="CASCADE"), primary_key=True
+    )
+    position: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )

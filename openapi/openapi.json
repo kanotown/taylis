@@ -14039,6 +14039,38 @@
         "title": "ExtendIn",
         "type": "object"
       },
+      "FavoriteIn": {
+        "additionalProperties": false,
+        "description": "PUT /wiki/pages/{id}/favorite (M157): star the page (at the end of my 「お気に入り」), or\nmove a starred one just before / after another of mine.",
+        "properties": {
+          "after_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Id"
+          },
+          "before_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Id"
+          }
+        },
+        "title": "FavoriteIn",
+        "type": "object"
+      },
       "FavoriteStateOut": {
         "properties": {
           "channel_id": {
@@ -14056,6 +14088,23 @@
           "favorite"
         ],
         "title": "FavoriteStateOut",
+        "type": "object"
+      },
+      "FavoritesOut": {
+        "description": "GET /wiki/favorites (M157): my starred pages in my order, only the live ones I can read\nnow (a page unshared or in the trash is left out, and comes back if it is readable again).\nDatabase rows and templates can be starred too (they are not in the tree).",
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/PageItem"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "title": "FavoritesOut",
         "type": "object"
       },
       "FeedBotCandidate": {
@@ -19784,6 +19833,23 @@
             "title": "Body",
             "type": "string"
           },
+          "cover_attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Attachment Id"
+          },
+          "cover_offset": {
+            "default": 50,
+            "title": "Cover Offset",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -19805,6 +19871,21 @@
               }
             ],
             "title": "Deleted At"
+          },
+          "font": {
+            "default": "default",
+            "enum": [
+              "default",
+              "serif",
+              "mono"
+            ],
+            "title": "Font",
+            "type": "string"
+          },
+          "full_width": {
+            "default": false,
+            "title": "Full Width",
+            "type": "boolean"
           },
           "head_rev_id": {
             "format": "uuid",
@@ -19845,6 +19926,35 @@
             "title": "Kind",
             "type": "string"
           },
+          "locked": {
+            "default": false,
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked At"
+          },
+          "locked_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked By"
+          },
           "meta_seq": {
             "title": "Meta Seq",
             "type": "integer"
@@ -19876,6 +19986,11 @@
           },
           "private": {
             "title": "Private",
+            "type": "boolean"
+          },
+          "small_text": {
+            "default": false,
+            "title": "Small Text",
             "type": "boolean"
           },
           "task_done": {
@@ -20229,6 +20344,23 @@
       "PageItem": {
         "description": "A page as one person sees it: the tree, the change feed, search.",
         "properties": {
+          "cover_attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Attachment Id"
+          },
+          "cover_offset": {
+            "default": 50,
+            "title": "Cover Offset",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -20250,6 +20382,21 @@
               }
             ],
             "title": "Deleted At"
+          },
+          "font": {
+            "default": "default",
+            "enum": [
+              "default",
+              "serif",
+              "mono"
+            ],
+            "title": "Font",
+            "type": "string"
+          },
+          "full_width": {
+            "default": false,
+            "title": "Full Width",
+            "type": "boolean"
           },
           "head_rev_id": {
             "format": "uuid",
@@ -20290,6 +20437,35 @@
             "title": "Kind",
             "type": "string"
           },
+          "locked": {
+            "default": false,
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked At"
+          },
+          "locked_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked By"
+          },
           "meta_seq": {
             "title": "Meta Seq",
             "type": "integer"
@@ -20321,6 +20497,11 @@
           },
           "private": {
             "title": "Private",
+            "type": "boolean"
+          },
+          "small_text": {
+            "default": false,
+            "title": "Small Text",
             "type": "boolean"
           },
           "task_done": {
@@ -20376,6 +20557,23 @@
       "PageMeta": {
         "description": "A page without its body, the same for everyone (the wiki.page.updated event).",
         "properties": {
+          "cover_attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Attachment Id"
+          },
+          "cover_offset": {
+            "default": 50,
+            "title": "Cover Offset",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -20397,6 +20595,21 @@
               }
             ],
             "title": "Deleted At"
+          },
+          "font": {
+            "default": "default",
+            "enum": [
+              "default",
+              "serif",
+              "mono"
+            ],
+            "title": "Font",
+            "type": "string"
+          },
+          "full_width": {
+            "default": false,
+            "title": "Full Width",
+            "type": "boolean"
           },
           "head_rev_id": {
             "format": "uuid",
@@ -20437,6 +20650,35 @@
             "title": "Kind",
             "type": "string"
           },
+          "locked": {
+            "default": false,
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked At"
+          },
+          "locked_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked By"
+          },
           "meta_seq": {
             "title": "Meta Seq",
             "type": "integer"
@@ -20456,6 +20698,11 @@
           "position": {
             "title": "Position",
             "type": "string"
+          },
+          "small_text": {
+            "default": false,
+            "title": "Small Text",
+            "type": "boolean"
           },
           "task_done": {
             "title": "Task Done",
@@ -20579,6 +20826,23 @@
             "title": "Children",
             "type": "array"
           },
+          "cover_attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Attachment Id"
+          },
+          "cover_offset": {
+            "default": 50,
+            "title": "Cover Offset",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -20600,6 +20864,21 @@
               }
             ],
             "title": "Deleted At"
+          },
+          "font": {
+            "default": "default",
+            "enum": [
+              "default",
+              "serif",
+              "mono"
+            ],
+            "title": "Font",
+            "type": "string"
+          },
+          "full_width": {
+            "default": false,
+            "title": "Full Width",
+            "type": "boolean"
           },
           "head_rev_id": {
             "format": "uuid",
@@ -20640,6 +20919,35 @@
             "title": "Kind",
             "type": "string"
           },
+          "locked": {
+            "default": false,
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked At"
+          },
+          "locked_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked By"
+          },
           "meta_seq": {
             "title": "Meta Seq",
             "type": "integer"
@@ -20671,6 +20979,11 @@
           },
           "private": {
             "title": "Private",
+            "type": "boolean"
+          },
+          "small_text": {
+            "default": false,
+            "title": "Small Text",
             "type": "boolean"
           },
           "task_done": {
@@ -21133,7 +21446,60 @@
       },
       "PageUpdate": {
         "additionalProperties": false,
+        "description": "PATCH /wiki/pages/{id}: only the fields sent change. Everything but `locked` needs edit\naccess and an unlocked page (409 wiki_page_locked, unless the same request unlocks it);\n`locked` needs full access.",
         "properties": {
+          "cover_attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Attachment Id"
+          },
+          "cover_offset": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Offset"
+          },
+          "font": {
+            "anyOf": [
+              {
+                "enum": [
+                  "default",
+                  "serif",
+                  "mono"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Font"
+          },
+          "full_width": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Width"
+          },
           "icon": {
             "anyOf": [
               {
@@ -21156,6 +21522,28 @@
               }
             ],
             "title": "Is Template"
+          },
+          "locked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked"
+          },
+          "small_text": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Small Text"
           },
           "title": {
             "anyOf": [
@@ -24137,7 +24525,7 @@
         "type": "object"
       },
       "RowCover": {
-        "description": "M147: a gallery card's picture, the first image of the row's body (an image attached to\nthe row): GET /attachments/{attachment_id}/thumbnail when `thumbnail`, else …/content.",
+        "description": "M147: a gallery card's picture, the first image of the row's body (an image attached to\nthe row), or (M157) the row's page cover: GET /attachments/{attachment_id}/thumbnail when\n`thumbnail`, else …/content. `offset`: the page cover's vertical position (0 … 100; 50 for a\nbody image).",
         "properties": {
           "attachment_id": {
             "format": "uuid",
@@ -24154,6 +24542,11 @@
               }
             ],
             "title": "Height"
+          },
+          "offset": {
+            "default": 50,
+            "title": "Offset",
+            "type": "integer"
           },
           "thumbnail": {
             "title": "Thumbnail",
@@ -24535,6 +24928,22 @@
         "additionalProperties": false,
         "description": "POST /wiki/databases/{id}/query. A saved view's sort and filter, unless `sort` / `filter`\nare given (a sort or filter not saved: WIKI.md §5.4).\n\nM147 groups (WIKI.md §22.4): `grouped: true` answers in groups (the view's `group_by`, or the\ngiven one): `rows` group after group (a row with several values once in each of its groups),\n`row_groups` the group of each, `groups` every group with its count. `grouped: false`: no\ngroups at all. Left out (clients before M147): one list of rows, in the order of the view's\ngroups, without the rows of its hidden groups.",
         "properties": {
+          "cover": {
+            "anyOf": [
+              {
+                "enum": [
+                  "body",
+                  "none",
+                  "page_cover"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover"
+          },
           "covers": {
             "default": false,
             "title": "Covers",
@@ -29229,7 +29638,8 @@
             "default": "body",
             "enum": [
               "body",
-              "none"
+              "none",
+              "page_cover"
             ],
             "title": "Cover",
             "type": "string"
@@ -29321,7 +29731,8 @@
             "default": "body",
             "enum": [
               "body",
-              "none"
+              "none",
+              "page_cover"
             ],
             "title": "Cover",
             "type": "string"
@@ -54133,6 +54544,33 @@
         ]
       }
     },
+    "/api/v1/wiki/favorites": {
+      "get": {
+        "description": "M157 (WIKI.md §33): my 「お気に入り」 in my order, only the live pages I can read now.",
+        "operationId": "wiki_favorites_api_v1_wiki_favorites_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoritesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Wiki Favorites",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
     "/api/v1/wiki/pages": {
       "post": {
         "description": "A new page: under a page I can edit, or (not guests) at the top level with `access`.\nFrom a built-in template (`template_key`) or a page template I can read (`template_page_id`,\n404 template_not_found): the placeholders are put in with `tz`, the files copied.\n`is_template`: a page template (top level, not guests).",
@@ -54415,7 +54853,7 @@
         ]
       },
       "patch": {
-        "description": "Title, icon and (M145) `is_template` (edit level). 400 wiki_template_invalid: a page\ntemplate is a top-level page without subpages, a row template a row of its database.",
+        "description": "Title, icon and (M145) `is_template` (edit level). 400 wiki_template_invalid: a page\ntemplate is a top-level page without subpages, a row template a row of its database.\nM157 (WIKI.md §33): the cover and its position, 全幅・小さな文字・フォント (edit), and\n`locked` (full: 403 page_manage_restricted otherwise). A locked page refuses everything but\nthe lock (409 wiki_page_locked) unless the same request unlocks it; 400 invalid_page_cover.",
         "operationId": "update_page_api_v1_wiki_pages__page_id__patch",
         "parameters": [
           {
@@ -54880,6 +55318,129 @@
           }
         ],
         "summary": "Export Page",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/wiki/pages/{page_id}/favorite": {
+      "delete": {
+        "description": "M157: take a page out of my favorites (no change when it was not there).",
+        "operationId": "unfavorite_page_api_v1_wiki_pages__page_id__favorite_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoritesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unfavorite Page",
+        "tags": [
+          "wiki"
+        ]
+      },
+      "put": {
+        "description": "M157: star a page I can read (at the end of my list; 201), or move a starred one just\nbefore / after another of mine (200). Answers my whole list; wiki.favorites.updated to me.",
+        "operationId": "favorite_page_api_v1_wiki_pages__page_id__favorite_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/FavoriteIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoritesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoritesOut"
+                }
+              }
+            },
+            "description": "Starred now"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Favorite Page",
         "tags": [
           "wiki"
         ]

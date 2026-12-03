@@ -36,6 +36,7 @@ from app.modules.activity import canvas_mentions as mention_text
 from app.modules.activity.models import item_read
 from app.modules.attachments import service as attachments
 from app.modules.attachments.blobstore import BlobStore
+from app.modules.attachments.images import IMAGE_TYPES
 from app.modules.audit import service as audit
 from app.modules.canvases import repository as canvas_templates
 from app.modules.canvases import templates as tpl
@@ -109,6 +110,8 @@ MAX_CHANGES = 5000
 PURGE_BATCH = 50
 TOMBSTONE_DAYS = 30
 _CUSTOM_ICON = re.compile(r"^:[a-z0-9][a-z0-9_+-]{1,31}:$")
+# M157: what a cover can be (the images every client draws, as a body's images).
+COVER_TYPES = frozenset(IMAGE_TYPES)
 
 
 def clean_body(body: str) -> str:
@@ -552,21 +555,35 @@ async def copy_files(
     source: WikiPage,
     target: WikiPage,
 ) -> dict[uuid.UUID, uuid.UUID]:
-    """M145: the source's own files its body refers to, copied for the target (already flushed)."""
+    """M145: the source's own files its body refers to, copied for the target (already flushed).
+    M157 (WIKI.md §33): its cover (copied too) and its look (全幅・小さな文字・フォント) go with
+    it when the target has no cover yet and keeps the default look (a page made from a template,
+    a copy; a page that takes a template keeps what it chose). The lock never goes."""
     refs = doc.attachment_refs(source.body)
-    if not refs:
-        return {}
-    if files is None:
-        raise RuntimeError("copying a page's files needs the BlobStore")
-    return await attachments.copy_page_files_in_tx(
-        db,
-        files.blobs,
-        files.settings,
-        actor.id,
-        source_page_id=source.id,
-        attachment_ids=refs,
-        page_id=target.id,
-    )
+    cover = source.cover_attachment_id if target.cover_attachment_id is None else None
+    if cover is not None and cover not in refs and files is not None:
+        refs = [*refs, cover]
+    copies: dict[uuid.UUID, uuid.UUID] = {}
+    if refs:
+        if files is None:
+            raise RuntimeError("copying a page's files needs the BlobStore")
+        copies = await attachments.copy_page_files_in_tx(
+            db,
+            files.blobs,
+            files.settings,
+            actor.id,
+            source_page_id=source.id,
+            attachment_ids=refs,
+            page_id=target.id,
+        )
+    if cover is not None and cover in copies:
+        target.cover_attachment_id = copies[cover]
+        target.cover_offset = source.cover_offset
+    if not (target.full_width or target.small_text or target.font != "default"):
+        target.full_width = source.full_width
+        target.small_text = source.small_text
+        target.font = source.font
+    return copies
 
 
 async def _page_template(db: AsyncSession, actor: User, template_id: uuid.UUID) -> WikiPage:
@@ -868,6 +885,7 @@ async def save_content(
         return PageSaveOut(page=out, submitted_rev_id=done.id, merged=done.kind == "side")
     if rank < LEVELS["edit"]:
         raise forbidden("page_edit_restricted", "You can read this page but not change it")
+    access.refuse_locked(page)  # M157
     base = await repo.get_revision(db, data.base_rev_id)
     if base is None or base.page_id != page.id or base.kind == "erased":
         raise conflict(
@@ -933,11 +951,75 @@ async def save_content(
     )
 
 
+# M157 (WIKI.md §33): what PATCH changes besides the lock (edit access, an unlocked page).
+_CONTENT_FIELDS = frozenset(
+    {
+        "title",
+        "icon",
+        "is_template",
+        "cover_attachment_id",
+        "cover_offset",
+        "full_width",
+        "small_text",
+        "font",
+    }
+)
+# Sent as null these mean "no change" (cover_attachment_id and icon: null / "" remove).
+_NULL_IS_NOTHING = frozenset(_CONTENT_FIELDS - {"cover_attachment_id", "icon"})
+
+
+def _content_fields(data: PageUpdate) -> set[str]:
+    sent = data.model_fields_set & _CONTENT_FIELDS
+    return {f for f in sent if not (f in _NULL_IS_NOTHING and getattr(data, f) is None)}
+
+
+async def _cover(
+    db: AsyncSession, actor: User, page: WikiPage, attachment_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """M157: the cover asked for: an image attached to this page, or the actor's own pending
+    upload (attached to the page now). 400 invalid_page_cover otherwise (a file of another page or
+    message, someone else's upload, not an image): the same answer whether it exists or not."""
+    if attachment_id is None:
+        return None
+    found = await attachments.get_many(db, [attachment_id])
+    row = found[0] if found else None
+    ok = (
+        row is not None
+        and row.content_type in COVER_TYPES
+        and (
+            (row.status == "attached" and row.page_id == page.id)
+            or (row.status == "pending" and row.uploader_id == actor.id)
+        )
+    )
+    if row is None or not ok:
+        raise bad_request("invalid_page_cover", "A cover is an image of this page or my upload")
+    if row.status == "pending":
+        await attachments.bind_to_page_in_tx(db, actor.id, page_id=page.id, attachment_ids=[row.id])
+    return row.id
+
+
 async def update(db: AsyncSession, actor: User, page_id: uuid.UUID, data: PageUpdate) -> PageOut:
-    """Title, icon and (M145) whether it is a template (edit)."""
+    """Title, icon, (M145) whether it is a template, (M157) the cover, the look (edit) and the
+    lock (full). A locked page refuses the rest (409 wiki_page_locked) unless the same request
+    unlocks it."""
     await access.lock_tree(db)
-    page, rank = await access.require_level(db, actor, page_id, "edit", lock=True)
+    content = _content_fields(data)
+    level = "full" if data.locked is not None else "edit"
+    page, rank = await access.require_level(db, actor, page_id, level, lock=True)
     changed = False
+    if data.locked is False and page.locked:
+        page.locked, page.locked_by, page.locked_at = False, None, None
+        changed = True
+        await audit.record_in_tx(
+            db,
+            actor_id=actor.id,
+            action="wiki.unlock",
+            target_type="wiki_page",
+            target_id=page.id,
+            details={"title": page.title},
+        )
+    if content:
+        access.refuse_locked(page)
     if data.is_template is not None and data.is_template != page.is_template:
         await _check_template_place(db, page, data.is_template)
         if not data.is_template and page.kind == "row" and page.parent_id is not None:
@@ -952,6 +1034,27 @@ async def update(db: AsyncSession, actor: User, page_id: uuid.UUID, data: PageUp
         if icon != page.icon:
             page.icon = icon
             changed = True
+    if "cover_attachment_id" in data.model_fields_set:
+        cover = await _cover(db, actor, page, data.cover_attachment_id)
+        if cover != page.cover_attachment_id:
+            page.cover_attachment_id = cover
+            changed = True
+    for name in ("cover_offset", "full_width", "small_text", "font"):
+        value = getattr(data, name)
+        if value is not None and value != getattr(page, name):
+            setattr(page, name, value)
+            changed = True
+    if data.locked is True and not page.locked:
+        page.locked, page.locked_by, page.locked_at = True, actor.id, utcnow()
+        changed = True
+        await audit.record_in_tx(
+            db,
+            actor_id=actor.id,
+            action="wiki.lock",
+            target_type="wiki_page",
+            target_id=page.id,
+            details={"title": page.title},
+        )
     if changed:
         _touch(page, actor)
         seq = await repo.next_seq(db)
@@ -1420,6 +1523,7 @@ async def move(db: AsyncSession, actor: User, page_id: uuid.UUID, data: PageMove
     become its own). `dry_run` only says who would gain or lose access."""
     await access.lock_tree(db)
     page, _ = await access.require_level(db, actor, page_id, "full", lock=True)
+    access.refuse_locked(page)  # M157: a locked page stays where it is
     if page.kind == "row":
         raise bad_request("invalid_page_parent", "A row stays in its database")
     if page.is_template and data.parent_id is not None:
@@ -1509,6 +1613,9 @@ async def trash(db: AsyncSession, actor: User, page_id: uuid.UUID) -> None:
     found = await access.load_page(db, page_id)
     level = _rows_level(found) if found is not None else "full"
     page, _ = await access.require_level(db, actor, page_id, level, lock=True)
+    # M157: a locked page does not go to the trash on its own (with a parent it does: the lock
+    # guards the page's own changes, WIKI.md §33).
+    access.refuse_locked(page)
     now = utcnow()
     seq = await repo.next_seq(db)
     result = await db.execute(
@@ -1668,6 +1775,7 @@ async def restore_revision(
         out = await _page_out(db, actor, page, rank)
         await db.commit()
         return out
+    access.refuse_locked(page)  # M157
     revision = await _load_revision(db, page, revision_id)
     if revision.kind == "erased":
         raise conflict("page_revision_erased", "This version was erased")

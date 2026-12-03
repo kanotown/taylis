@@ -553,6 +553,7 @@ async def test_gallery_covers_are_the_rows_first_image(
         "thumbnail": True,
         "width": 40,
         "height": 30,
+        "offset": 50,
     }
     assert covers["plain"] is None and covers["borrowed"] is None and covers["filed"] is None
     # Without `covers` the answer has none (old clients, tables).

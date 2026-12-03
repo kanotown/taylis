@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from app.events.envelope import Envelope
+from app.realtime.page_presence import PagePresence
 from app.realtime.protocol import (
     CLOSE_RECONNECT,
     CLOSE_SESSION_REVOKED,
@@ -70,6 +71,8 @@ class RealtimeHub:
         # Review v0.1.49 #5: the version (users.updated_at) of the row the flags above came from. A
         # connection that authenticated before another device's change must not undo it.
         self._flags_version: dict[uuid.UUID, datetime] = {}
+        # M157 (docs/WIKI.md §33): who is on which Docs page (for a newcomer's snapshot).
+        self.pages = PagePresence()
 
     def new_connection(
         self,
@@ -110,6 +113,11 @@ class RealtimeHub:
 
     def connection_count(self) -> int:
         return sum(len(c) for c in self._by_user.values())
+
+    def connected_user_ids(self) -> list[uuid.UUID]:
+        """Everyone with a connection now (M157: a page's presence goes to those of them who can
+        read it)."""
+        return list(self._by_user)
 
     def connections_of(self, user_id: uuid.UUID) -> list[Connection]:
         """Oldest first."""
@@ -210,6 +218,16 @@ class RealtimeHub:
         for user_id in user_ids:
             for conn in self._by_user.get(user_id, ()):
                 conn.offer(frame)
+
+    def send_about(
+        self, user_ids: Iterable[uuid.UUID], frame: dict[str, Any], about: uuid.UUID
+    ) -> None:
+        """A frame that shows `about` (M157: on a page) to these users, but not to a guest's
+        connection that may not see that person (M13e, as the presence)."""
+        for user_id in user_ids:
+            for conn in self._by_user.get(user_id, ()):
+                if conn.visible is None or about in conn.visible:
+                    conn.offer(frame)
 
     def _targets(self, envelope: Envelope) -> set[Connection]:
         audience = envelope.audience

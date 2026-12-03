@@ -593,11 +593,29 @@ def _grouping(
 _FIRST_IMAGE = r"!\[[^\]\n]*\]\(attachment:([0-9a-fA-F-]{36})\)"
 
 
-async def _covers(db: AsyncSession, row_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, RowCover]:
+_PAGE_COVERS = text(
+    "SELECT p.id, a.id, a.thumbnail_key IS NOT NULL, a.width, a.height, p.cover_offset "
+    "FROM wiki_pages p "
+    "JOIN attachments a ON a.id = p.cover_attachment_id AND a.page_id = p.id "
+    "AND a.status = 'attached' AND a.content_type LIKE 'image/%' "
+    "WHERE p.id = ANY(CAST(:ids AS uuid[]))"
+)
+
+
+async def _covers(
+    db: AsyncSession, row_ids: Sequence[uuid.UUID], source: str = "body"
+) -> dict[uuid.UUID, RowCover]:
     """M147: each row's gallery picture, the first image of its body when that is an image
-    attached to the row (an image of another page is not shown: it is not the row's)."""
-    if not row_ids:
+    attached to the row (an image of another page is not shown: it is not the row's).
+    M157: `page_cover`: the row's page cover instead."""
+    if not row_ids or source == "none":
         return {}
+    if source == "page_cover":
+        rows = await db.execute(_PAGE_COVERS, {"ids": list(row_ids)})
+        return {
+            row_id: RowCover(attachment_id=aid, thumbnail=thumb, width=w, height=h, offset=off)
+            for row_id, aid, thumb, w, h, off in rows.all()
+        }
     found = await db.execute(
         text(
             "SELECT p.id, a.id, a.thumbnail_key IS NOT NULL, a.width, a.height "
@@ -656,7 +674,8 @@ async def query(db: AsyncSession, actor: User, database_id: uuid.UUID, q: RowQue
     unique = list(dict.fromkeys(r.id for r in page))
     by_id = {r.id: r for r in page}
     cells = await _cells(db, actor, record.page_id, record.schema_doc, unique)
-    covers = await _covers(db, unique) if q.covers else {}
+    source = q.cover or str((view or {}).get("cover") or "body")
+    covers = await _covers(db, unique, source) if q.covers else {}
     outs: dict[uuid.UUID, RowOut] = {}
     for row_id in unique:
         out = _row_out(by_id[row_id], record.page_id, cells)
@@ -1256,6 +1275,7 @@ async def set_default_template(
     """M145: the row template 「新規」 starts from (edit; null: none). 404 template_not_found
     for one that is not a live row template of this database."""
     page, _, rank = await _load_database(db, actor, database_id, "edit")
+    access.refuse_locked(page)  # M157: a locked database's settings stay
     record = (await _lock_records(db, [page.id], share=False))[page.id]
     if data.template_id is not None and await _row_template(db, page.id, data.template_id) is None:
         raise not_found("template_not_found", "Template not found")
@@ -1346,6 +1366,8 @@ async def update_props(
     if locked is None or locked.is_deleted:
         raise access.page_not_found()
     row = locked
+    # M157 (WIKI.md §33): a locked row keeps its values; a locked database's rows do not (Notion).
+    access.refuse_locked(row)
     before, after, touched = await _apply_values(
         db, actor, database_id, record.schema_doc, row, data.set
     )
@@ -1402,6 +1424,7 @@ async def move_row(db: AsyncSession, actor: User, row_id: uuid.UUID, data: RowMo
     if locked is None or locked.is_deleted:
         raise access.page_not_found()
     row = locked
+    access.refuse_locked(row)  # M157: a locked row neither changes nor moves
     changed: set[uuid.UUID] = set()
     done = await repo.revision_by_save_id(db, actor.id, data.client_op_id) if data.set else None
     if done is not None and done.page_id != row.id:
@@ -1843,6 +1866,7 @@ async def change_schema(
     page, record, rank = await _load_database(db, actor, database_id, "edit")
     records = await _lock_records(db, _involved(record, data), share=False)
     record = records[page.id]
+    access.refuse_locked(page)  # M157 (WIKI.md §33): a locked database's properties stay
     if record.schema_version != data.base_schema_version:
         raise conflict(
             "wiki_schema_conflict",
@@ -1902,6 +1926,12 @@ async def change_schema(
             ordered = [by_id[i] for i in op.ids]
             ordered.sort(key=lambda p: p["type"] != "title")
             change.schemas[page.id]["properties"] = ordered
+    # M157: nor do those of a locked database a two-way relation would change (its reverse side).
+    others = [d for d in change.changed if d != page.id]
+    if others and await db.scalar(
+        select(func.count()).where(WikiPage.id.in_(others), WikiPage.locked.is_(True))
+    ):
+        raise access.page_locked()
     for database in sorted(change.changed):
         target_record = records[database]
         target_record.schema_doc = change.schemas[database]
@@ -1943,6 +1973,7 @@ async def put_view(
     the database sees it."""
     _check_view_id(view_id)
     page, _, rank = await _load_database(db, actor, database_id, "edit")
+    access.refuse_locked(page)  # M157: a locked database's views stay
     record = (await _lock_records(db, [page.id], share=False))[page.id]
     doc = ds.view_doc(view_id.lower(), data.model_dump(mode="json"))
     _keep_restricted(doc, next((v for v in record.views if v["id"] == doc["id"]), None))
@@ -1981,6 +2012,7 @@ async def delete_view(
 ) -> DatabaseOut:
     """Delete a view (edit access since M144); the last one stays (409 wiki_last_view)."""
     page, _, rank = await _load_database(db, actor, database_id, "edit")
+    access.refuse_locked(page)  # M157
     record = (await _lock_records(db, [page.id], share=False))[page.id]
     views = [v for v in record.views if v["id"] != view_id]
     if len(views) == len(record.views):

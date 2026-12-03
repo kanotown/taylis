@@ -671,6 +671,11 @@
    "en": "Reload the list.",
    "zh-Hans": "请重新加载列表。"
   },
+  "invalid_page_cover": {
+   "ja": "カバーにできるのは、このページの画像か、アップロードした画像だけです",
+   "en": "The cover must be an image of this page or an image you uploaded.",
+   "zh-Hans": "封面只能是此页面中的图片或你上传的图片。"
+  },
   "invalid_page_icon": {
    "ja": "アイコンは絵文字 1 つかカスタム絵文字にしてください",
    "en": "The icon must be one emoji or a custom emoji.",
@@ -1700,6 +1705,11 @@
    "ja": "ページを自分自身やその下のページの下へは移動できません",
    "en": "A page can't be moved under itself or its own subpages.",
    "zh-Hans": "不能将页面移动到其自身或其子页面之下。"
+  },
+  "wiki_page_locked": {
+   "ja": "このページはロックされています。編集するには、フルアクセスの人がロックを解除してください",
+   "en": "This page is locked. Someone with full access has to unlock it before it can be edited.",
+   "zh-Hans": "此页面已锁定。需由拥有完全访问权限的人解锁后才能编辑。"
   },
   "wiki_page_not_empty": {
    "ja": "テンプレートから始められるのは空のページだけです",

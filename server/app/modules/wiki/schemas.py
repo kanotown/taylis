@@ -18,6 +18,8 @@ PageKind = Literal["page", "database", "row"]
 PageChange = Literal["content", "meta", "restore", "props"]
 OnConflict = Literal["fail", "ours", "theirs", "both"]
 RevisionKind = Literal["create", "save", "merge", "side", "restore", "erased", "props", "import"]
+# M157 (WIKI.md §33): Notion's フォント (デフォルト / セリフ / 等幅).
+PageFont = Literal["default", "serif", "mono"]
 
 MAX_TITLE_LENGTH = 200
 MAX_ICON_LENGTH = 64
@@ -75,6 +77,21 @@ class PageMeta(BaseModel):
     # M145 (WIKI.md §22.3): a page template (top level, never in the tree: GET /wiki/templates)
     # or a database's row template (never in its query: GET /wiki/databases/{id} `templates`).
     is_template: bool = False
+    # M157 (WIKI.md §33): the cover, an image attached to this page (GET /attachments/{id}/content,
+    # its thumbnail for small places), null for none; `cover_offset` is where it is cut
+    # vertically (0 its top, 100 its bottom: CSS object-position 50% <offset>%).
+    cover_attachment_id: UUID | None = None
+    cover_offset: int = 50
+    # M157: the look everyone sees: the whole width of the window, a smaller text, the font.
+    full_width: bool = False
+    small_text: bool = False
+    font: PageFont = "default"
+    # M157: locked (Notion's 「ページをロック」): the body, title, icon, cover, look, values, place
+    # and the trash are refused (409 wiki_page_locked) until someone with full access unlocks it;
+    # a database's schema and views too (its rows stay editable). Who locked it and when.
+    locked: bool = False
+    locked_by: UUID | None = None
+    locked_at: datetime | None = None
 
 
 class PageItem(PageMeta):
@@ -243,6 +260,10 @@ class TemplatesOut(BaseModel):
 
 
 class PageUpdate(BaseModel):
+    """PATCH /wiki/pages/{id}: only the fields sent change. Everything but `locked` needs edit
+    access and an unlocked page (409 wiki_page_locked, unless the same request unlocks it);
+    `locked` needs full access."""
+
     model_config = ConfigDict(extra="forbid")
 
     title: str | None = Field(default=None, max_length=MAX_TITLE_LENGTH)
@@ -252,6 +273,17 @@ class PageUpdate(BaseModel):
     # page without subpages (400 wiki_template_invalid); a database row becomes one of its row
     # templates.
     is_template: bool | None = None
+    # M157 (WIKI.md §33): the cover: an image already attached to this page (one of its images),
+    # or my own upload not used yet (POST /attachments; it is attached to the page now); null
+    # removes it. 400 invalid_page_cover for anything else (another page's file, not an image).
+    cover_attachment_id: UUID | None = None
+    # M157: where the cover is cut vertically, 0 (its top) … 100 (its bottom).
+    cover_offset: int | None = Field(default=None, ge=0, le=100)
+    full_width: bool | None = None
+    small_text: bool | None = None
+    font: PageFont | None = None
+    # M157: lock or unlock (full access). Unlocking and changing in one request is allowed.
+    locked: bool | None = None
 
     _title = field_validator("title")(_clean_title)
 
@@ -486,6 +518,38 @@ class WikiPageUpdatedData(BaseModel):
     change: PageChange
 
 
+class FavoriteIn(BaseModel):
+    """PUT /wiki/pages/{id}/favorite (M157): star the page (at the end of my 「お気に入り」), or
+    move a starred one just before / after another of mine."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    before_id: UUID | None = None
+    after_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def _one_neighbour(self) -> "FavoriteIn":
+        if self.before_id is not None and self.after_id is not None:
+            raise ValueError("Give before_id or after_id, not both")
+        return self
+
+
+class FavoritesOut(BaseModel):
+    """GET /wiki/favorites (M157): my starred pages in my order, only the live ones I can read
+    now (a page unshared or in the trash is left out, and comes back if it is readable again).
+    Database rows and templates can be starred too (they are not in the tree)."""
+
+    pages: list[PageItem]
+
+
+class WikiFavoritesUpdatedData(BaseModel):
+    """wiki.favorites.updated (M157, to me only): my 「お気に入り」 changed on some device; read
+    GET /wiki/favorites again. `favorite` false: `page_id` was taken out."""
+
+    page_id: UUID
+    favorite: bool
+
+
 class WikiMentionedData(BaseModel):
     """wiki.mentioned (to one person who can read the page): a save newly mentions them."""
 
@@ -524,6 +588,14 @@ def to_meta(row: WikiPage, *, trashed: bool = False) -> PageMeta:
         updated_at=row.updated_at,
         deleted_at=row.deleted_at if trashed else None,
         is_template=bool(row.is_template),
+        cover_attachment_id=row.cover_attachment_id,
+        cover_offset=row.cover_offset if row.cover_offset is not None else 50,
+        full_width=bool(row.full_width),
+        small_text=bool(row.small_text),
+        font=row.font or "default",  # type: ignore[arg-type]
+        locked=bool(row.locked),
+        locked_by=row.locked_by,
+        locked_at=row.locked_at,
     )
 
 

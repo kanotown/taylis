@@ -19,6 +19,7 @@ from app.modules.auth import service as auth
 from app.modules.canvases import repository as canvas_repo
 from app.modules.channels import repository as channel_repo
 from app.modules.channels import service as channels
+from app.modules.wiki import events as wiki_events
 from app.realtime.hub import CLOSE_KEY, Connection, RealtimeHub
 from app.realtime.protocol import (
     CLOSE_AUTH_FAILED,
@@ -34,13 +35,15 @@ from app.realtime.protocol import (
     PongFrame,
     TypingFrame,
     TypingOut,
+    WikiPresenceFrame,
+    WikiPresenceOut,
 )
 
 log = logging.getLogger("app.realtime")
 router = APIRouter(tags=["realtime"])
-_client_frame: TypeAdapter[AuthFrame | PingFrame | TypingFrame | CanvasPresenceFrame] = TypeAdapter(
-    ClientFrame
-)
+_client_frame: TypeAdapter[
+    AuthFrame | PingFrame | TypingFrame | CanvasPresenceFrame | WikiPresenceFrame
+] = TypeAdapter(ClientFrame)
 # M72 (CANVAS.md §18.2): the canvases one connection said it edits, remembered for its close.
 MAX_PRESENCE_CANVASES = 20
 # CANVAS.md §25: a caret that only moved is relayed at most this often per connection and canvas
@@ -90,6 +93,40 @@ async def _relay_canvas_presence(
         caret=caret if editing else None,
     )
     hub.send_to_users((m for m in members if m != user_id), out.model_dump(mode="json"))
+    return True
+
+
+async def _relay_wiki_presence(
+    websocket: WebSocket,
+    hub: RealtimeHub,
+    conn: Connection,
+    user_id: uuid.UUID,
+    page_id: uuid.UUID,
+    state: str,
+    *,
+    arriving: bool = False,
+) -> bool:
+    """Volatile (M157, docs/WIKI.md §33): someone is on a page or left it, to the others connected
+    now who can read the page (resolved now from the effective access; a guest's connection only
+    about people it may see). Only from someone who can read it (a `left` goes regardless: it only
+    ends what was shown). `arriving`: this connection just came to the page, so it is told who
+    else is there now. True when relayed."""
+    async with websocket.app.state.db.session_factory() as db:
+        readers = set(await wiki_events.readers(db, page_id, hub.connected_user_ids()))
+    if state != "left" and user_id not in readers:
+        return False
+    hub.pages.note(page_id, conn.id, user_id, state)
+    out = WikiPresenceOut(page_id=page_id, user_id=user_id, state=state)  # type: ignore[arg-type]
+    hub.send_about(readers - {user_id}, out.model_dump(mode="json"), user_id)
+    if arriving:
+        for other, other_state in hub.pages.others(page_id, user_id):
+            if other in readers and (conn.visible is None or other in conn.visible):
+                snapshot = WikiPresenceOut(
+                    page_id=page_id,
+                    user_id=other,
+                    state=other_state,  # type: ignore[arg-type]
+                )
+                conn.offer(snapshot.model_dump(mode="json"))
     return True
 
 
@@ -203,6 +240,8 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     # canvas id → (editing, section, when relayed, caret): repeats are throttled, changes go at
     # once, a caret that only moved at most every CARET_MIN_INTERVAL_SECONDS (§25).
     canvas_presence: dict[uuid.UUID, tuple[bool, str | None, float, tuple[int, int] | None]] = {}
+    # M157: page id → (state, when relayed): repeats throttled as typing, changes at once.
+    wiki_presence: dict[uuid.UUID, tuple[str, float]] = {}
     closing = False  # we asked for the close: let the queued frames flush first
     try:
         while not sender.done():
@@ -263,6 +302,35 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         frame.caret,
                     ):
                         canvas_presence[frame.canvas_id] = (frame.editing, section, now, caret)
+            elif isinstance(frame, WikiPresenceFrame):
+                now = time.monotonic()
+                seen = wiki_presence.get(frame.page_id)
+                if seen is None:
+                    skip = frame.state == "left"  # a leave of nothing said on this connection
+                elif seen[0] != frame.state:
+                    skip = False
+                else:
+                    skip = now - seen[1] < settings.typing_min_interval_seconds
+                if not skip:
+                    if seen is None and len(wiki_presence) >= MAX_PRESENCE_CANVASES:
+                        oldest = min(wiki_presence, key=lambda p: wiki_presence[p][1])
+                        del wiki_presence[oldest]
+                        await _relay_wiki_presence(
+                            websocket, hub, conn, context.user.id, oldest, "left"
+                        )
+                    if await _relay_wiki_presence(
+                        websocket,
+                        hub,
+                        conn,
+                        context.user.id,
+                        frame.page_id,
+                        frame.state,
+                        arriving=seen is None or seen[0] == "left",
+                    ):
+                        if frame.state == "left":
+                            wiki_presence.pop(frame.page_id, None)
+                        else:
+                            wiki_presence[frame.page_id] = (frame.state, now)
             else:
                 error = ErrorFrame(code="already_authenticated", message="Already authenticated")
                 conn.offer(error.model_dump())
@@ -285,3 +353,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 )
             except Exception:  # best effort: the receivers drop it after 45 s anyway
                 log.debug("could not end the canvas presence of %s", canvas_id)
+        # M157: a window closed or lost on a page: gone from it now.
+        for page_id in wiki_presence:
+            try:
+                await _relay_wiki_presence(websocket, hub, conn, context.user.id, page_id, "left")
+            except Exception:  # best effort, as above
+                log.debug("could not end the page presence of %s", page_id)

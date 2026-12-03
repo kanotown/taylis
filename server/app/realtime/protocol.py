@@ -49,8 +49,22 @@ class CanvasPresenceFrame(BaseModel):
     caret: CanvasCaret | None = None
 
 
+# M157 (docs/WIKI.md §33): on a Docs page — viewing it, editing it (its editor is open), or left.
+WikiPresenceState = Literal["viewing", "editing", "left"]
+
+
+class WikiPresenceFrame(BaseModel):
+    """Volatile (M157): I am on this page (viewing, editing) or left it; relayed to the others
+    who can read it now, never stored. Sent again every 20 s while it stays so."""
+
+    type: Literal["wiki_presence"]
+    page_id: UUID
+    state: WikiPresenceState
+
+
 ClientFrame = Annotated[
-    AuthFrame | PingFrame | TypingFrame | CanvasPresenceFrame, Field(discriminator="type")
+    AuthFrame | PingFrame | TypingFrame | CanvasPresenceFrame | WikiPresenceFrame,
+    Field(discriminator="type"),
 ]
 
 PresenceStatus = Literal["online", "away", "offline"]
@@ -103,6 +117,16 @@ class CanvasPresenceOut(BaseModel):
     caret: CanvasCaret | None = None
 
 
+class WikiPresenceOut(BaseModel):
+    """Someone is on a page (or left). Clients drop it after 45 s without a refresh. Also sent
+    to a connection that just came to a page: one for each other person there now."""
+
+    type: Literal["wiki_presence"] = "wiki_presence"
+    page_id: UUID
+    user_id: UUID
+    state: WikiPresenceState
+
+
 class PresenceOut(BaseModel):
     type: Literal["presence"] = "presence"
     user_id: UUID
@@ -110,6 +134,13 @@ class PresenceOut(BaseModel):
 
 
 ServerFrame = Annotated[
-    HelloFrame | PongFrame | ErrorFrame | EventFrame | TypingOut | PresenceOut | CanvasPresenceOut,
+    HelloFrame
+    | PongFrame
+    | ErrorFrame
+    | EventFrame
+    | TypingOut
+    | PresenceOut
+    | CanvasPresenceOut
+    | WikiPresenceOut,
     Field(discriminator="type"),
 ]

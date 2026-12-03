@@ -20,6 +20,7 @@ from app.modules.wiki.models import WikiPage
 from app.modules.wiki.schemas import (
     PageChange,
     WikiChangedData,
+    WikiFavoritesUpdatedData,
     WikiMentionedData,
     WikiPageUpdatedData,
     WikiSharedData,
@@ -31,16 +32,20 @@ WIKI_PAGE_UPDATED = "wiki.page.updated"
 WIKI_MENTIONED = "wiki.mentioned"
 WIKI_SHARED = "wiki.shared"
 WIKI_ROWS_CHANGED = "wiki.rows.changed"
+# M157 (WIKI.md §33): my 「お気に入り」 changed (to me only).
+WIKI_FAVORITES_UPDATED = "wiki.favorites.updated"
 # Events for one person that name a page: delivered only while they can still read it.
 _PERSONAL = (WIKI_MENTIONED, WIKI_SHARED)
 
 __all__ = [
     "WIKI_CHANGED",
+    "WIKI_FAVORITES_UPDATED",
     "WIKI_MENTIONED",
     "WIKI_PAGE_UPDATED",
     "WIKI_ROWS_CHANGED",
     "WIKI_SHARED",
     "WikiChangedData",
+    "WikiFavoritesUpdatedData",
     "WikiMentionedData",
     "WikiPageUpdatedData",
     "WikiRowsChangedData",

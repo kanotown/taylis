@@ -10048,6 +10048,30 @@
         "type": "object"
       }
     },
+    "wiki.favorites.updated": {
+      "audience": "user",
+      "consumes_seq": false,
+      "data": {
+        "description": "wiki.favorites.updated (M157, to me only): my 「お気に入り」 changed on some device; read\nGET /wiki/favorites again. `favorite` false: `page_id` was taken out.",
+        "properties": {
+          "favorite": {
+            "title": "Favorite",
+            "type": "boolean"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_id",
+          "favorite"
+        ],
+        "title": "WikiFavoritesUpdatedData",
+        "type": "object"
+      }
+    },
     "wiki.mentioned": {
       "audience": "user (a reader)",
       "consumes_seq": false,
@@ -10092,6 +10116,24 @@
           "PageMeta": {
             "description": "A page without its body, the same for everyone (the wiki.page.updated event).",
             "properties": {
+              "cover_attachment_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Cover Attachment Id"
+              },
+              "cover_offset": {
+                "default": 50,
+                "title": "Cover Offset",
+                "type": "integer"
+              },
               "created_at": {
                 "format": "date-time",
                 "title": "Created At",
@@ -10114,6 +10156,21 @@
                 ],
                 "default": null,
                 "title": "Deleted At"
+              },
+              "font": {
+                "default": "default",
+                "enum": [
+                  "default",
+                  "serif",
+                  "mono"
+                ],
+                "title": "Font",
+                "type": "string"
+              },
+              "full_width": {
+                "default": false,
+                "title": "Full Width",
+                "type": "boolean"
               },
               "head_rev_id": {
                 "format": "uuid",
@@ -10154,6 +10211,37 @@
                 "title": "Kind",
                 "type": "string"
               },
+              "locked": {
+                "default": false,
+                "title": "Locked",
+                "type": "boolean"
+              },
+              "locked_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Locked At"
+              },
+              "locked_by": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Locked By"
+              },
               "meta_seq": {
                 "title": "Meta Seq",
                 "type": "integer"
@@ -10173,6 +10261,11 @@
               "position": {
                 "title": "Position",
                 "type": "string"
+              },
+              "small_text": {
+                "default": false,
+                "title": "Small Text",
+                "type": "boolean"
               },
               "task_done": {
                 "title": "Task Done",
@@ -10575,6 +10668,37 @@
           ],
           "title": "TypingFrame",
           "type": "object"
+        },
+        "WikiPresenceFrame": {
+          "description": "Volatile (M157): I am on this page (viewing, editing) or left it; relayed to the others\nwho can read it now, never stored. Sent again every 20 s while it stays so.",
+          "properties": {
+            "page_id": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "viewing",
+                "editing",
+                "left"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "type": {
+              "const": "wiki_presence",
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "page_id",
+            "state"
+          ],
+          "title": "WikiPresenceFrame",
+          "type": "object"
         }
       },
       "discriminator": {
@@ -10582,7 +10706,8 @@
           "auth": "#/$defs/AuthFrame",
           "canvas_presence": "#/$defs/CanvasPresenceFrame",
           "ping": "#/$defs/PingFrame",
-          "typing": "#/$defs/TypingFrame"
+          "typing": "#/$defs/TypingFrame",
+          "wiki_presence": "#/$defs/WikiPresenceFrame"
         },
         "propertyName": "type"
       },
@@ -10598,6 +10723,9 @@
         },
         {
           "$ref": "#/$defs/CanvasPresenceFrame"
+        },
+        {
+          "$ref": "#/$defs/WikiPresenceFrame"
         }
       ]
     },
@@ -10891,6 +11019,43 @@
           ],
           "title": "TypingOut",
           "type": "object"
+        },
+        "WikiPresenceOut": {
+          "description": "Someone is on a page (or left). Clients drop it after 45 s without a refresh. Also sent\nto a connection that just came to a page: one for each other person there now.",
+          "properties": {
+            "page_id": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "viewing",
+                "editing",
+                "left"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "type": {
+              "const": "wiki_presence",
+              "default": "wiki_presence",
+              "title": "Type",
+              "type": "string"
+            },
+            "user_id": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "page_id",
+            "user_id",
+            "state"
+          ],
+          "title": "WikiPresenceOut",
+          "type": "object"
         }
       },
       "discriminator": {
@@ -10901,7 +11066,8 @@
           "hello": "#/$defs/HelloFrame",
           "pong": "#/$defs/PongFrame",
           "presence": "#/$defs/PresenceOut",
-          "typing": "#/$defs/TypingOut"
+          "typing": "#/$defs/TypingOut",
+          "wiki_presence": "#/$defs/WikiPresenceOut"
         },
         "propertyName": "type"
       },
@@ -10926,6 +11092,9 @@
         },
         {
           "$ref": "#/$defs/CanvasPresenceOut"
+        },
+        {
+          "$ref": "#/$defs/WikiPresenceOut"
         }
       ]
     }

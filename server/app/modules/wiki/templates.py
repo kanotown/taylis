@@ -94,6 +94,7 @@ async def apply_template(
         return out
     if page.kind != "page":
         raise pages.template_invalid()
+    access.refuse_locked(page)  # M157
     if page.body.strip():
         raise conflict("wiki_page_not_empty", "Only an empty page starts from a template")
     parent = await _readable_parent(db, actor, page)

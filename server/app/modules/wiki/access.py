@@ -24,7 +24,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, Select, and_, delete, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import AppError, forbidden, not_found
+from app.core.errors import AppError, conflict, forbidden, not_found
 from app.modules.groups.models import UserGroupMember
 from app.modules.users.models import User
 from app.modules.wiki.models import WikiEffectiveGrant, WikiGrant, WikiPage
@@ -186,6 +186,19 @@ async def require_level(
         raise page_not_found()
     _refuse(rank, LEVELS[level])
     return page, rank
+
+
+def page_locked() -> AppError:
+    return conflict("wiki_page_locked", "This page is locked; someone with full access unlocks it")
+
+
+def refuse_locked(page: WikiPage) -> None:
+    """M157 (WIKI.md §33): a locked page changes nothing of itself (body, title, icon, cover, look,
+    values, place, the trash; a database's schema and views) until it is unlocked: 409
+    wiki_page_locked, for everyone, full access too. Checked after the level (a reader still gets
+    403), so the answer never says more than the level does."""
+    if page.locked:
+        raise page_locked()
 
 
 # --- computing the effective entries -------------------------------------------------------------

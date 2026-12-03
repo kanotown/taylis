@@ -53,8 +53,9 @@ NumberFormat = Literal["number", "integer", "percent", "yen"]
 ViewType = Literal["table", "calendar", "board", "list", "gallery"]
 # How a date groups rows (M147): by its day, its week (from Monday) or its month.
 DateUnit = Literal["day", "week", "month"]
-# A gallery card's picture: the first image of the row's body, or none.
-CoverSource = Literal["body", "none"]
+# A gallery card's picture: the first image of the row's body, none, or (M157, WIKI.md §33) the
+# row's page cover (Notion's 「ページカバー」).
+CoverSource = Literal["body", "none", "page_cover"]
 CardSize = Literal["small", "medium", "large"]
 FilterOp = Literal[
     "contains",
@@ -358,12 +359,15 @@ PropValue = str | float | bool | list[str] | DateValue
 
 class RowCover(BaseModel):
     """M147: a gallery card's picture, the first image of the row's body (an image attached to
-    the row): GET /attachments/{attachment_id}/thumbnail when `thumbnail`, else …/content."""
+    the row), or (M157) the row's page cover: GET /attachments/{attachment_id}/thumbnail when
+    `thumbnail`, else …/content. `offset`: the page cover's vertical position (0 … 100; 50 for a
+    body image)."""
 
     attachment_id: UUID
     thumbnail: bool
     width: int | None
     height: int | None
+    offset: int = 50
 
 
 class RowOut(BaseModel):
@@ -439,6 +443,9 @@ class RowQuery(BaseModel):
     group_by: GroupBy | None = None
     # M147: each row's gallery picture (`cover`).
     covers: bool = False
+    # M157: where the pictures come from (`body` / `page_cover`); left out: the saved view's
+    # `cover` (`body` without a view), so a phone before M157 gets a page-cover gallery right.
+    cover: CoverSource | None = None
     # The client's IANA zone: the day of a time (created / changed) when grouping by date; UTC
     # when left out.
     tz: str | None = Field(default=None, max_length=64)
