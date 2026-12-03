@@ -75,7 +75,7 @@ describe("the Tauri app asks before plain HTTP across the internet", () => {
 
   function setUp(google = false) {
     const controller = new AppController();
-    vi.spyOn(controller, "authMethods").mockResolvedValue(google ? { password: true, google: { enabled: true } } : null);
+    vi.spyOn(controller, "authMethods").mockResolvedValue(google ? { password: true, google: { enabled: true, personal: "off" as const } } : null);
     const login = vi.spyOn(controller, "login").mockResolvedValue(undefined);
     const startGoogle = vi.spyOn(controller, "startGoogleSignIn").mockResolvedValue(undefined);
     const view = render(<Login controller={controller} />);

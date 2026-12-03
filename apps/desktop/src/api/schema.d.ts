@@ -1281,6 +1281,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{user_id}/identities/{identity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Admin Remove Identity
+         * @description Remove someone's external account, even the last one (the screen warns and suggests a
+         *     recovery link). The person gets a DM; audited as admin.identity_removed.
+         */
+        delete: operations["admin_remove_identity_api_v1_admin_users__user_id__identities__identity_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/recovery-invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Recovery Invite
+         * @description M214 (docs/SIGN_IN.md §5.6): a recovery link for someone who lost every way to sign in (a
+         *     graduate's university account): one use, 72 hours by default (1-168). It is
+         *     `<server>/invite/<token>` like an invite; the token appears only here. The person's earlier
+         *     unused recovery links are revoked.
+         */
+        post: operations["create_recovery_invite_api_v1_admin_users__user_id__recovery_invite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{user_id}/reset-password": {
         parameters: {
             query?: never;
@@ -1310,6 +1354,26 @@ export interface paths {
         post?: never;
         /** Revoke Sessions */
         delete: operations["revoke_sessions_api_v1_admin_users__user_id__sessions_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{user_id}/sign-in-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Sign In Methods
+         * @description Someone's sign-in methods (administrators: their addresses are personal).
+         */
+        get: operations["admin_sign_in_methods_api_v1_admin_users__user_id__sign_in_methods_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2093,10 +2157,33 @@ export interface paths {
         /**
          * Auth Methods
          * @description Which sign-in buttons the login screen shows, and whose accounts the Google button takes.
+         *     M214: `google.personal` (personal Google accounts that were linked) and `apple` (iOS only).
          */
         get: operations["auth_methods_api_v1_auth_methods_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/reauth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Auth:Reauth
+         * @description Prove who I am again on this session (the password and code, or a claim ticket of one of
+         *     my external accounts): linking and unlinking sign-in methods are open for 10 minutes. 422
+         *     invalid_password / totp_required / invalid_totp / invalid_ticket / identity_not_linked.
+         */
+        post: operations["auth_reauth_api_v1_auth_reauth_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2154,6 +2241,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/sso/apple/nonce": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apple Nonce
+         * @description M214 (docs/SIGN_IN.md §5.3): a nonce for Sign in with Apple (10 minutes, once). The app
+         *     checks `iss` is the server it is connected to and hands Apple
+         *     hex(SHA-256("taylis-apple-v1|" + iss + "|" + nonce)). 404 apple_sign_in_disabled.
+         */
+        post: operations["apple_nonce_api_v1_auth_sso_apple_nonce_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sso/apple/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apple Verify
+         * @description Apple's ID token for the nonce → a login ticket (POST /auth/sso/exchange) or a claim
+         *     ticket, as the nonce request asked. 401 apple_token_invalid (signature, issuer, audience,
+         *     expiry, nonce), invalid_ticket (unknown, used or expired request), identity_not_linked (login:
+         *     this Apple account is not linked here), account_disabled.
+         */
+        post: operations["apple_verify_api_v1_auth_sso_apple_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/sso/exchange": {
         parameters: {
             query?: never;
@@ -2165,8 +2297,9 @@ export interface paths {
         put?: never;
         /**
          * Sso Exchange
-         * @description The ticket and the app's verifier → the same tokens as POST /auth/login (web: the refresh
-         *     token moves into the cookie). 401 invalid_ticket; a ticket is spent by its first use.
+         * @description The login ticket and the app's verifier → the same tokens as POST /auth/login (web: the
+         *     refresh token moves into the cookie). 401 invalid_ticket; a ticket is spent by its first use.
+         *     404 sso_disabled when neither Google nor Apple sign-in is on.
          */
         post: operations["sso_exchange_api_v1_auth_sso_exchange_post"];
         delete?: never;
@@ -2185,7 +2318,8 @@ export interface paths {
         /**
          * Sso Google Callback
          * @description Google's redirect. Web: `<PUBLIC_BASE_URL>/#sso_ticket=…` (or `#sso_error=`); the apps:
-         *     `chikuwachat://sso?ticket=…` (or `?sso_error=`).
+         *     `chikuwachat://sso?ticket=…` (or `?sso_error=`). The ticket is a login or a claim ticket, as
+         *     the start asked.
          */
         get: operations["sso_google_callback_api_v1_auth_sso_google_callback_get"];
         put?: never;
@@ -2206,11 +2340,37 @@ export interface paths {
         /**
          * Sso Google Start
          * @description Opened in a browser by the app: `challenge` = base64url(SHA-256(verifier)) of a secret the
-         *     app keeps until it exchanges the ticket. 404 sso_disabled when Google sign-in is off.
+         *     app keeps until it uses the ticket. 404 sso_disabled when Google sign-in is off.
+         *
+         *     M214: `purpose=claim` only proves which Google account signed in (for an invite, a recovery
+         *     link, the settings or a re-authentication; SIGN_IN.md §5.2). `apple_shown=1`: the iOS app
+         *     shows Sign in with Apple on the same screen (§8).
          */
         get: operations["sso_google_start_api_v1_auth_sso_google_start_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sso/ticket-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sso Ticket Info
+         * @description Which account an unspent claim ticket proves (the ticket stays usable): the invite screen's
+         *     「Google（taro@gmail.com）で参加します」 and the display name's first value. 401
+         *     invalid_ticket.
+         */
+        post: operations["sso_ticket_info_api_v1_auth_sso_ticket_info_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4542,7 +4702,9 @@ export interface paths {
         };
         /**
          * Preview Invite
-         * @description No login: who invites, which channels, until when. 404 unknown, 410 no longer usable.
+         * @description No login: who invites, which channels, until when; M214 also `kind` (join / recover), the
+         *     account a recovery link is for, and the `methods` one can join with here. 404 unknown, 410 no
+         *     longer usable, 403 account_disabled (a recovery link of a deactivated account).
          */
         get: operations["preview_invite_api_v1_invites__token__get"];
         put?: never;
@@ -4564,9 +4726,33 @@ export interface paths {
         put?: never;
         /**
          * Accept Invite
-         * @description Create the account and log it in; the response is the same as POST /auth/login.
+         * @description Create the account and log it in; the response is the same as POST /auth/login. M214:
+         *     `password` or `sso` (a claim ticket of Google / Apple), exactly one. 409 username_taken /
+         *     email_taken / identity_in_use / invite_kind_mismatch, 401 invalid_ticket.
          */
         post: operations["accept_invite_api_v1_invites__token__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invites/{token}/recover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Recover With Invite
+         * @description M214: a recovery link sets the account's password (`password`) or links the account of a
+         *     claim ticket (`sso`), then signs in. 409 invite_kind_mismatch (a join link) / identity_in_use
+         *     / too_many_identities, 403 account_disabled, 401 invalid_ticket.
+         */
+        post: operations["recover_with_invite_api_v1_invites__token__recover_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4585,9 +4771,32 @@ export interface paths {
         /**
          * Preview Rollover
          * @description Every student with the proposed step (up a grade, or graduation for M2 and D3) and the
-         *     channels a graduate would leave.
+         *     channels a graduate would leave. M214 (docs/SIGN_IN.md §5.8): who signs in only with an
+         *     organisation's Google account (`org_google_only`, `graduates_org_only`).
          */
         post: operations["preview_rollover_api_v1_lab_rollover_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lab/rollover/sign-in-reminder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remind Sign In
+         * @description M214: a DM from the moderation bot to each of these people who signs in only with an
+         *     organisation's Google account, asking them to add another sign-in method before graduating
+         *     (one per person each time it is pressed; the others are skipped).
+         */
+        post: operations["remind_sign_in_api_v1_lab_rollover_sign_in_reminder_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7090,6 +7299,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/me/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Identity
+         * @description Link the Google / Apple account a claim ticket proves. 403 reauth_required (with
+         *     `details.methods`), 422 invalid_ticket, 409 identity_in_use / too_many_identities, 403
+         *     domain_not_allowed (personal Google accounts are off here).
+         */
+        post: operations["link_identity_api_v1_users_me_identities_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/identities/{identity_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unlink Identity
+         * @description Unlink one of my external accounts (Apple's grant itself is not revoked: SIGN_IN.md §6.3).
+         *     403 reauth_required, 409 last_sign_in_method, 404 identity_not_found.
+         */
+        delete: operations["unlink_identity_api_v1_users_me_identities__identity_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/me/password": {
         parameters: {
             query?: never;
@@ -7098,10 +7350,21 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Auth:Password */
+        /**
+         * Auth:Password
+         * @description Change my password (`current_password`; the other sessions end). M214 (docs/SIGN_IN.md
+         *     §5.7): an account without one sets it with `new_password` alone, inside the
+         *     re-authentication window (403 reauth_required); the other sessions stay.
+         */
         put: operations["auth_password_api_v1_users_me_password_put"];
         post?: never;
-        delete?: never;
+        /**
+         * Remove Password
+         * @description Remove my password (two-factor authentication goes with it), proved by the password (and
+         *     code). 409 last_sign_in_method / password_not_set, 422 invalid_password / totp_required /
+         *     invalid_totp.
+         */
+        delete: operations["remove_password_api_v1_users_me_password_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -7121,6 +7384,27 @@ export interface paths {
          *     invisible. One at a time; user.updated tells the others and my other devices.
          */
         put: operations["update_my_presence_api_v1_users_me_presence_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/sign-in-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Sign In Methods
+         * @description My password and external accounts (「ログイン方法」), and until when this session may change
+         *     them without proving who I am again.
+         */
+        get: operations["my_sign_in_methods_api_v1_users_me_sign_in_methods_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -8842,6 +9126,8 @@ export interface components {
         };
         /** AdminUserOut */
         AdminUserOut: {
+            /** Can Sign In */
+            can_sign_in?: boolean | null;
             /**
              * Created At
              * Format: date-time
@@ -8866,6 +9152,8 @@ export interface components {
             must_change_password: boolean;
             /** Role */
             role: string;
+            /** Sign In Methods */
+            sign_in_methods?: ("password" | "google_organization" | "google_personal" | "apple")[] | null;
             /** Title */
             title?: string | null;
             /**
@@ -10020,6 +10308,54 @@ export interface components {
             tz: string;
         };
         /**
+         * AppleMethod
+         * @description M214: Sign in with Apple, for the iOS / iPadOS app only (docs/SIGN_IN.md §5.3).
+         */
+        AppleMethod: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /**
+         * AppleNonceOut
+         * @description The app checks `iss` is the server it is connected to, then hands Apple
+         *     hex(SHA-256("taylis-apple-v1|" + iss + "|" + nonce)) as the request's nonce.
+         */
+        AppleNonceOut: {
+            /** Expires In */
+            expires_in: number;
+            /** Iss */
+            iss: string;
+            /** Nonce */
+            nonce: string;
+            /** Request Id */
+            request_id: string;
+        };
+        /** AppleNonceRequest */
+        AppleNonceRequest: {
+            /** Challenge */
+            challenge: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "web" | "desktop" | "ios" | "android";
+            /**
+             * Purpose
+             * @default login
+             * @enum {string}
+             */
+            purpose: "login" | "claim";
+        };
+        /** AppleVerifyRequest */
+        AppleVerifyRequest: {
+            /** Full Name */
+            full_name?: string | null;
+            /** Identity Token */
+            identity_token: string;
+            /** Request Id */
+            request_id: string;
+        };
+        /**
          * AttachmentDriveOut
          * @description CF1 (docs/CHANNEL_FILES.md §11.1): a file posted in a channel is also version
          *     `version_number` of the item `item_id` in the channel's drive. The message keeps showing this
@@ -10441,9 +10777,10 @@ export interface components {
         };
         /**
          * AuthMethodsOut
-         * @description Which sign-in buttons the login screen shows (M48).
+         * @description Which sign-in buttons the login screen shows (M48; M214 `apple`, `google.personal`).
          */
         AuthMethodsOut: {
+            apple?: components["schemas"]["AppleMethod"];
             google: components["schemas"]["ProviderMethod"];
             /**
              * Password
@@ -13578,6 +13915,42 @@ export interface components {
             join: components["schemas"]["CallJoinOut"];
             message: components["schemas"]["MessageOut"];
         };
+        /** IdentityOut */
+        IdentityOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Private Email
+             * @default false
+             */
+            is_private_email: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "organization" | "personal";
+            /** Last Login At */
+            last_login_at: string | null;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "google" | "apple";
+            /** Subject */
+            subject?: string | null;
+            /** Usable */
+            usable: boolean;
+        };
         /**
          * InAppCallsOut
          * @description M130 (docs/CALLS.md §5.1). `enabled`: the administrator's switch is on and this server has
@@ -13601,13 +13974,27 @@ export interface components {
              */
             video: boolean;
         };
-        /** InviteAccept */
+        /**
+         * InviteAccept
+         * @description `password` or `sso` (a claim ticket of Google / Apple; M214), exactly one.
+         */
         InviteAccept: {
             device: components["schemas"]["DeviceCreate"];
             /** Display Name */
             display_name: string;
             /** Password */
-            password: string;
+            password?: string | null;
+            sso?: components["schemas"]["SsoClaim"] | null;
+            /** Username */
+            username: string;
+        };
+        /**
+         * InviteAccountOut
+         * @description M214: the account a recovery link sets a sign-in method of.
+         */
+        InviteAccountOut: {
+            /** Display Name */
+            display_name: string;
             /** Username */
             username: string;
         };
@@ -13667,6 +14054,21 @@ export interface components {
             /** Times */
             times: boolean;
         };
+        /**
+         * InviteMethodsOut
+         * @description M214: how one can join (or recover) on this server. Apple only shows in the iOS app.
+         */
+        InviteMethodsOut: {
+            /** Apple */
+            apple: boolean;
+            /** Google */
+            google: boolean;
+            /**
+             * Password
+             * @default true
+             */
+            password: boolean;
+        };
         /** InviteOut */
         InviteOut: {
             /** Channel Ids */
@@ -13691,6 +14093,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Kind
+             * @default join
+             * @enum {string}
+             */
+            kind: "join" | "recover";
             lab?: components["schemas"]["LabPreset"] | null;
             /** Max Uses */
             max_uses: number | null;
@@ -13705,6 +14113,8 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "expired" | "exhausted" | "revoked";
+            /** Target User Id */
+            target_user_id?: string | null;
             /** Use Count */
             use_count: number;
             /** Used By */
@@ -13715,6 +14125,7 @@ export interface components {
          * @description What an invitee sees before choosing a username (no login).
          */
         InvitePreviewOut: {
+            account?: components["schemas"]["InviteAccountOut"] | null;
             /** Channels */
             channels: string[];
             /**
@@ -13724,11 +14135,28 @@ export interface components {
             expires_at: string;
             /** Invited By */
             invited_by: string;
+            /**
+             * Kind
+             * @default join
+             * @enum {string}
+             */
+            kind: "join" | "recover";
             lab?: components["schemas"]["InviteLabPreview"] | null;
+            methods?: components["schemas"]["InviteMethodsOut"];
             /** Password Min Length */
             password_min_length: number;
             /** Role */
             role: string;
+        };
+        /**
+         * InviteRecover
+         * @description M214: a recovery link's new password, or the claim ticket of the account to link.
+         */
+        InviteRecover: {
+            device: components["schemas"]["DeviceCreate"];
+            /** Password */
+            password?: string | null;
+            sso?: components["schemas"]["SsoClaim"] | null;
         };
         /**
          * LabPreset
@@ -16217,9 +16645,23 @@ export interface components {
         /** PasswordChange */
         PasswordChange: {
             /** Current Password */
-            current_password: string;
+            current_password?: string | null;
             /** New Password */
             new_password: string;
+        };
+        /** PasswordMethodOut */
+        PasswordMethodOut: {
+            /** Set */
+            set: boolean;
+            /** Totp */
+            totp: boolean;
+        };
+        /** PasswordRemove */
+        PasswordRemove: {
+            /** Current Password */
+            current_password: string;
+            /** Totp Code */
+            totp_code?: string | null;
         };
         /** PollAnswerIn */
         PollAnswerIn: {
@@ -16708,6 +17150,12 @@ export interface components {
             enabled: boolean;
             /** Label */
             label?: string | null;
+            /**
+             * Personal
+             * @default off
+             * @enum {string}
+             */
+            personal: "off" | "invite";
         };
         /**
          * QuietHours
@@ -16771,6 +17219,34 @@ export interface components {
             mention_count: number;
             /** Unread Count */
             unread_count: number;
+        };
+        /** ReauthOut */
+        ReauthOut: {
+            /**
+             * Reauth Until
+             * Format: date-time
+             */
+            reauth_until: string;
+        };
+        /**
+         * ReauthRequest
+         * @description `{password, totp_code?}` or `{sso: {ticket, verifier}}` (a claim of an external account
+         *     linked to me).
+         */
+        ReauthRequest: {
+            /** Password */
+            password?: string | null;
+            sso?: components["schemas"]["SsoClaim"] | null;
+            /** Totp Code */
+            totp_code?: string | null;
+        };
+        /** RecoveryInviteCreate */
+        RecoveryInviteCreate: {
+            /**
+             * Expires In Hours
+             * @default 72
+             */
+            expires_in_hours: number;
         };
         /** RecurringPostCreate */
         RecurringPostCreate: {
@@ -17326,6 +17802,11 @@ export interface components {
             grade: ("B3" | "B4" | "M1" | "M2" | "D1" | "D2" | "D3") | null;
             /** Next Grade */
             next_grade: ("B3" | "B4" | "M1" | "M2" | "D1" | "D2" | "D3") | null;
+            /**
+             * Org Google Only
+             * @default false
+             */
+            org_google_only: boolean;
             /** Times Channel Id */
             times_channel_id: string | null;
             /**
@@ -17340,6 +17821,8 @@ export interface components {
             academic_year: number;
             /** Applied At */
             applied_at: string | null;
+            /** Graduates Org Only */
+            graduates_org_only?: string[];
             /** Items */
             items: components["schemas"]["RolloverPreviewItem"][];
         };
@@ -18142,6 +18625,29 @@ export interface components {
              */
             sort: "name" | "recent" | "manual";
         };
+        /** SignInMethodsOut */
+        SignInMethodsOut: {
+            /** Identities */
+            identities: components["schemas"]["IdentityOut"][];
+            password: components["schemas"]["PasswordMethodOut"];
+            /** Reauth Until */
+            reauth_until?: string | null;
+        };
+        /**
+         * SignInReminder
+         * @description The rollover's 「ログイン方法を追加するよう DM で知らせる」 (§5.8).
+         */
+        SignInReminder: {
+            /** User Ids */
+            user_ids: string[];
+        };
+        /** SignInReminderOut */
+        SignInReminderOut: {
+            /** Sent */
+            sent: number;
+            /** Skipped */
+            skipped: number;
+        };
         /**
          * SlotAnswersOut
          * @description Who answered yes / maybe / no for one slot, in order of answering (empty in an anonymous
@@ -18189,6 +18695,16 @@ export interface components {
             direction: "asc" | "desc";
             /** Prop Id */
             prop_id: string;
+        };
+        /**
+         * SsoClaim
+         * @description A claim ticket (M214, docs/SIGN_IN.md §5.5) and the verifier of the app that started it.
+         */
+        SsoClaim: {
+            /** Ticket */
+            ticket: string;
+            /** Verifier */
+            verifier: string;
         };
         /** SsoExchange */
         SsoExchange: {
@@ -18793,6 +19309,38 @@ export interface components {
             summary: components["schemas"]["ThreadSummary"];
             /** Threads */
             threads: components["schemas"]["ThreadReadPosition"][];
+        };
+        /**
+         * TicketInfoOut
+         * @description Which external account a claim ticket proves, for the invite screen
+         *     「Google（taro@gmail.com）で参加します」 and the display name's first value (`name`: Apple
+         *     gives it only on the first consent).
+         */
+        TicketInfoOut: {
+            /** Email */
+            email: string | null;
+            /** Is Private Email */
+            is_private_email: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "organization" | "personal";
+            /** Name */
+            name: string | null;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "google" | "apple";
+        };
+        /**
+         * TicketOut
+         * @description A login ticket (POST /auth/sso/exchange) or a claim ticket, as the request asked.
+         */
+        TicketOut: {
+            /** Ticket */
+            ticket: string;
         };
         /** TimesFeedOut */
         TimesFeedOut: {
@@ -22069,6 +22617,71 @@ export interface operations {
             };
         };
     };
+    admin_remove_identity_api_v1_admin_users__user_id__identities__identity_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                identity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_recovery_invite_api_v1_admin_users__user_id__recovery_invite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryInviteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reset_password_api_v1_admin_users__user_id__reset_password_post: {
         parameters: {
             query?: never;
@@ -22117,6 +22730,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_sign_in_methods_api_v1_admin_users__user_id__sign_in_methods_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInMethodsOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -23430,6 +24074,39 @@ export interface operations {
             };
         };
     };
+    auth_reauth_api_v1_auth_reauth_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReauthRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReauthOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     refresh_api_v1_auth_refresh_post: {
         parameters: {
             query?: never;
@@ -23500,6 +24177,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apple_nonce_api_v1_auth_sso_apple_nonce_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppleNonceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppleNonceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apple_verify_api_v1_auth_sso_apple_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppleVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -23590,6 +24333,8 @@ export interface operations {
             query: {
                 platform: "web" | "desktop" | "ios" | "android";
                 challenge: string;
+                purpose?: "login" | "claim";
+                apple_shown?: string | null;
             };
             header?: never;
             path?: never;
@@ -23603,6 +24348,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sso_ticket_info_api_v1_auth_sso_ticket_info_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SsoClaim"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketInfoOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -28575,6 +29353,41 @@ export interface operations {
             };
         };
     };
+    recover_with_invite_api_v1_invites__token__recover_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteRecover"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     preview_rollover_api_v1_lab_rollover_preview_post: {
         parameters: {
             query?: never;
@@ -28595,6 +29408,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RolloverPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remind_sign_in_api_v1_lab_rollover_sign_in_reminder_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInReminder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInReminderOut"];
                 };
             };
             /** @description Validation Error */
@@ -33197,6 +34043,68 @@ export interface operations {
             };
         };
     };
+    link_identity_api_v1_users_me_identities_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SsoClaim"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInMethodsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unlink_identity_api_v1_users_me_identities__identity_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     auth_password_api_v1_users_me_password_put: {
         parameters: {
             query?: never;
@@ -33207,6 +34115,37 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PasswordChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_password_api_v1_users_me_password_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordRemove"];
             };
         };
         responses: {
@@ -33257,6 +34196,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_sign_in_methods_api_v1_users_me_sign_in_methods_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInMethodsOut"];
                 };
             };
         };

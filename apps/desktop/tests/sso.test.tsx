@@ -115,7 +115,7 @@ function Login({ controller }: { controller: AppController }) {
 describe("login screen", () => {
   it("offers 「Google でログイン」 under the password form when the server has it, and goes to the start URL", async () => {
     const controller = new AppController();
-    const methods = vi.spyOn(controller, "authMethods").mockResolvedValue({ password: true, google: { enabled: true } });
+    const methods = vi.spyOn(controller, "authMethods").mockResolvedValue({ password: true, google: { enabled: true, personal: "off" } });
     const navigate = vi.fn();
     controller.navigate = navigate;
     render(<Login controller={controller} />);
@@ -136,7 +136,7 @@ describe("login screen", () => {
 
   it("names the organisation when the server takes only its Workspace domains (guideline 4.8)", async () => {
     const controller = new AppController();
-    vi.spyOn(controller, "authMethods").mockResolvedValue({ password: true, google: { enabled: true, domains: ["example.ac.jp"], label: null } });
+    vi.spyOn(controller, "authMethods").mockResolvedValue({ password: true, google: { enabled: true, domains: ["example.ac.jp"], label: null, personal: "off" } });
     const navigate = vi.fn();
     controller.navigate = navigate;
     render(<Login controller={controller} />);
@@ -158,7 +158,7 @@ describe("login screen", () => {
   });
 
   it("shows no Google button when the server does not offer it (or cannot say)", async () => {
-    for (const answer of [{ password: true, google: { enabled: false } }, null]) {
+    for (const answer of [{ password: true, google: { enabled: false, personal: "off" as const } }, null]) {
       const controller = new AppController();
       vi.spyOn(controller, "authMethods").mockResolvedValue(answer);
       render(<Login controller={controller} />);
@@ -296,7 +296,7 @@ describe("the Tauri app (deep link)", () => {
     const controller = new AppController();
     const openBrowser = vi.fn(async (_url: string) => {});
     controller.openBrowser = openBrowser;
-    const methods = vi.spyOn(controller, "authMethods").mockResolvedValue({ password: true, google: { enabled: true } });
+    const methods = vi.spyOn(controller, "authMethods").mockResolvedValue({ password: true, google: { enabled: true, personal: "off" } });
     render(<Login controller={controller} />);
     await flush();
     expect(methods).toHaveBeenCalledWith(SERVER);
@@ -321,7 +321,7 @@ describe("the Tauri app (deep link)", () => {
 
   it("asks the server again as its URL is typed", async () => {
     const controller = new AppController();
-    const methods = vi.spyOn(controller, "authMethods").mockImplementation(async (server) => ({ password: true, google: { enabled: server.includes("univ") } }));
+    const methods = vi.spyOn(controller, "authMethods").mockImplementation(async (server) => ({ password: true, google: { enabled: server.includes("univ"), personal: "off" as const } }));
     render(<Login controller={controller} />);
     await flush();
     expect(screen.queryByRole("button", { name: "Google でログイン" })).toBeNull();

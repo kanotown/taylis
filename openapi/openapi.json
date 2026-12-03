@@ -2247,6 +2247,17 @@
       },
       "AdminUserOut": {
         "properties": {
+          "can_sign_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Can Sign In"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -2315,6 +2326,26 @@
           "role": {
             "title": "Role",
             "type": "string"
+          },
+          "sign_in_methods": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "password",
+                    "google_organization",
+                    "google_personal",
+                    "apple"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign In Methods"
           },
           "title": {
             "anyOf": [
@@ -5519,6 +5550,119 @@
         "title": "AnalyticsOverviewOut",
         "type": "object"
       },
+      "AppleMethod": {
+        "description": "M214: Sign in with Apple, for the iOS / iPadOS app only (docs/SIGN_IN.md §5.3).",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "AppleMethod",
+        "type": "object"
+      },
+      "AppleNonceOut": {
+        "description": "The app checks `iss` is the server it is connected to, then hands Apple\nhex(SHA-256(\"taylis-apple-v1|\" + iss + \"|\" + nonce)) as the request's nonce.",
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "iss": {
+            "title": "Iss",
+            "type": "string"
+          },
+          "nonce": {
+            "title": "Nonce",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "nonce",
+          "iss",
+          "expires_in"
+        ],
+        "title": "AppleNonceOut",
+        "type": "object"
+      },
+      "AppleNonceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "title": "Challenge",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "web",
+              "desktop",
+              "ios",
+              "android"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "purpose": {
+            "default": "login",
+            "enum": [
+              "login",
+              "claim"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "challenge"
+        ],
+        "title": "AppleNonceRequest",
+        "type": "object"
+      },
+      "AppleVerifyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "full_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "identity_token": {
+            "maxLength": 8192,
+            "minLength": 1,
+            "title": "Identity Token",
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "identity_token"
+        ],
+        "title": "AppleVerifyRequest",
+        "type": "object"
+      },
       "AttachmentDriveOut": {
         "description": "CF1 (docs/CHANNEL_FILES.md §11.1): a file posted in a channel is also version\n`version_number` of the item `item_id` in the channel's drive. The message keeps showing this\nversion (a newer one in the drive does not change it). `state`, the same for every viewer:\n'available' (in the channel's drive), 'moved' (in another location: only who can read it\nthere can open it; GET /drive/items/{item_id} tells), 'trashed' (「削除されたファイル」, it\ncan be restored from the drive's trash), 'deleted' (purged: a tombstone, item_id and the\nversion are null and the bytes are gone).",
         "properties": {
@@ -6809,8 +6953,11 @@
         "type": "object"
       },
       "AuthMethodsOut": {
-        "description": "Which sign-in buttons the login screen shows (M48).",
+        "description": "Which sign-in buttons the login screen shows (M48; M214 `apple`, `google.personal`).",
         "properties": {
+          "apple": {
+            "$ref": "#/components/schemas/AppleMethod"
+          },
           "google": {
             "$ref": "#/components/schemas/ProviderMethod"
           },
@@ -15108,6 +15255,90 @@
         "title": "HuddleOut",
         "type": "object"
       },
+      "IdentityOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_private_email": {
+            "default": false,
+            "title": "Is Private Email",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "organization",
+              "personal"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          },
+          "provider": {
+            "enum": [
+              "google",
+              "apple"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "usable": {
+            "title": "Usable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "kind",
+          "email",
+          "created_at",
+          "last_login_at",
+          "usable"
+        ],
+        "title": "IdentityOut",
+        "type": "object"
+      },
       "InAppCallsOut": {
         "description": "M130 (docs/CALLS.md §5.1). `enabled`: the administrator's switch is on and this server has\nLiveKit configured. `video` / `screen_share` follow `enabled` in v1 (kept apart so that an\nadministrator can turn them off later).",
         "properties": {
@@ -15132,6 +15363,7 @@
       },
       "InviteAccept": {
         "additionalProperties": false,
+        "description": "`password` or `sso` (a claim ticket of Google / Apple; M214), exactly one.",
         "properties": {
           "device": {
             "$ref": "#/components/schemas/DeviceCreate"
@@ -15143,10 +15375,27 @@
             "type": "string"
           },
           "password": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Password",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "sso": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SsoClaim"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "username": {
             "pattern": "^[a-z0-9._-]{3,32}$",
@@ -15157,10 +15406,28 @@
         "required": [
           "username",
           "display_name",
-          "password",
           "device"
         ],
         "title": "InviteAccept",
+        "type": "object"
+      },
+      "InviteAccountOut": {
+        "description": "M214: the account a recovery link sets a sign-in method of.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "display_name"
+        ],
+        "title": "InviteAccountOut",
         "type": "object"
       },
       "InviteCreate": {
@@ -15329,6 +15596,30 @@
         "title": "InviteLabPreview",
         "type": "object"
       },
+      "InviteMethodsOut": {
+        "description": "M214: how one can join (or recover) on this server. Apple only shows in the iOS app.",
+        "properties": {
+          "apple": {
+            "title": "Apple",
+            "type": "boolean"
+          },
+          "google": {
+            "title": "Google",
+            "type": "boolean"
+          },
+          "password": {
+            "default": true,
+            "title": "Password",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "google",
+          "apple"
+        ],
+        "title": "InviteMethodsOut",
+        "type": "object"
+      },
       "InviteOut": {
         "properties": {
           "channel_ids": {
@@ -15357,6 +15648,15 @@
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "join",
+            "enum": [
+              "join",
+              "recover"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "lab": {
@@ -15417,6 +15717,18 @@
             "title": "Status",
             "type": "string"
           },
+          "target_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target User Id"
+          },
           "use_count": {
             "title": "Use Count",
             "type": "integer"
@@ -15450,6 +15762,16 @@
       "InvitePreviewOut": {
         "description": "What an invitee sees before choosing a username (no login).",
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InviteAccountOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "channels": {
             "items": {
               "type": "string"
@@ -15466,6 +15788,15 @@
             "title": "Invited By",
             "type": "string"
           },
+          "kind": {
+            "default": "join",
+            "enum": [
+              "join",
+              "recover"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "lab": {
             "anyOf": [
               {
@@ -15475,6 +15806,9 @@
                 "type": "null"
               }
             ]
+          },
+          "methods": {
+            "$ref": "#/components/schemas/InviteMethodsOut"
           },
           "password_min_length": {
             "title": "Password Min Length",
@@ -15493,6 +15827,43 @@
           "password_min_length"
         ],
         "title": "InvitePreviewOut",
+        "type": "object"
+      },
+      "InviteRecover": {
+        "additionalProperties": false,
+        "description": "M214: a recovery link's new password, or the claim ticket of the account to link.",
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/DeviceCreate"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "sso": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SsoClaim"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "title": "InviteRecover",
         "type": "object"
       },
       "LabPreset": {
@@ -21570,9 +21941,16 @@
         "additionalProperties": false,
         "properties": {
           "current_password": {
-            "maxLength": 128,
-            "title": "Current Password",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Password"
           },
           "new_password": {
             "maxLength": 128,
@@ -21582,10 +21960,54 @@
           }
         },
         "required": [
-          "current_password",
           "new_password"
         ],
         "title": "PasswordChange",
+        "type": "object"
+      },
+      "PasswordMethodOut": {
+        "properties": {
+          "set": {
+            "title": "Set",
+            "type": "boolean"
+          },
+          "totp": {
+            "title": "Totp",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "set",
+          "totp"
+        ],
+        "title": "PasswordMethodOut",
+        "type": "object"
+      },
+      "PasswordRemove": {
+        "additionalProperties": false,
+        "properties": {
+          "current_password": {
+            "maxLength": 128,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totp Code"
+          }
+        },
+        "required": [
+          "current_password"
+        ],
+        "title": "PasswordRemove",
         "type": "object"
       },
       "PollAnswerIn": {
@@ -22888,6 +23310,15 @@
               }
             ],
             "title": "Label"
+          },
+          "personal": {
+            "default": "off",
+            "enum": [
+              "off",
+              "invite"
+            ],
+            "title": "Personal",
+            "type": "string"
           }
         },
         "required": [
@@ -23034,6 +23465,76 @@
           "mention_count"
         ],
         "title": "ReadStateOut",
+        "type": "object"
+      },
+      "ReauthOut": {
+        "properties": {
+          "reauth_until": {
+            "format": "date-time",
+            "title": "Reauth Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reauth_until"
+        ],
+        "title": "ReauthOut",
+        "type": "object"
+      },
+      "ReauthRequest": {
+        "additionalProperties": false,
+        "description": "`{password, totp_code?}` or `{sso: {ticket, verifier}}` (a claim of an external account\nlinked to me).",
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "sso": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SsoClaim"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totp Code"
+          }
+        },
+        "title": "ReauthRequest",
+        "type": "object"
+      },
+      "RecoveryInviteCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_hours": {
+            "default": 72,
+            "maximum": 168.0,
+            "minimum": 1.0,
+            "title": "Expires In Hours",
+            "type": "integer"
+          }
+        },
+        "title": "RecoveryInviteCreate",
         "type": "object"
       },
       "RecurringPostCreate": {
@@ -24466,6 +24967,11 @@
             ],
             "title": "Next Grade"
           },
+          "org_google_only": {
+            "default": false,
+            "title": "Org Google Only",
+            "type": "boolean"
+          },
           "times_channel_id": {
             "anyOf": [
               {
@@ -24512,6 +25018,14 @@
               }
             ],
             "title": "Applied At"
+          },
+          "graduates_org_only": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Graduates Org Only",
+            "type": "array"
           },
           "items": {
             "items": {
@@ -26661,6 +27175,77 @@
         "title": "SidebarSectionOut",
         "type": "object"
       },
+      "SignInMethodsOut": {
+        "properties": {
+          "identities": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityOut"
+            },
+            "title": "Identities",
+            "type": "array"
+          },
+          "password": {
+            "$ref": "#/components/schemas/PasswordMethodOut"
+          },
+          "reauth_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reauth Until"
+          }
+        },
+        "required": [
+          "password",
+          "identities"
+        ],
+        "title": "SignInMethodsOut",
+        "type": "object"
+      },
+      "SignInReminder": {
+        "additionalProperties": false,
+        "description": "The rollover's 「ログイン方法を追加するよう DM で知らせる」 (§5.8).",
+        "properties": {
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "SignInReminder",
+        "type": "object"
+      },
+      "SignInReminderOut": {
+        "properties": {
+          "sent": {
+            "title": "Sent",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sent",
+          "skipped"
+        ],
+        "title": "SignInReminderOut",
+        "type": "object"
+      },
       "SlotAnswersOut": {
         "description": "Who answered yes / maybe / no for one slot, in order of answering (empty in an anonymous\npoll), and how many.",
         "properties": {
@@ -26732,6 +27317,29 @@
           "prop_id"
         ],
         "title": "SortKey",
+        "type": "object"
+      },
+      "SsoClaim": {
+        "additionalProperties": false,
+        "description": "A claim ticket (M214, docs/SIGN_IN.md §5.5) and the verifier of the app that started it.",
+        "properties": {
+          "ticket": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Ticket",
+            "type": "string"
+          },
+          "verifier": {
+            "pattern": "^[A-Za-z0-9_-]{43,128}$",
+            "title": "Verifier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "verifier"
+        ],
+        "title": "SsoClaim",
         "type": "object"
       },
       "SsoExchange": {
@@ -28432,6 +29040,76 @@
           "threads"
         ],
         "title": "ThreadsReadAllOut",
+        "type": "object"
+      },
+      "TicketInfoOut": {
+        "description": "Which external account a claim ticket proves, for the invite screen\n「Google（taro@gmail.com）で参加します」 and the display name's first value (`name`: Apple\ngives it only on the first consent).",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "is_private_email": {
+            "title": "Is Private Email",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "organization",
+              "personal"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "provider": {
+            "enum": [
+              "google",
+              "apple"
+            ],
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "kind",
+          "email",
+          "is_private_email",
+          "name"
+        ],
+        "title": "TicketInfoOut",
+        "type": "object"
+      },
+      "TicketOut": {
+        "description": "A login ticket (POST /auth/sso/exchange) or a claim ticket, as the request asked.",
+        "properties": {
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket"
+        ],
+        "title": "TicketOut",
         "type": "object"
       },
       "TimesFeedOut": {
@@ -34840,6 +35518,119 @@
         ]
       }
     },
+    "/api/v1/admin/users/{user_id}/identities/{identity_id}": {
+      "delete": {
+        "description": "Remove someone's external account, even the last one (the screen warns and suggests a\nrecovery link). The person gets a DM; audited as admin.identity_removed.",
+        "operationId": "admin_remove_identity_api_v1_admin_users__user_id__identities__identity_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "identity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Identity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Remove Identity",
+        "tags": [
+          "auth",
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/recovery-invite": {
+      "post": {
+        "description": "M214 (docs/SIGN_IN.md §5.6): a recovery link for someone who lost every way to sign in (a\ngraduate's university account): one use, 72 hours by default (1-168). It is\n`<server>/invite/<token>` like an invite; the token appears only here. The person's earlier\nunused recovery links are revoked.",
+        "operationId": "create_recovery_invite_api_v1_admin_users__user_id__recovery_invite_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryInviteCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Recovery Invite",
+        "tags": [
+          "invites",
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/users/{user_id}/reset-password": {
       "post": {
         "operationId": "reset_password_api_v1_admin_users__user_id__reset_password_post",
@@ -34925,6 +35716,56 @@
         ],
         "summary": "Revoke Sessions",
         "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/sign-in-methods": {
+      "get": {
+        "description": "Someone's sign-in methods (administrators: their addresses are personal).",
+        "operationId": "admin_sign_in_methods_api_v1_admin_users__user_id__sign_in_methods_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethodsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Sign In Methods",
+        "tags": [
+          "auth",
           "admin"
         ]
       }
@@ -36909,7 +37750,7 @@
     },
     "/api/v1/auth/methods": {
       "get": {
-        "description": "Which sign-in buttons the login screen shows, and whose accounts the Google button takes.",
+        "description": "Which sign-in buttons the login screen shows, and whose accounts the Google button takes.\nM214: `google.personal` (personal Google accounts that were linked) and `apple` (iOS only).",
         "operationId": "auth_methods_api_v1_auth_methods_get",
         "responses": {
           "200": {
@@ -36924,6 +37765,53 @@
           }
         },
         "summary": "Auth Methods",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/reauth": {
+      "post": {
+        "description": "Prove who I am again on this session (the password and code, or a claim ticket of one of\nmy external accounts): linking and unlinking sign-in methods are open for 10 minutes. 422\ninvalid_password / totp_required / invalid_totp / invalid_ticket / identity_not_linked.",
+        "operationId": "auth_reauth_api_v1_auth_reauth_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReauthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReauthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Auth:Reauth",
         "tags": [
           "auth"
         ]
@@ -37041,9 +37929,93 @@
         ]
       }
     },
+    "/api/v1/auth/sso/apple/nonce": {
+      "post": {
+        "description": "M214 (docs/SIGN_IN.md §5.3): a nonce for Sign in with Apple (10 minutes, once). The app\nchecks `iss` is the server it is connected to and hands Apple\nhex(SHA-256(\"taylis-apple-v1|\" + iss + \"|\" + nonce)). 404 apple_sign_in_disabled.",
+        "operationId": "apple_nonce_api_v1_auth_sso_apple_nonce_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleNonceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppleNonceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apple Nonce",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sso/apple/verify": {
+      "post": {
+        "description": "Apple's ID token for the nonce → a login ticket (POST /auth/sso/exchange) or a claim\nticket, as the nonce request asked. 401 apple_token_invalid (signature, issuer, audience,\nexpiry, nonce), invalid_ticket (unknown, used or expired request), identity_not_linked (login:\nthis Apple account is not linked here), account_disabled.",
+        "operationId": "apple_verify_api_v1_auth_sso_apple_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleVerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apple Verify",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/sso/exchange": {
       "post": {
-        "description": "The ticket and the app's verifier → the same tokens as POST /auth/login (web: the refresh\ntoken moves into the cookie). 401 invalid_ticket; a ticket is spent by its first use.",
+        "description": "The login ticket and the app's verifier → the same tokens as POST /auth/login (web: the\nrefresh token moves into the cookie). 401 invalid_ticket; a ticket is spent by its first use.\n404 sso_disabled when neither Google nor Apple sign-in is on.",
         "operationId": "sso_exchange_api_v1_auth_sso_exchange_post",
         "requestBody": {
           "content": {
@@ -37085,7 +38057,7 @@
     },
     "/api/v1/auth/sso/google/callback": {
       "get": {
-        "description": "Google's redirect. Web: `<PUBLIC_BASE_URL>/#sso_ticket=…` (or `#sso_error=`); the apps:\n`chikuwachat://sso?ticket=…` (or `?sso_error=`).",
+        "description": "Google's redirect. Web: `<PUBLIC_BASE_URL>/#sso_ticket=…` (or `#sso_error=`); the apps:\n`chikuwachat://sso?ticket=…` (or `?sso_error=`). The ticket is a login or a claim ticket, as\nthe start asked.",
         "operationId": "sso_google_callback_api_v1_auth_sso_google_callback_get",
         "parameters": [
           {
@@ -37169,7 +38141,7 @@
     },
     "/api/v1/auth/sso/google/start": {
       "get": {
-        "description": "Opened in a browser by the app: `challenge` = base64url(SHA-256(verifier)) of a secret the\napp keeps until it exchanges the ticket. 404 sso_disabled when Google sign-in is off.",
+        "description": "Opened in a browser by the app: `challenge` = base64url(SHA-256(verifier)) of a secret the\napp keeps until it uses the ticket. 404 sso_disabled when Google sign-in is off.\n\nM214: `purpose=claim` only proves which Google account signed in (for an invite, a recovery\nlink, the settings or a re-authentication; SIGN_IN.md §5.2). `apple_shown=1`: the iOS app\nshows Sign in with Apple on the same screen (§8).",
         "operationId": "sso_google_start_api_v1_auth_sso_google_start_get",
         "parameters": [
           {
@@ -37196,6 +38168,37 @@
               "title": "Challenge",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "purpose",
+            "required": false,
+            "schema": {
+              "default": "login",
+              "enum": [
+                "login",
+                "claim"
+              ],
+              "title": "Purpose",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "apple_shown",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Apple Shown"
+            }
           }
         ],
         "responses": {
@@ -37214,6 +38217,48 @@
           }
         },
         "summary": "Sso Google Start",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sso/ticket-info": {
+      "post": {
+        "description": "Which account an unspent claim ticket proves (the ticket stays usable): the invite screen's\n「Google（taro@gmail.com）で参加します」 and the display name's first value. 401\ninvalid_ticket.",
+        "operationId": "sso_ticket_info_api_v1_auth_sso_ticket_info_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoClaim"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketInfoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sso Ticket Info",
         "tags": [
           "auth"
         ]
@@ -45447,7 +46492,7 @@
     },
     "/api/v1/invites/{token}": {
       "get": {
-        "description": "No login: who invites, which channels, until when. 404 unknown, 410 no longer usable.",
+        "description": "No login: who invites, which channels, until when; M214 also `kind` (join / recover), the\naccount a recovery link is for, and the `methods` one can join with here. 404 unknown, 410 no\nlonger usable, 403 account_disabled (a recovery link of a deactivated account).",
         "operationId": "preview_invite_api_v1_invites__token__get",
         "parameters": [
           {
@@ -45490,7 +46535,7 @@
     },
     "/api/v1/invites/{token}/accept": {
       "post": {
-        "description": "Create the account and log it in; the response is the same as POST /auth/login.",
+        "description": "Create the account and log it in; the response is the same as POST /auth/login. M214:\n`password` or `sso` (a claim ticket of Google / Apple), exactly one. 409 username_taken /\nemail_taken / identity_in_use / invite_kind_mismatch, 401 invalid_ticket.",
         "operationId": "accept_invite_api_v1_invites__token__accept_post",
         "parameters": [
           {
@@ -45541,9 +46586,62 @@
         ]
       }
     },
+    "/api/v1/invites/{token}/recover": {
+      "post": {
+        "description": "M214: a recovery link sets the account's password (`password`) or links the account of a\nclaim ticket (`sso`), then signs in. 409 invite_kind_mismatch (a join link) / identity_in_use\n/ too_many_identities, 403 account_disabled, 401 invalid_ticket.",
+        "operationId": "recover_with_invite_api_v1_invites__token__recover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteRecover"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recover With Invite",
+        "tags": [
+          "invites"
+        ]
+      }
+    },
     "/api/v1/lab/rollover/preview": {
       "post": {
-        "description": "Every student with the proposed step (up a grade, or graduation for M2 and D3) and the\nchannels a graduate would leave.",
+        "description": "Every student with the proposed step (up a grade, or graduation for M2 and D3) and the\nchannels a graduate would leave. M214 (docs/SIGN_IN.md §5.8): who signs in only with an\norganisation's Google account (`org_google_only`, `graduates_org_only`).",
         "operationId": "preview_rollover_api_v1_lab_rollover_preview_post",
         "requestBody": {
           "content": {
@@ -45583,6 +46681,53 @@
           }
         ],
         "summary": "Preview Rollover",
+        "tags": [
+          "lab"
+        ]
+      }
+    },
+    "/api/v1/lab/rollover/sign-in-reminder": {
+      "post": {
+        "description": "M214: a DM from the moderation bot to each of these people who signs in only with an\norganisation's Google account, asking them to add another sign-in method before graduating\n(one per person each time it is pressed; the others are skipped).",
+        "operationId": "remind_sign_in_api_v1_lab_rollover_sign_in_reminder_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInReminder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInReminderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remind Sign In",
         "tags": [
           "lab"
         ]
@@ -53488,8 +54633,136 @@
         ]
       }
     },
+    "/api/v1/users/me/identities": {
+      "post": {
+        "description": "Link the Google / Apple account a claim ticket proves. 403 reauth_required (with\n`details.methods`), 422 invalid_ticket, 409 identity_in_use / too_many_identities, 403\ndomain_not_allowed (personal Google accounts are off here).",
+        "operationId": "link_identity_api_v1_users_me_identities_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoClaim"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethodsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Link Identity",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/users/me/identities/{identity_id}": {
+      "delete": {
+        "description": "Unlink one of my external accounts (Apple's grant itself is not revoked: SIGN_IN.md §6.3).\n403 reauth_required, 409 last_sign_in_method, 404 identity_not_found.",
+        "operationId": "unlink_identity_api_v1_users_me_identities__identity_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Identity Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unlink Identity",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/users/me/password": {
+      "delete": {
+        "description": "Remove my password (two-factor authentication goes with it), proved by the password (and\ncode). 409 last_sign_in_method / password_not_set, 422 invalid_password / totp_required /\ninvalid_totp.",
+        "operationId": "remove_password_api_v1_users_me_password_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordRemove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Password",
+        "tags": [
+          "auth"
+        ]
+      },
       "put": {
+        "description": "Change my password (`current_password`; the other sessions end). M214 (docs/SIGN_IN.md\n§5.7): an account without one sets it with `new_password` alone, inside the\nre-authentication window (403 reauth_required); the other sessions stay.",
         "operationId": "auth_password_api_v1_users_me_password_put",
         "requestBody": {
           "content": {
@@ -53571,6 +54844,33 @@
         "summary": "Update My Presence",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/api/v1/users/me/sign-in-methods": {
+      "get": {
+        "description": "My password and external accounts (「ログイン方法」), and until when this session may change\nthem without proving who I am again.",
+        "operationId": "my_sign_in_methods_api_v1_users_me_sign_in_methods_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethodsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Sign In Methods",
+        "tags": [
+          "auth"
         ]
       }
     },

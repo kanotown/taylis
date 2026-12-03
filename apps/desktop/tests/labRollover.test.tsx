@@ -52,7 +52,7 @@ describe("invite links with a lab preset (L7)", () => {
     const bodies: InviteCreate[] = [];
     const listed: InviteOut = {
       id: "i1", created_by: admin.id, role: "member", channel_ids: [], note: "2027 年度 B4", max_uses: 10, use_count: 0, used_by: [],
-      expires_at: "2026-10-06T00:00:00Z", revoked_at: null, created_at: "2026-09-29T00:00:00Z", status: "active",
+      expires_at: "2026-10-06T00:00:00Z", revoked_at: null, created_at: "2026-09-29T00:00:00Z", status: "active", kind: "join",
       lab: { affiliation: "student", rank: null, grade: "B4", supervisor_id: prof.id, times: true },
     };
     const controller = controllerFor(admin, {
@@ -128,7 +128,7 @@ describe("invite links with a lab preset (L7)", () => {
 describe("the acceptance screen's lab line (L7)", () => {
   it("says the roster line, the supervisor and the times", async () => {
     const preview: InvitePreviewOut = {
-      invited_by: "Admin", role: "member", channels: ["general"], expires_at: "2026-10-06T00:00:00Z", password_min_length: 8,
+      invited_by: "Admin", role: "member", channels: ["general"], expires_at: "2026-10-06T00:00:00Z", password_min_length: 8, kind: "join",
       lab: { affiliation: "student", rank: null, grade: "B4", supervisor_name: "加納", times: true },
     };
     const controller = new AppController();
@@ -167,10 +167,10 @@ describe("年度更新 (L7)", () => {
       academic_year: year,
       applied_at: appliedAt,
       items: [
-        { user_id: carol.id, grade: "D3", next_grade: null, action: "graduate", times_channel_id: null, channels: [ch(lab)] },
-        { user_id: me.id, grade: "M2", next_grade: "D1", action: "graduate", times_channel_id: null, channels: [ch(lab)] },
-        { user_id: bob.id, grade: "M2", next_grade: "D1", action: "graduate", times_channel_id: "t-bob", channels: [ch(lab), ch(paper)] },
-        { user_id: alice.id, grade: "B4", next_grade: "M1", action: "advance", times_channel_id: null, channels: [ch(lab)] },
+        { user_id: carol.id, grade: "D3", next_grade: null, action: "graduate", times_channel_id: null, channels: [ch(lab)], org_google_only: false },
+        { user_id: me.id, grade: "M2", next_grade: "D1", action: "graduate", times_channel_id: null, channels: [ch(lab)], org_google_only: false },
+        { user_id: bob.id, grade: "M2", next_grade: "D1", action: "graduate", times_channel_id: "t-bob", channels: [ch(lab), ch(paper)], org_google_only: false },
+        { user_id: alice.id, grade: "B4", next_grade: "M1", action: "advance", times_channel_id: null, channels: [ch(lab)], org_google_only: false },
       ],
     });
     const out = (year: number, patch: Partial<RolloverOut> = {}): RolloverOut => ({
@@ -286,7 +286,7 @@ describe("年度更新 (L7)", () => {
   });
 
   it("sends kept channels only for graduates and only from their own list", () => {
-    const item = { user_id: "u", grade: "B4" as const, next_grade: "M1" as const, action: "advance" as const, times_channel_id: null, channels: [{ id: "a", name: "a", type: "public" }] };
+    const item = { user_id: "u", grade: "B4" as const, next_grade: "M1" as const, action: "advance" as const, times_channel_id: null, channels: [{ id: "a", name: "a", type: "public" }], org_google_only: false };
     const choices = new Map<string, RolloverChoice>([["u", { action: "advance", guest: true, keep: new Set(["a"]) }]]);
     expect(rolloverBody(2026, [item], choices, []).items[0]).toEqual({ user_id: "u", action: "advance", guest: false, keep_channel_ids: [] });
     choices.set("u", { action: "graduate", guest: true, keep: new Set(["a", "elsewhere"]) });
