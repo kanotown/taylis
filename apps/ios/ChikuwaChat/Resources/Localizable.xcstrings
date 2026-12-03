@@ -124,6 +124,22 @@
         }
       }
     },
+    " が閲覧中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " is viewing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查看"
+          }
+        }
+      }
+    },
     "%@ · %lld 日過ぎ" : {
       "localizations" : {
         "en" : {
@@ -274,6 +290,28 @@
         }
       }
     },
+    "%@ ほか %lld 人が閲覧中" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ ほか %2$lld 人が閲覧中"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ and %lld more are viewing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 等 %lld 人正在查看"
+          }
+        }
+      }
+    },
     "%@ まで延ばせます" : {
       "localizations" : {
         "en" : {
@@ -382,6 +420,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@（指导教师）"
+          }
+        }
+      }
+    },
+    "%@：編集中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: editing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：正在编辑"
+          }
+        }
+      }
+    },
+    "%@：閲覧中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: viewing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@：正在查看"
           }
         }
       }
@@ -12336,6 +12406,44 @@
         }
       }
     },
+    "このデータベースはロックされています。プロパティとビューは変えられませんが、行は追加・編集できます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This database is locked. Its properties and views can't change, but rows can still be added and edited."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此数据库已锁定。属性和视图无法更改，但仍可添加和编辑行。"
+          }
+        }
+      }
+    },
+    "このデータベースはロックされています（%@ · %@）。プロパティとビューは変えられませんが、行は追加・編集できます" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "このデータベースはロックされています（%1$@ · %2$@）。プロパティとビューは変えられませんが、行は追加・編集できます"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This database is locked (%1$@ · %2$@). Its properties and views can't change, but rows can still be added and edited."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此数据库已锁定（%1$@ · %2$@）。属性和视图无法更改，但仍可添加和编辑行。"
+          }
+        }
+      }
+    },
     "このページはゴミ箱に移されたか、見られなくなりました。手元の本文はコピーできます。" : {
       "localizations" : {
         "en" : {
@@ -12352,6 +12460,28 @@
         }
       }
     },
+    "このページはロックされています（%@ · %@）。ロックを解除するまで編集できません" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "このページはロックされています（%1$@ · %2$@）。ロックを解除するまで編集できません"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This page is locked (%1$@ · %2$@). It can't be edited until it is unlocked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此页面已锁定（%1$@ · %2$@）。解锁前无法编辑。"
+          }
+        }
+      }
+    },
     "このページへのリンク" : {
       "localizations" : {
         "en" : {
@@ -12364,6 +12494,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "链接到此页面的页面"
+          }
+        }
+      }
+    },
+    "このページを開いている人" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People on this page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查看此页面的人"
           }
         }
       }
@@ -15096,6 +15242,22 @@
         }
       }
     },
+    "カバー画像" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cover image"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "封面图片"
+          }
+        }
+      }
+    },
     "カメラ" : {
       "localizations" : {
         "en" : {
@@ -15712,6 +15874,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "代码"
+          }
+        }
+      }
+    },
+    "コードをコピー" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy code"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制代码"
           }
         }
       }
@@ -17692,6 +17870,22 @@
         }
       }
     },
+    "データベースをロック" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lock database"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁定数据库"
+          }
+        }
+      }
+    },
     "トグル" : {
       "localizations" : {
         "en" : {
@@ -17832,6 +18026,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拖动可移动，捏合或使用滑块可缩放"
+          }
+        }
+      }
+    },
+    "ハイライト" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highlight"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "高亮"
           }
         }
       }
@@ -18744,6 +18954,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "页面操作"
+          }
+        }
+      }
+    },
+    "ページをロック" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lock page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁定页面"
           }
         }
       }
@@ -20192,6 +20418,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登录时需要验证器应用的验证码 · 剩余 %lld 个恢复代码"
+          }
+        }
+      }
+    },
+    "ロックを解除" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解除锁定"
+          }
+        }
+      }
+    },
+    "ロック中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Locked"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已锁定"
           }
         }
       }
@@ -39371,6 +39629,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "他人的 Times 有新帖子时也通知（关闭时仅限提及），并计入未读。为单个 Times 设置的通知优先。旧版应用（Desktop v0.1.83、iOS 版本 136、Android 1.0.32 及更早）不支持此设置，请更新各设备上的应用。"
+          }
+        }
+      }
+    },
+    "見出しを足すと、ここに目次が出ます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add headings to make a table of contents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加标题后，这里会显示目录"
+          }
+        }
+      }
+    },
+    "解除できるのはフルアクセスの人です" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Someone with full access can unlock it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拥有完全访问权限的人可以解锁。"
           }
         }
       }
