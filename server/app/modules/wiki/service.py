@@ -44,7 +44,7 @@ from app.modules.groups import service as groups
 from app.modules.groups.models import UserGroup, UserGroupMember
 from app.modules.users import service as users
 from app.modules.users.models import User
-from app.modules.wiki import access, events, ordering, visits
+from app.modules.wiki import access, comment_anchors, events, ordering, visits
 from app.modules.wiki import dbschema as ds
 from app.modules.wiki import repository as repo
 from app.modules.wiki.access import LEVELS, Effective, Entry
@@ -816,6 +816,8 @@ async def _set_body(
     page.task_total, page.task_done = doc.count_tasks(body)
     await db.flush()
     await _after_body_change(db, actor, page, before=before, revision_id=revision.id, notify=notify)
+    # M226 (WIKI.md §34.11): the open comment threads follow their words (never the body).
+    await comment_anchors.after_body_change(db, page, before)
     await events.emit_page_updated(db, page, change)
     return revision
 
@@ -1144,9 +1146,12 @@ async def _record_notice(
     excerpt: str = "",
     level: str | None = None,
     at: datetime,
+    thread_id: uuid.UUID | None = None,
+    comment_id: uuid.UUID | None = None,
 ) -> None:
     """The person's activity item: an unread one of the same kind for the page moves (one per
-    page while unread, like canvas mentions), else a new one."""
+    page while unread, like canvas mentions), else a new one. M226: a comment's item names its
+    thread and comment."""
     unread = await db.scalar(
         select(WikiNotice)
         .where(
@@ -1169,12 +1174,15 @@ async def _record_notice(
                 actor_id=actor.id,
                 excerpt=excerpt[:200],
                 level=level,
+                thread_id=thread_id,
+                comment_id=comment_id,
                 at=at,
             )
         )
     else:
         unread.rev_id, unread.actor_id, unread.at = rev_id, actor.id, at
         unread.excerpt, unread.level = excerpt[:200], level
+        unread.thread_id, unread.comment_id = thread_id, comment_id
     await db.flush()
 
 

@@ -1384,7 +1384,8 @@
               "reservation",
               "page_mention",
               "page_shared",
-              "lending"
+              "lending",
+              "page_comment"
             ],
             "title": "Kind",
             "type": "string"
@@ -1605,8 +1606,20 @@
         "type": "object"
       },
       "ActivityPage": {
-        "description": "A page_mention / page_shared item's page (M120): it opens the page. Listed only while I can\nread the page.",
+        "description": "A page_mention / page_shared / page_comment (M226) item's page (M120): it opens the page\n(page_comment: at its thread). Listed only while I can read the page.",
         "properties": {
+          "comment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment Id"
+          },
           "excerpt": {
             "title": "Excerpt",
             "type": "string"
@@ -1659,6 +1672,18 @@
               }
             ],
             "title": "Rev Id"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
           },
           "title": {
             "title": "Title",
@@ -9866,6 +9891,388 @@
           "reminded_at"
         ],
         "title": "CollectionOut",
+        "type": "object"
+      },
+      "CommentAnchorIn": {
+        "description": "What a new thread is about: lines of the body as the client shows it (0-based, inclusive,\nsplit at every line break) and the words selected as a reader sees them (mentions as @names;\nwhite space is squashed and the first 500 characters kept). `prefix` / `suffix`: up to 64\ncharacters just before / after them in the same block (they tell apart a quote written twice).\n`rev_id`: the version the lines are of (the page's `head_rev_id` the client shows); an older\none is moved to the current head, a missing one means the head.",
+        "properties": {
+          "line_end": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Line End",
+            "type": "integer"
+          },
+          "line_start": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Line Start",
+            "type": "integer"
+          },
+          "prefix": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Prefix",
+            "type": "string"
+          },
+          "quote": {
+            "maxLength": 2000,
+            "title": "Quote",
+            "type": "string"
+          },
+          "rev_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rev Id"
+          },
+          "suffix": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Suffix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_start",
+          "line_end",
+          "quote"
+        ],
+        "title": "CommentAnchorIn",
+        "type": "object"
+      },
+      "CommentAnchorOut": {
+        "description": "Where a thread points (kept outside the body; the server moves it on every new head).\n`state` ok: the lines hold the quote (or what replaced them, for a quote the server could\nnot read); orphaned: the words are gone (the thread stays; show the quote as 「元の文は変わり\nました」, no mark in the text). `rev_id`: the version the lines are of: the head for an open\nthread, the head when it was resolved for a resolved one.",
+        "properties": {
+          "line_end": {
+            "title": "Line End",
+            "type": "integer"
+          },
+          "line_start": {
+            "title": "Line Start",
+            "type": "integer"
+          },
+          "prefix": {
+            "title": "Prefix",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "rev_id": {
+            "format": "uuid",
+            "title": "Rev Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "orphaned"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "suffix": {
+            "title": "Suffix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_start",
+          "line_end",
+          "quote",
+          "prefix",
+          "suffix",
+          "state",
+          "rev_id"
+        ],
+        "title": "CommentAnchorOut",
+        "type": "object"
+      },
+      "CommentCreate": {
+        "description": "A new thread (no `thread_id`: `anchor` for a range, none for the whole page) or a reply\n(`thread_id`, no anchor). `client_id`: a retry with the same one answers the comment made\nbefore (200).",
+        "properties": {
+          "anchor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentAnchorIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "client_id": {
+            "format": "uuid",
+            "title": "Client Id",
+            "type": "string"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          }
+        },
+        "required": [
+          "body",
+          "client_id"
+        ],
+        "title": "CommentCreate",
+        "type": "object"
+      },
+      "CommentOut": {
+        "properties": {
+          "author_id": {
+            "format": "uuid",
+            "title": "Author Id",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "edited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "thread_id": {
+            "format": "uuid",
+            "title": "Thread Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "thread_id",
+          "author_id",
+          "body",
+          "created_at",
+          "edited_at",
+          "deleted"
+        ],
+        "title": "CommentOut",
+        "type": "object"
+      },
+      "CommentThreadOut": {
+        "properties": {
+          "anchor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentAnchorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/CommentOut"
+            },
+            "title": "Comments",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_at": {
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved By"
+          },
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "page_id",
+          "anchor",
+          "resolved_at",
+          "resolved_by",
+          "created_at",
+          "last_at",
+          "unread_count",
+          "comments"
+        ],
+        "title": "CommentThreadOut",
+        "type": "object"
+      },
+      "CommentUpdate": {
+        "properties": {
+          "body": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "CommentUpdate",
+        "type": "object"
+      },
+      "CommentsOut": {
+        "properties": {
+          "head_rev_id": {
+            "format": "uuid",
+            "title": "Head Rev Id",
+            "type": "string"
+          },
+          "open_count": {
+            "title": "Open Count",
+            "type": "integer"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "resolved_count": {
+            "title": "Resolved Count",
+            "type": "integer"
+          },
+          "threads": {
+            "items": {
+              "$ref": "#/components/schemas/CommentThreadOut"
+            },
+            "title": "Threads",
+            "type": "array"
+          },
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "page_id",
+          "head_rev_id",
+          "threads",
+          "open_count",
+          "resolved_count",
+          "read_at",
+          "unread_count"
+        ],
+        "title": "CommentsOut",
+        "type": "object"
+      },
+      "CommentsReadIn": {
+        "properties": {
+          "read_at": {
+            "format": "date-time",
+            "title": "Read At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "read_at"
+        ],
+        "title": "CommentsReadIn",
+        "type": "object"
+      },
+      "CommentsReadOut": {
+        "properties": {
+          "read_at": {
+            "format": "date-time",
+            "title": "Read At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "read_at"
+        ],
+        "title": "CommentsReadOut",
         "type": "object"
       },
       "ConflictOut": {
@@ -32429,13 +32836,13 @@
             }
           },
           {
-            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored.",
+            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
             "in": "query",
             "name": "include",
             "required": false,
             "schema": {
               "default": [],
-              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored.",
+              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
               "items": {
                 "type": "string"
               },
@@ -32483,13 +32890,13 @@
         "operationId": "mark_activity_items_read_api_v1_activity_items_read_put",
         "parameters": [
           {
-            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored.",
+            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
             "in": "query",
             "name": "include",
             "required": false,
             "schema": {
               "default": [],
-              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored.",
+              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
               "items": {
                 "type": "string"
               },
@@ -32547,13 +32954,13 @@
         "operationId": "mark_activity_read_api_v1_activity_read_put",
         "parameters": [
           {
-            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored.",
+            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
             "in": "query",
             "name": "include",
             "required": false,
             "schema": {
               "default": [],
-              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored.",
+              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
               "items": {
                 "type": "string"
               },
@@ -32611,13 +33018,13 @@
         "operationId": "activity_summary_api_v1_activity_summary_get",
         "parameters": [
           {
-            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored.",
+            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
             "in": "query",
             "name": "include",
             "required": false,
             "schema": {
               "default": [],
-              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored.",
+              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
               "items": {
                 "type": "string"
               },
@@ -56041,6 +56448,203 @@
         ]
       }
     },
+    "/api/v1/wiki/comments/{comment_id}": {
+      "delete": {
+        "description": "Its author, or someone with full access to the page (audited). A thread whose comments are\nall deleted is gone. Deleting a deleted comment is 204 again.",
+        "operationId": "delete_page_comment_api_v1_wiki_comments__comment_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Comment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Page Comment",
+        "tags": [
+          "wiki"
+        ]
+      },
+      "patch": {
+        "description": "Its author changes its text (403 wiki_comment_edit_restricted for anyone else).",
+        "operationId": "edit_page_comment_api_v1_wiki_comments__comment_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "comment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Comment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentThreadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Edit Page Comment",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/wiki/comments/{thread_id}/reopen": {
+      "post": {
+        "description": "As resolve; its anchor is moved to the head again (orphaned when its words are gone).",
+        "operationId": "reopen_comment_thread_api_v1_wiki_comments__thread_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentThreadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reopen Comment Thread",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/wiki/comments/{thread_id}/resolve": {
+      "post": {
+        "description": "Someone who can edit the page, or who started the thread (403\nwiki_comment_resolve_restricted). Resolving a resolved thread changes nothing.",
+        "operationId": "resolve_comment_thread_api_v1_wiki_comments__thread_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentThreadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resolve Comment Thread",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
     "/api/v1/wiki/databases/{database_id}": {
       "get": {
         "description": "The schema (properties in order) and the saved views, my level and the row count. A\nrelation to a database I cannot read has no database id or title.",
@@ -57334,6 +57938,199 @@
           }
         ],
         "summary": "Page Backlinks",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/wiki/pages/{page_id}/comments": {
+      "get": {
+        "description": "The page's comment threads (view): the open ones, then the latest 100 resolved, with my\nread position and unread counts.",
+        "operationId": "list_page_comments_api_v1_wiki_pages__page_id__comments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "true: resolved threads only; false: open only; omitted: both",
+            "in": "query",
+            "name": "resolved",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true: resolved threads only; false: open only; omitted: both",
+              "title": "Resolved"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Page Comments",
+        "tags": [
+          "wiki"
+        ]
+      },
+      "post": {
+        "description": "A new thread (on a range: `anchor`; on the whole page: none) or a reply (`thread_id`), by\nanyone who can read the page. Answers the thread. 409 wiki_comment_resolved for a reply to a\nresolved thread, wiki_comment_limit past 200 open threads (500 comments in one).",
+        "operationId": "create_page_comment_api_v1_wiki_pages__page_id__comments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentThreadOut"
+                }
+              }
+            },
+            "description": "A retry: the comment made before"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentThreadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Page Comment",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/wiki/pages/{page_id}/comments/read": {
+      "put": {
+        "description": "I read the page's comments up to `read_at` (forward only, never past now): the unread dot\nof every device.",
+        "operationId": "read_page_comments_api_v1_wiki_pages__page_id__comments_read_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentsReadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentsReadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Page Comments",
         "tags": [
           "wiki"
         ]

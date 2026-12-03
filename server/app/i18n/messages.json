@@ -54,6 +54,8 @@
   "push.page.mention_hidden": {"ja": "ドキュメントでメンションされました", "en": "You were mentioned in a doc", "zh-Hans": "有人在文档中提及了你"},
   "push.page.shared": {"ja": "{who} が「{title}」を共有しました", "en": "{who} shared “{title}” with you", "zh-Hans": "{who} 与你共享了“{title}”"},
   "push.page.shared_hidden": {"ja": "ドキュメントが共有されました", "en": "A doc was shared with you", "zh-Hans": "有文档与你共享"},
+  "push.page.comment": {"ja": "{who} が「{title}」にコメントしました：{text}", "en": "{who} commented on “{title}”: {text}", "zh-Hans": "{who} 评论了“{title}”：{text}"},
+  "push.page.comment_hidden": {"ja": "ドキュメントにコメントがありました", "en": "New comment on a doc", "zh-Hans": "文档有新评论"},
   "push.reservation.title": {"ja": "予約", "en": "Reservations", "zh-Hans": "预约"},
   "push.reservation.hidden": {"ja": "予約のお知らせがあります", "en": "There is news about a reservation", "zh-Hans": "有一条预约通知"},
   "push.lending.title": {"ja": "備品", "en": "Equipment", "zh-Hans": "设备"},

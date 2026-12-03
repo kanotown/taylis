@@ -121,6 +121,13 @@ EVENT_CATALOG: dict[str, tuple[type[BaseModel], str, bool]] = {
     ),
     # M157 (docs/WIKI.md §33): my 「お気に入り」 changed; read GET /wiki/favorites again.
     wiki_events.WIKI_FAVORITES_UPDATED: (wiki_events.WikiFavoritesUpdatedData, "user", False),
+    # M226 (docs/WIKI.md §34.11): a page's comments changed; a comment for me.
+    wiki_events.WIKI_COMMENTS_CHANGED: (
+        wiki_events.WikiCommentsChangedData,
+        "page (who can read it when sent)",
+        False,
+    ),
+    wiki_events.WIKI_COMMENTED: (wiki_events.WikiCommentedData, "user (a reader)", False),
     # M160 (docs/DRIVE.md §14, SYNC_PROTOCOL.md §18): re-read the folders, no names.
     drive_events.DRIVE_CHANGED: (
         drive_events.DriveChangedData,

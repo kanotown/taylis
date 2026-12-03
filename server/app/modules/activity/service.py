@@ -35,8 +35,9 @@ from app.modules.threads import service as threads
 from app.modules.users.models import User
 
 # M120 (docs/WIKI.md §9.3): the wiki's kinds by the name a client asks for them, and the notice
-# kind each one is.
-PAGE_KINDS = {"page_mention": "mention", "page_shared": "shared"}
+# kind each one is. M226 (§34.11): page_comment.
+PAGE_KINDS = {"page_mention": "mention", "page_shared": "shared", "page_comment": "comment"}
+_PAGE_ITEM_KINDS = {notice: name for name, notice in PAGE_KINDS.items()}
 
 
 def _page_kinds(include: Collection[str], kind: str) -> list[str]:
@@ -100,7 +101,7 @@ async def list_activity(
         items.append(
             ActivityItem(
                 id=page_notice.id,
-                kind="page_mention" if page_notice.kind == "mention" else "page_shared",
+                kind=_PAGE_ITEM_KINDS[page_notice.kind],  # type: ignore[arg-type]
                 at=page_notice.at,
                 page=ActivityPage(
                     item_id=page_notice.id,
@@ -110,6 +111,8 @@ async def list_activity(
                     excerpt=page_notice.excerpt,
                     rev_id=page_notice.rev_id,
                     level=page_notice.level,  # type: ignore[arg-type]
+                    thread_id=page_notice.thread_id,
+                    comment_id=page_notice.comment_id,
                 ),
                 actor_ids=[page_notice.actor_id] if page_notice.actor_id else [],
                 read=page_notice.at <= read_at,

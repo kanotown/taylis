@@ -10048,6 +10048,94 @@
         "type": "object"
       }
     },
+    "wiki.commented": {
+      "audience": "user (a reader)",
+      "consumes_seq": false,
+      "data": {
+        "description": "wiki.commented (to one person who can read the page when it is sent): a comment mentions\nthem (`reason` mention) or answers a thread they wrote in (thread). The activity item\npage_comment and a push come with it.",
+        "properties": {
+          "by_user_id": {
+            "format": "uuid",
+            "title": "By User Id",
+            "type": "string"
+          },
+          "comment_id": {
+            "format": "uuid",
+            "title": "Comment Id",
+            "type": "string"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "mention",
+              "thread"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "thread_id": {
+            "format": "uuid",
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_id",
+          "thread_id",
+          "comment_id",
+          "title",
+          "by_user_id",
+          "reason"
+        ],
+        "title": "WikiCommentedData",
+        "type": "object"
+      }
+    },
+    "wiki.comments.changed": {
+      "audience": "page (who can read it when sent)",
+      "consumes_seq": false,
+      "data": {
+        "description": "wiki.comments.changed (who can read the page when it is sent): a comment was written,\nedited, deleted, resolved or reopened (`thread_id`), or a new head moved the threads' lines\n(`thread_id` null). Read GET /wiki/pages/{id}/comments again when showing them.",
+        "properties": {
+          "open_count": {
+            "title": "Open Count",
+            "type": "integer"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          }
+        },
+        "required": [
+          "page_id",
+          "thread_id",
+          "open_count"
+        ],
+        "title": "WikiCommentsChangedData",
+        "type": "object"
+      }
+    },
     "wiki.favorites.updated": {
       "audience": "user",
       "consumes_seq": false,

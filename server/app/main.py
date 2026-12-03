@@ -135,6 +135,7 @@ from app.modules.users.router import router as users_router
 from app.modules.webhooks.router import router as webhooks_router
 from app.modules.wiki import events as wiki_events
 from app.modules.wiki import service as wiki
+from app.modules.wiki.comment_router import router as wiki_comment_router
 from app.modules.wiki.db_router import router as wiki_db_router
 from app.modules.wiki.router import router as wiki_router
 from app.modules.workflows.router import router as workflows_router
@@ -749,6 +750,7 @@ def build_api_router() -> APIRouter:
     api.include_router(canvases_router)
     api.include_router(wiki_router)
     api.include_router(wiki_db_router)
+    api.include_router(wiki_comment_router)
     api.include_router(notion_sync_router)
     api.include_router(calendar_router)
     api.include_router(tasks_router)

@@ -170,7 +170,8 @@ class WikiLink(Base):
 
 class WikiNotice(Base):
     """An activity item (WIKI.md §9.3): kind mention (one per page while unread, like
-    canvas_mentions) | shared (named in the page's access)."""
+    canvas_mentions) | shared (named in the page's access) | comment (M226: a comment on the page
+    mentions me or answers a thread I am in; one per page while unread)."""
 
     __tablename__ = "wiki_notices"
 
@@ -183,6 +184,9 @@ class WikiNotice(Base):
     excerpt: Mapped[str] = mapped_column(String(200), default="", server_default="")
     # kind shared: the level given.
     level: Mapped[str | None] = mapped_column(String(8))
+    # kind comment (M226, migration 0146): the thread it opens and the comment the excerpt is of.
+    thread_id: Mapped[uuid.UUID | None] = mapped_column()
+    comment_id: Mapped[uuid.UUID | None] = mapped_column()
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
@@ -306,3 +310,49 @@ class WikiFavorite(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
+
+
+class WikiComment(Base):
+    """M226 (WIKI.md §34.3-8, §34.11, migration 0146): one comment of a page. The thread's first
+    comment (id = thread_id) holds what the thread is about: `anchor` (NULL: the whole page; see
+    app/core/doctext/anchors.py), moved by the server on every new head and never written into the
+    body, and whether the thread is resolved. A deleted comment keeps its row (body "") while its
+    thread has live ones."""
+
+    __tablename__ = "wiki_comments"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    page_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("wiki_pages.id", ondelete="CASCADE"))
+    thread_id: Mapped[uuid.UUID] = mapped_column()
+    author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    body: Mapped[str] = mapped_column(Text)
+    # SQL NULL for none (not the JSON null: the CHECK of migration 0146 reads it).
+    anchor: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    client_id: Mapped[uuid.UUID] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def is_thread(self) -> bool:
+        return self.id == self.thread_id
+
+
+class WikiCommentRead(Base):
+    """M226: how far one person has read a page's comments (the unread dot, every device)."""
+
+    __tablename__ = "wiki_comment_reads"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    page_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("wiki_pages.id", ondelete="CASCADE"), primary_key=True
+    )
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

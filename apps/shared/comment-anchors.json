@@ -1,0 +1,53 @@
+{
+  "_comment": "M226 (docs/WIKI.md §34.11): how a page comment's quote is compared with text. The server places and moves anchors (server/app/core/doctext/anchors.py); clients only find the quote in the block that holds line_start to draw its mark. loose(text): the matches of emoji_name removed, then each character on its own NFKC-normalised and lower-cased, and only letters and digits (Unicode general category L or N) kept. visible_line(line, names): what a reader sees of one body line as text (the server; names maps user / group ids to names). locate(text, quote, prefix, suffix): in a block's text as drawn, the shortest stretch whose loose form is loose(quote) — the only hit, else the only one with loose(prefix) right before and loose(suffix) right after it in the loose text, else the first; `found` is the stretch of `text` (null: none). Used by server/tests/test_wiki_comments.py and apps/desktop/tests/commentAnchors.test.ts; the phones (M227) read it too.",
+  "emoji_name": ":[a-z0-9][a-z0-9_+-]{1,31}:",
+  "loose": [
+    { "in": "Hello, World!", "out": "helloworld" },
+    { "in": "**研究計画**を来週までに提出する。", "out": "研究計画を来週までに提出する" },
+    { "in": "ＡＢＣ　１２３ ｶﾞｲﾄﾞ", "out": "abc123カイト" },
+    { "in": "a :smile: b :ckw-yay: c", "out": "abc" },
+    { "in": "10:30:45", "out": "1045" },
+    { "in": "`code` ==mark== ~~x~~ \\*", "out": "codemarkx" },
+    { "in": "été", "out": "eté" },
+    { "in": "①② Ⅳ", "out": "12iv" },
+    { "in": "-- ・ — 🎉 💡", "out": "" },
+    { "in": "@Alice さん、確認を", "out": "aliceさん確認を" },
+    { "in": "Straße", "out": "straße" }
+  ],
+  "visible_line": [
+    { "in": "# 見出し", "out": "見出し" },
+    { "in": "#### 小見出し", "out": "小見出し" },
+    { "in": "- [ ] タスク <!--task:0190a0b0-0000-7000-8000-0000000000aa-->", "out": "タスク" },
+    { "in": "  - [x] 入れ子", "out": "入れ子" },
+    { "in": "12. 番号", "out": "番号" },
+    { "in": "* 箇条 [x] は箱ではない", "out": "箇条 [x] は箱ではない" },
+    { "in": "> 引用 **太字**", "out": "引用 **太字**" },
+    { "in": "::: callout 💡 tone=blue", "out": "💡" },
+    { "in": "::: toggle ## 開くと", "out": "開くと" },
+    { "in": ":::", "out": "" },
+    { "in": "[[toc]]", "out": "" },
+    { "in": "```python", "out": "" },
+    { "in": "$$", "out": "" },
+    { "in": "見る [ラベル](https://example.com/a) と ![図](attachment:0190a0b0-0000-7000-8000-0000000000bb#w=60)", "out": "見る ラベル と 図" },
+    { "in": "[設計](page:0190a0b0-0000-7000-8000-0000000000cc) を見る", "out": "設計 を見る" },
+    {
+      "in": "<@0190a0b0-0000-7000-8000-000000000001> と <@group:0190a0b0-0000-7000-8000-000000000002> と <!here>",
+      "names": { "0190a0b0-0000-7000-8000-000000000001": "Alice", "0190a0b0-0000-7000-8000-000000000002": "研究室" },
+      "out": "@Alice と @研究室 と @here"
+    },
+    { "in": "<@0190a0b0-0000-7000-8000-000000000009> さん", "out": "@ さん" },
+    { "in": "| a | **b** |", "out": "| a | **b** |" },
+    { "in": "https://example.com/x の通り", "out": "https://example.com/x の通り" }
+  ],
+  "locate": [
+    { "text": "研究計画を来週までに提出する。", "quote": "来週までに", "prefix": "", "suffix": "", "found": "来週までに" },
+    { "text": "We will submit the report by Friday.", "quote": "submit  the\nreport", "prefix": "", "suffix": "", "found": "submit the report" },
+    { "text": "Alpha beta. Alpha beta gamma.", "quote": "Alpha beta", "prefix": "", "suffix": "", "found": "Alpha beta" },
+    { "text": "x = 1; y = 1; z = 1", "quote": "1", "prefix": "y = ", "suffix": "; z", "found": "1", "found_at": 11 },
+    { "text": "ＡＢＣの件", "quote": "abc", "prefix": "", "suffix": "", "found": "ＡＢＣ" },
+    { "text": "締切は 10:30 です", "quote": "10:30", "prefix": "", "suffix": "", "found": "10:30" },
+    { "text": "まったく違う文", "quote": "来週", "prefix": "", "suffix": "", "found": null },
+    { "text": "記号だけ", "quote": "—", "prefix": "", "suffix": "", "found": null },
+    { "text": "@Alice さん、確認をお願いします", "quote": "Alice さん、確認", "prefix": "@", "suffix": "", "found": "Alice さん、確認" }
+  ]
+}

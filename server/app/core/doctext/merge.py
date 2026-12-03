@@ -388,6 +388,24 @@ def _merge_lines(
     return MergeResult("\n".join(out), tuple(conflicts))
 
 
+def line_map(
+    old: Sequence[str], new: Sequence[str], *, budget_seconds: float = DEFAULT_BUDGET_SECONDS
+) -> dict[int, int] | None:
+    """M226 (WIKI.md §34.11): which line of `new` each line of `old` that both kept became (the
+    merge's alignment: common ends, difflib for small gaps, unique-line anchors for large ones, so
+    a long document is not quadratic). None when it ran out of `budget_seconds`."""
+    deadline = time.monotonic() + budget_seconds
+
+    def check() -> None:
+        if time.monotonic() > deadline:
+            raise _Timeout
+
+    try:
+        return _align(old, new, check)
+    except _Timeout:
+        return None
+
+
 def merge3(
     base: str,
     ours: str,

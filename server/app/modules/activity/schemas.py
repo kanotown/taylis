@@ -15,6 +15,7 @@ ActivityKind = Literal[
     "page_mention",
     "page_shared",
     "lending",
+    "page_comment",
 ]
 ActivityFilter = Literal["all", "mentions", "reactions", "threads"]
 # M76 (CANVAS.md §20): canvas_mention items only go to clients that name the kind in `include`
@@ -22,6 +23,7 @@ ActivityFilter = Literal["all", "mentions", "reactions", "threads"]
 # ignored, so a newer client may name kinds an older server does not have.
 # M112 (RESERVATIONS.md §5): reservation items likewise only with `include=reservation`.
 # M120 (docs/WIKI.md §9.3): page_mention / page_shared likewise, by name each.
+# M226 (docs/WIKI.md §34.11): page_comment likewise (`include=page_comment`).
 # M169 (LENDING.md §8.3): lending items likewise only with `include=lending`.
 
 
@@ -41,20 +43,24 @@ class ActivityCanvas(BaseModel):
 
 
 class ActivityPage(BaseModel):
-    """A page_mention / page_shared item's page (M120): it opens the page. Listed only while I can
-    read the page."""
+    """A page_mention / page_shared / page_comment (M226) item's page (M120): it opens the page
+    (page_comment: at its thread). Listed only while I can read the page."""
 
     item_id: UUID
     page_id: UUID
     # The page's title and icon now.
     title: str
     icon: str | None
-    # page_mention: the line around the mention (as for a canvas), else "".
+    # page_mention: the line around the mention (as for a canvas); page_comment: the comment as
+    # one plain line ("" once it was deleted); else "".
     excerpt: str
     # page_mention: the version that added the (latest) mention.
     rev_id: UUID | None
     # page_shared: the level I was given.
     level: Literal["view", "edit", "full"] | None
+    # page_comment (M226): the thread to open and the (latest) comment.
+    thread_id: UUID | None = None
+    comment_id: UUID | None = None
 
 
 class ActivityReservation(BaseModel):
@@ -112,7 +118,7 @@ class ActivityItem(BaseModel):
     canvas: ActivityCanvas | None = None
     # reservation only (M112): the notice.
     reservation: ActivityReservation | None = None
-    # page_mention / page_shared only (M120): the page.
+    # page_mention / page_shared (M120) / page_comment (M226) only: the page.
     page: ActivityPage | None = None
     # lending only (M169): the notice.
     lending: ActivityLending | None = None

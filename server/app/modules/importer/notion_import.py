@@ -96,7 +96,7 @@ from app.modules.importer.notion_export import (
     split_properties,
 )
 from app.modules.users.models import User
-from app.modules.wiki import access, events, ordering
+from app.modules.wiki import access, comment_anchors, events, ordering
 from app.modules.wiki import dbschema as ds
 from app.modules.wiki import repository as repo
 from app.modules.wiki.models import WikiDatabase, WikiPage, WikiPageRevision
@@ -1365,6 +1365,9 @@ class NotionImport:
         if plan.kind == "row" and plan.database is not None:
             page.props = plan.props
             page.props_text = self._props_text(plan)
+        # M226 (WIKI.md §34.11): the page's open comment threads follow their words.
+        await self.db.flush()
+        await comment_anchors.after_body_change(self.db, page, before)
         await events.emit_page_updated(self.db, page, "props" if plan.kind == "row" else "content")
         await self.db.flush()
         plan.seen = self._seen(page, revision_id)
@@ -1811,6 +1814,8 @@ async def rewrite_callouts(
         page.task_total, page.task_done = doc.count_tasks(body)
         page.updated_by = actor.id
         page.updated_at = utcnow()
+        await db.flush()
+        await comment_anchors.after_body_change(db, page, before)
         await events.emit_page_updated(db, page, "content")
         report.changed.append(_callout_label(page))
     if report.changed:

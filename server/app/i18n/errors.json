@@ -686,6 +686,11 @@
    "en": "The channel is invalid.",
    "zh-Hans": "频道指定无效。"
   },
+  "invalid_comment_anchor": {
+   "ja": "返信には位置を付けられません（位置はスレッドの最初のコメントが持ちます）",
+   "en": "A reply can't have its own position; the thread's first comment has it.",
+   "zh-Hans": "回复不能单独指定位置（位置由讨论的第一条评论决定）。"
+  },
   "invalid_confirmation": {
    "ja": "入力したユーザー名が違います",
    "en": "The username you entered doesn't match.",
@@ -1730,6 +1735,36 @@
    "ja": "データベースはまだ複製できません",
    "en": "Databases can't be duplicated yet.",
    "zh-Hans": "数据库暂时无法复制。"
+  },
+  "wiki_comment_delete_restricted": {
+   "ja": "コメントを削除できるのは、書いた人とページのフルアクセスの人だけです",
+   "en": "Only the author or someone with full access to the page can delete this comment.",
+   "zh-Hans": "只有作者或拥有页面完全访问权限的人可以删除此评论。"
+  },
+  "wiki_comment_edit_restricted": {
+   "ja": "コメントを編集できるのは書いた人だけです",
+   "en": "Only the author can edit this comment.",
+   "zh-Hans": "只有作者可以编辑此评论。"
+  },
+  "wiki_comment_limit": {
+   "ja": "コメントが多すぎます。解決済みにしてから追加してください",
+   "en": "There are too many comments. Resolve some before adding more.",
+   "zh-Hans": "评论过多。请先将部分评论标记为已解决。"
+  },
+  "wiki_comment_not_found": {
+   "ja": "コメントが見つかりません。削除されたか、ページを読めなくなりました",
+   "en": "Comment not found. It was deleted, or you can no longer read the page.",
+   "zh-Hans": "找不到评论。它已被删除，或你已无法阅读该页面。"
+  },
+  "wiki_comment_resolve_restricted": {
+   "ja": "解決・再開できるのは、ページを編集できる人とスレッドを始めた人だけです",
+   "en": "Only people who can edit the page, or who started the thread, can resolve or reopen it.",
+   "zh-Hans": "只有可以编辑页面的人或发起讨论的人可以解决或重新打开它。"
+  },
+  "wiki_comment_resolved": {
+   "ja": "解決済みのスレッドです。返信するには再開してください",
+   "en": "This thread is resolved. Reopen it to reply.",
+   "zh-Hans": "此讨论已解决。请重新打开后再回复。"
   },
   "wiki_invalid_property_value": {
    "ja": "この値はこのプロパティに入れられません",

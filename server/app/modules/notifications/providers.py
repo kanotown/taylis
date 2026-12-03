@@ -185,8 +185,9 @@ class APNsPushProvider:
             "canvas_id": payload.get("canvas_id"),
             # kind reservation (M112): the pool (opens the reservations page).
             "pool_id": payload.get("pool_id"),
-            # kind page (M120): the wiki page to open.
+            # kind page (M120): the wiki page to open; M226: a comment's thread on it.
             "page_id": payload.get("page_id"),
+            "comment_thread_id": payload.get("comment_thread_id"),
             # kind lending (M169): the equipment item and the loan to open.
             "lending_item_id": payload.get("lending_item_id"),
             "loan_id": payload.get("loan_id"),
@@ -325,6 +326,7 @@ class FCMPushProvider:
                 "canvas_id",
                 "pool_id",
                 "page_id",
+                "comment_thread_id",
                 "lending_item_id",
                 "loan_id",
                 "seq",

@@ -57,6 +57,8 @@ class PushPayload(BaseModel):
     pool_id: UUID | None = None
     # kind page (M120, docs/WIKI.md §9.3): the wiki page that mentions me or was shared with me.
     page_id: UUID | None = None
+    # kind page, a comment (M226, docs/WIKI.md §34.11): the thread to open on the page.
+    comment_thread_id: UUID | None = None
     # kind lending (M169, docs/LENDING.md §8.3): the equipment item and the loan (opens the
     # equipment page at the loan; both null for the keepers' morning summary: the overdue list).
     lending_item_id: UUID | None = None

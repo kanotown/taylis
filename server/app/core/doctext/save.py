@@ -27,6 +27,15 @@ from app.core.doctext import merge
 _pool: ThreadPoolExecutor | None = None
 
 
+async def run_off_loop[T](call: Callable[[], T]) -> T:
+    """CANVAS.md §4.4 / §8: work on a whole body (a merge, M226's moving of comment anchors) runs
+    off the event loop, a few at a time."""
+    global _pool
+    if _pool is None:
+        _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="doc-merge")
+    return await asyncio.get_running_loop().run_in_executor(_pool, call)
+
+
 async def run_merge(
     base: str,
     ours: str,
@@ -36,11 +45,8 @@ async def run_merge(
     budget_seconds: float = merge.DEFAULT_BUDGET_SECONDS,
 ) -> merge.MergeResult:
     """CANVAS.md §4.4 / §8: merges run off the event loop, a few at a time, within the budget."""
-    global _pool
-    if _pool is None:
-        _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="doc-merge")
     call = partial(merge.merge3, base, ours, theirs, resolve=resolve, budget_seconds=budget_seconds)
-    return await asyncio.get_running_loop().run_in_executor(_pool, call)
+    return await run_off_loop(call)
 
 
 @dataclass(frozen=True)

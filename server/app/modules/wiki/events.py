@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.events.envelope import Audience
 from app.events.models import OutboxEvent
 from app.events.outbox import AudienceResolver, write_outbox
+from app.modules.wiki.comment_schemas import WikiCommentedData, WikiCommentsChangedData
 from app.modules.wiki.db_schemas import WikiRowsChangedData
 from app.modules.wiki.models import WikiPage
 from app.modules.wiki.schemas import (
@@ -34,17 +35,24 @@ WIKI_SHARED = "wiki.shared"
 WIKI_ROWS_CHANGED = "wiki.rows.changed"
 # M157 (WIKI.md §33): my 「お気に入り」 changed (to me only).
 WIKI_FAVORITES_UPDATED = "wiki.favorites.updated"
+# M226 (WIKI.md §34.11): a page's comments changed (its readers); a comment for me (one reader).
+WIKI_COMMENTS_CHANGED = "wiki.comments.changed"
+WIKI_COMMENTED = "wiki.commented"
 # Events for one person that name a page: delivered only while they can still read it.
-_PERSONAL = (WIKI_MENTIONED, WIKI_SHARED)
+_PERSONAL = (WIKI_MENTIONED, WIKI_SHARED, WIKI_COMMENTED)
 
 __all__ = [
     "WIKI_CHANGED",
+    "WIKI_COMMENTED",
+    "WIKI_COMMENTS_CHANGED",
     "WIKI_FAVORITES_UPDATED",
     "WIKI_MENTIONED",
     "WIKI_PAGE_UPDATED",
     "WIKI_ROWS_CHANGED",
     "WIKI_SHARED",
     "WikiChangedData",
+    "WikiCommentedData",
+    "WikiCommentsChangedData",
     "WikiFavoritesUpdatedData",
     "WikiMentionedData",
     "WikiPageUpdatedData",
@@ -134,14 +142,37 @@ async def emit_rows_changed(db: AsyncSession, database_ids: Iterable[uuid.UUID])
 
 
 async def emit_personal(
-    db: AsyncSession, user_id: uuid.UUID, data: WikiMentionedData | WikiSharedData
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    data: WikiMentionedData | WikiSharedData | WikiCommentedData,
 ) -> None:
+    if isinstance(data, WikiMentionedData):
+        event_type = WIKI_MENTIONED
+    elif isinstance(data, WikiCommentedData):
+        event_type = WIKI_COMMENTED
+    else:
+        event_type = WIKI_SHARED
     await write_outbox(
         db,
-        event_type=WIKI_MENTIONED if isinstance(data, WikiMentionedData) else WIKI_SHARED,
+        event_type=event_type,
         audience_type="user",
         audience_id=user_id,
         payload=data.model_dump(mode="json"),
+    )
+
+
+async def emit_comments_changed(
+    db: AsyncSession, page_id: uuid.UUID, thread_id: uuid.UUID | None, open_count: int
+) -> None:
+    """M226: wiki.comments.changed to whoever can read the page when it is sent."""
+    await write_outbox(
+        db,
+        event_type=WIKI_COMMENTS_CHANGED,
+        audience_type="page",
+        audience_id=page_id,
+        payload=WikiCommentsChangedData(
+            page_id=page_id, thread_id=thread_id, open_count=open_count
+        ).model_dump(mode="json"),
     )
 
 
