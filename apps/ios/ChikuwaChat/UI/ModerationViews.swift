@@ -270,6 +270,8 @@ struct DeleteAccountView: View {
     @State private var failure: String?
     @State private var busy = false
     @State private var confirming = false
+    /// M216 (SIGN_IN.md §9.4): a Sign in with Apple account is linked (Apple confirms once more, then its grant is revoked).
+    @State private var appleLinked = false
 
     private var hasPassword: Bool { (controller.store.me ?? controller.me)?.passwordSet ?? true }
     private var username: String { (controller.store.me ?? controller.me)?.username ?? "" }
@@ -281,6 +283,10 @@ struct DeleteAccountView: View {
                     Label("すべての端末からすぐにログアウトし、通知も届かなくなります。", systemImage: "iphone.slash")
                     Label("表示名・ユーザー名・メールアドレス・プロフィール画像・ステータスは消去されます。", systemImage: "person.crop.circle.badge.xmark")
                     Label("投稿したメッセージとファイルは会話の記録として残り、「退会したユーザー」と表示されます。", systemImage: "text.bubble")
+                    if appleLinked {
+                        Label("Apple との連携も解除します。そのため削除の前に Apple でもう一度確認します。ほかのサーバで Apple でログインしている場合は、次のログインで Apple の確認がもう一度出ます。",
+                              systemImage: "apple.logo")
+                    }
                 } footer: {
                     Text("この操作は取り消せません。")
                 }
@@ -304,6 +310,10 @@ struct DeleteAccountView: View {
             .navigationTitle("アカウントを削除")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { dismiss() } } }
+            .task {
+                let methods = try? await controller.signInMethods()
+                appleLinked = methods?.identities.contains { $0.provider == ExternalProvider.apple.rawValue } ?? false
+            }
             .alert("アカウントを削除しますか？", isPresented: $confirming) {
                 Button("キャンセル", role: .cancel) {}
                 Button("削除", role: .destructive) {

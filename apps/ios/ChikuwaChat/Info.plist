@@ -43,6 +43,8 @@
 	</array>
 	<key>TaylisAppGroup</key>
 	<string>group.jp.chikuwachat.ios</string>
+	<key>TaylisAppleRevokeURL</key>
+	<string>https://taylis.kano-lab.com/api/v1/apple/revoke</string>
 	<key>TaylisKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)jp.chikuwachat.ios.shared</string>
 	<key>UIBackgroundModes</key>

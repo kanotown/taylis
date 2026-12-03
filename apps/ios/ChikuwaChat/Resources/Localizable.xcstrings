@@ -188,6 +188,22 @@
         }
       }
     },
+    "%@ からログアウトしました。もう一度ログインしてください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logged out of %@. Log in again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已从 %@ 退出登录。请重新登录。"
+          }
+        }
+      }
+    },
     "%@ さんが先に借りました%@" : {
       "localizations" : {
         "en" : {
@@ -268,6 +284,38 @@
         }
       }
     },
+    "%@ でログインできるようにします" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll log in with %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将可以使用 %@ 登录"
+          }
+        }
+      }
+    },
+    "%@ で参加します" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joining with %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将使用 %@ 加入"
+          }
+        }
+      }
+    },
     "%@ の %@" : {
       "localizations" : {
         "en" : {
@@ -286,6 +334,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ のアカウントで参加" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join with your %@ account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用 %@ 账号加入"
+          }
+        }
+      }
+    },
+    "%@ の連携を解除しますか？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlink %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要解除关联 %@ 吗？"
           }
         }
       }
@@ -574,6 +654,22 @@
         }
       }
     },
+    "@%@（%@）のログイン方法を設定します" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up how @%@ (%@) logs in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为 @%@（%@）设置登录方式"
+          }
+        }
+      }
+    },
     "AI で要約をスレッドに付ける" : {
       "localizations" : {
         "en" : {
@@ -638,6 +734,246 @@
         }
       }
     },
+    "Apple でのサインインが取り消されました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with Apple was revoked"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 Apple 登录已被撤销"
+          }
+        }
+      }
+    },
+    "Apple でのサインインに失敗しました。もう一度お試しください" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with Apple failed. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过 Apple 登录失败。请重试。"
+          }
+        }
+      }
+    },
+    "Apple との連携も解除します。そのため削除の前に Apple でもう一度確認します。ほかのサーバで Apple でログインしている場合は、次のログインで Apple の確認がもう一度出ます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Apple account is unlinked too, so Apple asks you to confirm once more before the deletion. If you log in to other servers with Apple, Apple asks for your consent again the next time you log in there."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也会解除与 Apple 的关联，因此删除前会再次通过 Apple 确认。如果你在其他服务器上使用 Apple 登录，下次登录时 Apple 会再次请求确认。"
+          }
+        }
+      }
+    },
+    "Apple との連携を止めてください" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop using Sign in with Apple"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请停止通过 Apple 登录"
+          }
+        }
+      }
+    },
+    "Apple の連携を解除しました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple account unlinked"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已解除与 Apple 的关联"
+          }
+        }
+      }
+    },
+    "Apple 側の記録は iPhone の設定から止められます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can also stop it on Apple's side in the iPhone Settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也可以在 iPhone 的设置中于 Apple 一侧停止。"
+          }
+        }
+      }
+    },
+    "Apple・Google を連携" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link Apple or Google"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关联 Apple 或 Google"
+          }
+        }
+      }
+    },
+    "Google で続ける" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue with Google"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续使用 Google"
+          }
+        }
+      }
+    },
+    "Google を連携" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link Google"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关联 Google"
+          }
+        }
+      }
+    },
+    "Google アカウントを連携" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link a Google account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关联 Google 账号"
+          }
+        }
+      }
+    },
+    "Google・Apple" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google and Apple"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google 与 Apple"
+          }
+        }
+      }
+    },
+    "Google・Apple を選ぶと、そのアカウントでこのアカウントにログインできるようになります。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With Google or Apple, you'll log in to this account with that account."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择 Google 或 Apple 后，即可使用该账号登录此账号。"
+          }
+        }
+      }
+    },
+    "Google・Apple を選ぶと、そのアカウントでログインします（パスワードは要りません）。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With Google or Apple, you log in with that account (no password needed)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择 Google 或 Apple 后，将使用该账号登录（无需密码）。"
+          }
+        }
+      }
+    },
+    "Google（個人）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google (personal)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google（个人）"
+          }
+        }
+      }
+    },
+    "Google（組織）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google (organization)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google（组织）"
+          }
+        }
+      }
+    },
     "Markdown で編集" : {
       "localizations" : {
         "en" : {
@@ -650,6 +986,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用 Markdown 编辑"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好"
           }
         }
       }
@@ -698,6 +1050,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用 https 连接"
+          }
+        }
+      }
+    },
+    "iPhone・iPad の「設定」→ 自分の名前 →「サインインとセキュリティ」→「Appleでサインイン」→ Taylis →「Appleでサインインの使用を停止」、または account.apple.com の「サインインとセキュリティ」から止められます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On an iPhone or iPad: Settings → your name → Sign-In & Security → Sign in with Apple → Taylis → Stop Using Sign in with Apple. Or on account.apple.com under Sign-In and Security."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iPhone 或 iPad 上：“设置”→ 你的名字 →“登录与安全性”→“通过 Apple 登录”→ Taylis →“停止通过 Apple 登录”，或在 account.apple.com 的“登录与安全性”中停止。"
           }
         }
       }
@@ -982,6 +1350,22 @@
         }
       }
     },
+    "このアカウントで使える確かめ方がありません。管理者に連絡してください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This account has no way to confirm it's you. Contact an admin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此账号没有可用的确认方式。请联系管理员。"
+          }
+        }
+      }
+    },
     "このカレンダーの日付のプロパティがありません。パソコンでビューを設定してください。" : {
       "localizations" : {
         "en" : {
@@ -994,6 +1378,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此日历没有日期属性。请在电脑上设置视图。"
+          }
+        }
+      }
+    },
+    "このサーバでは、この Apple ID でログインできなくなります（どの端末からも）。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll no longer be able to log in to this server with this Apple ID (on any device)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将无法再使用此 Apple ID 登录此服务器（所有设备）。"
+          }
+        }
+      }
+    },
+    "このサーバでは、この Google アカウントでログインできなくなります。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll no longer be able to log in to this server with this Google account."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将无法再使用此 Google 账号登录此服务器。"
+          }
+        }
+      }
+    },
+    "このサーバでは、ユーザー名と表示名はほかの人にも見えます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On this server, others can see your username and display name."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此服务器上，其他人可以看到你的用户名和显示名称。"
+          }
+        }
+      }
+    },
+    "このサーバでは、ログイン方法を変えられません。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server doesn't let you change how you log in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此服务器不支持更改登录方式。"
+          }
+        }
+      }
+    },
+    "このサーバでは今は使えません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not usable on this server now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前无法在此服务器上使用"
           }
         }
       }
@@ -1350,6 +1814,22 @@
         }
       }
     },
+    "ほかのログイン方法を追加してから外せます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add another sign-in method before removing this one."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先添加其他登录方式，然后才能移除。"
+          }
+        }
+      }
+    },
     "ほかの人にはオフラインに見えます" : {
       "localizations" : {
         "en" : {
@@ -1382,6 +1862,22 @@
         }
       }
     },
+    "ほかの方法を選ぶ" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose another way"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择其他方式"
+          }
+        }
+      }
+    },
     "まだありません。パソコンのページの ⋯ から「テンプレートとして保存」で作れます。" : {
       "localizations" : {
         "en" : {
@@ -1394,6 +1890,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂无。可在电脑上通过页面 ⋯ 中的“另存为模板”创建。"
+          }
+        }
+      }
+    },
+    "まだログインに使っていません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not used to log in yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未用于登录"
           }
         }
       }
@@ -1442,6 +1954,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "图标（留空则使用模板的）"
+          }
+        }
+      }
+    },
+    "アカウントは削除しました。Apple でのサインインの連携は自動では解除できませんでした。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account was deleted. Sign in with Apple could not be stopped automatically."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "账号已删除。无法自动解除通过 Apple 登录的关联。"
           }
         }
       }
@@ -1910,6 +2438,182 @@
         }
       }
     },
+    "パスワード、2 要素認証、Google・Apple との連携" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Password, two-factor authentication, Google and Apple"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密码、两步验证、Google 与 Apple 关联"
+          }
+        }
+      }
+    },
+    "パスワードでのログインができなくなり、2 要素認証も外れます。Google・Apple でログインしてください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll no longer log in with a password, and two-factor authentication is turned off too. Log in with Google or Apple."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将无法再使用密码登录，两步验证也会关闭。请使用 Google 或 Apple 登录。"
+          }
+        }
+      }
+    },
+    "パスワードでのログインができなくなります。Google・Apple でログインしてください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll no longer log in with a password. Log in with Google or Apple."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将无法再使用密码登录。请使用 Google 或 Apple 登录。"
+          }
+        }
+      }
+    },
+    "パスワードでのログインにだけ効きます。Google・Apple はそれぞれの 2 段階認証で守ってください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to password logins only. Protect Google and Apple with their own 2-step verification."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅对密码登录有效。请使用 Google 和 Apple 各自的两步验证保护它们。"
+          }
+        }
+      }
+    },
+    "パスワードを削除" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除密码"
+          }
+        }
+      }
+    },
+    "パスワードを削除しました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Password removed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已删除密码"
+          }
+        }
+      }
+    },
+    "パスワードを決めておくと、Google・Apple を使えない端末やブラウザからもログインできます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With a password, you can also log in on devices and browsers where Google or Apple isn't available."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置密码后，也可以在无法使用 Google 或 Apple 的设备和浏览器上登录。"
+          }
+        }
+      }
+    },
+    "パスワードを決めて参加" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join with a password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置密码并加入"
+          }
+        }
+      }
+    },
+    "パスワードを設定" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set a password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置密码"
+          }
+        }
+      }
+    },
+    "パスワードを設定してログイン" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set password and log in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置密码并登录"
+          }
+        }
+      }
+    },
+    "パスワードを設定しました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Password set"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已设置密码"
+          }
+        }
+      }
+    },
     "パーセントの値を入力します（50 は 50 パーセント）" : {
       "localizations" : {
         "en" : {
@@ -2262,6 +2966,22 @@
         }
       }
     },
+    "ユーザー名とこのパスワードで、どの端末からもログインできるようになります。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You'll be able to log in on any device with your username and this password."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之后可以在任何设备上使用用户名和此密码登录。"
+          }
+        }
+      }
+    },
     "リレーション" : {
       "localizations" : {
         "en" : {
@@ -2306,6 +3026,102 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "镜头盖不见了"
+          }
+        }
+      }
+    },
+    "ログアウトしました。もう一度ログインしてください。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You were logged out. Log in again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已退出登录。请重新登录。"
+          }
+        }
+      }
+    },
+    "ログインのしかた" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to log in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录方式"
+          }
+        }
+      }
+    },
+    "ログイン方法" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign-in methods"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录方式"
+          }
+        }
+      }
+    },
+    "ログイン方法を変えるには、本人であることをもう一度確かめます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To change how you log in, confirm it's you once more."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要更改登录方式，请再次确认是你本人。"
+          }
+        }
+      }
+    },
+    "ログイン方法を設定" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set up sign-in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置登录方式"
+          }
+        }
+      }
+    },
+    "ログイン方法を追加しました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign-in method added"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已添加登录方式"
           }
         }
       }
@@ -3126,6 +3942,22 @@
         }
       }
     },
+    "参加のしかた" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to join"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入方式"
+          }
+        }
+      }
+    },
     "取り込み中" : {
       "localizations" : {
         "en" : {
@@ -3570,6 +4402,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "外出（校外、公司外）"
+          }
+        }
+      }
+    },
+    "大学のアカウントは卒業すると使えなくなります。個人の Google・Apple・パスワードも追加しておくと安心です。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "University accounts stop working after graduation. Adding a personal Google account, Apple or a password keeps you able to log in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大学账号在毕业后将无法使用。建议同时添加个人 Google 账号、Apple 或密码。"
           }
         }
       }
@@ -4044,6 +4892,38 @@
         }
       }
     },
+    "新しいパスワード" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新密码"
+          }
+        }
+      }
+    },
+    "新しいパスワードを決める" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a new password"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置新密码"
+          }
+        }
+      }
+    },
     "新しい行" : {
       "localizations" : {
         "en" : {
@@ -4444,6 +5324,22 @@
         }
       }
     },
+    "本人の確認" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm it's you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认身份"
+          }
+        }
+      }
+    },
     "止めていた間のメンションをまとめて通知" : {
       "localizations" : {
         "en" : {
@@ -4620,6 +5516,22 @@
         }
       }
     },
+    "確認" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认"
+          }
+        }
+      }
+    },
     "確認した" : {
       "localizations" : {
         "en" : {
@@ -4648,6 +5560,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "空"
+          }
+        }
+      }
+    },
+    "管理者から受け取ったリンクを貼り付けると、ユーザー名とログインのしかたを自分で決めて参加できます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste the link you got from an admin to choose your username and how you log in, and join."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粘贴从管理员处收到的链接，即可自行设置用户名和登录方式并加入。"
           }
         }
       }
@@ -4684,6 +5612,22 @@
         }
       }
     },
+    "管理者が発行した復帰リンクです。新しいパスワードを決めるか、Google・Apple のアカウントを結び付けてログインします。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is a recovery link from an admin. Choose a new password, or link a Google or Apple account, to log in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是管理员发出的恢复链接。请设置新密码，或关联 Google 或 Apple 账号后登录。"
+          }
+        }
+      }
+    },
     "紅" : {
       "localizations" : {
         "en" : {
@@ -4716,6 +5660,22 @@
         }
       }
     },
+    "組織のアカウント、または連携した Google アカウント" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your organization's account, or a linked Google account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "组织账号，或已关联的 Google 账号"
+          }
+        }
+      }
+    },
     "経過時間 %@" : {
       "localizations" : {
         "en" : {
@@ -4728,6 +5688,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已用时间 %@"
+          }
+        }
+      }
+    },
+    "結び付けてログイン" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link and log in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关联并登录"
           }
         }
       }
@@ -5164,6 +6140,22 @@
         }
       }
     },
+    "設定済み" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已设置"
+          }
+        }
+      }
+    },
     "許可した教員" : {
       "localizations" : {
         "en" : {
@@ -5596,6 +6588,38 @@
         }
       }
     },
+    "連携すると、そのアカウントでもこのサーバにログインできます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once linked, you can log in to this server with that account too."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关联后，也可以使用该账号登录此服务器。"
+          }
+        }
+      }
+    },
+    "連携を解除" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlink"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解除关联"
+          }
+        }
+      }
+    },
     "運営" : {
       "localizations" : {
         "en" : {
@@ -5870,6 +6894,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "录音因来电等原因已停止。点按“恢复”继续。"
+          }
+        }
+      }
+    },
+    "非公開のアドレス" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏的地址"
           }
         }
       }
@@ -10703,13 +11743,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log in with Google"
+            "value" : "Sign in with Google"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用 Google 登录"
+            "value" : "使用 Google 账号登录"
           }
         }
       }

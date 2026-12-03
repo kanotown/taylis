@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 import Observation
 import UIKit
@@ -160,6 +161,22 @@ final class AppController {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
+
+    // MARK: Sign in with Apple and the claims (M216, docs/SIGN_IN.md)
+
+    /// The system's sheets; a test puts fakes here (nil: the system's).
+    @ObservationIgnored var webAuthenticator: WebAuthenticator?
+    @ObservationIgnored var appleAuthorizer: AppleAuthorizer?
+    /// §6.5: the device's Apple ID state, and §6.2: the developer's relay.
+    @ObservationIgnored var appleCredentialChecker: AppleCredentialChecker = SystemAppleCredentialChecker()
+    @ObservationIgnored var appleRevoker: AppleRevoker = RelayAppleRevoker()
+    @ObservationIgnored var appleRevokedObserver: NSObjectProtocol?
+    /// Something to read after the screen changed under it (Apple's grant ended §6.5, the deletion's manual-stop
+    /// guidance §6.4): RootView shows it as an alert.
+    var signInNotice: SignInNotice?
+
+    var currentWebAuthenticator: WebAuthenticator { webAuthenticator ?? SystemWebAuthenticator() }
+    var currentAppleAuthorizer: AppleAuthorizer { appleAuthorizer ?? SystemAppleAuthorizer() }
 
     // MARK: workspaces (M16c, WORKSPACES.md)
 
@@ -334,6 +351,11 @@ final class AppController {
         Task { await refreshServerInfo() }
         Task { await refreshSummaries() }
         Task.detached(priority: .background) { DriveFiles.removeUnkeyedCaches() } // kept per server since 2026-11-16
+        // M216 (SIGN_IN.md §6.5): a session Apple opened ends when Apple's grant did (stopped while the app was away).
+        if defaults === UserDefaults.standard {
+            watchAppleCredentials()
+            Task { await checkAppleCredentials() }
+        }
         // Its screen, as a tap on a running app opens it (its workspace is open already). It only set the conversation
         // (2026-11-13): a reply's thread, a reaction's message, an event, a task, a page… were lost whenever iOS handed
         // the tap over before this ran, and opened as they should when it came a moment later (the `late` one).
@@ -474,7 +496,10 @@ final class AppController {
     /// M48 (SSO.md §6): 「Google でログイン」. The sign-in sheet opens on the server the form names and its ticket is
     /// exchanged with that same server (the verifier never leaves this call); the account's username comes with the
     /// tokens. nil: the person closed the sheet, and the form says nothing.
-    func signInWithGoogle(server input: String, adding: Bool = false, authenticator: WebAuthenticator? = nil) async -> SignInOutcome? {
+    /// M216: `appleShown` — the form shows Sign in with Apple too (`apple_shown=1`; without it the server refuses a
+    /// personal Google account from the iOS app, App Store 4.8).
+    func signInWithGoogle(server input: String, adding: Bool = false, appleShown: Bool = false,
+                          authenticator: WebAuthenticator? = nil) async -> SignInOutcome? {
         let serverUrl: String, info: ServerInfoOut?
         switch await signInTarget(input, adding: adding) {
         case .server(let url, let answer): (serverUrl, info) = (url, answer)
@@ -482,18 +507,41 @@ final class AppController {
         }
         guard let url = URL(string: serverUrl) else { return .failed(tr("サーバ URL が正しくありません")) }
         let ticket: String, verifier: String
-        switch await Sso.run(server: url, authenticator: authenticator ?? SystemWebAuthenticator()) {
+        switch await Sso.run(server: url, authenticator: authenticator ?? currentWebAuthenticator, appleShown: appleShown) {
         case .ticket(let t, let v): (ticket, verifier) = (t, v)
         case .cancelled: return nil
         case .failed(let text): return .failed(text)
         }
+        return await exchangeTicket(ticket, verifier: verifier, serverUrl: serverUrl, url: url, info: info, appleUser: nil)
+    }
+
+    /// M216 (SIGN_IN.md §5.3, §9.1): 「Appleでサインイン」. The nonce comes from the server the form names, Apple's ID
+    /// token goes back to it and its login ticket is exchanged there, as Google's. nil: Apple's sheet was closed.
+    func signInWithApple(server input: String, adding: Bool = false) async -> SignInOutcome? {
+        let serverUrl: String, info: ServerInfoOut?
+        switch await signInTarget(input, adding: adding) {
+        case .server(let url, let answer): (serverUrl, info) = (url, answer)
+        case .done(let outcome): return outcome
+        }
+        guard let url = URL(string: serverUrl) else { return .failed(tr("サーバ URL が正しくありません")) }
+        switch await AppleSignIn.run(api: ApiClient(baseUrl: url), server: url, use: .login, authorizer: currentAppleAuthorizer) {
+        case .ticket(let ticket, let verifier, let user):
+            return await exchangeTicket(ticket, verifier: verifier, serverUrl: serverUrl, url: url, info: info, appleUser: user)
+        case .cancelled: return nil
+        case .failed(let text): return .failed(text)
+        }
+    }
+
+    /// A login ticket (Google's or Apple's) → the session; the account's username comes with the tokens.
+    private func exchangeTicket(_ ticket: String, verifier: String, serverUrl: String, url: URL, info: ServerInfoOut?,
+                                appleUser: String?) async -> SignInOutcome {
         let api = ApiClient(baseUrl: url)
         do {
             let tokens = try await api.ssoExchange(ticket: ticket, verifier: verifier, device: Self.deviceInfo)
             let username = tokens.user.username
             wire(api, serverUrl: serverUrl, username: username)
             api.onTokens?(tokens) // the refresh token goes to the Keychain as a login's does
-            await adopt(api, serverUrl: serverUrl, username: username, me: tokens.user, info: info)
+            await adopt(api, serverUrl: serverUrl, username: username, me: tokens.user, info: info, appleUser: appleUser)
             return .signedIn
         } catch {
             return .failed(describe(error))
@@ -502,10 +550,15 @@ final class AppController {
 
     /// GET /auth/methods of the server the form names: its Google button, nil when it offers none (or on any failure).
     func offersGoogle(server input: String) async -> GoogleButtonText? {
+        await loginMethods(server: input)?.google
+    }
+
+    /// M216: GET /auth/methods of the server the form names: its Apple and Google buttons (nil on any failure).
+    func loginMethods(server input: String) async -> LoginMethods? {
         guard let normalized = Workspaces.normalize(input) else { return nil }
         let serverUrl = Workspaces.duplicate(of: normalized, in: workspaces)?.serverUrl ?? normalized
         guard let url = URL(string: serverUrl) else { return nil }
-        return await ApiClient(baseUrl: url).offersGoogle()
+        return await ApiClient(baseUrl: url).loginMethods()
     }
 
     private static var deviceInfo: DeviceInfo { .init(platform: "ios", deviceName: UIDevice.current.name, appVersion: appVersion) }
@@ -550,13 +603,17 @@ final class AppController {
     }
 
     /// A new sign-in (login form or invite link): the workspace joins the list, or its entry is renewed, and opens.
-    private func adopt(_ api: ApiClient, serverUrl: String, username: String, me: UserMe, info: ServerInfoOut?) async {
+    /// `appleUser`: Sign in with Apple opened the session (§6.5: its revocation signs this workspace out); nil forgets
+    /// what an earlier session of the account had.
+    private func adopt(_ api: ApiClient, serverUrl: String, username: String, me: UserMe, info: ServerInfoOut?, appleUser: String? = nil) async {
+        AppleSessions.set(account: "\(serverUrl)|\(username)", user: appleUser)
         let known = workspaces.first { $0.serverUrl == serverUrl }
         closeSession()
         if let known, known.username != username {
             // Another account of this server leaves this device (one account per server).
             SharedTokens.signOut(account: known.account) // a new session generation, then its tokens go (AccountSessions)
             SharedContainer.forget(account: known.account)
+            AppleSessions.forget(account: known.account)
             forgetAttendanceWidget(account: known.account) // its widgets' snapshots too
             SQLitePersistence.destroy(profile: known.account)
             RecentSearches.clear(key: RecentSearches.key(account: known.account))
@@ -605,25 +662,93 @@ final class AppController {
     }
 
     /// M12h: create the account the link allows and enter the session; returns the failure text, if any. The server
-    /// becomes a workspace like any other (one account per server).
-    func acceptInvite(server: URL, token: String, username: String, displayName: String, password: String) async -> String? {
-        guard let normalized = Workspaces.normalize(server.absoluteString) else { return tr("サーバ URL が正しくありません") }
-        let serverUrl = Workspaces.duplicate(of: normalized, in: workspaces)?.serverUrl ?? normalized
-        let answer = try? await ApiClient(baseUrl: URL(string: serverUrl) ?? server).serverInfo()
-        let info = answer?.product == "chikuwachat" ? answer : nil
-        // The link's own address only (§5.1): a server's workspace_id does not make it another workspace.
-        if let known = Workspaces.duplicate(of: serverUrl, in: workspaces), known.isSignedIn {
-            return tr("\(known.name) にはすでにログインしています（1 つのサーバに 1 アカウント）")
+    /// becomes a workspace like any other (one account per server). M216: with a password, or with the claim of a
+    /// Google / Apple account (`sso`, SIGN_IN.md §9.2), which the server spends whatever the answer.
+    func acceptInvite(server: URL, token: String, username: String, displayName: String, password: String?,
+                      sso: ExternalClaim? = nil) async -> String? {
+        let serverUrl: String, info: ServerInfoOut?
+        switch await inviteTarget(server) {
+        case .success(let target): (serverUrl, info) = target
+        case .failure(let failure): return failure.text
         }
         let api = makeClient(serverUrl: serverUrl, username: username)
         do {
-            let tokens = try await api.acceptInvite(token: token, username: username, displayName: displayName, password: password,
-                                                    device: Self.deviceInfo)
-            await adopt(api, serverUrl: serverUrl, username: username, me: tokens.user, info: info)
+            let tokens = try await api.acceptInvite(token: token, username: username, displayName: displayName, password: sso == nil ? password : nil,
+                                                    sso: sso, device: Self.deviceInfo)
+            await adopt(api, serverUrl: serverUrl, username: username, me: tokens.user, info: info,
+                        appleUser: sso?.provider == .apple ? sso?.appleUser : nil)
             return nil
         } catch {
             return Invite.errorText(error) ?? describe(error)
         }
+    }
+
+    /// M216 (SIGN_IN.md §5.6): a recovery link sets the account's new password, or links the Google / Apple account of
+    /// `sso`, and signs in (the username comes with the tokens). Returns the failure text, if any.
+    func recoverWithInvite(server: URL, token: String, password: String?, sso: ExternalClaim?) async -> String? {
+        let serverUrl: String, info: ServerInfoOut?
+        switch await inviteTarget(server) {
+        case .success(let target): (serverUrl, info) = target
+        case .failure(let failure): return failure.text
+        }
+        let api = ApiClient(baseUrl: URL(string: serverUrl) ?? server)
+        do {
+            let tokens = try await api.recoverInvite(token: token, password: sso == nil ? password : nil, sso: sso, device: Self.deviceInfo)
+            let username = tokens.user.username
+            wire(api, serverUrl: serverUrl, username: username)
+            api.onTokens?(tokens) // the refresh token goes to the Keychain as a login's does
+            await adopt(api, serverUrl: serverUrl, username: username, me: tokens.user, info: info,
+                        appleUser: sso?.provider == .apple ? sso?.appleUser : nil)
+            return nil
+        } catch {
+            return Invite.errorText(error) ?? describe(error)
+        }
+    }
+
+    struct InviteFailure: Error { let text: String }
+
+    /// The invite link's server as a workspace address, and its GET /server answer. A workspace signed in here already
+    /// at the link's own address is refused (one account per server); a server's workspace_id does not make it another
+    /// workspace (§5.1).
+    private func inviteTarget(_ server: URL) async -> Result<(String, ServerInfoOut?), InviteFailure> {
+        guard let normalized = Workspaces.normalize(server.absoluteString) else { return .failure(InviteFailure(text: tr("サーバ URL が正しくありません"))) }
+        let serverUrl = Workspaces.duplicate(of: normalized, in: workspaces)?.serverUrl ?? normalized
+        let answer = try? await ApiClient(baseUrl: URL(string: serverUrl) ?? server).serverInfo()
+        let info = answer?.product == "chikuwachat" ? answer : nil
+        if let known = Workspaces.duplicate(of: serverUrl, in: workspaces), known.isSignedIn {
+            return .failure(InviteFailure(text: tr("\(known.name) にはすでにログインしています（1 つのサーバに 1 アカウント）")))
+        }
+        return .success((serverUrl, info))
+    }
+
+    /// M216: a Google or Apple claim against `server` (an invite link's, before any session): the sheet, then the
+    /// ticket. `appleShown`: the screen offers Apple too.
+    func claim(_ provider: ExternalProvider, server: URL, use: AppleSignIn.Use = .claim, appleShown: Bool) async -> ClaimOutcome {
+        switch provider {
+        case .google:
+            switch await Sso.run(server: server, authenticator: currentWebAuthenticator, purpose: .claim, appleShown: appleShown) {
+            case .ticket(let ticket, let verifier): return .claim(ExternalClaim(provider: .google, ticket: ticket, verifier: verifier))
+            case .cancelled: return .cancelled
+            case .failed(let text): return .failed(text)
+            }
+        case .apple:
+            switch await AppleSignIn.run(api: ApiClient(baseUrl: server), server: server, use: use, authorizer: currentAppleAuthorizer) {
+            case .ticket(let ticket, let verifier, let user):
+                return .claim(ExternalClaim(provider: .apple, ticket: ticket, verifier: verifier, appleUser: user))
+            case .cancelled: return .cancelled
+            case .failed(let text): return .failed(text)
+            }
+        }
+    }
+
+    /// POST /auth/sso/ticket-info at the invite's server: whose account the claim proves (the ticket stays usable).
+    func ticketInfo(server: URL, claim: ExternalClaim) async throws -> TicketInfoOut {
+        try await ApiClient(baseUrl: server).ticketInfo(claim)
+    }
+
+    /// GET /auth/methods of an invite's server (the Google button's words); nil on any failure.
+    func authMethods(server: URL) async -> AuthMethodsOut? {
+        try? await ApiClient(baseUrl: server).authMethods()
     }
 
     func changePassword(current: String, new: String) async {
@@ -793,6 +918,7 @@ final class AppController {
             await uploadPushTokens()
             await refreshSummaries()
         }
+        Task { await checkAppleCredentials() } // M216 §6.5
         Task { await resumeShares() } // MOBILE_UI.md §21.4: shares left pending
         Task { await DriveUploadCenter.shared.resume() } // docs/DRIVE.md §29: drive uploads left (the share sheet's too)
     }
@@ -1599,17 +1725,64 @@ final class AppController {
 
     /// M104 「アカウントを削除」 (MODERATION.md §2): my password, or my username for an account without one. On success the
     /// server has ended every session and this workspace is signed out here. Returns the error to show, or nil.
+    ///
+    /// M216 (SIGN_IN.md §6.2, §9.4): an account with Sign in with Apple is confirmed with Apple once more first (no
+    /// scope), while the session can still say which Apple ID is linked: the device's Apple user must be the linked
+    /// `subject`. After the deletion the fresh authorization code goes to the developer's relay, which revokes Apple's
+    /// grant. Whatever stops that (the sheet closed, another Apple ID, no relay, the relay failed) the deletion still
+    /// happens, and §6.4's way to stop it by hand is shown.
     func deleteAccount(secret: String) async -> String? {
         guard let api, let serverUrl = activeServerUrl else { return tr("ログインしていません") }
         let hasPassword = (store.me ?? me)?.passwordSet ?? true
+        let apple = await appleDeletionStep(api)
         do {
             try await api.deleteAccount(password: hasPassword ? secret : nil, confirmUsername: hasPassword ? nil : secret)
         } catch {
             return describe(error)
         }
+        var revoked = false
+        if case .code(let code) = apple { revoked = await appleRevoker.revoke(authorizationCode: code) == .revoked }
         await signOutWorkspace(serverUrl)
+        if apple != .none && !revoked {
+            showSignInNotice(SignInNotice(title: tr("Apple との連携を止めてください"),
+                                          message: tr("アカウントは削除しました。Apple でのサインインの連携は自動では解除できませんでした。") + "\n\n" + AppleSignIn.manualStopSteps),
+                             afterScreenChange: true)
+        }
         return nil
     }
+
+    /// §6.2 step ②: what the deletion can do about Apple.
+    enum AppleDeletionStep: Equatable {
+        /// No Apple account is linked (or the server is before M214).
+        case none
+        /// Apple confirmed the linked Apple ID: the code for the relay.
+        case code(String)
+        /// Closed, another Apple ID, or Apple failed: the guidance only.
+        case unconfirmed
+    }
+
+    /// The linked Apple account (GET /users/me/sign-in-methods), confirmed with Apple's sheet (no scope).
+    func appleDeletionStep(_ api: ApiClient) async -> AppleDeletionStep {
+        guard let methods = try? await api.signInMethods(),
+              let identity = methods.identities.first(where: { $0.provider == ExternalProvider.apple.rawValue }) else { return .none }
+        guard let credential = try? await currentAppleAuthorizer.authorize(nonce: nil, scopes: []),
+              let subject = identity.subject, credential.user == subject,
+              let code = credential.authorizationCode, !code.isEmpty else { return .unconfirmed }
+        return .code(code)
+    }
+
+    /// Shows `notice` (RootView's alert). `afterScreenChange`: a sheet is going away with the screen under it, so the
+    /// alert waits until that is over (an alert asked for during a dismissal is dropped).
+    func showSignInNotice(_ notice: SignInNotice, afterScreenChange: Bool = false) {
+        guard afterScreenChange, noticeDelay > 0 else { signInNotice = notice; return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: self?.noticeDelay ?? 0)
+            self?.signInNotice = notice
+        }
+    }
+
+    /// How long `showSignInNotice(afterScreenChange:)` waits (a test sets 0).
+    @ObservationIgnored var noticeDelay: UInt64 = 700_000_000
 
     /// M12a 「すべて既読にする」.
     func markAllRead() async {
@@ -2556,6 +2729,12 @@ final class AppController {
     /// Sign out of a workspace, on screen or not, and forget it: the server session ends (so the device stops getting
     /// its pushes), then nothing of the account stays here. One already signed out just leaves the list.
     func signOutWorkspace(_ serverUrl: String) async {
+        await endSession(serverUrl, remove: true)
+    }
+
+    /// The server session of a workspace ends (POST /auth/logout) and nothing of the account stays here; `remove` takes
+    /// it off the list, else it stays there signed out (to sign back in).
+    private func endSession(_ serverUrl: String, remove: Bool) async {
         guard let workspace = workspaces.first(where: { $0.serverUrl == serverUrl }) else { return }
         if serverUrl == activeServerUrl {
             await engine?.canvases.flushAll() // M45: a canvas typed in the last seconds too
@@ -2569,7 +2748,39 @@ final class AppController {
             api?.refreshToken = token
         }
         if let api, api.refreshToken != nil || api.accessToken != nil { await api.logout() }
-        forget(workspace, remove: true)
+        forget(workspace, remove: remove)
+    }
+
+    /// §6.5: the workspaces whose session Sign in with Apple opened are signed out when the device's Apple ID no longer
+    /// lets Taylis sign in (`.revoked`: stopped in the iOS Settings, or revoked by a deletion on another server). They
+    /// stay in the list to sign back in; the server's link stays. `.notFound` (another Apple ID on the device) and a
+    /// state that cannot be told change nothing. Run at start, when the app comes to the front and on
+    /// `credentialRevokedNotification`.
+    func checkAppleCredentials() async {
+        var ended: [Workspace] = []
+        for workspace in workspaces where workspace.isSignedIn {
+            guard let user = AppleSessions.user(account: workspace.account) else { continue }
+            guard await appleCredentialChecker.state(forUserID: user) == .revoked else { continue }
+            guard let current = workspaces.first(where: { $0.serverUrl == workspace.serverUrl }), current.isSignedIn,
+                  AppleSessions.user(account: current.account) == user else { continue } // signed out or in again meanwhile
+            await endSession(workspace.serverUrl, remove: false)
+            ended.append(workspace)
+        }
+        guard !ended.isEmpty else { return }
+        let names = ended.map(\.name).joined(separator: tr("、"))
+        showSignInNotice(SignInNotice(title: tr("Apple でのサインインが取り消されました"),
+                                      message: workspaces.count > 1 ? tr("\(names) からログアウトしました。もう一度ログインしてください。")
+                                          : tr("ログアウトしました。もう一度ログインしてください。")),
+                         afterScreenChange: true)
+    }
+
+    /// Listens to `credentialRevokedNotification` (once).
+    func watchAppleCredentials() {
+        guard appleRevokedObserver == nil else { return }
+        appleRevokedObserver = NotificationCenter.default.addObserver(forName: ASAuthorizationAppleIDProvider.credentialRevokedNotification,
+                                                                      object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.checkAppleCredentials() }
+        }
     }
 
     /// The server ended the session (revoked, refresh refused): only this workspace signs out, and it stays in the
@@ -2593,6 +2804,7 @@ final class AppController {
         }
         SharedTokens.signOut(account: workspace.account) // a new session generation, then its tokens go: nothing on its way comes back (AccountSessions)
         SharedContainer.forget(account: workspace.account) // MOBILE_UI.md §21: the share sheet's cache of it
+        AppleSessions.forget(account: workspace.account) // M216 §6.5: the Apple user ID the session was opened with
         forgetAttendanceWidget(account: workspace.account) // the 在室状況 widget's snapshot of it (and the other widgets')
         SQLitePersistence.destroy(profile: workspace.account)
         RecordingBackupStore(account: workspace.account)?.removeAll() // M209: transcripts not posted yet

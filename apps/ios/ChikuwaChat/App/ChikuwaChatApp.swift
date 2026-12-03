@@ -64,6 +64,14 @@ struct RootView: View {
             // The server's `locale` (chosen on another of my devices) is adopted; a change made in the iOS Settings is
             // sent to it (AppController.syncLanguage).
             .onChange(of: controller.store.me?.locale, initial: true) { _, setting in controller.languageSettingChanged(setting) }
+            // M216 (docs/SIGN_IN.md §6.4, §6.5): what to read after the screen changed under it.
+            .alert(controller.signInNotice?.title ?? "", isPresented: Binding(get: { controller.signInNotice != nil },
+                                                                          set: { if !$0 { controller.signInNotice = nil } }),
+                   presenting: controller.signInNotice) { _ in
+                Button("OK", role: .cancel) { controller.signInNotice = nil }
+            } message: { notice in
+                Text(notice.message)
+            }
     }
 
     private func reportAppearance() {

@@ -17,11 +17,16 @@ struct LoginView: View {
     var onClose: () -> Void = {}
     /// Tests: a server's Google button (nil: none), without asking it (else GET /auth/methods).
     var offersGoogle: ((String) async -> GoogleButtonText?)? = nil
+    /// Tests (M216): a server's Apple and Google buttons, without asking it.
+    var offersMethods: ((String) async -> LoginMethods?)? = nil
 
     @State private var server = ""
-    /// M48: each server asked → its Google button (GET /auth/methods); a nil value: asked, and it offers none.
-    @State private var googleByServer: [String: GoogleButtonText?] = [:]
-    @State private var googleBusy = false
+    /// M48 / M216: each server asked → its Apple and Google buttons (GET /auth/methods); a nil value: asked, and it
+    /// offers neither (or did not answer).
+    @State private var methodsByServer: [String: LoginMethods?] = [:]
+    /// The Apple or Google sign-in under way.
+    @State private var externalBusy: ExternalProvider?
+    private var googleBusy: Bool { externalBusy != nil }
     @State private var username = ""
     @State private var password = ""
     @State private var totpCode = ""
@@ -86,6 +91,11 @@ struct LoginView: View {
                         }
                     }
                 }
+                // M216 (SIGN_IN.md §9.1): a server with Sign in with Apple (it takes personal Google accounts): Apple, then
+                // Google, the same size, before the password.
+                if let methods, methods.apple {
+                    Section { externalSection(methods, divider: .below) }
+                }
                 Section("アカウント") {
                     TextField("ユーザー名", text: $username)
                         .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -109,8 +119,8 @@ struct LoginView: View {
                     .disabled(busy || googleBusy || (relogin == nil && server.trimmingCharacters(in: .whitespaces).isEmpty) || username.isEmpty || password.isEmpty
                               || (needsCode && totpCode.trimmingCharacters(in: .whitespaces).isEmpty))
                 }
-                if let google {
-                    Section { googleSection(google) }
+                if let methods, !methods.apple, methods.google != nil {
+                    Section { externalSection(methods, divider: .above) }
                 }
                 if relogin == nil {
                     Section {
@@ -154,71 +164,82 @@ struct LoginView: View {
         }
     }
 
-    /// 「または」 and the Google button under the password form (M48, SSO.md §6). A server restricted to its Workspace
-    /// domains gets 「<domain> のアカウントでログイン」 with a neutral building mark (guideline 4.8: the organisation's login).
-    private func googleSection(_ text: GoogleButtonText) -> some View {
+    enum DividerPlace { case above, below }
+
+    /// The external sign-ins with 「または」 between them and the password form (M48, SSO.md §6; M216, SIGN_IN.md §9.1):
+    /// under the password for the organisation's Google only (「<domain> のアカウントでログイン」 with a neutral building
+    /// mark, guideline 4.8's organisation login); above it, Apple over Google the same size, where Apple is offered.
+    private func externalSection(_ methods: LoginMethods, divider: DividerPlace) -> some View {
         VStack(spacing: 14) {
-            HStack(spacing: 12) {
-                VStack { Divider() }
-                Text("または").font(.footnote).foregroundStyle(.secondary)
-                VStack { Divider() }
+            if divider == .above { orDivider }
+            if methods.apple {
+                AppleSignInButton(kind: .signIn) { signInWithApple() }
+                    .disabled(busy || googleBusy || methodsServer.isEmpty)
             }
-            .accessibilityHidden(true)
-            Button {
-                signInWithGoogle()
-            } label: {
-                HStack(spacing: 10) {
-                    if googleBusy {
-                        ProgressView()
-                    } else if text.subtitle != nil {
-                        Image(systemName: "building.2").accessibilityHidden(true)
-                    }
-                    VStack(spacing: 2) {
-                        Text(text.title).multilineTextAlignment(.center)
-                        if let subtitle = text.subtitle {
-                            Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, text.subtitle == nil ? 0 : 2)
+            if let google = methods.google {
+                GoogleSignInButton(text: google, busy: externalBusy == .google) { signInWithGoogle() }
+                    .disabled(busy || googleBusy || methodsServer.isEmpty)
             }
-            .accessibilityElement(children: .combine)
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-            .disabled(busy || googleBusy || methodsServer.isEmpty)
+            if divider == .below { orDivider }
         }
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
     }
 
+    private var orDivider: some View {
+        HStack(spacing: 12) {
+            VStack { Divider() }
+            Text("または").font(.footnote).foregroundStyle(.secondary)
+            VStack { Divider() }
+        }
+        .accessibilityHidden(true)
+    }
+
     /// The server whose sign-in methods the form shows: the one signed back in to, else the one typed.
     private var methodsServer: String { relogin?.serverUrl ?? server.trimmingCharacters(in: .whitespaces) }
 
-    private var google: GoogleButtonText? { googleByServer[methodsServer] ?? nil }
+    private var methods: LoginMethods? {
+        guard let found = methodsByServer[methodsServer] ?? nil, !found.isEmpty else { return nil }
+        return found
+    }
 
     /// GET /auth/methods of the server in the form, again when the address changes (after a pause in typing). A server
-    /// without the endpoint (before M48), or no answer, leaves the button out.
+    /// without the endpoint (before M48), or no answer, leaves the buttons out.
     private func loadMethods() async {
         let target = methodsServer
-        guard !target.isEmpty, googleByServer[target] == nil else { return }
-        if !googleByServer.isEmpty { // typed after the first answer
+        guard !target.isEmpty, methodsByServer[target] == nil else { return }
+        if !methodsByServer.isEmpty { // typed after the first answer
             try? await Task.sleep(nanoseconds: 600_000_000)
             if Task.isCancelled { return }
         }
-        let offered = await (offersGoogle ?? controller.offersGoogle(server:))(target)
-        googleByServer.updateValue(offered, forKey: target) // a nil answer is kept too (asked, none offered)
+        let offered: LoginMethods?
+        if let offersMethods {
+            offered = await offersMethods(target)
+        } else if let offersGoogle {
+            offered = await offersGoogle(target).map { LoginMethods(google: $0) }
+        } else {
+            offered = await controller.loginMethods(server: target)
+        }
+        methodsByServer.updateValue(offered, forKey: target) // a nil answer is kept too (asked, none offered)
     }
 
     private func signInWithGoogle() {
-        insecure.check(methodsServer) { target in Task { await signInWithGoogle(target) } }
+        insecure.check(methodsServer) { target in Task { await signInWithExternal(.google, target) } }
     }
 
-    private func signInWithGoogle(_ target: String) async {
+    /// M216: 「Appleでサインイン」.
+    private func signInWithApple() {
+        insecure.check(methodsServer) { target in Task { await signInWithExternal(.apple, target) } }
+    }
+
+    private func signInWithExternal(_ provider: ExternalProvider, _ target: String) async {
+        let appleShown = methods?.apple == true // what the form shows now (before the https address replaces the typed one)
         show(target)
-        googleBusy = true
-        defer { googleBusy = false }
-        let outcome = await controller.signInWithGoogle(server: target, adding: isAdding)
+        externalBusy = provider
+        defer { externalBusy = nil }
+        let outcome = provider == .apple
+            ? await controller.signInWithApple(server: target, adding: isAdding)
+            : await controller.signInWithGoogle(server: target, adding: isAdding, appleShown: appleShown)
         switch outcome {
         case nil:
             break // the sheet was closed: nothing to say

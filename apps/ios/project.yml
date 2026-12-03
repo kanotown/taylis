@@ -59,6 +59,9 @@ targets:
         # pending shares, and the Keychain group for the session tokens. Both shared with ShareExtension.
         com.apple.security.application-groups: [group.jp.chikuwachat.ios]
         keychain-access-groups: [$(AppIdentifierPrefix)jp.chikuwachat.ios.shared]
+        # M216 (docs/SIGN_IN.md §8): Sign in with Apple, the app target only (no extension signs in). The App ID
+        # jp.chikuwachat.ios needs the Sign In with Apple capability (primary App ID) in the developer portal.
+        com.apple.developer.applesignin: [Default]
     info:
       path: ChikuwaChat/Info.plist
       properties:
@@ -91,6 +94,10 @@ targets:
         # MOBILE_UI.md §21: what the app shares with ShareExtension (Share/SharedContainer.swift, Share/Keychain.swift).
         TaylisAppGroup: group.jp.chikuwachat.ios
         TaylisKeychainGroup: $(AppIdentifierPrefix)jp.chikuwachat.ios.shared
+        # M216 (docs/SIGN_IN.md §6.2, PUSH_RELAY.md §6): the developer's relay that revokes the Sign in with Apple grant
+        # when an account is deleted (it needs the developer's Sign in with Apple key). Build your own app: your own
+        # relay's https://…/api/v1/apple/revoke, or empty (the deletion then only explains how to stop it by hand).
+        TaylisAppleRevokeURL: https://taylis.kano-lab.com/api/v1/apple/revoke
     dependencies:
       # Embedded in the app (PlugIns/NotificationService.appex, PlugIns/ShareExtension.appex, PlugIns/Widgets.appex).
       - target: NotificationService

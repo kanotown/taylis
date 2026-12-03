@@ -43,10 +43,16 @@ enum Sso {
         base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
     }
 
-    static func startURL(server: URL, challenge: String) -> URL? {
+    /// M214 / M216 (SIGN_IN.md §5.2): `purpose` claim only proves which Google account signed in (an invite, a recovery
+    /// link, the settings' link, a re-authentication); `appleShown`: Sign in with Apple is on the same screen, without
+    /// which the server refuses a personal Google account from the iOS app (`app_update_required`, App Store 4.8).
+    static func startURL(server: URL, challenge: String, purpose: SignInPurpose = .login, appleShown: Bool = false) -> URL? {
         guard var components = URLComponents(url: server, resolvingAgainstBaseURL: false) else { return nil }
         components.path = components.path.replacingOccurrences(of: "/+$", with: "", options: .regularExpression) + "/api/v1/auth/sso/google/start"
-        components.queryItems = [URLQueryItem(name: "platform", value: "ios"), URLQueryItem(name: "challenge", value: challenge)]
+        var items = [URLQueryItem(name: "platform", value: "ios"), URLQueryItem(name: "challenge", value: challenge)]
+        if purpose == .claim { items.append(URLQueryItem(name: "purpose", value: purpose.rawValue)) }
+        if appleShown { items.append(URLQueryItem(name: "apple_shown", value: "1")) }
+        components.queryItems = items
         return components.url
     }
 
@@ -91,8 +97,9 @@ enum Sso {
 
     /// Opens the start URL of `server` and waits for the sheet to come back.
     @MainActor
-    static func run(server: URL, authenticator: WebAuthenticator) async -> Outcome {
-        guard let verifier = newVerifier(), let url = startURL(server: server, challenge: challenge(for: verifier)) else {
+    static func run(server: URL, authenticator: WebAuthenticator, purpose: SignInPurpose = .login, appleShown: Bool = false) async -> Outcome {
+        guard let verifier = newVerifier(),
+              let url = startURL(server: server, challenge: challenge(for: verifier), purpose: purpose, appleShown: appleShown) else {
             return .failed(failedText)
         }
         do {
@@ -109,6 +116,40 @@ enum Sso {
             return .failed(failedText)
         }
     }
+}
+
+/// M214 (SIGN_IN.md §5.2, §5.3): what a Google or Apple sign-in is for. `login` gets a ticket that signs in
+/// (POST /auth/sso/exchange); `claim` only proves which external account signed in, for an invite, a recovery link, the
+/// settings' link or a re-authentication (each uses it with its own API, once).
+enum SignInPurpose: String {
+    case login, claim
+}
+
+/// The external accounts (SIGN_IN.md §2).
+enum ExternalProvider: String, Equatable {
+    case google, apple
+
+    var name: String { self == .google ? "Google" : "Apple" }
+}
+
+/// A claim ticket and the verifier of the trip that got it (10 minutes, spent by its first use, failed or not).
+/// `appleUser`: the device's Apple user ID when Apple proved it.
+struct ExternalClaim: Equatable {
+    let provider: ExternalProvider
+    let ticket: String
+    let verifier: String
+    var appleUser: String? = nil
+
+    /// `{ticket, verifier}` (SsoClaim).
+    var json: JSONValue { .object(["ticket": .string(ticket), "verifier": .string(verifier)]) }
+}
+
+/// How a claim trip ended.
+enum ClaimOutcome: Equatable {
+    case claim(ExternalClaim)
+    /// The person closed the sheet: nothing to say.
+    case cancelled
+    case failed(String)
 }
 
 enum WebAuthenticationError: Error {

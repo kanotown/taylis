@@ -5,6 +5,8 @@ import UserNotifications
 /// The screens under the 自分 tab (M40, MOBILE_UI.md §6.5).
 enum YouRoute: Hashable {
     case status, pause, quietHours, notifications, appearance, language, profile, account, password, workspaces, admin
+    /// M216 (docs/SIGN_IN.md §9.3): アカウント → ログイン方法.
+    case signInMethods
 }
 
 /// M40: the 自分 tab as one list of rows that open screens — who I am, my status, the pause and the quiet hours at the
@@ -167,6 +169,7 @@ struct YouView: View {
         case .profile: ProfileEditView(controller: controller)
         case .account: AccountView(controller: controller)
         case .password: PasswordChangeView(controller: controller)
+        case .signInMethods: SignInMethodsView(controller: controller)
         case .workspaces:
             WorkspaceListView(controller: controller) { onClose?() }
                 .navigationTitle("ワークスペース")
@@ -951,23 +954,23 @@ struct UsernameEditView: View {
 
 // MARK: - アカウント
 
-/// Password, two-factor authentication (M12i) and the devices signed in to my account (GET / DELETE /auth/sessions).
+/// 「ログイン方法」 (M216: the password, two-factor authentication (M12i) and the Google / Apple accounts) and the
+/// devices signed in to my account (GET / DELETE /auth/sessions).
 struct AccountView: View {
     @Environment(\.themeColors) private var themeColors
     @Bindable var controller: AppController
-    @State private var totp: TotpStatusOut?
-    @State private var totpSheet: TotpSheet?
     @State private var sessions: [SessionOut]?
     @State private var sessionsError: String?
     @State private var ending: SessionOut?
     @State private var deletingAccount = false
 
-    /// M48: an account made by Google sign-in has no password, so neither its change nor 2FA (SSO.md §4).
-    private var hasPassword: Bool { controller.me?.passwordSet ?? true }
-
     var body: some View {
         Form {
-            if hasPassword { passwordSections }
+            Section {
+                NavigationLink(value: YouRoute.signInMethods) { Label("ログイン方法", systemImage: "key") }
+            } footer: {
+                Text("パスワード、2 要素認証、Google・Apple との連携")
+            }
             sessionsSection
             BlockedUsersSection(controller: controller)  // M104
             // M104 (MODERATION.md §2): deleting my account from inside the app (App Store 5.1.1(v), Google Play).
@@ -980,12 +983,6 @@ struct AccountView: View {
         .sheet(isPresented: $deletingAccount) { DeleteAccountView(controller: controller) }
         .navigationTitle("アカウント")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $totpSheet) { sheet in
-            switch sheet {
-            case .setup: TotpSetupView(controller: controller) { totpSheet = nil; Task { totp = await controller.totpStatus() } }
-            case .disable: TotpDisableView(controller: controller) { totpSheet = nil; Task { totp = await controller.totpStatus() } }
-            }
-        }
         .alert(ending.map { "「\(SessionList.name($0))」をログアウトしますか？" } ?? "",
                isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }),
                presenting: ending) { session in
@@ -996,34 +993,8 @@ struct AccountView: View {
         } message: { _ in
             Text("その端末では、もう一度ログインするまでメッセージを読めず、通知も届かなくなります。")
         }
-        .task {
-            if hasPassword { totp = await controller.totpStatus() }
-            await loadSessions()
-        }
+        .task { await loadSessions() }
         .refreshable { await loadSessions() }
-    }
-
-    @ViewBuilder
-    private var passwordSections: some View {
-        Section {
-            NavigationLink(value: YouRoute.password) { Label("パスワードを変更", systemImage: "key") }
-        }
-        Section("2 要素認証") {
-            if let totp {
-                HStack {
-                    Image(systemName: totp.enabled ? "checkmark.shield.fill" : "shield").foregroundStyle(totp.enabled ? Color.green : Color.secondary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(totp.enabled ? "有効" : "無効").font(.body)
-                        Text(totp.enabled ? "ログイン時に認証アプリのコードが必要です · 回復コード残り \(totp.recoveryCodesLeft)" : "パスワードだけでログインできます").font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(totp.enabled ? "無効にする" : "有効にする") { totpSheet = totp.enabled ? .disable : .setup }
-                        .buttonStyle(.borderless)
-                }
-            } else {
-                Text("確認中…").foregroundStyle(.secondary)
-            }
-        }
     }
 
     @ViewBuilder

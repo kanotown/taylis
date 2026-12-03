@@ -38,6 +38,8 @@ extension ErrorMessages {
             return byStatus[String(status)] ?? unknown
         case ApiError.network:
             return network
+        case is ReauthRequired:
+            return byCode["reauth_required"] ?? unknown
         default:
             return unknown
         }
@@ -109,6 +111,83 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
     /// M48 answers 404, no answer, another product) just leaves the button out.
     func offersGoogle() async -> GoogleButtonText? {
         (try? await authMethods())?.googleButton
+    }
+
+    /// M216: the login screen's Apple and Google buttons; nil on any failure (the password form alone).
+    func loginMethods() async -> LoginMethods? {
+        (try? await authMethods())?.loginMethods
+    }
+
+    // MARK: Sign in with Apple, claims and 「ログイン方法」 (M214 server, M216: docs/SIGN_IN.md §5)
+
+    /// POST /auth/sso/apple/nonce (no login): a nonce bound to this server's URL, 10 minutes, once.
+    func appleNonce(challenge: String, purpose: SignInPurpose) async throws -> AppleNonceOut {
+        try await request("POST", "/api/v1/auth/sso/apple/nonce", body: .object([
+            "platform": .string("ios"), "challenge": .string(challenge), "purpose": .string(purpose.rawValue),
+        ]), auth: false, timeout: 15)
+    }
+
+    /// POST /auth/sso/apple/verify (no login): Apple's ID token for the nonce → a login or claim ticket.
+    func appleVerify(requestId: String, identityToken: String, fullName: String?) async throws -> TicketOut {
+        var fields: [String: JSONValue] = ["request_id": .string(requestId), "identity_token": .string(identityToken)]
+        if let fullName { fields["full_name"] = .string(fullName) }
+        return try await request("POST", "/api/v1/auth/sso/apple/verify", body: .object(fields), auth: false, timeout: 15)
+    }
+
+    /// POST /auth/sso/ticket-info (no login): whose account a claim proves; the ticket stays usable.
+    func ticketInfo(_ claim: ExternalClaim) async throws -> TicketInfoOut {
+        try await request("POST", "/api/v1/auth/sso/ticket-info", body: claim.json, auth: false)
+    }
+
+    /// GET /users/me/sign-in-methods: my password, my external accounts and the re-authentication window.
+    func signInMethods() async throws -> SignInMethodsOut { try await request("GET", "/api/v1/users/me/sign-in-methods") }
+
+    /// POST /auth/reauth with my password (and code): linking and unlinking are open for 10 minutes. 422
+    /// invalid_password / totp_required / invalid_totp.
+    func reauth(password: String, totpCode: String?) async throws -> ReauthOut {
+        var fields: [String: JSONValue] = ["password": .string(password)]
+        if let totpCode, !totpCode.isEmpty { fields["totp_code"] = .string(totpCode) }
+        return try await request("POST", "/api/v1/auth/reauth", body: .object(fields))
+    }
+
+    /// POST /auth/reauth with a claim of one of my own external accounts (422 identity_not_linked otherwise).
+    func reauth(claim: ExternalClaim) async throws -> ReauthOut {
+        try await request("POST", "/api/v1/auth/reauth", body: .object(["sso": claim.json]))
+    }
+
+    /// POST /users/me/identities: link the account a claim proves. 403 reauth_required → `ReauthRequired`.
+    func linkIdentity(_ claim: ExternalClaim) async throws -> SignInMethodsOut {
+        try await request("POST", "/api/v1/users/me/identities", body: claim.json, onError: Self.reauthFailure)
+    }
+
+    /// DELETE /users/me/identities/{id}. 409 last_sign_in_method; 403 reauth_required → `ReauthRequired`.
+    func unlinkIdentity(id: String) async throws {
+        _ = try await requestRaw("DELETE", "/api/v1/users/me/identities/\(id)", body: nil, auth: true, retry401: true, onError: Self.reauthFailure)
+    }
+
+    /// PUT /users/me/password for an account without one (inside the re-authentication window).
+    func setPassword(_ new: String) async throws {
+        _ = try await requestRaw("PUT", "/api/v1/users/me/password", body: .object(["new_password": .string(new)]), auth: true, retry401: true,
+                                 onError: Self.reauthFailure)
+    }
+
+    /// DELETE /users/me/password, proved by the password (and code); two-factor authentication goes with it.
+    func removePassword(current: String, totpCode: String?) async throws {
+        var fields: [String: JSONValue] = ["current_password": .string(current)]
+        if let totpCode, !totpCode.isEmpty { fields["totp_code"] = .string(totpCode) }
+        _ = try await requestRaw("DELETE", "/api/v1/users/me/password", body: .object(fields), auth: true, retry401: true)
+    }
+
+    /// 403 reauth_required with the ways this account can prove who it is (`details.methods`); nil for anything else.
+    static func reauthFailure(status: Int, data: Data) -> Error? {
+        struct Envelope: Decodable {
+            struct Details: Decodable { let methods: [String]? }
+            struct Inner: Decodable { let code: String; let details: Details? }
+            let error: Inner
+        }
+        guard status == 403, let envelope = try? JSON.plainDecoder.decode(Envelope.self, from: data),
+              envelope.error.code == "reauth_required" else { return nil }
+        return ReauthRequired(methods: envelope.error.details?.methods ?? [])
     }
 
     /// POST /auth/sso/exchange (M48): the ticket from the sign-in sheet and the verifier this app made for it → the same
@@ -1021,21 +1100,36 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
         try await request("GET", "/api/v1/invites/\(token)", auth: false)
     }
 
-    /// Creates the account and logs it in (the response is the same as a login).
-    func acceptInvite(token: String, username: String, displayName: String, password: String, device: DeviceInfo) async throws -> TokenResponse {
-        let body: JSONValue = .object([
+    /// Creates the account and logs it in (the response is the same as a login). M214: with a password, or with the
+    /// claim of a Google / Apple account (`sso`), exactly one.
+    func acceptInvite(token: String, username: String, displayName: String, password: String?, sso: ExternalClaim? = nil,
+                      device: DeviceInfo) async throws -> TokenResponse {
+        var fields: [String: JSONValue] = [
             "username": .string(username),
             "display_name": .string(displayName),
-            "password": .string(password),
-            "device": .object([
-                "platform": .string(device.platform),
-                "device_name": device.deviceName.map(JSONValue.string) ?? .null,
-                "app_version": device.appVersion.map(JSONValue.string) ?? .null,
-            ]),
-        ])
-        let tokens: TokenResponse = try await request("POST", "/api/v1/invites/\(token)/accept", body: body, auth: false)
+            "device": Self.deviceJSON(device),
+        ]
+        if let sso { fields["sso"] = sso.json } else { fields["password"] = .string(password ?? "") }
+        let tokens: TokenResponse = try await request("POST", "/api/v1/invites/\(token)/accept", body: .object(fields), auth: false)
         apply(tokens)
         return tokens
+    }
+
+    /// M214 (SIGN_IN.md §5.6): a recovery link sets the account's password, or links the account of a claim, and signs in.
+    func recoverInvite(token: String, password: String?, sso: ExternalClaim?, device: DeviceInfo) async throws -> TokenResponse {
+        var fields: [String: JSONValue] = ["device": Self.deviceJSON(device)]
+        if let sso { fields["sso"] = sso.json } else { fields["password"] = .string(password ?? "") }
+        let tokens: TokenResponse = try await request("POST", "/api/v1/invites/\(token)/recover", body: .object(fields), auth: false)
+        apply(tokens)
+        return tokens
+    }
+
+    private static func deviceJSON(_ device: DeviceInfo) -> JSONValue {
+        .object([
+            "platform": .string(device.platform),
+            "device_name": device.deviceName.map(JSONValue.string) ?? .null,
+            "app_version": device.appVersion.map(JSONValue.string) ?? .null,
+        ])
     }
 
     // MARK: canvases (CANVAS.md §4.5, M45)

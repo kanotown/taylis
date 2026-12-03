@@ -298,35 +298,68 @@ struct AuthMethodsOut: Decodable, Equatable {
         var domains: [String]? = nil
         /// The administrator's name for the organisation (SSO_GOOGLE_LABEL), shown instead of the domain.
         var label: String? = nil
+        /// M214 (SIGN_IN.md §5.1): "invite" = personal Google accounts that were linked sign in too; "off" or missing (a
+        /// server before M214) = only the organisation's.
+        var personal: String? = nil
+    }
+
+    /// M214: Sign in with Apple (the iOS app only); missing on servers before M214 (= off).
+    struct Apple: Decodable, Equatable {
+        let enabled: Bool
     }
 
     var password: Bool? = nil
     var google: Provider? = nil
+    var apple: Apple? = nil
     var googleEnabled: Bool { google?.enabled == true }
+    /// Personal Google accounts sign in here (SIGN_IN.md §2): the button is 「Google でログイン」 with Google's 「G」.
+    var personalGoogle: Bool { googleEnabled && google?.personal == "invite" }
+    var appleEnabled: Bool { apple?.enabled == true }
     /// What the Google button says; nil when the server does not offer Google sign-in.
     var googleButton: GoogleButtonText? {
         guard let google, google.enabled else { return nil }
-        return GoogleButtonText(domains: google.domains ?? [], label: google.label)
+        return GoogleButtonText(domains: google.domains ?? [], label: google.label, personal: personalGoogle)
     }
+    /// M216: the login screen's buttons (SIGN_IN.md §9.1).
+    var loginMethods: LoginMethods { LoginMethods(google: googleButton, apple: appleEnabled) }
+}
+
+/// M216 (SIGN_IN.md §9.1): what a server's login screen offers besides the password. Sign in with Apple sits above
+/// Google, the same size, wherever the server has it (App Store guideline 4.8: every server that takes personal Google
+/// accounts takes Apple too).
+struct LoginMethods: Equatable {
+    var google: GoogleButtonText?
+    var apple = false
+    var isEmpty: Bool { google == nil && !apple }
 }
 
 /// The Google button's words (App Store guideline 4.8, SSO.md §6). A server restricted to Workspace domains names the
 /// organisation (its label, else the first domain, 「など」 for several) over 「組織の Google Workspace アカウント」, so the
 /// button reads as the organisation's login rather than a consumer one. Unrestricted, or an older server without
-/// `domains`: 「Google でログイン」.
+/// `domains`: 「Google でログイン」. M216: a server that takes personal Google accounts says 「Google でログイン」 with
+/// Google's 「G」 (and, with organisation domains, 「組織のアカウント、または連携した Google アカウント」 under it).
 struct GoogleButtonText: Equatable {
     let title: String
     let subtitle: String?
+    /// The organisation's own login: a neutral building mark, never Google's 「G」 (Google's brand rules keep the 「G」 for
+    /// 「Google でログイン」).
+    let organization: Bool
 
     static var google: GoogleButtonText { GoogleButtonText(title: tr("Google でログイン"), subtitle: nil) }
 
-    init(title: String, subtitle: String?) {
+    init(title: String, subtitle: String?, organization: Bool? = nil) {
         self.title = title
         self.subtitle = subtitle
+        self.organization = organization ?? (subtitle != nil)
     }
 
-    init(domains: [String], label: String?) {
+    init(domains: [String], label: String?, personal: Bool = false) {
         let domains = domains.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        if personal {
+            self.init(title: tr("Google でログイン"), subtitle: domains.isEmpty ? nil : tr("組織のアカウント、または連携した Google アカウント"),
+                      organization: false)
+            return
+        }
         guard let first = domains.first else {
             self = .google
             return
@@ -334,6 +367,19 @@ struct GoogleButtonText: Equatable {
         let label = label?.trimmingCharacters(in: .whitespaces) ?? ""
         let org = !label.isEmpty ? label : (domains.count > 1 ? tr("\(first) など") : first)
         self.init(title: tr("\(org) のアカウントでログイン"), subtitle: tr("組織の Google Workspace アカウント"))
+    }
+
+    /// M216 (SIGN_IN.md §9.2): the invite's Google button. Personal accounts (or a server that did not say): 「Google で
+    /// 続ける」 with the 「G」 (Google's brand rules allow sign in / sign up / continue); the organisation's accounts only:
+    /// 「<組織> のアカウントで参加」 with the building.
+    static func invite(_ methods: AuthMethodsOut?) -> GoogleButtonText {
+        let domains = (methods?.google?.domains ?? []).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard let methods, !methods.personalGoogle, let first = domains.first else {
+            return GoogleButtonText(title: tr("Google で続ける"), subtitle: nil, organization: false)
+        }
+        let label = methods.google?.label?.trimmingCharacters(in: .whitespaces) ?? ""
+        let org = !label.isEmpty ? label : (domains.count > 1 ? tr("\(first) など") : first)
+        return GoogleButtonText(title: tr("\(org) のアカウントで参加"), subtitle: tr("組織の Google Workspace アカウント"), organization: true)
     }
 }
 
@@ -1624,6 +1670,93 @@ struct InvitePreviewOut: Codable, Equatable {
     var passwordMinLength: Int = 8
     /// L7: the roster line (and times) the new account gets; nil without a preset or from an older server.
     var lab: InviteLabPreview? = nil
+    /// M214 (SIGN_IN.md §5.6): "join" (a new account) or "recover" (an administrator's recovery link: a sign-in method
+    /// for `account`). Missing on older servers (= join).
+    var kind: String? = nil
+    var account: InviteAccountOut? = nil
+    /// M214: how one can join (or recover) on this server; nil from an older server (the password only).
+    var methods: InviteMethodsOut? = nil
+
+    var isRecovery: Bool { kind == "recover" }
+}
+
+/// M214: the account a recovery link sets a sign-in method of.
+struct InviteAccountOut: Codable, Equatable {
+    let username: String
+    let displayName: String
+}
+
+/// M214: the ways to join on this server (Apple: the iOS app only).
+struct InviteMethodsOut: Codable, Equatable {
+    var password: Bool = true
+    var google: Bool = false
+    var apple: Bool = false
+}
+
+// MARK: - sign-in methods (M214 server, M216 iOS: docs/SIGN_IN.md §5)
+
+/// POST /auth/sso/apple/nonce: the app checks `iss` is the server it is connected to, then hands Apple
+/// hex(SHA-256("taylis-apple-v1|" + iss + "|" + nonce)).
+struct AppleNonceOut: Codable, Equatable {
+    let requestId: String
+    let nonce: String
+    let iss: String
+    let expiresIn: Int
+}
+
+/// POST /auth/sso/apple/verify: a login ticket or a claim ticket, as the nonce request asked.
+struct TicketOut: Codable, Equatable {
+    let ticket: String
+}
+
+/// POST /auth/sso/ticket-info: which external account an unspent claim ticket proves (the ticket stays usable).
+struct TicketInfoOut: Codable, Equatable {
+    let provider: String
+    let kind: String
+    var email: String? = nil
+    var isPrivateEmail: Bool = false
+    var name: String? = nil
+}
+
+/// GET /users/me/sign-in-methods (「ログイン方法」).
+struct SignInMethodsOut: Codable, Equatable {
+    struct Password: Codable, Equatable {
+        let set: Bool
+        /// Two-factor authentication (the password's only).
+        let totp: Bool
+    }
+
+    let password: Password
+    let identities: [IdentityOut]
+    /// Until when this session may link and unlink without proving who it is again; nil = it has to first.
+    var reauthUntil: String? = nil
+}
+
+/// One external account linked to me.
+struct IdentityOut: Codable, Equatable, Identifiable {
+    let id: String
+    /// "google" / "apple".
+    let provider: String
+    /// "organization" / "personal".
+    let kind: String
+    var email: String? = nil
+    var isPrivateEmail: Bool? = nil
+    /// Apple's user ID (my own list only): compared with the device's Apple ID before the deletion revokes (§6.2).
+    var subject: String? = nil
+    let createdAt: String
+    var lastLoginAt: String? = nil
+    /// Whether this server signs in with it now (Google / Apple on, the domain still allowed).
+    let usable: Bool
+}
+
+struct ReauthOut: Codable, Equatable {
+    let reauthUntil: String
+}
+
+/// 403 reauth_required (SIGN_IN.md §5.7): prove who I am again first, with one of `methods` ("password" / "google" /
+/// "apple"); then do it again.
+struct ReauthRequired: Error, Equatable {
+    let methods: [String]
 }
 
 /// L7: what an invite's lab preset gives, for the acceptance screen.
