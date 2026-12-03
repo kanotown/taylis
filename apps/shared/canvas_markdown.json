@@ -582,5 +582,101 @@
         ]
       }
     ]
+  },
+  "m223": {
+    "_comment": "M223 (WIKI.md §34.3-4, §34.3-5, §34.13; CANVAS.md §4.2): files and outside embeds — the dialect does not change, only how two kinds of lines are drawn. (1) A file block: a line that is only a link to a file of the page, /^\\[([^\\[\\]\\n]+)\\]\\(attachment:([0-9a-fA-F-]{36})\\)[ \\t]*$/ (nothing before the `[`, spaces and tabs after the `)`), is a block `file` {name: the label as written, attachment_id: in lower case, line}. Like an image line it ends a paragraph or a list, every such line is a block of its own, and it is read inside callouts and toggles; in a list item, a quote, a table, a heading, with anything else on its line, with an empty label or a `#` after the id it stays what it was (the inline link: a chip, or text). The reader draws it by the file's type: a card with the type's icon, the name and the size; a player for a video or a sound; the first page for a document with a preview (docs/PREVIEWS.md). Messages keep the line as text. (2) Embeds: a bookmark (`m156` (4)) whose URL apps/shared/embed-providers.json matches is drawn as that provider's click-to-load embed; its descriptor then has `embed`, the provider's id (absent for any other bookmark). Nothing else is read differently: a URL beside a line of text, with anything after it on its line, behind a zero-width space (the editor's 「リンク」), in a list or a quote stays a link.",
+    "cases": [
+      {
+        "name": "a link to a file alone on its line is a file block",
+        "body": "[実験計画.pdf](attachment:0190a2b4-0000-7000-8000-00000000f001)",
+        "blocks": [
+          {"kind": "file", "name": "実験計画.pdf", "attachment_id": "0190a2b4-0000-7000-8000-00000000f001", "line": 0}
+        ]
+      },
+      {
+        "name": "it ends a paragraph as an image does; each line a block; spaces and tabs after it",
+        "body": "資料\n[a.pdf](attachment:0190a2b4-0000-7000-8000-00000000f002)\n[b.mp4](attachment:0190a2b4-0000-7000-8000-00000000f003) \t\n後",
+        "blocks": [
+          {"kind": "paragraph", "lines": ["資料"]},
+          {"kind": "file", "name": "a.pdf", "attachment_id": "0190a2b4-0000-7000-8000-00000000f002", "line": 1},
+          {"kind": "file", "name": "b.mp4", "attachment_id": "0190a2b4-0000-7000-8000-00000000f003", "line": 2},
+          {"kind": "paragraph", "lines": ["後"]}
+        ]
+      },
+      {
+        "name": "in a callout and a toggle; an id in capitals is read in lower case",
+        "body": "::: callout 📎\n[録音.m4a](attachment:0190A2B4-0000-7000-8000-00000000F004)\n:::\n::: toggle 添付\n[データ.zip](attachment:0190a2b4-0000-7000-8000-00000000f005)\n:::",
+        "blocks": [
+          {"kind": "callout", "icon": "📎", "tone": "gray", "blocks": [{"kind": "file", "name": "録音.m4a", "attachment_id": "0190a2b4-0000-7000-8000-00000000f004", "line": 1}]},
+          {"kind": "toggle", "title": "添付", "blocks": [{"kind": "file", "name": "データ.zip", "attachment_id": "0190a2b4-0000-7000-8000-00000000f005", "line": 4}]}
+        ]
+      },
+      {
+        "name": "not file lines: text before or after it, a space before it, an empty label, a fragment, a link to a page",
+        "body": "前 [a.pdf](attachment:0190a2b4-0000-7000-8000-00000000f006)\n[a.pdf](attachment:0190a2b4-0000-7000-8000-00000000f006) です\n [a.pdf](attachment:0190a2b4-0000-7000-8000-00000000f006)\n[](attachment:0190a2b4-0000-7000-8000-00000000f006)\n[a.pdf](attachment:0190a2b4-0000-7000-8000-00000000f006#page=2)\n[ページ](page:0190a2b4-0000-7000-8000-0000000000c1)",
+        "blocks": [
+          {"kind": "paragraph", "lines": ["前 a.pdf", "a.pdf です", " a.pdf", "[](attachment:0190a2b4-0000-7000-8000-00000000f006)", "[a.pdf](attachment:0190a2b4-0000-7000-8000-00000000f006#page=2)", "ページ"]}
+        ]
+      },
+      {
+        "name": "in a list item and a heading it stays a link",
+        "body": "- [a.pdf](attachment:0190a2b4-0000-7000-8000-00000000f007)\n## [b.pdf](attachment:0190a2b4-0000-7000-8000-00000000f008)",
+        "blocks": [
+          {"kind": "list", "ordered": false, "items": ["a.pdf"]},
+          {"kind": "heading", "level": 2, "text": "b.pdf"}
+        ]
+      },
+      {
+        "name": "messages (canvas: false) keep it as text",
+        "canvas": false,
+        "body": "[a.pdf](attachment:0190a2b4-0000-7000-8000-00000000f001)",
+        "blocks": [
+          {"kind": "paragraph", "lines": ["[a.pdf](attachment:0190a2b4-0000-7000-8000-00000000f001)"]}
+        ]
+      },
+      {
+        "name": "a URL of an allowed provider alone in its paragraph is a bookmark the reader embeds",
+        "body": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "blocks": [
+          {"kind": "bookmark", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "line": 0, "embed": "youtube"}
+        ]
+      },
+      {
+        "name": "other sites and other pages of a provider stay bookmarks",
+        "body": "https://example.com/paper\n\nhttps://www.youtube.com/@kanolab\n\nhttps://maps.app.goo.gl/AbCdEfGh12345",
+        "blocks": [
+          {"kind": "bookmark", "url": "https://example.com/paper", "line": 0},
+          {"kind": "paragraph", "lines": [""]},
+          {"kind": "bookmark", "url": "https://www.youtube.com/@kanolab", "line": 2},
+          {"kind": "paragraph", "lines": [""]},
+          {"kind": "bookmark", "url": "https://maps.app.goo.gl/AbCdEfGh12345", "line": 4}
+        ]
+      },
+      {
+        "name": "beside a line of text, with text after it, behind a zero-width space: a link, never an embed",
+        "body": "動画\nhttps://youtu.be/dQw4w9WgXcQ\n\nhttps://youtu.be/dQw4w9WgXcQ を見て\n\n​https://youtu.be/dQw4w9WgXcQ",
+        "blocks": [
+          {"kind": "paragraph", "lines": ["動画", "https://youtu.be/dQw4w9WgXcQ", "", "https://youtu.be/dQw4w9WgXcQ を見て", "", "​https://youtu.be/dQw4w9WgXcQ"]}
+        ]
+      },
+      {
+        "name": "in callouts and toggles too, and each provider",
+        "body": "::: callout 🎬\nhttps://vimeo.com/76979871\n:::\n::: toggle 地図\nhttps://www.google.com/maps/place/Tokyo+Station/@35.68,139.76,17z\n:::\nhttps://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/edit\n\nhttps://www.figma.com/design/AbCdEfGhIjKlMnOpQrStUv/Lab-UI?node-id=1-2",
+        "blocks": [
+          {"kind": "callout", "icon": "🎬", "tone": "gray", "blocks": [{"kind": "bookmark", "url": "https://vimeo.com/76979871", "line": 1, "embed": "vimeo"}]},
+          {"kind": "toggle", "title": "地図", "blocks": [{"kind": "bookmark", "url": "https://www.google.com/maps/place/Tokyo+Station/@35.68,139.76,17z", "line": 4, "embed": "google_maps"}]},
+          {"kind": "bookmark", "url": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/edit", "line": 6, "embed": "google_slides"},
+          {"kind": "paragraph", "lines": [""]},
+          {"kind": "bookmark", "url": "https://www.figma.com/design/AbCdEfGhIjKlMnOpQrStUv/Lab-UI?node-id=1-2", "line": 8, "embed": "figma"}
+        ]
+      },
+      {
+        "name": "a list item keeps it a link",
+        "body": "- https://youtu.be/dQw4w9WgXcQ",
+        "blocks": [
+          {"kind": "list", "ordered": false, "items": ["https://youtu.be/dQw4w9WgXcQ"]}
+        ]
+      }
+    ]
   }
 }
