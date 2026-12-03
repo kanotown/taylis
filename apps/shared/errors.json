@@ -146,6 +146,21 @@
       "en": "You are already logged in.",
       "zh-Hans": "你已登录。"
     },
+    "app_update_required": {
+      "ja": "このアカウントでログインするには、アプリを最新の版に更新してください",
+      "en": "Update the app to the latest version to sign in with this account.",
+      "zh-Hans": "要使用此账号登录，请将应用更新到最新版本。"
+    },
+    "apple_sign_in_disabled": {
+      "ja": "このサーバでは Apple でのサインインを使えません",
+      "en": "Sign in with Apple is not available on this server.",
+      "zh-Hans": "此服务器不支持通过 Apple 登录。"
+    },
+    "apple_token_invalid": {
+      "ja": "Apple でのサインインを確かめられませんでした。もう一度お試しください",
+      "en": "Couldn't verify the Sign in with Apple. Try again.",
+      "zh-Hans": "无法验证 Apple 登录。请重试。"
+    },
     "attachment_empty": {
       "ja": "空のファイルは添付できません",
       "en": "You can't attach an empty file.",
@@ -636,6 +651,21 @@
       "en": "Sending failed. Try again.",
       "zh-Hans": "发送失败。请重试。"
     },
+    "identity_in_use": {
+      "ja": "この Google・Apple のアカウントは、すでにほかのアカウントにつながっています。そのアカウントでログインするか、そちらで連携を解除してください",
+      "en": "This Google or Apple account is already linked to another account. Sign in with that account, or unlink it there first.",
+      "zh-Hans": "此 Google 或 Apple 账号已关联到另一个账号。请使用该账号登录，或先在那里解除关联。"
+    },
+    "identity_not_found": {
+      "ja": "このログイン方法は見つかりません。画面を更新してください",
+      "en": "This sign-in method doesn't exist. Refresh the screen.",
+      "zh-Hans": "找不到此登录方式。请刷新页面。"
+    },
+    "identity_not_linked": {
+      "ja": "この Google・Apple のアカウントは、まだこのサーバのアカウントにつながっていません。招待リンクから参加するか、ログインした後で 設定 → ログイン方法 から連携してください",
+      "en": "This Google or Apple account isn't linked to an account on this server yet. Join with an invite link, or sign in and link it in Settings → Sign-in methods.",
+      "zh-Hans": "此 Google 或 Apple 账号尚未关联到此服务器上的账号。请通过邀请链接加入，或登录后在 设置 → 登录方式 中关联。"
+    },
     "image_too_large": {
       "ja": "画像の画素数が多すぎます",
       "en": "The image has too many pixels.",
@@ -707,9 +737,9 @@
       "zh-Hans": "请选择名册中登记为教员的人作为指导教员。"
     },
     "invalid_ticket": {
-      "ja": "ログインの手続きが無効か、期限が切れています。もう一度「Google でログイン」からやり直してください",
-      "en": "The sign-in is invalid or has expired. Start again from “Sign in with Google”.",
-      "zh-Hans": "登录流程无效或已过期。请从“使用 Google 登录”重新开始。"
+      "ja": "ログインの手続きが無効か、期限が切れています。もう一度最初からやり直してください",
+      "en": "The sign-in is invalid or has expired. Start again from the beginning.",
+      "zh-Hans": "登录流程无效或已过期。请从头重新开始。"
     },
     "invalid_token": {
       "ja": "ログインし直してください",
@@ -731,6 +761,11 @@
       "en": "This invite link has expired.",
       "zh-Hans": "此邀请链接已过期。"
     },
+    "invite_kind_mismatch": {
+      "ja": "このリンクはこの操作には使えません。管理者に確かめてください",
+      "en": "This link can't be used for this. Check with an admin.",
+      "zh-Hans": "此链接不能用于此操作。请向管理员确认。"
+    },
     "invite_not_found": {
       "ja": "招待リンクが無効か、期限が切れています",
       "en": "This invite link is invalid or has expired.",
@@ -750,6 +785,11 @@
       "ja": "オーナーが 1 人もいなくなるため変更できません",
       "en": "This can't be changed because no owner would be left.",
       "zh-Hans": "无法更改，因为将没有任何所有者。"
+    },
+    "last_sign_in_method": {
+      "ja": "これを外すとログインできなくなります。ほかのログイン方法を追加してから外してください",
+      "en": "Removing this would leave no way to sign in. Add another sign-in method first.",
+      "zh-Hans": "移除后将无法登录。请先添加其他登录方式。"
     },
     "lending_approver_invalid": {
       "ja": "この人は許可した教員として選べません",
@@ -1057,9 +1097,9 @@
       "zh-Hans": "请修改密码。"
     },
     "password_not_set": {
-      "ja": "このアカウントは Google でログインするため、パスワードはありません",
-      "en": "This account signs in with Google, so it has no password.",
-      "zh-Hans": "此账号使用 Google 登录，没有密码。"
+      "ja": "このアカウントにはパスワードがありません",
+      "en": "This account has no password.",
+      "zh-Hans": "此账号没有密码。"
     },
     "password_too_short": {
       "ja": "パスワードが短すぎます",
@@ -1122,9 +1162,9 @@
       "zh-Hans": "此消息中没有该链接。"
     },
     "provider_error": {
-      "ja": "Google との通信に失敗しました。しばらくしてからもう一度お試しください",
-      "en": "Couldn't reach Google. Try again later.",
-      "zh-Hans": "与 Google 通信失败。请稍后再试。"
+      "ja": "ログインのサービスとの通信に失敗しました。しばらくしてからもう一度お試しください",
+      "en": "Couldn't reach the sign-in service. Try again later.",
+      "zh-Hans": "与登录服务通信失败。请稍后再试。"
     },
     "provider_key_file_managed": {
       "ja": "このキーはサーバのファイルで設定されているため、ここでは変えられません",
@@ -1155,6 +1195,11 @@
       "ja": "操作が多すぎます。少し待ってからお試しください",
       "en": "Too many requests. Wait a moment and try again.",
       "zh-Hans": "操作过于频繁。请稍候再试。"
+    },
+    "reauth_required": {
+      "ja": "本人の確認が必要です。パスワード、または連携した Google・Apple でもう一度確かめてください",
+      "en": "Confirm it's you first: enter your password or sign in again with a linked Google or Apple account.",
+      "zh-Hans": "需要先确认身份：请输入密码，或使用已关联的 Google 或 Apple 账号再次登录。"
     },
     "recurring_channel_unsupported": {
       "ja": "ダイレクトメッセージには定期投稿を作れません",
@@ -1555,6 +1600,11 @@
       "ja": "1 人が追加できるフィードは 20 件までです",
       "en": "You can add up to 20 feeds.",
       "zh-Hans": "每人最多可添加 20 个订阅源。"
+    },
+    "too_many_identities": {
+      "ja": "連携できる外部のアカウントは 5 つまでです。使っていないものを解除してから追加してください",
+      "en": "You can link at most 5 external accounts. Unlink one you no longer use first.",
+      "zh-Hans": "最多可以关联 5 个外部账号。请先解除不再使用的账号。"
     },
     "too_many_lending_categories": {
       "ja": "分類の数が上限に達しています",

@@ -11,6 +11,8 @@ EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 # guest (M13e): restricted to their channels; manager (M142, docs/ROLES.md): 「運営」, daily
 # operations. app/core/roles.py ASSIGNABLE_ROLES is the same list.
 Role = Literal["admin", "manager", "member", "guest"]
+# M214 (docs/SIGN_IN.md §5.8): the kinds of sign-in method in the administrators' list.
+SignInMethodKind = Literal["password", "google_organization", "google_personal", "apple"]
 
 
 class AdminUserCreate(BaseModel):
@@ -50,6 +52,11 @@ class AdminUserOut(BaseModel):
     # M116 (docs/ANALYTICS.md §2): the last sign-in and the last use of an app (null = never).
     last_login_at: datetime | None = None
     last_active_at: datetime | None = None
+    # M214 (docs/SIGN_IN.md §5.8), administrators (users.manage) only: the kinds of sign-in
+    # method the account has (password / google_organization / google_personal / apple, in that
+    # order) and whether any of them signs in on this server now. Null for anyone else.
+    sign_in_methods: list[SignInMethodKind] | None = None
+    can_sign_in: bool | None = None
 
 
 class AdminUserCreated(BaseModel):

@@ -1,7 +1,8 @@
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.sso.models import SsoRequest, SsoTicket, UserIdentity
@@ -28,6 +29,13 @@ async def get_ticket(db: AsyncSession, ticket_hash: bytes) -> SsoTicket | None:
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
+async def peek_ticket(db: AsyncSession, ticket_hash: bytes) -> SsoTicket | None:
+    """Read without locking or spending (POST /auth/sso/ticket-info)."""
+    return (
+        await db.execute(select(SsoTicket).where(SsoTicket.ticket_hash == ticket_hash))
+    ).scalar_one_or_none()
+
+
 async def get_identity(db: AsyncSession, provider: str, subject: str) -> UserIdentity | None:
     stmt = (
         select(UserIdentity)
@@ -35,6 +43,46 @@ async def get_identity(db: AsyncSession, provider: str, subject: str) -> UserIde
         .with_for_update()
     )
     return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def get_identity_by_id(
+    db: AsyncSession, identity_id: uuid.UUID, *, for_update: bool = False
+) -> UserIdentity | None:
+    stmt = select(UserIdentity).where(UserIdentity.id == identity_id)
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def identities_of(db: AsyncSession, user_id: uuid.UUID) -> list[UserIdentity]:
+    stmt = (
+        select(UserIdentity)
+        .where(UserIdentity.user_id == user_id)
+        .order_by(UserIdentity.created_at, UserIdentity.id)
+    )
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def identities_by_user(
+    db: AsyncSession, user_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[UserIdentity]]:
+    """The external accounts of many people (the administrators' list, the rollover)."""
+    found: dict[uuid.UUID, list[UserIdentity]] = {}
+    if not user_ids:
+        return found
+    stmt = (
+        select(UserIdentity)
+        .where(UserIdentity.user_id.in_(list(user_ids)))
+        .order_by(UserIdentity.created_at, UserIdentity.id)
+    )
+    for row in (await db.execute(stmt)).scalars().all():
+        found.setdefault(row.user_id, []).append(row)
+    return found
+
+
+async def count_identities(db: AsyncSession, user_id: uuid.UUID) -> int:
+    stmt = select(func.count()).select_from(UserIdentity).where(UserIdentity.user_id == user_id)
+    return int((await db.execute(stmt)).scalar_one())
 
 
 async def get_user_by_email(db: AsyncSession, email: str) -> User | None:

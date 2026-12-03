@@ -67,10 +67,40 @@ class Settings(BaseSettings):
     sso_rate_limit_per_ip: int = 30
     # This server's public URL (https://chat.example.ac.jp): the callback and the web return page.
     public_base_url: str = ""
+    # M214 (docs/SIGN_IN.md §3): "invite" also takes personal Google accounts (Gmail …), but only
+    # those an invite, a recovery link or the person's settings linked; never on without Sign in
+    # with Apple (App Store guideline 4.8: a server that cannot offer Apple keeps them off).
+    sso_google_personal_accounts: Literal["off", "invite"] = "off"
+    # Sign in with Apple (iOS / iPadOS): auto = on exactly when personal Google accounts are.
+    sso_apple: Literal["auto", "on", "off"] = "auto"
+    # The `aud` of the Apple ID tokens taken (the app's bundle ID; comma separated). A server used
+    # by an app built with another bundle ID adds it.
+    sso_apple_audiences: str = "jp.chikuwachat.ios"
+    # Linking, unlinking, setting and removing a password (「ログイン方法」), per person per hour.
+    sign_in_methods_rate_limit_per_hour: int = 10
+    # M218 (docs/SIGN_IN.md §6.2, PUSH_RELAY.md §6): this server revokes Sign in with Apple tokens
+    # for the apps (POST /api/v1/apple/revoke) with the developer's Sign in with Apple key. Only
+    # the server of whoever distributes the app turns it on; the key never goes to a lab server.
+    apple_revoke_serve: bool = False
+    apple_siwa_team_id: str = ""
+    apple_siwa_key_id: str = ""
+    # The .p8 key; empty: /run/secrets/apple-siwa/AuthKey_<APPLE_SIWA_KEY_ID>.p8.
+    apple_siwa_key_file: str = ""
+    apple_siwa_client_ids: str = "jp.chikuwachat.ios"
+    apple_revoke_rate_per_ip_per_minute: int = 10
+    apple_revoke_rate_per_hour: int = 600
 
     @property
     def sso_allowed_domains(self) -> list[str]:
         return [d.strip().lower() for d in self.sso_google_allowed_domains.split(",") if d.strip()]
+
+    @property
+    def sso_apple_audience_list(self) -> list[str]:
+        return [a.strip() for a in self.sso_apple_audiences.split(",") if a.strip()]
+
+    @property
+    def apple_siwa_client_id_list(self) -> list[str]:
+        return [c.strip() for c in self.apple_siwa_client_ids.split(",") if c.strip()]
 
     @property
     def sso_label(self) -> str | None:

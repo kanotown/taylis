@@ -180,7 +180,8 @@ async def test_disabled_sso_is_404_and_methods_say_so(client: AsyncClient) -> No
     assert methods.status_code == 200
     assert methods.json() == {
         "password": True,
-        "google": {"enabled": False, "domains": [], "label": None},
+        "google": {"enabled": False, "domains": [], "label": None, "personal": "off"},
+        "apple": {"enabled": False},
     }
     for response in (
         await client.get(START, params={"platform": "web", "challenge": s256(VERIFIER)}),
@@ -195,7 +196,13 @@ async def test_methods_report_google_when_enabled(client: AsyncClient, google: F
     methods = await client.get("/api/v1/auth/methods")
     assert methods.json() == {
         "password": True,
-        "google": {"enabled": True, "domains": ["example.ac.jp"], "label": None},
+        "google": {
+            "enabled": True,
+            "domains": ["example.ac.jp"],
+            "label": None,
+            "personal": "off",
+        },
+        "apple": {"enabled": False},
     }
     started, _, _ = await begin(client)
     assert parse_qs(urlparse(started.headers["location"]).query)["hd"] == ["example.ac.jp"]
@@ -213,6 +220,7 @@ async def test_methods_name_the_organisation(app: FastAPI, client: AsyncClient) 
         "enabled": True,
         "domains": ["example.ac.jp", "lab.example.jp"],
         "label": "例示大学",
+        "personal": "off",
     }
 
 
@@ -478,21 +486,21 @@ async def test_auto_provision_makes_a_member_in_the_default_channels(
     )
     assert [row.details.get("via") for row in created if row.target_id == me["id"]] == ["sso"]
 
-    # No password: password login fails cleanly, changing it (or 2FA) is refused.
+    # No password: password login fails cleanly, 2FA is refused. M214 (SIGN_IN.md §5.7): the
+    # person may set a password, within the re-authentication window the sign-in opened.
     login = await client.post(
         "/api/v1/auth/login",
         json={"username": "taro-2", "password": "", "device": {"platform": "desktop"}},
     )
     assert login.status_code == 401 and login.json()["error"]["code"] == "invalid_credentials"
     headers = {"Authorization": f"Bearer {tokens.json()['access_token']}"}
-    change = await client.put(
-        "/api/v1/users/me/password",
-        json={"current_password": "", "new_password": "a-new-password"},
-        headers=headers,
-    )
-    assert change.status_code == 409 and change.json()["error"]["code"] == "password_not_set"
     totp = await client.post("/api/v1/auth/totp/setup", json={"password": ""}, headers=headers)
     assert totp.status_code == 409 and totp.json()["error"]["code"] == "password_not_set"
+    change = await client.put(
+        "/api/v1/users/me/password", json={"new_password": "a-new-password"}, headers=headers
+    )
+    assert change.status_code == 204, change.text
+    assert (await client.get("/api/v1/users/me", headers=headers)).json()["has_password"] is True
 
     # The second sign-in finds the same account through the link.
     again = await sign_in(client, google, platform="android")

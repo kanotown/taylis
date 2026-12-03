@@ -22,6 +22,7 @@ from app.modules.auth import repository as auth_repo
 from app.modules.auth import service as auth
 from app.modules.drive import service as drive
 from app.modules.groups import service as groups
+from app.modules.invites import repository as invites_repo
 from app.modules.lab import service as lab
 from app.modules.lending import service as lending
 from app.modules.moderation.models import UserBlock
@@ -351,7 +352,8 @@ async def anonymize_in_tx(
     await auth.revoke_all_sessions(db, user.id, "anonymized", now)
     await auth_repo.clear_push_tokens(db, user.id)
     await totp.remove_in_tx(db, user.id)
-    await sso_repo.forget_user_in_tx(db, user.id)  # M48: Google no longer signs in as it
+    await sso_repo.forget_user_in_tx(db, user.id)  # M48: Google (Apple) no longer signs in as it
+    await invites_repo.revoke_recovery_in_tx(db, user.id, now)  # M214: nor a recovery link
     await lab.forget_in_tx(db, admin, user.id)  # the roster line, research topic included (M23)
     await actions.forget_in_tx(db, user.id)  # M143: off every button's list of people
     await lending.forget_in_tx(db, user.id)  # M167: no longer one of the 備品係

@@ -118,6 +118,9 @@ from app.modules.semantic.router import router as semantic_router
 from app.modules.semantic.runtime import SemanticRuntime
 from app.modules.sidebar.router import router as sidebar_router
 from app.modules.sso import service as sso_service
+from app.modules.sso.apple import AppleIdTokens
+from app.modules.sso.apple_revoke import AppleRevoker
+from app.modules.sso.apple_revoke import router as apple_revoke_router
 from app.modules.sso.oidc import build_google
 from app.modules.sso.router import router as sso_router
 from app.modules.sync.router import router as sync_router
@@ -722,6 +725,7 @@ def build_api_router() -> APIRouter:
     api.include_router(sso_router)
     api.include_router(totp_router)
     api.include_router(push_relay_router)
+    api.include_router(apple_revoke_router)  # M218: the relay's Sign in with Apple revocation
     api.include_router(
         avatars_router
     )  # before users: /users/me/avatar must not read as /users/{id}
@@ -884,6 +888,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "invite": RateLimiter(settings.invite_rate_limit_per_ip),
         "ical": RateLimiter(settings.ical_rate_limit_per_ip),
         "sso": RateLimiter(settings.sso_rate_limit_per_ip),
+        # M214 (docs/SIGN_IN.md §10.2): 「ログイン方法」's changes, per person.
+        "sign_in_methods": RateLimiter(
+            settings.sign_in_methods_rate_limit_per_hour / 60,
+            burst=settings.sign_in_methods_rate_limit_per_hour,
+        ),
+        # M218 (§6.2): the relay's Sign in with Apple revocation, per IP and overall.
+        "apple_revoke_ip": RateLimiter(settings.apple_revoke_rate_per_ip_per_minute),
+        "apple_revoke_all": RateLimiter(
+            settings.apple_revoke_rate_per_hour / 60, burst=settings.apple_revoke_rate_per_hour
+        ),
         "webhook": RateLimiter(settings.webhook_rate_limit_per_hook),
         "upload": RateLimiter(settings.upload_rate_limit_per_user),
         "search": RateLimiter(settings.search_rate_limit_per_user),
@@ -939,6 +953,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     }
     # M48: Google sign-in when fully configured (docs/SSO.md §2), else None (the log says why).
     app.state.sso_google = build_google(settings)
+    # M214 (docs/SIGN_IN.md §5.3): Apple's ID tokens, checked with Apple's keys (fetched on the
+    # first sign-in; whether Apple is on comes from the settings, sso/config.py).
+    app.state.sso_apple = AppleIdTokens()
+    # M218 (§6.2): the relay's revocation talks to Apple through this (tests swap it).
+    app.state.apple_revoker = AppleRevoker(settings)
     app.state.blobs = build_blobstore(settings)
     # M108 (docs/PREVIEWS.md): the converter of Office files (None: PREVIEW_CONVERTER_URL empty),
     # and the event an upload sets to wake the preview loop.

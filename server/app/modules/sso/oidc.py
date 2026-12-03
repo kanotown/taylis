@@ -17,6 +17,7 @@ import httpx
 import jwt
 
 from app.core.settings import Settings
+from app.modules.sso import config
 
 log = logging.getLogger("app.sso")
 
@@ -175,7 +176,11 @@ def _client_secret(settings: Settings) -> tuple[str, str | None]:
 
 def build_google(settings: Settings) -> GoogleOIDC | None:
     """The Google provider when every setting is present (§2); otherwise None, and the log says
-    why (only when something was configured, so a server without SSO stays quiet)."""
+    why (only when something was configured, so a server without SSO stays quiet).
+
+    M214 (docs/SIGN_IN.md §3): allowed domains **or** personal accounts (a server of alumni only
+    may have no domain); personal accounts count only with Sign in with Apple beside them."""
+    config.log_problems(settings)
     configured = any(
         (
             settings.sso_google_client_id,
@@ -192,16 +197,21 @@ def build_google(settings: Settings) -> GoogleOIDC | None:
     secret, problem = _client_secret(settings)
     if problem:
         problems.append(problem)
-    if not settings.sso_allowed_domains:
-        problems.append("SSO_GOOGLE_ALLOWED_DOMAINS is empty")
-    if not settings.public_base_url.strip().startswith(("https://", "http://")):
+    personal = config.personal_requested(settings)
+    if not settings.sso_allowed_domains and not personal:
+        problems.append(
+            "SSO_GOOGLE_ALLOWED_DOMAINS is empty (and SSO_GOOGLE_PERSONAL_ACCOUNTS is not invite)"
+        )
+    if not config.base_url_ok(settings):
         problems.append("PUBLIC_BASE_URL is not set")
     if problems:
         log.warning("Google sign-in stays disabled: %s", "; ".join(problems))
         return None
     log.info(
-        "Google sign-in enabled for %s (auto-provision %s)",
-        ", ".join(settings.sso_allowed_domains),
+        "Google sign-in enabled for %s (auto-provision %s, personal accounts %s, Apple %s)",
+        ", ".join(settings.sso_allowed_domains) or "no domain",
         "on" if settings.sso_auto_provision else "off",
+        "invite" if personal else "off",
+        "on" if config.sign_in_config(settings, True).apple else "off",
     )
     return GoogleOIDC(settings.sso_google_client_id.strip(), secret)

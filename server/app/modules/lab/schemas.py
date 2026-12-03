@@ -122,6 +122,9 @@ class RolloverPreviewItem(BaseModel):
     next_grade: Grade | None
     times_channel_id: UUID | None
     channels: list[RolloverChannelOut]
+    # M214 (docs/SIGN_IN.md §5.8): every way this person signs in is an organisation's Google
+    # account, which graduation takes away (the screen follows the administrator's choices).
+    org_google_only: bool = False
 
 
 class RolloverPreviewIn(BaseModel):
@@ -135,6 +138,9 @@ class RolloverPreviewOut(BaseModel):
     # Set when this year's rollover is in force (applying again is 409 until it is undone).
     applied_at: datetime | None
     items: list[RolloverPreviewItem]
+    # M214: the proposed graduates who sign in only with an organisation's Google account (the
+    # screen offers to DM them: POST /lab/rollover/sign-in-reminder).
+    graduates_org_only: list[UUID] = Field(default_factory=list)
 
 
 class RolloverItem(BaseModel):

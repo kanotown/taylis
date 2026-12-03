@@ -78,6 +78,11 @@ class UserSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoke_reason: Mapped[str | None] = mapped_column(String(32))
+    # M214 (docs/SIGN_IN.md §4, §5.7): how the session was opened (password | google | apple |
+    # device; NULL = before 0144) and when the person last proved who they are on it (the opening,
+    # POST /auth/reauth). Linking or unlinking a sign-in method needs that within 10 minutes.
+    auth_method: Mapped[str | None] = mapped_column(String(16))
+    reauth_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         Index("sessions_user_active_idx", "user_id", postgresql_where=text("revoked_at IS NULL")),

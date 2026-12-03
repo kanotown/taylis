@@ -46,7 +46,9 @@ class RefreshRequest(BaseModel):
 class PasswordChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    current_password: str = Field(max_length=128, repr=False)
+    # M214 (docs/SIGN_IN.md §5.7): omitted by an account without a password, which sets one
+    # instead (within the re-authentication window); required (422 invalid_password) otherwise.
+    current_password: str | None = Field(default=None, max_length=128, repr=False)
     # The minimum length is a server setting (password_min_length) checked in the service.
     new_password: str = Field(min_length=1, max_length=128, repr=False)
 

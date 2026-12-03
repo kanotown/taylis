@@ -113,7 +113,9 @@ async def login(
     await totp.check_login(
         db, user.id, data.totp_code, now
     )  # M12i: 401 totp_required / invalid_totp
-    return await open_session(db, user, data.device, settings, ip, now, locale=locale)
+    return await open_session(
+        db, user, data.device, settings, ip, now, locale=locale, auth_method="password"
+    )
 
 
 async def open_session(
@@ -125,9 +127,15 @@ async def open_session(
     now: datetime,
     *,
     locale: str | None = None,
+    auth_method: str | None = None,
+    proven: bool = True,
 ) -> TokenResponse:
     """A new device and session for an authenticated user, committed (password login, M48 SSO).
-    `locale`: the app's language (Accept-Language, M115), for pushes to the device."""
+    `locale`: the app's language (Accept-Language, M115), for pushes to the device.
+
+    M214 (docs/SIGN_IN.md §5.7): `auth_method` (password | google | apple | device) is recorded,
+    and a session the person opened by proving who they are (`proven`: every sign-in but M219's
+    approval from another device) may link and unlink sign-in methods for 10 minutes."""
     device = Device(
         user_id=user.id,
         platform=device_data.platform,
@@ -150,6 +158,8 @@ async def open_session(
         last_used_at=now,
         expires_at=now
         + timedelta(days=min(settings.refresh_token_ttl_days, settings.refresh_token_max_days)),
+        auth_method=auth_method,
+        reauth_at=now if proven else None,
     )
     db.add(session)
     # M116 (docs/ANALYTICS.md §2): a sign-in is a new session; refreshing one is not.
@@ -306,9 +316,11 @@ async def change_password(
         )
     context = await _lock_current(db, context)
     if context.user.password_hash is None:
-        # M48: an account made by Google sign-in has no password to change (docs/SSO.md §4).
-        raise conflict("password_not_set", "This account signs in with Google and has no password")
-    if not await verify_password(context.user.password_hash, data.current_password):
+        # M48: no password to change; M214's router sets one instead (sso.methods.set_password).
+        raise conflict("password_not_set", "This account has no password")
+    if data.current_password is None or not await verify_password(
+        context.user.password_hash, data.current_password
+    ):
         # 422, not 401: clients end the session on any other 401 during an authenticated call.
         raise AppError(422, "invalid_password", "Invalid current password")
     password_hash = await hash_password(data.new_password)

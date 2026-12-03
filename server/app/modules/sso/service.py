@@ -4,6 +4,13 @@ The browser is bound to the sign-in by the state cookie (login CSRF), Google's c
 token by the nonce, and the ticket to the app that started the sign-in by the app's own PKCE-like
 verifier: a ticket read by another app (a custom URL scheme is not exclusive) cannot be exchanged.
 States and tickets are single use: they are marked used and committed before any check can fail.
+
+M214 (docs/SIGN_IN.md): an account is the organisation's (an allowed Workspace domain) or personal
+(any other Google account, Apple). Personal accounts sign in only by the `sub` an invite, a
+recovery link or the settings linked: never by address, never made by themselves. Sign in with
+Apple (iOS) checks Apple's ID token against a nonce bound to this server's URL. A `claim` sign-in
+links nothing here: it leaves a claim ticket that only proves the external account, and the API
+that spends it (claims.py) does the linking.
 """
 
 import base64
@@ -12,7 +19,6 @@ import hmac
 import logging
 import re
 import secrets
-import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import NamedTuple
@@ -33,9 +39,19 @@ from app.modules.auth.schemas import TokenResponse
 from app.modules.groups import service as groups
 from app.modules.groups.schemas import RESERVED_NAMES
 from app.modules.sso import repository as repo
+from app.modules.sso.apple import AppleIdTokens, nonce_for_apple
+from app.modules.sso.config import SignInConfig
 from app.modules.sso.models import SsoRequest, SsoTicket, UserIdentity
 from app.modules.sso.oidc import OIDCClaims, OIDCError, OIDCProvider
-from app.modules.sso.schemas import SsoErrorCode, SsoExchange, SsoPlatform
+from app.modules.sso.schemas import (
+    AppleNonceOut,
+    AppleNonceRequest,
+    AppleVerifyRequest,
+    SsoErrorCode,
+    SsoExchange,
+    SsoPlatform,
+    SsoPurpose,
+)
 from app.modules.users import service as users
 from app.modules.users.models import User
 
@@ -43,6 +59,9 @@ log = logging.getLogger("app.sso")
 
 REQUEST_TTL = timedelta(minutes=10)
 TICKET_TTL = timedelta(minutes=2)
+# M214: a claim ticket waits while the invitee fills in the invite form (SIGN_IN.md §4).
+CLAIM_TTL = timedelta(minutes=10)
+NAME_MAX = 80
 COOKIE = "chikuwa_sso"
 COOKIE_PATH = "/api/v1/auth/sso"
 NATIVE_RETURN = "chikuwachat://sso"
@@ -108,8 +127,15 @@ async def start(
     settings: Settings,
     platform: SsoPlatform,
     challenge: str,
+    *,
+    purpose: SsoPurpose = "login",
+    apple_shown: bool = False,
+    personal: bool = False,
 ) -> tuple[str, str]:
-    """A new sign-in; returns Google's authorization URL and the state for the cookie."""
+    """A new sign-in; returns Google's authorization URL and the state for the cookie.
+
+    `apple_shown` (M214): the iOS app shows Sign in with Apple on the same screen (§8). `personal`:
+    the server takes personal accounts, so Google's account chooser is not narrowed to a domain."""
     now = utcnow()
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
@@ -121,6 +147,9 @@ async def start(
             code_verifier=code_verifier,
             challenge=challenge,
             platform=platform,
+            provider="google",
+            purpose=purpose,
+            apple_shown=apple_shown,
             created_at=now,
             expires_at=now + REQUEST_TTL,
         )
@@ -132,7 +161,7 @@ async def start(
         nonce=nonce,
         code_challenge=s256(code_verifier),
         redirect_uri=callback_uri(settings),
-        hd=domains[0] if len(domains) == 1 else None,
+        hd=domains[0] if len(domains) == 1 and not personal else None,
     )
     return url, state
 
@@ -147,6 +176,21 @@ class _Pending:
     challenge: str
     platform: str
     expires_at: datetime
+    purpose: str = "login"
+    apple_shown: bool = False
+
+
+@dataclass(frozen=True)
+class Account:
+    """The external account a sign-in proved (Google's verified claims, or Apple's)."""
+
+    provider: str
+    subject: str
+    email: str | None
+    kind: str  # organization | personal
+    hosted_domain: str | None
+    is_private_email: bool
+    name: str | None
 
 
 async def complete(
@@ -159,15 +203,25 @@ async def complete(
     error: str | None,
     cookie: str | None,
     ip: str | None,
+    config: SignInConfig | None = None,
 ) -> Completion:
     """Google's return: the URL to send the browser to, with a ticket or an error code."""
+    config = config or organisation_only(settings)
     row = await repo.get_request(db, state) if state and TOKEN_PATTERN.match(state) else None
-    if row is None:
+    if row is None or row.provider != "google" or row.code_verifier is None:
         # Unknown state: nothing says which app started it, so the web page gets the error.
         log.info("sso sign-in refused", extra={"reason": "expired", "ip": ip})
         return Completion(return_url(settings, "web", error="expired"), "web")
     now = utcnow()
-    pending = _Pending(row.nonce, row.code_verifier, row.challenge, row.platform, row.expires_at)
+    pending = _Pending(
+        row.nonce,
+        row.code_verifier,
+        row.challenge,
+        row.platform,
+        row.expires_at,
+        row.purpose,
+        row.apple_shown,
+    )
     first_use = row.used_at is None
     if first_use:
         row.used_at = now
@@ -191,8 +245,12 @@ async def complete(
         except OIDCError as exc:
             log.warning("sso provider error: %s", exc, extra={"ip": ip})
             raise SsoFailure("provider_error") from exc
-        _check_claims(claims, pending, settings)
-        ticket = await _issue_ticket(db, provider.name, claims, pending, settings, now)
+        account = _google_account(provider.name, claims, pending, config)
+        if pending.purpose == "claim":
+            # M214: who signed in, nothing more: no user is looked up, made or linked here.
+            ticket = await _issue_claim(db, account, pending.challenge, pending.platform, now)
+        else:
+            ticket = await _issue_ticket(db, account, claims, pending, settings, now)
     except SsoFailure as failure:
         await db.rollback()
         log.info("sso sign-in refused", extra={"reason": failure.code, "ip": ip})
@@ -202,22 +260,105 @@ async def complete(
     return Completion(return_url(settings, pending.platform, ticket=ticket), pending.platform)
 
 
-def _check_claims(claims: OIDCClaims, pending: _Pending, settings: Settings) -> None:
+def organisation_only(settings: Settings) -> SignInConfig:
+    """M48's behaviour: organisation accounts only (a caller without the M214 configuration)."""
+    return SignInConfig(
+        google=True,
+        domains=settings.sso_allowed_domains,
+        personal_google=False,
+        apple=False,
+        apple_audiences=[],
+    )
+
+
+def _google_account(
+    provider: str, claims: OIDCClaims, pending: _Pending, config: SignInConfig
+) -> Account:
+    """The checks every Google sign-in passes, and the kind of account (SIGN_IN.md §2)."""
     if not claims.nonce or not hmac.compare_digest(claims.nonce.encode(), pending.nonce.encode()):
         raise SsoFailure("provider_error")  # a replayed or substituted ID token
     if not claims.email or not claims.email_verified:
         raise SsoFailure("email_not_verified")
     # `hd` is set only for Workspace accounts; a consumer account at a Workspace domain's address
-    # (possible for addresses the Workspace does not manage) has none and is refused.
+    # (possible for addresses the Workspace does not manage) has none: personal, never the
+    # organisation's (and refused while the server takes no personal accounts).
     hosted = (claims.hosted_domain or "").lower()
     email_domain = claims.email.rsplit("@", 1)[-1].lower()
-    if hosted not in settings.sso_allowed_domains or email_domain != hosted:
+    if hosted and hosted in config.domains and email_domain == hosted:
+        kind = "organization"
+    elif config.personal_google:
+        kind = "personal"
+    else:
         raise SsoFailure("domain_not_allowed")
+    return Account(
+        provider=provider,
+        subject=claims.subject,
+        email=claims.email,
+        kind=kind,
+        hosted_domain=hosted or None,
+        is_private_email=False,
+        name=clean_name(claims.name),
+    )
+
+
+def clean_name(name: str | None) -> str | None:
+    """A provider's (or the app's) name as a display name's first value: one line, 80 at most."""
+    cleaned = " ".join((name or "").split())[:NAME_MAX]
+    return cleaned or None
+
+
+async def _issue_claim(
+    db: AsyncSession, account: Account, challenge: str, platform: str, now: datetime
+) -> str:
+    """A claim ticket (10 minutes, once, bound to the app's verifier and platform), committed."""
+    ticket = secrets.token_urlsafe(32)
+    db.add(
+        SsoTicket(
+            ticket_hash=hash_token(ticket),
+            user_id=None,
+            challenge=challenge,
+            platform=platform,
+            provider=account.provider,
+            purpose="claim",
+            subject=account.subject,
+            email=account.email,
+            kind=account.kind,
+            hosted_domain=account.hosted_domain,
+            is_private_email=account.is_private_email,
+            name=account.name,
+            created_at=now,
+            expires_at=now + CLAIM_TTL,
+        )
+    )
+    await db.commit()
+    return ticket
+
+
+async def _store_login_ticket(
+    db: AsyncSession, user: User, account: Account, challenge: str, platform: str, now: datetime
+) -> str:
+    """A login ticket for `user` (2 minutes, once), committed with the caller's changes."""
+    ticket = secrets.token_urlsafe(32)
+    db.add(
+        SsoTicket(
+            ticket_hash=hash_token(ticket),
+            user_id=user.id,
+            challenge=challenge,
+            platform=platform,
+            provider=account.provider,
+            purpose="login",
+            kind=account.kind,
+            created_at=now,
+            expires_at=now + TICKET_TTL,
+        )
+    )
+    await db.commit()
+    return ticket
 
 
 async def _issue_ticket(
     db: AsyncSession,
-    provider: str,
+    account: Account,
     claims: OIDCClaims,
     pending: _Pending,
     settings: Settings,
@@ -227,20 +368,10 @@ async def _issue_ticket(
     sign-in of the same person (or of two people deriving one username) is retried once."""
     for attempt in range(2):
         try:
-            user = await _resolve_user(db, provider, claims, settings, now)
-            ticket = secrets.token_urlsafe(32)
-            db.add(
-                SsoTicket(
-                    ticket_hash=hash_token(ticket),
-                    user_id=user.id,
-                    challenge=pending.challenge,
-                    platform=pending.platform,
-                    created_at=now,
-                    expires_at=now + TICKET_TTL,
-                )
+            user = await _resolve_user(db, account, claims, pending, settings, now)
+            return await _store_login_ticket(
+                db, user, account, pending.challenge, pending.platform, now
             )
-            await db.commit()
-            return ticket
         except (IntegrityError, AppError) as exc:
             await db.rollback()
             if isinstance(exc, AppError) and exc.status != 409:
@@ -251,23 +382,49 @@ async def _issue_ticket(
     raise AssertionError("unreachable")
 
 
-async def _resolve_user(
-    db: AsyncSession, provider: str, claims: OIDCClaims, settings: Settings, now: datetime
+async def _linked_user(
+    db: AsyncSession, identity: UserIdentity, account: Account, now: datetime
 ) -> User:
-    """§4: the linked account, else the account with that address, else a new one (option B)."""
+    """The person an external account is linked to (SIGN_IN.md §5.4 1), the link's record brought
+    up to date. Raises account_disabled for a deactivated person or a bot."""
+    user = await users.get_user(db, identity.user_id, for_update=True)
+    if user is None or not user.is_active or user.role == "bot":
+        raise SsoFailure("account_disabled")
+    identity.last_login_at = now
+    if account.provider == "google":
+        # The same `sub` may have gained or lost its Workspace (SIGN_IN.md §5.4).
+        identity.kind = account.kind
+        identity.hosted_domain = account.hosted_domain
+    return user
+
+
+async def _resolve_user(
+    db: AsyncSession,
+    account: Account,
+    claims: OIDCClaims,
+    pending: _Pending,
+    settings: Settings,
+    now: datetime,
+) -> User:
+    """§4 (SIGN_IN.md §5.4): the linked account; for an organisation's account the account with
+    that address, else a new one (option B); a personal account only when linked."""
     assert claims.email is not None
-    identity = await repo.get_identity(db, provider, claims.subject)
+    if account.kind == "personal" and pending.platform == "ios" and not pending.apple_shown:
+        # App Store guideline 4.8 (SIGN_IN.md §8): an iOS app that does not offer Sign in with
+        # Apple never lets a personal social account in.
+        raise SsoFailure("app_update_required")
+    identity = await repo.get_identity(db, account.provider, account.subject)
     if identity is not None:
-        user = await users.get_user(db, identity.user_id, for_update=True)
-        if user is None or not user.is_active or user.role == "bot":
-            raise SsoFailure("account_disabled")
-        identity.last_login_at = now
-        return user
+        return await _linked_user(db, identity, account, now)
+    if account.kind == "personal":
+        # Never by address, never made by itself: an invite or the settings link it (§1).
+        raise SsoFailure("identity_not_linked")
+    provider = account.provider
     user = await repo.get_user_by_email(db, claims.email)
     if user is not None:
         if not user.is_active or user.role == "bot":
             raise SsoFailure("account_disabled")
-        await _link(db, user, provider, claims, now)
+        await _link(db, user, account, now)
         if user.must_change_password:
             # The administrator's temporary password was never the person's own: Google replaces
             # it, rather than the app asking them to change a password they were never told.
@@ -302,19 +459,21 @@ async def _resolve_user(
         # never set (deprecated).
         legacy_default_channels=settings.sso_default_channel_names,
     )
-    await _link(db, user, provider, claims, now)
+    await _link(db, user, account, now)
     return user
 
 
-async def _link(
-    db: AsyncSession, user: User, provider: str, claims: OIDCClaims, now: datetime
-) -> None:
+async def _link(db: AsyncSession, user: User, account: Account, now: datetime) -> None:
     db.add(
         UserIdentity(
             user_id=user.id,
-            provider=provider,
-            subject=claims.subject,
-            email=claims.email,
+            provider=account.provider,
+            subject=account.subject,
+            email=account.email,
+            kind=account.kind,
+            hosted_domain=account.hosted_domain,
+            is_private_email=account.is_private_email,
+            linked_via="sso",
             created_at=now,
             last_login_at=now,
         )
@@ -360,7 +519,8 @@ async def exchange(
     *,
     locale: str | None = None,
 ) -> TokenResponse:
-    """The ticket and the verifier of the app that started the sign-in → a session (§3)."""
+    """The login ticket and the verifier of the app that started the sign-in → a session (§3).
+    A claim ticket is refused like any wrong ticket (SIGN_IN.md §5.5)."""
     if not TOKEN_PATTERN.match(data.ticket):
         raise _invalid_ticket()
     row = await repo.get_ticket(db, hash_token(data.ticket))
@@ -370,11 +530,14 @@ async def exchange(
     first_use = row.used_at is None
     if first_use:
         row.used_at = now
-    user_id: uuid.UUID = row.user_id
+    user_id = row.user_id
     challenge, platform, expires_at = row.challenge, row.platform, row.expires_at
+    purpose, provider, kind = row.purpose, row.provider, row.kind
     await db.commit()  # one attempt per ticket, successful or not
     if (
         not first_use
+        or purpose != "login"
+        or user_id is None
         or expires_at <= now
         or not hmac.compare_digest(challenge.encode(), s256(data.verifier).encode())
         or platform != data.device.platform
@@ -384,16 +547,114 @@ async def exchange(
     user = await users.get_user(db, user_id, for_update=True)
     if user is None or not user.is_active or user.role == "bot":
         raise unauthorized("account_disabled", "Account disabled")
-    # No second factor here: Google's own 2-step verification covers SSO sign-ins (§4).
+    # No second factor here: Google's (Apple's) own 2-step verification covers these (§4).
     await audit.record_in_tx(
         db,
         actor_id=user.id,
         action="auth.sso_login",
         target_type="user",
         target_id=user.id,
-        details={"platform": platform},
+        details={"platform": platform, "provider": provider, "kind": kind},
     )
-    return await auth.open_session(db, user, data.device, settings, ip, now, locale=locale)
+    return await auth.open_session(
+        db, user, data.device, settings, ip, now, locale=locale, auth_method=provider
+    )
+
+
+# --- Sign in with Apple (M214, docs/SIGN_IN.md §5.3) ----------------------------------------
+
+
+async def apple_nonce(
+    db: AsyncSession, settings: Settings, data: AppleNonceRequest
+) -> AppleNonceOut:
+    """A request (10 minutes, once) whose nonce the app hands Apple bound to this server's URL.
+    No cookie: nothing passes through a browser."""
+    now = utcnow()
+    request_id = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
+    db.add(
+        SsoRequest(
+            state=request_id,
+            nonce=nonce,
+            code_verifier=None,
+            challenge=data.challenge,
+            platform=data.platform,
+            provider="apple",
+            purpose=data.purpose,
+            apple_shown=True,
+            created_at=now,
+            expires_at=now + REQUEST_TTL,
+        )
+    )
+    await db.commit()
+    return AppleNonceOut(
+        request_id=request_id,
+        nonce=nonce,
+        iss=issuer(settings),
+        expires_in=int(REQUEST_TTL.total_seconds()),
+    )
+
+
+def _apple_token_invalid() -> AppError:
+    return unauthorized("apple_token_invalid", "The Apple sign-in could not be verified")
+
+
+async def apple_verify(
+    db: AsyncSession,
+    tokens: AppleIdTokens,
+    settings: Settings,
+    config: SignInConfig,
+    data: AppleVerifyRequest,
+    ip: str | None,
+) -> str:
+    """Apple's ID token for a nonce request → a login or claim ticket (as the request asked).
+    The request is spent (committed) before the token is checked, like the Google callback."""
+    valid_id = TOKEN_PATTERN.match(data.request_id) is not None
+    row = await repo.get_request(db, data.request_id) if valid_id else None
+    if row is None or row.provider != "apple":
+        raise _invalid_ticket()
+    now = utcnow()
+    first_use = row.used_at is None
+    if first_use:
+        row.used_at = now
+    nonce, challenge, platform = row.nonce, row.challenge, row.platform
+    purpose, expires_at = row.purpose, row.expires_at
+    await db.commit()
+    if not first_use or expires_at <= now:
+        raise _invalid_ticket()
+    try:
+        claims = await tokens.verify(data.identity_token, audiences=config.apple_audiences)
+    except OIDCError as exc:
+        log.info("apple sign-in refused: %s", exc, extra={"ip": ip})
+        raise _apple_token_invalid() from exc
+    expected = nonce_for_apple(issuer(settings), nonce)
+    if not claims.nonce or not hmac.compare_digest(claims.nonce.encode(), expected.encode()):
+        # Another server's nonce (a hostile server relaying it), or a replayed token (§5.3).
+        log.info("apple sign-in refused: nonce", extra={"ip": ip})
+        raise _apple_token_invalid()
+    account = Account(
+        provider="apple",
+        subject=claims.subject,
+        email=claims.email,
+        kind="personal",
+        hosted_domain=None,
+        is_private_email=claims.is_private_email,
+        name=clean_name(data.full_name),
+    )
+    if purpose == "claim":
+        return await _issue_claim(db, account, challenge, platform, now)
+    identity = await repo.get_identity(db, "apple", claims.subject)
+    if identity is None:
+        await db.rollback()
+        raise unauthorized(
+            "identity_not_linked", "This Apple account is not linked to an account here"
+        )
+    try:
+        user = await _linked_user(db, identity, account, now)
+    except SsoFailure as failure:
+        await db.rollback()
+        raise unauthorized("account_disabled", "Account disabled") from failure
+    return await _store_login_ticket(db, user, account, challenge, platform, now)
 
 
 async def purge_expired(db: AsyncSession, now: datetime) -> int:

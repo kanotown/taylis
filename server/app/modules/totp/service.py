@@ -46,8 +46,8 @@ async def status(db: AsyncSession, user_id: uuid.UUID) -> TotpStatusOut:
 async def begin_setup(db: AsyncSession, user: User, password: str, issuer: str) -> TotpSetupOut:
     """A fresh secret in the pending state; the user confirms it with `enable`."""
     if user.password_hash is None:
-        # M48: Google sign-in never asks for the code, and there is no password to protect.
-        raise conflict("password_not_set", "This account signs in with Google and has no password")
+        # M48: Google / Apple sign-in never asks for the code, and there is no password to protect.
+        raise conflict("password_not_set", "This account has no password")
     if not await verify_password(user.password_hash, password):
         raise _invalid_password()
     now = utcnow()
@@ -122,17 +122,26 @@ async def enabled_user_ids(db: AsyncSession, ids: list[uuid.UUID]) -> set[uuid.U
 
 
 async def check_login(
-    db: AsyncSession, user_id: uuid.UUID, code: str | None, now: datetime
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    code: str | None,
+    now: datetime,
+    *,
+    in_session: bool = False,
 ) -> None:
     """The second factor of a login whose password was right; the caller commits.
 
     Raises 401 totp_required when the user has 2FA and sent no code, 401 invalid_totp when the
-    code is wrong, already used, or not one of the remaining recovery codes.
+    code is wrong, already used, or not one of the remaining recovery codes. `in_session` (M214:
+    a re-authentication, removing the password): the same codes as 422, which does not sign the
+    client out.
     """
     row = await repo.get(db, user_id, for_update=True)
     if row is None or row.enabled_at is None:
         return
     if not code:
+        if in_session:
+            raise AppError(422, "totp_required", "Two-factor code required")
         raise unauthorized("totp_required", "Two-factor code required")
     normalized = otp.normalize_code(code)
     if otp.is_totp_shape(normalized):
@@ -150,4 +159,11 @@ async def check_login(
             log.info("recovery code used", extra={"user_id": str(user_id)})
             return
     log.warning("two-factor code rejected", extra={"user_id": str(user_id)})
+    if in_session:
+        raise _invalid_code()
     raise unauthorized("invalid_totp", "Invalid two-factor code")
+
+
+async def is_enabled(db: AsyncSession, user_id: uuid.UUID) -> bool:
+    row = await repo.get(db, user_id)
+    return row is not None and row.enabled_at is not None

@@ -17,6 +17,8 @@ from app.modules.auth.schemas import (
     SessionOut,
     TokenResponse,
 )
+from app.modules.sso import config as sign_in
+from app.modules.sso import methods as sign_in_methods
 
 router = APIRouter(tags=["auth"])
 
@@ -114,6 +116,18 @@ async def update_device(
 
 @router.put("/users/me/password", status_code=204, name="auth:password")
 async def change_password(
-    _: CurrentUser, context: CurrentSession, body: PasswordChange, request: Request, db: Db
+    user: CurrentUser, context: CurrentSession, body: PasswordChange, request: Request, db: Db
 ) -> None:
-    await service.change_password(db, context, body, request.app.state.settings)
+    """Change my password (`current_password`; the other sessions end). M214 (docs/SIGN_IN.md
+    §5.7): an account without one sets it with `new_password` alone, inside the
+    re-authentication window (403 reauth_required); the other sessions stay."""
+    settings = request.app.state.settings
+    if user.password_hash is None:
+        limiter: RateLimiter = request.app.state.limiters["sign_in_methods"]
+        if not limiter.try_acquire(str(user.id)):
+            raise rate_limited(limiter.retry_after_seconds(str(user.id)))
+        await sign_in_methods.set_password(
+            db, context, body.new_password, settings, sign_in.from_state(request.app.state)
+        )
+        return
+    await service.change_password(db, context, body, settings)

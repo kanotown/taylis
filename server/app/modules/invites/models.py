@@ -33,5 +33,21 @@ class Invite(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
+    # M214 (docs/SIGN_IN.md §5.6): a recovery link sets a sign-in method of this account instead of
+    # making a new one (one use, no role, channels or roster line); NULL = a join link.
+    target_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
 
-    __table_args__ = (Index("invites_created_idx", "created_at"),)
+    __table_args__ = (
+        Index("invites_created_idx", "created_at"),
+        Index(
+            "invites_target_user_idx",
+            "target_user_id",
+            postgresql_where=text("target_user_id IS NOT NULL"),
+        ),
+    )
+
+    @property
+    def is_recovery(self) -> bool:
+        return self.target_user_id is not None
