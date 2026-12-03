@@ -13,8 +13,15 @@ import type { AppController } from "../state/app";
 import { formatSize, Lightbox, useAttachmentImage } from "./Attachments";
 import { t } from "../i18n";
 import { FileName } from "./FileName";
+import type { ImageAlign } from "./markdown";
+import { cn } from "./primitives";
 
-export function CanvasImage({ controller, attachmentId, alt }: { controller: AppController; attachmentId: string; alt: string }) {
+/**
+ * M156 (WIKI.md §32, `![alt](attachment:<id>#w=60&align=center)`): `width` in percent of the text column (else its own
+ * size, at most 480px tall), `align` left (the default), center or right; `caption` false leaves the alt out (the page
+ * editor draws its own field for it).
+ */
+export function CanvasImage({ controller, attachmentId, alt, width = null, align = null, caption = true }: { controller: AppController; attachmentId: string; alt: string; width?: number | null; align?: ImageAlign | null; caption?: boolean }) {
   const [meta, setMeta] = useState<AttachmentOut | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -45,34 +52,36 @@ export function CanvasImage({ controller, attachmentId, alt }: { controller: App
       </button>
     );
   }
-  return <Picture controller={controller} attachment={meta} alt={alt} />;
+  return <Picture controller={controller} attachment={meta} alt={alt} width={width} align={align} caption={caption} />;
 }
 
-function Picture({ controller, attachment, alt }: { controller: AppController; attachment: AttachmentOut; alt: string }) {
+function Picture({ controller, attachment, alt, width, align, caption }: { controller: AppController; attachment: AttachmentOut; alt: string; width: number | null; align: ImageAlign | null; caption: boolean }) {
   const { url, failed, onError } = useAttachmentImage(controller, attachment, attachment.has_thumbnail ? "thumbnail" : "content");
   const [open, setOpen] = useState(false);
   if (failed) return <Unavailable attachmentId={attachment.id} alt={alt} />;
   const box = attachment.width && attachment.height ? { aspectRatio: `${attachment.width} / ${attachment.height}` } : undefined;
   return (
-    <>
-      <button
-        type="button"
-        data-attachment-id={attachment.id}
-        className="my-2 block max-w-full overflow-hidden rounded-lg border border-line bg-panel transition-shadow hover:shadow-md"
-        title={`${alt || attachment.filename} — ${t("attach.clickToZoom")}`}
-        onClick={() => setOpen(true)}
-      >
-        {url ? (
-          <img src={url} alt={alt || attachment.filename} onError={onError} className="block max-h-[480px] max-w-full object-contain" style={box} />
-        ) : (
-          <span role="status" aria-label={t("attach.loadingImage")} className="flex h-32 w-48 items-center justify-center text-muted">
-            <Loader2 size={18} className="animate-spin" />
-          </span>
-        )}
-      </button>
-      {alt && <span className="-mt-1 mb-2 block text-xs text-muted">{alt}</span>}
+    <div className={cn("flex flex-col", align === "center" ? "items-center" : align === "right" ? "items-end" : "items-start")} data-image-align={align ?? undefined}>
+      <div className="max-w-full" style={width ? { width: `${width}%` } : undefined}>
+        <button
+          type="button"
+          data-attachment-id={attachment.id}
+          className={cn("my-2 block max-w-full overflow-hidden rounded-lg border border-line bg-panel transition-shadow hover:shadow-md", width && "w-full")}
+          title={`${alt || attachment.filename} — ${t("attach.clickToZoom")}`}
+          onClick={() => setOpen(true)}
+        >
+          {url ? (
+            <img src={url} alt={alt || attachment.filename} onError={onError} className={cn("block max-w-full object-contain", width ? "h-auto w-full" : "max-h-[480px]")} style={box} />
+          ) : (
+            <span role="status" aria-label={t("attach.loadingImage")} className="flex h-32 w-48 items-center justify-center text-muted">
+              <Loader2 size={18} className="animate-spin" />
+            </span>
+          )}
+        </button>
+        {caption && alt && <span className={cn("-mt-1 mb-2 block text-xs text-muted", align === "center" && "text-center", align === "right" && "text-right")}>{alt}</span>}
+      </div>
       {open && <Lightbox attachment={attachment} controller={controller} onClose={() => setOpen(false)} />}
-    </>
+    </div>
   );
 }
 

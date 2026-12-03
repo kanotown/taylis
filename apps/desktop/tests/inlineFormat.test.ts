@@ -10,6 +10,7 @@ import { type EmphasisPiece, emphasisPieces, plainText, tokenize, tokenizeInline
 interface Vectors {
   cases: Array<{ name: string; line: string; tokens: string[][]; plain: string }>;
   emphasis_mentions: Array<{ name: string; text: string; pieces: string[][] }>;
+  highlight: { cases: Array<{ name: string; line: string; canvas?: boolean; tokens: string[][] }> };
 }
 
 const vectors = JSON.parse(readFileSync(new URL("../../shared/inline-format.json", import.meta.url), "utf8")) as Vectors;
@@ -44,6 +45,23 @@ describe("inline format (apps/shared/inline-format.json)", () => {
   it("a link's label holds no `[` (2026-11-16, linear time): the last `[` before `](` starts it", () => {
     expect(simple(tokenizeInline("[a [b](https://example.com)"))).toEqual([["text", "[a "], ["link", "https://example.com", "b"]]);
     expect(simple(tokenizeInline("[論文](https://example.com/p)"))).toEqual([["link", "https://example.com/p", "論文"]]);
+  });
+});
+
+// M156 (WIKI.md §32): `==text==` in the canvas dialect, `\\=` its escape; messages keep both as text.
+describe("highlights (apps/shared/inline-format.json highlight)", () => {
+  it.each(vectors.highlight.cases)("tokens: $name", ({ line, canvas, tokens }) => {
+    expect(simple(tokenizeInline(line, canvas ?? true))).toEqual(tokens);
+  });
+
+  it("many openers without a closer read in linear time", () => {
+    for (const unit of ["==a ", "==a=", "==\\=a "]) {
+      const body = unit.repeat(8000);
+      tokenizeInline(body.slice(0, 200), true);
+      const started = performance.now();
+      tokenizeInline(body, true);
+      expect(performance.now() - started, unit).toBeLessThan(250);
+    }
   });
 });
 

@@ -45,6 +45,8 @@ const BLANK = /^[\s　]*$/;
  */
 const PROTECTED = [/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}/g, /¯\\_\(ツ\)_\/¯/g, /(?<![A-Za-z0-9._@<-])@[A-Za-z0-9._-]+/g];
 const MARKERS = /[_*~`$]/g;
+/** M156: the canvas dialect also escapes `=` (a typed `==x==` that is not a highlight). */
+const CANVAS_MARKERS = /[_*~`$=]/g;
 const SAFE_URL = /^https?:\/\/[^\s)]+$/;
 /** M150: what a link may go to in the canvas dialect (markdown.ts INLINE_CANVAS). */
 const CANVAS_URL = /^(?:https?:\/\/[^\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})$/;
@@ -144,6 +146,7 @@ export function inlineNodes(tokens: readonly Token[], lineStart: boolean, atoms?
       case "bold":
       case "italic":
       case "strike":
+      case "highlight": // M156: the canvas dialect's `==text==`
         if (!atoms) {
           nodes.push(marked(token.text, token.kind));
           break;
@@ -341,7 +344,7 @@ function plainOf(node: RichNode): string {
 // ---------------------------------------------------------------------------------------------------------------------
 // One line of inline Markdown
 
-type PieceKind = "text" | "bold" | "italic" | "strike" | "code" | "math" | "link";
+type PieceKind = "text" | "bold" | "italic" | "strike" | "highlight" | "code" | "math" | "link";
 interface Piece {
   kind: PieceKind;
   text: string;
@@ -349,7 +352,7 @@ interface Piece {
   href?: string;
 }
 
-const MARK_ORDER: PieceKind[] = ["code", "math", "link", "bold", "italic", "strike"];
+const MARK_ORDER: PieceKind[] = ["code", "math", "link", "bold", "italic", "strike", "highlight"];
 
 function nodePieces(nodes: readonly RichNode[]): Piece[] {
   const pieces: Piece[] = [];
@@ -428,13 +431,27 @@ function emitPieces(pieces: readonly Piece[], canvas = false): Emitted[] {
   const out: Emitted[] = [];
   const plain = (text: string) => {
     if (!text) return;
-    out.push({ expect: [{ kind: "text", text }], text, candidates: markerPositions(text) });
+    out.push({ expect: [{ kind: "text", text }], text, candidates: markerPositions(text, canvas) });
   };
   for (const piece of pieces) {
     switch (piece.kind) {
       case "text":
         plain(piece.text);
         break;
+      case "highlight": {
+        // M156: `==text==` is the canvas dialect's (a message keeps the text); spaces at its ends stay outside it (the
+        // `==` needs a non-space beside it), an `=` inside is written `\=`.
+        const core = piece.text.trim();
+        const inner = canvas && core ? escapeInside(core, "=") : null;
+        if (inner === null) {
+          plain(piece.text);
+          break;
+        }
+        plain(piece.text.slice(0, piece.text.length - piece.text.trimStart().length));
+        out.push({ expect: [{ kind: "highlight", text: core }], raw: `==${inner}==` });
+        plain(piece.text.slice(piece.text.trimEnd().length));
+        break;
+      }
       case "bold":
       case "strike": {
         const marker = piece.kind === "bold" ? "**" : "~~";
@@ -497,8 +514,8 @@ function escapeInside(text: string, marker: string): string | null {
   return text.split(marker).join("\\" + marker);
 }
 
-/** The positions of `_ * ~ \`` in plain text, outside URLs, e-mail addresses and @handles. */
-function markerPositions(text: string): number[] {
+/** The positions of `_ * ~ \`` (M156, the canvas dialect: and `=`) in plain text, outside URLs, e-mail addresses and @handles. */
+function markerPositions(text: string, canvas = false): number[] {
   const guarded = new Set<number>();
   for (const { index, url } of bareUrlsIn(text)) for (let k = index; k < index + url.length; k++) guarded.add(k);
   for (const pattern of PROTECTED) {
@@ -509,7 +526,7 @@ function markerPositions(text: string): number[] {
     }
   }
   const positions: number[] = [];
-  for (const match of text.matchAll(MARKERS)) if (!guarded.has(match.index!)) positions.push(match.index!);
+  for (const match of text.matchAll(canvas ? CANVAS_MARKERS : MARKERS)) if (!guarded.has(match.index!)) positions.push(match.index!);
   return positions;
 }
 
@@ -574,6 +591,7 @@ function readBack(line: string, canvas = false): string {
       case "bold":
       case "italic":
       case "strike":
+      case "highlight":
       case "code":
         return { kind: token.kind, text: token.text };
       case "link":

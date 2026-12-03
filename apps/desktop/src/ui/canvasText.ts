@@ -3,7 +3,7 @@
  * the body is replaced by the server's merged one, and the headings for the outline. apps/shared/canvas_markdown.json
  * holds the cases the three clients share.
  */
-import { type HeadingLevel, TASK_LINE } from "./markdown";
+import { type Block, type HeadingLevel, parseBlocks, TASK_LINE, type Token } from "./markdown";
 
 /**
  * The body with the task on `line` (0-based) ticked or unticked; null when that line is not a task (any more). Only the
@@ -150,20 +150,47 @@ export interface OutlineEntry {
   line: number;
 }
 
-/** The headings of a body (outside code fences), for the outline beside a long canvas. */
+/**
+ * The headings of a body, for the outline beside a long canvas or page and the `[[toc]]` block. M156
+ * (apps/shared/canvas_markdown.json `m156.outline`): the headings the reader draws — at any depth in callouts and
+ * toggles, and toggle headings (`::: toggle ## 見出し`) — never in code, quotes or lists; the text as the reader sees it.
+ */
 export function outline(body: string): OutlineEntry[] {
   const entries: OutlineEntry[] = [];
-  let fenced = false;
-  body.split("\n").forEach((line, index) => {
-    if (/^```/.test(line)) {
-      fenced = !fenced;
-      return;
+  const walk = (blocks: readonly Block[]) => {
+    for (const block of blocks) {
+      if (block.kind === "heading" && block.line !== undefined) entries.push({ level: block.level, text: visibleText(block.tokens), line: block.line });
+      else if (block.kind === "toggle") {
+        if (block.heading !== null) entries.push({ level: block.heading, text: visibleText(block.title), line: block.line });
+        walk(block.blocks);
+      } else if (block.kind === "callout") walk(block.blocks);
     }
-    if (fenced) return;
-    const match = /^(#{1,4})\s+(\S.*)$/.exec(line);
-    if (match) entries.push({ level: (match[1] ?? "#").length as HeadingLevel, text: (match[2] ?? "").replace(/[*_~`]/g, "").trim(), line: index });
-  });
+  };
+  walk(parseBlocks(body, { canvas: true }));
   return entries;
+}
+
+/** What a reader sees of inline tokens as one line of text (a link's label, emphasis without its marks). */
+export function visibleText(tokens: readonly Token[]): string {
+  return tokens
+    .map((token) => {
+      switch (token.kind) {
+        case "link":
+          return token.label || token.url;
+        case "mention":
+          return `<@${token.userId}>`;
+        case "mention_group":
+          return `<@group:${token.groupId}>`;
+        case "mention_all":
+          return `<!${token.target}>`;
+        case "newline":
+          return " ";
+        default:
+          return token.text;
+      }
+    })
+    .join("")
+    .trim();
 }
 
 /** M72 (CANVAS.md §18.2): the heading the caret is under (its text), or null above the first one. */
@@ -240,7 +267,8 @@ export const MAX_CANVAS_IMAGES = 100;
 /** The distinct attachments a body names (`attachment:<id>`, as the server counts them when it binds). */
 export function attachmentRefs(body: string): Set<string> {
   const ids = new Set<string>();
-  for (const match of body.matchAll(/\(attachment:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)/gi)) ids.add((match[1] ?? "").toLowerCase());
+  // M156: an image's fragment (`#w=60&align=center`) may follow the id.
+  for (const match of body.matchAll(/\(attachment:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#[^)\s]*)?\)/gi)) ids.add((match[1] ?? "").toLowerCase());
   return ids;
 }
 

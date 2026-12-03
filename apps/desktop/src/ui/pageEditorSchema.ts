@@ -15,9 +15,9 @@
  * M155 (WIKI.md §30.2): Enter inside a heading leaves the rest as a paragraph (at its start: an empty line above it);
  * Shift+Enter is Enter (the dialect has no line break inside a block); ⌘/ opens the 「変換」 list (the host).
  */
-import { Extension, InputRule, type JSONContent, Node, textblockTypeInputRule, wrappingInputRule, type Editor, type NodeViewRenderer } from "@tiptap/core";
+import { Extension, InputRule, type JSONContent, Mark, markInputRule, Node, textblockTypeInputRule, wrappingInputRule, type Editor, type NodeViewRenderer } from "@tiptap/core";
 import { Blockquote } from "@tiptap/extension-blockquote";
-import { CodeBlock } from "@tiptap/extension-code-block";
+import { CodeBlock, type CodeBlockOptions } from "@tiptap/extension-code-block";
 import { Document } from "@tiptap/extension-document";
 import { Heading } from "@tiptap/extension-heading";
 import { Paragraph } from "@tiptap/extension-paragraph";
@@ -29,11 +29,12 @@ import { AddMarkStep, RemoveMarkStep, ReplaceStep } from "@tiptap/pm/transform";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { ReactNode } from "react";
 
-import { calloutTone, listMarker } from "./markdown";
+import { CODE_LANGUAGES } from "./codeLanguages";
+import { calloutTone, type ImageAlign, listMarker } from "./markdown";
 import { stepBlocks } from "./pageEditorBlocks";
 import { BlockSelectionKeys } from "./pageEditorSelection";
 import { stepCell, tableShape, verticalCell } from "./pageEditorTable";
-import { listRun, pageToDoc, type RichNode, serializePage, type SourceView } from "./pageMarkdown";
+import { imageFragmentText, listRun, pageToDoc, type RichNode, serializePage, type SourceView } from "./pageMarkdown";
 import { InlineCode, OnlyBold, OnlyItalic, OnlyLink, OnlyStrike } from "./RichEditor";
 
 /** What the React side keeps of the editor's DOM: an element and what to draw into it (createPortal). */
@@ -74,13 +75,22 @@ export interface PageEditorHost {
   render: {
     pageLink(id: string, label: string): ReactNode;
     emoji(md: string): ReactNode;
-    image(attachmentId: string, alt: string): ReactNode;
+    /** M156: `layout` — the width and alignment it is drawn at, and whether its caption (the alt) is drawn under it. */
+    image(attachmentId: string, alt: string, layout?: ImageLayout): ReactNode;
     embed(pageId: string, viewId: string | null): ReactNode;
+    /** M156: a bookmark's card (a URL alone in its paragraph). */
+    bookmark(url: string): ReactNode;
     math(tex: string): ReactNode;
     /** M151: inline math (KaTeX; TeX it cannot read shows as text in the error colour). */
     inlineMath(tex: string): ReactNode;
     calloutIcon(icon: string | null): ReactNode;
   };
+  /** M156: an image block with its caption field, resize handles and alignment (the page editor draws it). */
+  imageBlock(attrs: ImageAttrs, getPos: () => number | undefined): ReactNode;
+  /** M156: the table of contents of the document being edited. */
+  toc(): ReactNode;
+  /** M156: a code block's text copied (its 「コピー」 button). */
+  copyText(text: string): void;
   /** `@name` of a mention (its Markdown: `<@id>`, `<@group:id>`, `<!channel>`). */
   mentionLabel(md: string): string;
   /** Whether `:name:` is an emoji the renderer draws. */
@@ -96,9 +106,25 @@ export interface PageEditorHost {
   focusTitle(): void;
   /** M155: ⌘/ — the 「変換」 list for the caret's block (or the selected blocks). */
   turnMenu(): void;
-  text: { placeholder: string; editTable: string; raw: string; toggleOpen: string; toggleClose: string; checkbox: string; changeIcon: string; untitledToggle: string };
+  text: { placeholder: string; editTable: string; raw: string; toggleOpen: string; toggleClose: string; checkbox: string; changeIcon: string; untitledToggle: string; codeLanguage: string; plainText: string; copyCode: string; copied: string; wrapCode: string };
   /** Whether the editor may change things (false: read only). */
   editable(): boolean;
+}
+
+/** M156: how an image is drawn (its fragment `#w=60&align=center` and its caption). */
+export interface ImageLayout {
+  width: number | null;
+  align: ImageAlign | null;
+  /** Whether the caption (the alt) is drawn under it (the editor draws its own field instead). */
+  caption: boolean;
+}
+
+/** M156: an image node's attributes. */
+export interface ImageAttrs {
+  attachmentId: string;
+  alt: string;
+  width: number | null;
+  align: ImageAlign | null;
 }
 
 // --- source attributes ------------------------------------------------------------------------------------------------
@@ -128,8 +154,11 @@ export function untied(attrs: Record<string, unknown>): Record<string, unknown> 
 let viewCounter = 0;
 const nextKey = () => `pe${(++viewCounter).toString(36)}`;
 
-/** An atom drawn by React into its element (a portal); events inside it are its own. */
-function portalView(host: PageEditorHost, tag: "span" | "div", className: string, draw: (node: PMNode, getPos: () => number | undefined) => ReactNode, ownEvents = true): NodeViewRenderer {
+/**
+ * An atom drawn by React into its element (a portal); events inside it are its own (`ownEvents`: all, none, or M156
+ * those inside the elements marked `data-pe-own`: an image's caption field and handles).
+ */
+function portalView(host: PageEditorHost, tag: "span" | "div", className: string, draw: (node: PMNode, getPos: () => number | undefined) => ReactNode, ownEvents: boolean | "marked" = true): NodeViewRenderer {
   return ({ node, getPos }) => {
     const dom = document.createElement(tag);
     dom.className = className;
@@ -149,7 +178,11 @@ function portalView(host: PageEditorHost, tag: "span" | "div", className: string
       destroy() {
         host.portals.delete(key);
       },
-      stopEvent: (event) => ownEvents && !event.type.startsWith("drag") && event.type !== "drop",
+      stopEvent: (event) => {
+        if (event.type.startsWith("drag") || event.type === "drop") return false;
+        if (ownEvents === "marked") return event.target instanceof Element && !!event.target.closest("[data-pe-own]");
+        return ownEvents;
+      },
       ignoreMutation: () => true,
     };
   };
@@ -261,9 +294,90 @@ const PageQuote = Blockquote.extend({
   addAttributes: sourceAttrs,
 });
 
-const PageCode = CodeBlock.extend({
+/**
+ * A code block. M156 (WIKI.md §32): a bar above it with its language (a select: the fence's language, written when it
+ * is changed), 「折り返す」 (this screen only, never written) and 「コピー」 (its text).
+ */
+const PageCode = CodeBlock.extend<CodeBlockOptions & { host: PageEditorHost }>({
+  addOptions() {
+    return { ...this.parent!(), host: null as unknown as PageEditorHost };
+  },
   addAttributes() {
     return { ...this.parent?.(), ...sourceAttrs() };
+  },
+  addNodeView() {
+    const host = this.options.host;
+    return ({ node, getPos, editor }) => {
+      const dom = document.createElement("div");
+      dom.className = "pe-code";
+      const bar = document.createElement("div");
+      bar.className = "pe-code-bar";
+      bar.contentEditable = "false";
+      const select = document.createElement("select");
+      select.className = "pe-code-language";
+      select.setAttribute("aria-label", host.text.codeLanguage);
+      const wrap = document.createElement("button");
+      wrap.type = "button";
+      wrap.className = "pe-code-button";
+      wrap.textContent = host.text.wrapCode;
+      wrap.setAttribute("aria-pressed", "false");
+      const copy = document.createElement("button");
+      copy.type = "button";
+      copy.className = "pe-code-button";
+      copy.textContent = host.text.copyCode;
+      bar.append(select, wrap, copy);
+      const pre = document.createElement("pre");
+      pre.spellcheck = false;
+      const code = document.createElement("code");
+      pre.append(code);
+      dom.append(bar, pre);
+      let current = node;
+      const options = (language: string | null) => {
+        select.replaceChildren();
+        const known = CODE_LANGUAGES.some((entry) => entry.id === language);
+        const entries = [{ id: "", label: host.text.plainText }, ...CODE_LANGUAGES, ...(language && !known ? [{ id: language, label: language }] : [])];
+        for (const entry of entries) {
+          const option = document.createElement("option");
+          option.value = entry.id;
+          option.textContent = entry.label;
+          select.append(option);
+        }
+        select.value = language ?? "";
+      };
+      options(node.attrs.language ?? null);
+      select.disabled = !host.editable();
+      select.addEventListener("change", () => {
+        const pos = getPos();
+        if (pos === undefined || !host.editable()) return;
+        const at = editor.state.doc.nodeAt(pos);
+        if (!at) return;
+        editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...at.attrs, language: select.value || null }));
+      });
+      wrap.addEventListener("mousedown", (event) => event.preventDefault());
+      wrap.addEventListener("click", () => {
+        const on = !dom.hasAttribute("data-wrap");
+        dom.toggleAttribute("data-wrap", on);
+        wrap.setAttribute("aria-pressed", String(on));
+      });
+      copy.addEventListener("mousedown", (event) => event.preventDefault());
+      copy.addEventListener("click", () => {
+        host.copyText(current.textContent);
+        copy.textContent = host.text.copied;
+        setTimeout(() => (copy.textContent = host.text.copyCode), 1200);
+      });
+      return {
+        dom,
+        contentDOM: code,
+        update(next) {
+          if (next.type !== current.type) return false;
+          if (next.attrs.language !== current.attrs.language) options(next.attrs.language ?? null);
+          current = next;
+          return true;
+        },
+        stopEvent: (event) => event.target instanceof globalThis.Node && bar.contains(event.target),
+        ignoreMutation: (mutation) => mutation.type !== "selection" && ((mutation.type === "attributes" && mutation.target === dom) || bar.contains(mutation.target)),
+      };
+    };
   },
 }).configure({ defaultLanguage: null, HTMLAttributes: { spellcheck: "false" } });
 
@@ -342,13 +456,56 @@ export const PageImage = Node.create<{ host: PageEditorHost }>({
   atom: true,
   selectable: true,
   addOptions: () => ({ host: null as unknown as PageEditorHost }),
-  addAttributes: () => ({ attachmentId: { default: "" }, alt: { default: "" }, ...sourceAttrs() }),
-  parseHTML: () => [{ tag: "div[data-page-image]", getAttrs: (el) => ({ attachmentId: el.getAttribute("data-page-image") ?? "", alt: el.getAttribute("data-alt") ?? "" }) }],
-  renderHTML: ({ node }) => ["div", { "data-page-image": node.attrs.attachmentId, "data-alt": node.attrs.alt }],
-  renderText: ({ node }) => `![${node.attrs.alt}](attachment:${node.attrs.attachmentId})`,
+  // M156: the width (10–100 %) and alignment of its fragment, and the pieces of it the editor does not know.
+  addAttributes: () => ({ attachmentId: { default: "" }, alt: { default: "" }, width: { default: null }, align: { default: null }, extra: { default: "" }, ...sourceAttrs() }),
+  parseHTML: () => [{
+    tag: "div[data-page-image]",
+    getAttrs: (el) => {
+      const width = Number(el.getAttribute("data-width"));
+      const align = el.getAttribute("data-align");
+      return { attachmentId: el.getAttribute("data-page-image") ?? "", alt: el.getAttribute("data-alt") ?? "", width: width >= 10 && width <= 100 ? Math.round(width) : null, align: align === "left" || align === "center" || align === "right" ? align : null };
+    },
+  }],
+  renderHTML: ({ node }) => ["div", { "data-page-image": node.attrs.attachmentId, "data-alt": node.attrs.alt, ...(node.attrs.width ? { "data-width": String(node.attrs.width) } : {}), ...(node.attrs.align ? { "data-align": node.attrs.align } : {}) }],
+  renderText: ({ node }) => `![${node.attrs.alt}](attachment:${node.attrs.attachmentId}${imageFragmentText(node.attrs)})`,
   addNodeView() {
     const host = this.options.host;
-    return portalView(host, "div", "pe-atom pe-image", (node) => host.render.image(node.attrs.attachmentId, node.attrs.alt), false);
+    // M156: the caption's field and the handles take their own events; a click elsewhere selects the image.
+    return portalView(host, "div", "pe-atom pe-image", (node, getPos) => host.imageBlock({ attachmentId: node.attrs.attachmentId, alt: node.attrs.alt, width: node.attrs.width ?? null, align: node.attrs.align ?? null }, getPos), "marked");
+  },
+});
+
+/** M156 (WIKI.md §32): a URL alone in its paragraph, drawn as a link card; its line is the URL. */
+export const Bookmark = Node.create<{ host: PageEditorHost }>({
+  name: "bookmark",
+  group: "block",
+  atom: true,
+  selectable: true,
+  addOptions: () => ({ host: null as unknown as PageEditorHost }),
+  addAttributes: () => ({ url: { default: "" }, ...sourceAttrs() }),
+  parseHTML: () => [{ tag: "div[data-bookmark]", getAttrs: (el) => ({ url: el.getAttribute("data-bookmark") ?? "" }) }],
+  renderHTML: ({ node }) => ["div", { "data-bookmark": node.attrs.url }, node.attrs.url],
+  renderText: ({ node }) => node.attrs.url,
+  addNodeView() {
+    const host = this.options.host;
+    return portalView(host, "div", "pe-atom pe-bookmark", (node) => host.render.bookmark(node.attrs.url), false);
+  },
+});
+
+/** M156 (WIKI.md §32): `[[toc]]`, the page's headings (live as they are edited). */
+export const TableOfContents = Node.create<{ host: PageEditorHost }>({
+  name: "toc",
+  group: "block",
+  atom: true,
+  selectable: true,
+  addOptions: () => ({ host: null as unknown as PageEditorHost }),
+  addAttributes: sourceAttrs,
+  parseHTML: () => [{ tag: "div[data-toc]" }],
+  renderHTML: () => ["div", { "data-toc": "" }],
+  renderText: () => "[[toc]]",
+  addNodeView() {
+    const host = this.options.host;
+    return portalView(host, "div", "pe-atom pe-toc", () => host.toc(), "marked");
   },
 });
 
@@ -412,7 +569,12 @@ export const Callout = Node.create<{ host: PageEditorHost }>({
   content: "block+",
   defining: true,
   addOptions: () => ({ host: null as unknown as PageEditorHost }),
-  addAttributes: () => ({ icon: { default: "💡", parseHTML: (el) => el.getAttribute("data-icon") || null, renderHTML: (attrs) => ({ "data-icon": attrs.icon ?? "" }) }, ...containerAttrs() }),
+  addAttributes: () => ({
+    icon: { default: "💡", parseHTML: (el) => el.getAttribute("data-icon") || null, renderHTML: (attrs) => ({ "data-icon": attrs.icon ?? "" }) },
+    // M156: the colour written after the icon (`tone=blue`), null: the icon's.
+    color: { default: null, parseHTML: (el) => (CALLOUT_COLORS.has(el.getAttribute("data-color") ?? "") ? el.getAttribute("data-color") : null), renderHTML: (attrs) => (attrs.color ? { "data-color": attrs.color } : {}) },
+    ...containerAttrs(),
+  }),
   parseHTML: () => [{ tag: "div[data-callout]", contentElement: "[data-callout-body]" }],
   renderHTML: ({ HTMLAttributes }) => ["div", { ...HTMLAttributes, "data-callout": "" }, ["div", { "data-callout-body": "" }, 0]],
   addNodeView() {
@@ -438,7 +600,7 @@ export const Callout = Node.create<{ host: PageEditorHost }>({
       const key = nextKey();
       let current = node;
       const draw = (next: PMNode) => {
-        dom.setAttribute("data-tone", calloutTone(next.attrs.icon ?? null));
+        dom.setAttribute("data-tone", next.attrs.color ?? calloutTone(next.attrs.icon ?? null));
         host.portals.set(key, icon, host.render.calloutIcon(next.attrs.icon ?? null));
       };
       draw(node);
@@ -447,7 +609,7 @@ export const Callout = Node.create<{ host: PageEditorHost }>({
         contentDOM: body,
         update(next) {
           if (next.type !== current.type) return false;
-          if (next.attrs.icon !== current.attrs.icon) draw(next);
+          if (next.attrs.icon !== current.attrs.icon || next.attrs.color !== current.attrs.color) draw(next);
           current = next;
           return true;
         },
@@ -478,15 +640,20 @@ export const Toggle = Node.create<{ host: PageEditorHost }>({
   content: "toggleTitle block+",
   defining: true,
   addOptions: () => ({ host: null as unknown as PageEditorHost }),
-  addAttributes: containerAttrs,
+  // M156: `heading` 1–3 for a toggle heading (`::: toggle ## 見出し`), drawn as that heading.
+  addAttributes: () => ({
+    heading: { default: null, parseHTML: (el) => (["1", "2", "3"].includes(el.getAttribute("data-heading") ?? "") ? Number(el.getAttribute("data-heading")) : null), renderHTML: (attrs) => (attrs.heading ? { "data-heading": String(attrs.heading) } : {}) },
+    ...containerAttrs(),
+  }),
   parseHTML: () => [{ tag: "div[data-toggle]" }],
-  renderHTML: () => ["div", { "data-toggle": "" }, 0],
+  renderHTML: ({ HTMLAttributes }) => ["div", { ...HTMLAttributes, "data-toggle": "" }, 0],
   addNodeView() {
     const host = this.options.host;
     return ({ node }) => {
       const dom = document.createElement("div");
       dom.className = "pe-toggle";
       dom.setAttribute("data-toggle", "");
+      if (node.attrs.heading) dom.setAttribute("data-heading", String(node.attrs.heading));
       const chevron = document.createElement("button");
       chevron.type = "button";
       chevron.className = "pe-toggle-chevron";
@@ -515,6 +682,10 @@ export const Toggle = Node.create<{ host: PageEditorHost }>({
         contentDOM: body,
         update(next) {
           if (next.type !== current.type) return false;
+          if (next.attrs.heading !== current.attrs.heading) {
+            if (next.attrs.heading) dom.setAttribute("data-heading", String(next.attrs.heading));
+            else dom.removeAttribute("data-heading");
+          }
           current = next;
           return true;
         },
@@ -522,6 +693,27 @@ export const Toggle = Node.create<{ host: PageEditorHost }>({
         ignoreMutation: (mutation) => mutation.type !== "selection" && (mutation.target === dom || chevron.contains(mutation.target)),
       };
     };
+  },
+});
+
+/** M156: the colours a callout's `data-color` may name (pasted HTML, the editor's own copies). */
+const CALLOUT_COLORS = new Set(["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]);
+
+/**
+ * M156 (WIKI.md §32): `==text==`, one marker colour. Like the other marks it holds text alone (the dialect's marks do not
+ * nest); ⌘⇧H and `==text==` typed make one. Pasted `<mark>` and Notion's background colours (`highlight-*_background`)
+ * are read as one.
+ */
+export const Highlight = Mark.create({
+  name: "highlight",
+  excludes: "_",
+  parseHTML: () => [{ tag: "mark" }, { tag: "span[class*='_background']", getAttrs: (el) => (/(?:^|\s)(?:highlight|block-color)-[a-z]+_background(?:\s|$)/.test(el.className) ? null : false) }],
+  renderHTML: () => ["mark", { class: "pe-highlight" }, 0],
+  addKeyboardShortcuts() {
+    return { "Mod-Shift-h": () => this.editor.commands.toggleMark(this.name) };
+  },
+  addInputRules() {
+    return [markInputRule({ find: /(?:^|[^=\\])(==(?![\s=])([^=\n]*[^\s=\\])==)$/, type: this.type })];
   },
 });
 
@@ -1010,12 +1202,14 @@ export function pageExtensions(host: PageEditorHost) {
     PageHeading,
     ListLine.configure({ host }),
     PageQuote,
-    PageCode,
+    PageCode.configure({ host }),
     MathBlock.configure({ host }),
     RawMarkdown.configure({ host }),
     HorizontalRule,
     PageImage.configure({ host }),
     PageEmbed.configure({ host }),
+    Bookmark.configure({ host }),
+    TableOfContents.configure({ host }),
     PageTable,
     TableRow,
     TableCell,
@@ -1029,6 +1223,7 @@ export function pageExtensions(host: PageEditorHost) {
     OnlyBold,
     OnlyItalic,
     OnlyStrike,
+    Highlight,
     InlineCode,
     InlineMathNode.configure({ host }),
     OnlyLink.configure({

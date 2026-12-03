@@ -47,7 +47,7 @@ export function slashQuery(text: string, caret: number): { start: number; query:
   return match ? { start: lineStart, query: match[1] ?? "" } : null;
 }
 
-export type SlashKey = "h1" | "h2" | "h3" | "h4" |"bullets" | "numbered" | "tasks" | "quote" | "callout" | "toggle" | "table" | "code" | "math" | "divider" | "image" | "pageLink" | "childPage" | "database" | "embedDatabase";
+export type SlashKey = "h1" | "h2" | "h3" | "h4" | "bullets" | "numbered" | "tasks" | "quote" | "callout" | "toggle" | "toggleH1" | "toggleH2" | "toggleH3" | "toc" | "table" | "code" | "math" | "divider" | "image" | "pageLink" | "childPage" | "database" | "embedDatabase";
 
 /** M155 (WIKI.md §30.2): the sections of the page editor's `/` menu (the Markdown editor's list stays flat). */
 export type SlashGroup = "basic" | "list" | "media" | "embed" | "advanced";
@@ -73,7 +73,12 @@ export const SLASH_ITEMS: readonly SlashItem[] = [
   { key: "quote", label: "docs.slash.quote", hint: "docs.slash.hint.quote", group: "basic", words: ["quote", "blockquote", "inyou", "引用"] },
   { key: "callout", label: "docs.slash.callout", hint: "docs.slash.hint.callout", group: "basic", words: ["callout", "note", "info", "warning", "ko-ruauto", "コールアウト", "注意", "メモ"] },
   { key: "toggle", label: "docs.slash.toggle", hint: "docs.slash.hint.toggle", group: "basic", words: ["toggle", "details", "collapse", "fold", "toguru", "トグル", "折りたたみ"] },
+  // M156 (WIKI.md §32): toggle headings and the table of contents.
+  { key: "toggleH1", label: "docs.slash.toggleH1", hint: "docs.slash.hint.toggleH1", group: "basic", words: ["toggle", "heading", "h1", "toguru", "midashi", "トグル見出し", "見出し"] },
+  { key: "toggleH2", label: "docs.slash.toggleH2", hint: "docs.slash.hint.toggleH2", group: "basic", words: ["toggle", "heading", "h2", "toguru", "midashi", "トグル見出し", "見出し"] },
+  { key: "toggleH3", label: "docs.slash.toggleH3", hint: "docs.slash.hint.toggleH3", group: "basic", words: ["toggle", "heading", "h3", "toguru", "midashi", "トグル見出し", "見出し"] },
   { key: "table", label: "docs.slash.table", hint: "docs.slash.hint.table", group: "media", words: ["table", "grid", "hyou", "表"] },
+  { key: "toc", label: "docs.slash.toc", hint: "docs.slash.hint.toc", group: "advanced", words: ["toc", "table of contents", "contents", "outline", "mokuji", "目次"] },
   { key: "code", label: "docs.slash.code", hint: "docs.slash.hint.code", group: "advanced", words: ["code", "pre", "snippet", "ko-do", "コード"] },
   { key: "math", label: "docs.slash.math", hint: "docs.slash.hint.math", group: "advanced", words: ["math", "equation", "formula", "tex", "latex", "suushiki", "数式"] },
   { key: "divider", label: "docs.slash.divider", hint: "docs.slash.hint.divider", group: "basic", words: ["divider", "rule", "hr", "line", "separator", "kugiri", "区切り"] },
@@ -212,6 +217,18 @@ export function applySlash(state: EditState, start: number, key: SlashKey): Slas
       return put(`::: callout 💡\n\n:::${lineBreakAfter(text, at)}`, "::: callout 💡\n".length);
     case "toggle":
       return put(`::: toggle \n\n:::${lineBreakAfter(text, at)}`, "::: toggle ".length);
+    // M156 (WIKI.md §32): a toggle heading (the caret after its #s), the table of contents on a line of its own.
+    case "toggleH1":
+    case "toggleH2":
+    case "toggleH3": {
+      const opener = `::: toggle ${"#".repeat(Number(key.slice(-1)))} `;
+      return put(`${opener}\n\n:::${lineBreakAfter(text, at)}`, opener.length);
+    }
+    case "toc": {
+      // The caret on the line after it (a new one at the end of the body).
+      const tail = lineBreakAfter(text, at) || (at < text.length ? "" : "\n");
+      return put(`[[toc]]${tail}`, "[[toc]]".length + 1);
+    }
     case "embedDatabase":
       return put("![[");
     case "code":

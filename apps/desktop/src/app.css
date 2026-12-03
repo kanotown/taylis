@@ -361,7 +361,14 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 .callout[data-tone="red"] { --callout-tint: var(--danger); }
 .callout[data-tone="green"] { --callout-tint: var(--success); }
 .callout[data-tone="blue"] { --callout-tint: #3b82f6; }
+/* M156 (WIKI.md §32): the rest of Notion's palette, written `tone=<name>` after the icon. */
+.callout[data-tone="brown"] { --callout-tint: #9a6b4f; }
+.callout[data-tone="orange"] { --callout-tint: #ea7a1f; }
+.callout[data-tone="purple"] { --callout-tint: #8b5cf6; }
+.callout[data-tone="pink"] { --callout-tint: #e0559b; }
 .callout > div > .contents:first-child > :first-child, .callout > div > :first-child { margin-top: 0; }
+/* M156: `==text==`, one marker colour (the search hits' --mark, soft in the dark theme too). */
+mark.hl, .page-editor mark.pe-highlight { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
 
 /* M150 (WIKI.md §22.6): the 見たまま page editor (PageEditor.tsx), drawn as the page is (CanvasBody): one paragraph
    per body line, flat list lines indented by level with the renderer's markers, callouts, toggles and atoms. */
@@ -443,12 +450,42 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 .page-editor .pe-toggle:not([data-open]) > .pe-toggle-body > :not(:first-child) { display: none; }
 /* The reader's summary row has 0.125rem above and below the title (`py-0.5`). */
 .page-editor .pe-toggle-title { font-weight: 500; min-height: 1.75rem; padding: 2px 0; }
+/* M156: a toggle heading's title is drawn as its heading (CanvasBody: text-2xl / xl / lg, bold, 0.75rem above). */
+.page-editor .pe-toggle[data-heading] { margin-top: 0.75rem; }
+.page-editor > .pe-toggle[data-heading]:first-child { margin-top: 0; }
+.page-editor .pe-toggle[data-heading] > .pe-toggle-body > .pe-toggle-title { font-weight: 700; line-height: 1.25; padding: 4px 0; }
+.page-editor .pe-toggle[data-heading="1"] > .pe-toggle-body > .pe-toggle-title { font-size: 1.5rem; }
+.page-editor .pe-toggle[data-heading="2"] > .pe-toggle-body > .pe-toggle-title { font-size: 1.25rem; }
+.page-editor .pe-toggle[data-heading="3"] > .pe-toggle-body > .pe-toggle-title { font-size: 1.125rem; }
+.page-editor .pe-toggle[data-heading="1"] > .pe-toggle-chevron { margin-top: 10px; }
+.page-editor .pe-toggle[data-heading="2"] > .pe-toggle-chevron { margin-top: 7px; }
+.page-editor .pe-toggle[data-heading="3"] > .pe-toggle-chevron { margin-top: 5px; }
+/* M156: a code block's bar (its language, 「折り返す」, 「コピー」) over its top right corner, as the reader's (CodeBlockView). */
+.page-editor .pe-code { position: relative; margin: 4px 0; }
+.page-editor .pe-code > pre { margin: 0; }
+.page-editor .pe-code[data-wrap] > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.page-editor .pe-code-bar { position: absolute; top: 4px; right: 6px; z-index: 1; display: flex; gap: 2px; align-items: center; font-size: 11px; opacity: 0; transition: opacity 120ms; }
+.page-editor .pe-code:hover > .pe-code-bar, .page-editor .pe-code:focus-within > .pe-code-bar { opacity: 1; }
+@media (hover: none) { .page-editor .pe-code-bar { opacity: 1; } }
+.page-editor .pe-code-language { height: 22px; max-width: 9rem; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); color: var(--muted-fg); padding: 0 4px; font-size: 11px; }
+.page-editor .pe-code-button { height: 22px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); color: var(--muted-fg); cursor: pointer; }
+.page-editor .pe-code-button:hover, .page-editor .pe-code-button[aria-pressed="true"] { color: var(--ink); background: var(--panel); }
+/* M156: an image's caption field, its handles (drag to resize) and its alignment buttons. */
+.page-editor .pe-image-frame { position: relative; max-width: 100%; }
+.page-editor .pe-image-handle { position: absolute; top: 50%; width: 6px; height: 48px; margin-top: -24px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 45%, transparent); border: 1px solid var(--canvas); cursor: ew-resize; opacity: 0; transition: opacity 120ms; }
+.page-editor .pe-image-handle[data-side="left"] { left: 6px; }
+.page-editor .pe-image-handle[data-side="right"] { right: 6px; }
+.page-editor .pe-image-tools { position: absolute; top: 14px; right: 6px; display: flex; gap: 2px; opacity: 0; transition: opacity 120ms; }
+.page-editor .pe-image:hover .pe-image-handle, .page-editor .pe-image:hover .pe-image-tools, .page-editor .ProseMirror-selectednode .pe-image-handle, .page-editor .ProseMirror-selectednode .pe-image-tools, .page-editor .pe-image-tools:focus-within { opacity: 1; }
+.page-editor .pe-image-caption { display: block; width: 100%; margin: -2px 0 6px; border: 0; background: transparent; color: var(--muted-fg); font-size: 12px; line-height: 1.25rem; outline: none; }
+.page-editor .pe-image-caption:placeholder-shown:not(:focus) { opacity: 0; }
+.page-editor .pe-image:hover .pe-image-caption:placeholder-shown, .page-editor .ProseMirror-selectednode .pe-image-caption:placeholder-shown { opacity: 1; }
 /* An image's own 0.5rem margins (CanvasImage) and an embed's (DatabaseView) are the reader's: nothing more around them. */
 .page-editor .pe-atom { margin: 0; border-radius: 8px; }
 .page-editor .ProseMirror-selectednode { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; }
 /* M154: the selected blocks (Esc), tinted with the accent; the text caret is hidden by ProseMirror-hideselection. */
 .page-editor .pe-selected { background-color: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 4px; }
-.page-editor .pe-callout.pe-selected, .page-editor .pe-table.pe-selected, .page-editor .pe-atom.pe-selected, .page-editor .pe-hr.pe-selected, .page-editor .pe-toggle.pe-selected, .page-editor pre.pe-selected { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+.page-editor .pe-callout.pe-selected, .page-editor .pe-table.pe-selected, .page-editor .pe-atom.pe-selected, .page-editor .pe-hr.pe-selected, .page-editor .pe-toggle.pe-selected, .page-editor pre.pe-selected, .page-editor .pe-code.pe-selected { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
 .page-editor .pe-inline-atom { display: inline; }
 .page-editor .rich-math { font-family: var(--font-code); font-size: 0.9em; color: var(--accent); }
 .page-editor .rich-math::before, .page-editor .rich-math::after { content: "$"; color: var(--muted-fg); }

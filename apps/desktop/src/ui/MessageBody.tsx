@@ -106,6 +106,11 @@ export function BlockView({ block, users, options }: { block: Block; users: Map<
       );
     case "embed":
       return <div className="my-1 text-muted">{t("docs.embed.label")}</div>;
+    // M156: only parsed with `canvas: true` (ui/CanvasBody.tsx draws a card and the page's headings); plain here.
+    case "bookmark":
+      return <p className="m-0">{inline([{ kind: "link", url: block.url }], users, options)}</p>;
+    case "toc":
+      return null;
     case "paragraph": {
       // Blank lines at a paragraph's ends separate it from the block before / after (a heading, a list …): a gap
       // there, the same in the timeline and the composer's preview. A trailing blank line drew nothing before (a <br>
@@ -349,6 +354,9 @@ export function inline(tokens: Token[], users: Map<string, UserPublic>, options:
         return <em key={i}>{emphasisNodes(token.text)}</em>;
       case "strike":
         return <del key={i}>{emphasisNodes(token.text)}</del>;
+      case "highlight":
+        // M156: the canvas dialect's `==text==` (one marker colour).
+        return <mark key={i} className="hl" data-highlight="">{emphasisNodes(token.text)}</mark>;
       case "code":
         return <code key={i}>{token.text}</code>;
       case "codeblock":

@@ -6,6 +6,7 @@
  */
 import { ApiError } from "../api/errors";
 import type { AppController } from "../state/app";
+import { BookmarkCard } from "./BookmarkCard";
 import { DatabaseEmbed } from "./CanvasBody";
 import { CanvasImage } from "./CanvasImage";
 import { CustomEmojiImage } from "./customEmoji";
@@ -32,7 +33,8 @@ export function desktopPageEditorEnv(controller: AppController): PageEditorEnv {
         if (custom) return <CustomEmojiImage controller={controller} emoji={custom} size="1.375em" inline />;
         return <span>{replaceShortcodes(md)}</span>;
       },
-      image: (attachmentId, alt) => <CanvasImage controller={controller} attachmentId={attachmentId} alt={alt} />,
+      image: (attachmentId, alt, layout) => <CanvasImage controller={controller} attachmentId={attachmentId} alt={alt} width={layout?.width ?? null} align={layout?.align ?? null} caption={layout?.caption ?? true} />,
+      bookmark: (url) => <BookmarkCard controller={controller} url={url} />,
       embed: (pageId, viewId) => <DatabaseEmbed controller={controller} pageId={pageId} viewId={viewId} />,
       calloutIcon: (icon) => (icon ? <span aria-hidden="true">{inline([{ kind: "text", text: icon }], store.users, { customEmoji: store.customEmoji, controller })}</span> : <span className="text-muted" aria-hidden="true">＋</span>),
       pageIcon: (icon, size) => <PageIcon controller={controller} icon={icon} size={size} />,

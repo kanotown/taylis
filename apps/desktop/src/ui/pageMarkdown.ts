@@ -18,7 +18,7 @@
  * a `rawMarkdown` block: its text, edited in place as Markdown.
  */
 import { stripTaskMarkers, TASK_MARKER } from "./canvasMarkers";
-import { type Block, type BlockLines, CONTAINER_CLOSE, CONTAINER_OPEN, containerLines, LIST_LEVELS, parseBlocksWithLines, splitTableRow, TASK_LINE, type Token } from "./markdown";
+import { type Block, type BlockLines, CALLOUT_TONES, calloutParts, CONTAINER_CLOSE, CONTAINER_OPEN, containerLines, LIST_LEVELS, loneUrl, otherFragmentPieces, parseBlocksWithLines, splitTableRow, TASK_LINE, TOC_LINE, toggleParts, type Token } from "./markdown";
 import { inlineNodes, type InlineAtoms, type RichNode, serializeLine } from "./richMarkdown";
 
 export type { RichNode } from "./richMarkdown";
@@ -151,19 +151,25 @@ function blockNodes(c: ReadContext, block: Block, range: BlockLines): RichNode[]
       return [{ type: "table", attrs: whole(), content: [row(block.header), ...block.rows.map(row)] }];
     }
     case "image":
-      return [{ type: "image", attrs: { attachmentId: block.attachmentId, alt: block.alt, ...whole() } }];
+      // M156: the width and alignment of its fragment; other pieces of the fragment are kept as they were written.
+      return [{ type: "image", attrs: { attachmentId: block.attachmentId, alt: block.alt, width: block.width, align: block.align, extra: otherFragmentPieces(block.fragment).join("&"), ...whole() } }];
     case "embed":
       return [{ type: "embed", attrs: { pageId: block.pageId, viewId: block.viewId, label: block.label, ...whole() } }];
     case "hr":
       return [{ type: "horizontalRule", attrs: whole() }];
+    case "bookmark":
+      return [{ type: "bookmark", attrs: { url: block.url, ...whole() } }];
+    case "toc":
+      return [{ type: "toc", attrs: whole() }];
     case "callout":
     case "toggle": {
       const inner = readNodes(c, block.blocks, containerLines.get(block) ?? []);
       const close = range.to - 1;
       const attrs = { ...whole(), openSrc: c.lines[range.from] ?? "", openEol: c.seps[range.from] ?? "\n", closeSrc: c.lines[close] ?? ":::" };
       const body = inner.length > 0 ? inner : [{ type: "paragraph" }];
-      if (block.kind === "callout") return [{ type: "callout", attrs: { icon: block.icon, ...attrs }, content: body }];
-      return [{ type: "toggle", attrs, content: [{ type: "toggleTitle", ...withContent(inl(block.title, false)) }, ...body] }];
+      if (block.kind === "callout") return [{ type: "callout", attrs: { icon: block.icon, color: block.color, ...attrs }, content: body }];
+      // A title the writer had to keep from reading as a heading starts with a zero-width space (dropped here).
+      return [{ type: "toggle", attrs: { heading: block.heading, ...attrs }, content: [{ type: "toggleTitle", ...withContent(inl(block.title, true)) }, ...body] }];
     }
   }
 }
@@ -171,17 +177,20 @@ function blockNodes(c: ReadContext, block: Block, range: BlockLines): RichNode[]
 /** Whether nodes written in the canonical form read back as the same nodes (else the block stays Markdown). */
 function roundTrips(nodes: RichNode[], atoms: InlineAtoms): boolean {
   // The atoms always do; a line of plain text without any sign the dialect reads does too.
-  if (nodes.every((node) => node.type === "image" || node.type === "embed" || node.type === "horizontalRule" || (node.type === "paragraph" && plainLine(node)) || (node.type === "table" && (node.content ?? []).every((row) => (row.content ?? []).every(plainLine))))) return true;
+  if (nodes.every((node) => ATOMS.has(node.type) || (node.type === "paragraph" && plainLine(node)) || (node.type === "table" && (node.content ?? []).every((row) => (row.content ?? []).every(plainLine))))) return true;
   const canonical = serializePage({ type: "doc", content: nodes }, jsonView(() => false), { edges: false }).text;
   const again = pageToDocUnchecked(canonical, atoms);
   return sameShape(again, nodes);
 }
 
+/** The block atoms (a line of their own, written from their attributes; M156: bookmarks and the table of contents). */
+const ATOMS = new Set(["image", "embed", "horizontalRule", "bookmark", "toc"]);
+
 /**
  * Characters the inline writer may escape or read as a sign (a line that only looks like a block at its start reads
- * back the same: the writer puts a zero-width space in front, which reading drops).
+ * back the same: the writer puts a zero-width space in front, which reading drops). M156: `==` highlights.
  */
-const SIGNS = /[\\_*~`$[\]<:@​]|https?:/;
+const SIGNS = /[\\_*~`$[\]<:@​=]|https?:/;
 
 /** A paragraph of one plain text node with nothing in it the dialect reads (the common line: no check needed). */
 function plainLine(node: RichNode): boolean {
@@ -266,7 +275,8 @@ interface Emitted {
   text: string;
   /** The line break after it ("" at the end of what was read: a node after it gets "\n"). */
   eol: string;
-  kind: "paragraph" | "list" | "table" | "hr" | "other";
+  /** M156: `bookmark` (a URL alone in its paragraph), `raw` (Markdown kept as typed: may hold a paragraph's line). */
+  kind: "paragraph" | "list" | "table" | "hr" | "bookmark" | "raw" | "other";
 }
 
 export interface SerializeOptions {
@@ -316,7 +326,7 @@ function shownBlocks(nodes: readonly RichNode[]): unknown[] {
     if (node.type === "paragraph" && !node.content?.length) continue;
     const attrs = node.attrs ?? {};
     const list = lists.get(node);
-    const key = [node.type, attrs.kind ?? null, list?.level ?? attrs.level ?? null, list?.number ?? null, attrs.checked ?? null, typeof attrs.icon === "string" ? attrs.icon.trim() : null, attrs.language ?? null];
+    const key = [node.type, attrs.kind ?? null, list?.level ?? attrs.level ?? null, list?.number ?? null, attrs.checked ?? null, typeof attrs.icon === "string" ? attrs.icon.trim() : null, attrs.language ?? null, attrs.color ?? null, attrs.heading ?? null];
     if (node.type === "callout" || node.type === "toggle" || node.type === "blockquote" || node.type === "table" || node.type === "tableRow") out.push([...key, shownBlocks(node.content ?? [])]);
     else out.push([...key, shownText(node)]);
   }
@@ -329,7 +339,8 @@ function shownText(node: RichNode): string {
   if (node.type === "pageLink") return `[${String(attrs.label ?? "")}](${String(attrs.id ?? "")})`;
   if (typeof attrs.md === "string") return attrs.md;
   if (typeof attrs.tex === "string") return `$${attrs.tex}$`;
-  if (node.type === "image" || node.type === "embed") return JSON.stringify([attrs.attachmentId ?? attrs.pageId, attrs.alt ?? attrs.label, attrs.viewId ?? null]);
+  if (node.type === "image" || node.type === "embed") return JSON.stringify([attrs.attachmentId ?? attrs.pageId, attrs.alt ?? attrs.label, attrs.viewId ?? null, attrs.width ?? null, attrs.align ?? null, attrs.extra || null]);
+  if (node.type === "bookmark") return String(attrs.url ?? "");
   return (node.content ?? []).map(shownText).join("");
 }
 
@@ -343,13 +354,37 @@ export function canonicalPage(doc: RichNode): string {
   return serializePage(doc, jsonView(() => false)).text;
 }
 
-function joinEmitted<N>(emitted: readonly Emitted[], _view: SourceView<N>, edges: boolean): { text: string; starts: number[] } {
+/**
+ * M156: whether a URL line beside this block would join it (the URL is then not alone in its paragraph, so not a
+ * bookmark): a line of text of a paragraph (or of Markdown kept as typed), or a table's row when the URL holds a pipe.
+ */
+function continuesText(entry: Emitted | undefined, side: "first" | "last", url = ""): boolean {
+  if (!entry) return false;
+  if (entry.kind === "paragraph") return entry.text.trim() !== "";
+  if (entry.kind === "table") return side === "last" && url.includes("|");
+  if (entry.kind !== "raw") return false;
+  const blocks = parseBlocksWithLines(entry.text, { canvas: true }).blocks;
+  const block = side === "first" ? blocks[0] : blocks[blocks.length - 1];
+  if (block?.kind !== "paragraph") return false;
+  const row = side === "first" ? block.lines[0] : block.lines[block.lines.length - 1];
+  return !!row && !row.every((token) => token.kind === "text" && token.text.trim() === "");
+}
+
+function joinEmitted<N>(given: readonly Emitted[], _view: SourceView<N>, edges: boolean): { text: string; starts: number[] } {
   let text = "";
   const starts: number[] = [];
   let line = 0;
   let previous: Emitted | null = null;
   let previousLast = "";
   const countLines = (value: string) => (value.match(/\r\n|\r|\n/g)?.length ?? 0);
+  // M156: a paragraph's line that is only a URL, with no line of text beside it, would read as a bookmark: a zero-width
+  // space in front keeps it a link (a line read so already has text beside it, so an untouched page never changes).
+  const emitted = given.map((entry, k) => {
+    if (entry.kind !== "paragraph" || !entry.text.includes("http")) return entry;
+    const url = loneUrl(entry.text);
+    if (url === null || continuesText(given[k - 1], "last", url) || continuesText(given[k + 1], "first")) return entry;
+    return { ...entry, text: ZWSP + entry.text };
+  });
   for (let i = 0; i < emitted.length; i++) {
     const entry = { ...emitted[i]! };
     const first = entry.text.split(/\r\n|\r|\n/, 1)[0] ?? "";
@@ -364,6 +399,9 @@ function joinEmitted<N>(emitted: readonly Emitted[], _view: SourceView<N>, edges
       if (entry.kind === "table" && previousLast.includes("|") && TABLE_SEPARATOR.test(first) && splitTableRow(previousLast).length === splitTableRow(first).length) blankBefore = true;
       if (entry.kind === "hr" && previousLast.trim() !== "") blankBefore = true;
       if (previous.kind === "hr" && first.trim() !== "") blankBefore = true;
+      // M156: a bookmark stands alone in its paragraph: a blank line between it and a line of text.
+      if (entry.kind === "bookmark" && continuesText(previous, "last", entry.text)) blankBefore = true;
+      if (previous.kind === "bookmark" && continuesText(entry, "first")) blankBefore = true;
       let sep = previous.eol || "\n";
       // "\r" then an empty line whose break is "\n" would read as one "\r\n": the break before it becomes "\n".
       if (sep === "\r" && entry.text === "" && i < emitted.length - 1 && (entry.eol || "\n").startsWith("\n")) sep = "\n";
@@ -403,7 +441,7 @@ function emitBlocks<N>(nodes: readonly N[], view: SourceView<N>): Emitted[] {
       continue;
     }
     list = null;
-    const kind: Emitted["kind"] = type === "paragraph" ? "paragraph" : type === "table" ? "table" : type === "horizontalRule" ? "hr" : "other";
+    const kind: Emitted["kind"] = type === "paragraph" ? "paragraph" : type === "table" ? "table" : type === "horizontalRule" ? "hr" : type === "bookmark" ? "bookmark" : type === "rawMarkdown" ? "raw" : "other";
     if (view.original(node) && typeof attrs.src === "string") {
       out.push({ text: attrs.src, eol, kind });
       continue;
@@ -441,11 +479,15 @@ function canonicalBlock<N>(node: N, view: SourceView<N>): string {
     case "table":
       return tableText(node, view);
     case "image":
-      return `![${cleanLabel(String(attrs.alt ?? ""))}](attachment:${String(attrs.attachmentId ?? "")})`;
+      return `![${cleanLabel(String(attrs.alt ?? ""))}](attachment:${String(attrs.attachmentId ?? "")}${imageFragmentText(attrs)})`;
     case "embed":
       return `![${cleanLabel(String(attrs.label ?? ""))}](page:${String(attrs.pageId ?? "")}${attrs.viewId ? `#view=${String(attrs.viewId)}` : ""})`;
     case "horizontalRule":
       return "---";
+    case "bookmark":
+      return String(attrs.url ?? "");
+    case "toc":
+      return "[[toc]]";
     case "callout":
     case "toggle":
       return containerText(node, view);
@@ -482,9 +524,23 @@ function tableText<N>(node: N, view: SourceView<N>): string {
 
 const cleanLabel = (label: string) => label.replace(/[[\]\n]/g, (c) => (c === "[" ? "［" : c === "]" ? "］" : " "));
 
+/**
+ * M156: an image's fragment as written anew: `#w=60&align=center` (the pieces the editor does not know after them, as
+ * they were), "" when there is nothing to say.
+ */
+export function imageFragmentText(attrs: Record<string, unknown>): string {
+  const pieces: string[] = [];
+  const width = Number(attrs.width);
+  if (attrs.width != null && Number.isInteger(width) && width >= 10 && width <= 100) pieces.push(`w=${width}`);
+  if (attrs.align === "left" || attrs.align === "center" || attrs.align === "right") pieces.push(`align=${attrs.align}`);
+  const extra = typeof attrs.extra === "string" ? attrs.extra.split("&").filter((piece) => /^[^=&)\s]+=[^&)\s]*$/.test(piece)) : [];
+  pieces.push(...extra);
+  return pieces.length > 0 ? `#${pieces.join("&")}` : "";
+}
+
 /** A paragraph line the renderer would read as a block (or a container's line) starts with a zero-width space. */
 function blockSafe(line: string): string {
-  return HEADING.test(line) || QUOTE.test(line) || BULLET.test(line) || NUMBERED.test(line) || FENCE.test(line) || MATH_START.test(line) || RULE_LINE.test(line) || IMAGE_OR_EMBED.test(line) || CONTAINER_OPEN.test(line) || CONTAINER_CLOSE.test(line) ? ZWSP + line : line;
+  return HEADING.test(line) || QUOTE.test(line) || BULLET.test(line) || NUMBERED.test(line) || FENCE.test(line) || MATH_START.test(line) || RULE_LINE.test(line) || IMAGE_OR_EMBED.test(line) || CONTAINER_OPEN.test(line) || CONTAINER_CLOSE.test(line) || TOC_LINE.test(line) ? ZWSP + line : line;
 }
 
 function containerText<N>(node: N, view: SourceView<N>): string {
@@ -495,13 +551,20 @@ function containerText<N>(node: N, view: SourceView<N>): string {
   if (view.type(node) === "toggle") {
     const titleNode = children[0] && view.type(children[0]) === "toggleTitle" ? children[0] : null;
     blocks = titleNode ? children.slice(1) : children;
-    const title = titleNode ? serializeLine(view.inline(titleNode), true).trim() : "";
-    const canonical = `::: toggle${title ? " " + title : ""}`;
+    let title = titleNode ? serializeLine(view.inline(titleNode), true).trim() : "";
+    // M156: a toggle heading's #s before its title (an empty title: a plain toggle); a plain title that would read as
+    // a heading starts with a zero-width space.
+    const heading = Number(attrs.heading);
+    const level = title && heading >= 1 && heading <= 3 ? heading : 0;
+    if (level === 0 && toggleParts(title).heading !== null) title = ZWSP + title;
+    const canonical = `::: toggle${level ? " " + "#".repeat(level) : ""}${title ? " " + title : ""}`;
     // The opener as it was while the title is unchanged (spaces, the keyword's spacing).
     opener = typeof attrs.openSrc === "string" && sameOpener(attrs.openSrc, canonical) ? attrs.openSrc : canonical;
   } else {
     const icon = typeof attrs.icon === "string" ? attrs.icon.trim() : "";
-    const canonical = `::: callout${icon ? " " + icon : ""}`;
+    // M156: the colour after the icon (`tone=blue`).
+    const color = typeof attrs.color === "string" && (CALLOUT_TONES as readonly string[]).includes(attrs.color) ? attrs.color : "";
+    const canonical = `::: callout${icon ? " " + icon : ""}${color ? " tone=" + color : ""}`;
     opener = typeof attrs.openSrc === "string" && sameOpener(attrs.openSrc, canonical) ? attrs.openSrc : canonical;
   }
   const inner = joinEmitted(emitBlocks(blocks, view), view, false).text;
@@ -514,11 +577,22 @@ function containerText<N>(node: N, view: SourceView<N>): string {
   return opener + openEol + inner + lastEol + close;
 }
 
-/** Whether two opener lines read as the same container with the same icon / title. */
+/**
+ * Whether two opener lines read as the same container with the same icon and colour / title and heading (M156: an
+ * opener's spacing and a colour this version does not know stay as they were).
+ */
 function sameOpener(a: string, b: string): boolean {
   const x = CONTAINER_OPEN.exec(a);
   const y = CONTAINER_OPEN.exec(b);
-  return !!x && !!y && x[1] === y[1] && (x[2] ?? "").trim() === (y[2] ?? "").trim();
+  if (!x || !y || x[1] !== y[1]) return false;
+  if (x[1] === "callout") {
+    const p = calloutParts(x[2] ?? "");
+    const q = calloutParts(y[2] ?? "");
+    return p.icon === q.icon && p.color === q.color;
+  }
+  const p = toggleParts(x[2] ?? "");
+  const q = toggleParts(y[2] ?? "");
+  return p.heading === q.heading && p.title === q.title;
 }
 
 function quoteText<N>(node: N, view: SourceView<N>): string {

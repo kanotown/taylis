@@ -6,13 +6,18 @@
  * M149 (WIKI.md §22.5): callouts (an icon and a tinted box), toggles (closed until opened; the state is this screen's,
  * never the body's) and embedded databases (the view itself, ui/DatabaseView.tsx), their content drawn by the same
  * function (a task inside ticks its own line of the body).
+ * M156 (WIKI.md §32): a callout's own colour, toggle headings, images at their width and alignment, bookmarks (a URL
+ * alone in its paragraph: ui/BookmarkCard.tsx), `[[toc]]`, code blocks with 「折り返す」 and 「コピー」, highlights.
  */
 import { ChevronRight, FileLock2, ListTodo } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 
 import type { AppController } from "../state/app";
+import { BookmarkCard } from "./BookmarkCard";
 import { CanvasImage } from "./CanvasImage";
 import { anchorLineOf } from "./canvasScrollSync";
+import { outline, type OutlineEntry } from "./canvasText";
+import { CodeBlockView } from "./CodeBlockView";
 import { useCompact } from "./compact";
 import { DatabaseView } from "./DatabaseView";
 import { type Block, parseBlocksWithLines } from "./markdown";
@@ -53,6 +58,8 @@ export function CanvasBody({ body, controller, onToggleTask, onMakeTask = null, 
   const keyOf = (block: Block, index: number): string | number =>
     block.kind === "image" ? imageKey(block.attachmentId) : block.kind === "embed" ? imageKey(`embed:${block.pageId}:${block.viewId ?? ""}`) : index;
   const children = (inner: Block[]) => inner.map((child, i) => <div key={keyOf(child, i)} className="contents">{renderBlock(child, i)}</div>);
+  /** M156: the page's headings, worked out once a `[[toc]]` needs them. */
+  let toc: OutlineEntry[] | undefined;
 
   const renderBlock = (block: Block, index: number): ReactNode => {
     if (block.kind === "task") {
@@ -88,9 +95,14 @@ export function CanvasBody({ body, controller, onToggleTask, onMakeTask = null, 
       );
     }
     if (block.kind === "image") {
-      // M44: the canvas's images (attachments bound to it), fetched with the token like a message's photos.
-      return <CanvasImage controller={controller} attachmentId={block.attachmentId} alt={block.alt} />;
+      // M44: the canvas's images (attachments bound to it), fetched with the token like a message's photos. M156: at
+      // the width and alignment of their fragment, the caption (the alt) under them.
+      return <CanvasImage controller={controller} attachmentId={block.attachmentId} alt={block.alt} width={block.width} align={block.align} />;
     }
+    // M156 (WIKI.md §32): a URL alone in its paragraph is a card; `[[toc]]` the page's headings; code with its tools.
+    if (block.kind === "bookmark") return <BookmarkCard controller={controller} url={block.url} />;
+    if (block.kind === "toc") return <TableOfContents entries={toc ??= outline(body)} />;
+    if (block.kind === "codeblock") return <CodeBlockView text={block.text} lang={block.lang} onCopy={(text) => void controller.copyToClipboard(text, t("app.textCopied"))} />;
     if (block.kind === "heading" && block.line !== undefined) {
       const size = block.level === 1 ? "text-2xl" : block.level === 2 ? "text-xl" : block.level === 3 ? "text-lg" : "text-base"; // h4: body size, bold
       // The first block gets no space above (`first:` would match every wrapped block).
@@ -114,11 +126,16 @@ export function CanvasBody({ body, controller, onToggleTask, onMakeTask = null, 
     }
     if (block.kind === "toggle") {
       // <details>: closed at first, opened and closed by the reader (the keyboard too); nothing is written to the body.
+      // M156: a toggle heading is drawn as its heading (the outline and `[[toc]]` jump to it, opening it).
+      const heading = block.heading;
+      const size = heading === 1 ? "text-2xl" : heading === 2 ? "text-xl" : heading === 3 ? "text-lg" : "";
       return (
-        <details className="canvas-toggle group/toggle my-1" data-toggle={block.line}>
-          <summary className="flex cursor-pointer list-none items-start gap-1 rounded-md py-0.5 pr-1 hover:bg-ink/4 [&::-webkit-details-marker]:hidden">
-            <ChevronRight size={16} className="mt-1.5 shrink-0 text-muted transition-transform group-open/toggle:rotate-90" aria-hidden="true" />
-            <span className="min-w-0 font-medium">{block.title.length > 0 ? inline(block.title, store.users, options) : <span className="text-muted">{t("canvasBody.toggleUntitled")}</span>}</span>
+        <details className={cn("canvas-toggle group/toggle my-1", heading && (index === 0 ? "mt-0" : "mt-3"))} data-toggle={block.line} data-heading={heading ?? undefined}>
+          <summary id={heading ? headingAnchor(block.line) : undefined} className={cn("flex cursor-pointer list-none items-start gap-1 rounded-md py-0.5 pr-1 hover:bg-ink/4 [&::-webkit-details-marker]:hidden", heading && "scroll-mt-4")}>
+            <ChevronRight size={16} className={cn("shrink-0 text-muted transition-transform group-open/toggle:rotate-90", heading === 1 ? "mt-2.5" : heading === 2 ? "mt-2" : "mt-1.5")} aria-hidden="true" />
+            <span className={cn("min-w-0", heading ? `font-bold leading-tight ${size} py-0.5` : "font-medium")} role={heading ? "heading" : undefined} aria-level={heading ?? undefined}>
+              {block.title.length > 0 ? inline(block.title, store.users, options) : <span className="text-muted">{t("canvasBody.toggleUntitled")}</span>}
+            </span>
           </summary>
           <div className="pl-5">{children(block.blocks)}</div>
         </details>
@@ -139,6 +156,37 @@ export function CanvasBody({ body, controller, onToggleTask, onMakeTask = null, 
         );
       })}
     </div>
+  );
+}
+
+/**
+ * M156: scrolls to the heading of a body line (`headingAnchor`), opening the toggles it is in first (a closed
+ * `<details>` draws nothing to scroll to). The side outline and `[[toc]]` jump with it.
+ */
+export function jumpToHeading(line: number): void {
+  const target = document.getElementById(headingAnchor(line));
+  if (!target) return;
+  for (let details = target.parentElement?.closest("details"); details; details = details.parentElement?.closest("details")) details.open = true;
+  target.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+/** M156 (WIKI.md §32): `[[toc]]` — the page's headings (canvasText.outline), indented by level; a click jumps to one. */
+function TableOfContents({ entries }: { entries: readonly OutlineEntry[] }) {
+  if (entries.length === 0) return <div data-toc="" className="my-2 text-sm text-muted">{t("docs.toc.empty")}</div>;
+  return (
+    <nav data-toc="" aria-label={t("docs.toc.label")} className="my-2 flex flex-col items-start">
+      {entries.map((entry) => (
+        <button
+          key={entry.line}
+          type="button"
+          className="max-w-full truncate rounded px-1 py-0.5 text-left text-sm text-muted underline decoration-line underline-offset-4 hover:bg-ink/4 hover:text-ink"
+          style={{ marginLeft: `${(entry.level - 1) * 1.125}rem` }}
+          onClick={() => jumpToHeading(entry.line)}
+        >
+          {entry.text || t("docs.untitled")}
+        </button>
+      ))}
+    </nav>
   );
 }
 

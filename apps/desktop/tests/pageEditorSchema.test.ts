@@ -42,7 +42,10 @@ export function fakeHost(): PageEditorHost {
   return {
     portals: new PortalRegistry(),
     sources: new SourceMap(),
-    render: { pageLink: () => null, emoji: () => null, image: () => null, embed: () => null, math: () => null, inlineMath: () => null, calloutIcon: () => null },
+    render: { pageLink: () => null, emoji: () => null, image: () => null, embed: () => null, bookmark: () => null, math: () => null, inlineMath: () => null, calloutIcon: () => null },
+    imageBlock: () => null,
+    toc: () => null,
+    copyText: () => {},
     mentionLabel: (md) => `@${md.slice(2, 6)}`,
     isEmoji: (name) => name === "smile" || name === "party",
     pickIcon: () => {},
@@ -51,7 +54,7 @@ export function fakeHost(): PageEditorHost {
     link: () => {},
     focusTitle: () => {},
     turnMenu: () => {},
-    text: { placeholder: "", editTable: "", raw: "Markdown", toggleOpen: "open", toggleClose: "close", checkbox: "done", changeIcon: "icon", untitledToggle: "" },
+    text: { placeholder: "", editTable: "", raw: "Markdown", toggleOpen: "open", toggleClose: "close", checkbox: "done", changeIcon: "icon", untitledToggle: "", codeLanguage: "Language", plainText: "Plain text", copyCode: "Copy", copied: "Copied", wrapCode: "Wrap" },
     editable: () => true,
   };
 }
@@ -1056,16 +1059,16 @@ describe("M155: the floating toolbar, ⌘/ and 「変換」, the `/` sections, E
     expect(readSlashRecents()).toEqual([]);
     const all = slashSections("", []);
     expect(all.map((section) => section.group)).toEqual(["basic", "list", "media", "embed", "advanced"]);
-    expect(all[0]!.items.map((item) => item.key)).toEqual(["h1", "h2", "h3", "h4", "quote", "callout", "toggle", "divider"]);
-    expect(all.flatMap((section) => section.items)).toHaveLength(19);
+    expect(all[0]!.items.map((item) => item.key)).toEqual(["h1", "h2", "h3", "h4", "quote", "callout", "toggle", "toggleH1", "toggleH2", "toggleH3", "divider"]);
+    expect(all.flatMap((section) => section.items)).toHaveLength(23);
     const keys = (query: string, recents: ReturnType<typeof readSlashRecents> = []) => slashSections(query, recents).flatMap((section) => section.items.map((item) => item.key));
     expect(slashSections("todo", []).map((section) => [section.group, section.items.map((item) => item.key)])).toEqual([["list", ["tasks"]]]);
     expect(keys("img")).toEqual(["image"]);
-    expect(keys("h1")).toEqual(["h1"]);
-    expect(keys("見出し")).toEqual(["h1", "h2", "h3", "h4"]);
+    expect(keys("h1")).toEqual(["h1", "toggleH1"]); // M156: a toggle heading too
+    expect(keys("見出し")).toEqual(["h1", "h2", "h3", "h4", "toggleH1", "toggleH2", "toggleH3"]);
     expect(keys("formula")).toEqual(["math"]);
     expect(keys("bulleted")).toEqual(["bullets"]);
-    expect(slashSections("", [], (item) => item.key !== "callout" && item.key !== "toggle")[0]!.items.map((item) => item.key)).toEqual(["h1", "h2", "h3", "h4", "quote", "divider"]);
+    expect(slashSections("", [], (item) => item.key !== "callout" && !item.key.startsWith("toggle"))[0]!.items.map((item) => item.key)).toEqual(["h1", "h2", "h3", "h4", "quote", "divider"]);
     rememberSlashKey("tasks");
     rememberSlashKey("h2");
     rememberSlashKey("tasks");

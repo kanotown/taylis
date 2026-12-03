@@ -23,6 +23,8 @@ export type Token =
   | { kind: "bold"; text: string }
   | { kind: "italic"; text: string }
   | { kind: "strike"; text: string }
+  /** M156: `==text==`, the canvas dialect's one marker colour (apps/shared/inline-format.json `highlight`). */
+  | { kind: "highlight"; text: string }
   | { kind: "code"; text: string }
   | { kind: "codeblock"; text: string; lang?: string | null }
   | { kind: "link"; url: string; label?: string }
@@ -49,21 +51,42 @@ export type Block =
   | { kind: "table"; align: TableAlign[]; header: Token[][]; rows: Token[][][] }
   // The canvas dialect (CANVAS.md §4.2): `line` is the item's line in the body (0-based), which a tick changes.
   | { kind: "task"; items: TaskItem[] }
-  | { kind: "image"; alt: string; attachmentId: string; line: number }
+  /**
+   * M156 (canvas_markdown.json `m156`): `width` (10–100, percent of the text column) and `align` from the fragment
+   * `#w=60&align=center` after the id; `fragment` is the fragment as written (without `#`; "" for none).
+   */
+  | { kind: "image"; alt: string; attachmentId: string; line: number; width: number | null; align: ImageAlign | null; fragment: string }
   | { kind: "hr" }
+  /** M156: a URL alone in its paragraph, drawn as a link card. */
+  | { kind: "bookmark"; url: string; line: number }
+  /** M156: `[[toc]]` on a line of its own: the page's outline. */
+  | { kind: "toc"; line: number }
   /**
    * M149 (WIKI.md §22.5, apps/shared/canvas_markdown.json `containers`): `::: callout [icon]` … `:::` and
    * `::: toggle [title]` … `:::`, their content read as the top level (at most two deep); `line` is the opener's.
    */
-  | { kind: "callout"; icon: string | null; tone: CalloutTone; blocks: Block[]; line: number }
-  | { kind: "toggle"; title: Token[]; blocks: Block[]; line: number }
+  | { kind: "callout"; icon: string | null; tone: CalloutTone; /** M156: the colour written (`tone=`), else null */ color: CalloutTone | null; blocks: Block[]; line: number }
+  /** M156: `heading` 1–3 for a toggle heading (`::: toggle ## 見出し`), else null. */
+  | { kind: "toggle"; title: Token[]; heading: ToggleHeading | null; blocks: Block[]; line: number }
   /** M149: an embedded database `![label](page:<uuid>#view=<view id>)` on a line of its own (no view: the first). */
   | { kind: "embed"; label: string; pageId: string; viewId: string | null; line: number };
 
-/** A callout's tint (apps/shared/canvas_markdown.json `containers.tones`). */
-export type CalloutTone = "gray" | "yellow" | "red" | "green" | "blue";
+/**
+ * A callout's tint (apps/shared/canvas_markdown.json `containers.tones`); M156: Notion's palette, written `tone=<name>`
+ * after the icon (`m156.tones`).
+ */
+export type CalloutTone = "gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red";
 
-const TONES: Record<Exclude<CalloutTone, "gray">, readonly string[]> = {
+/** M156: the colours a callout may be given, in the menu's order. */
+export const CALLOUT_TONES: readonly CalloutTone[] = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
+
+/** M156: a toggle heading's level. */
+export type ToggleHeading = 1 | 2 | 3;
+
+/** M156: an image's alignment (`#align=`). */
+export type ImageAlign = "left" | "center" | "right";
+
+const TONES: Record<"yellow" | "red" | "green" | "blue", readonly string[]> = {
   yellow: ["💡", "⚠", "⭐", "🔔", "✨"],
   red: ["❗", "‼", "🚨", "❌", "⛔", "🚫", "🔥"],
   green: ["✅", "✔", "🌱", "👍", "🎉", "⭕"],
@@ -77,6 +100,64 @@ export function calloutTone(icon: string | null): CalloutTone {
   for (const [tone, icons] of Object.entries(TONES) as Array<[CalloutTone, readonly string[]]>) if (icons.includes(bare)) return tone;
   return "gray";
 }
+
+/** M156: a callout opener's rest and its colour word (`💡 tone=blue` → icon 💡, colour blue; an unknown name is dropped). */
+export function calloutParts(rest: string): { icon: string | null; color: CalloutTone | null } {
+  const trimmed = rest.trim();
+  const match = TONE_WORD.exec(trimmed);
+  if (!match) return { icon: trimmed || null, color: null };
+  const icon = trimmed.slice(0, match.index).trim();
+  const name = match[1] as CalloutTone;
+  return { icon: icon || null, color: CALLOUT_TONES.includes(name) ? name : null };
+}
+const TONE_WORD = /(?:^|[ \t]+)tone=([a-z]+)$/;
+
+/** M156: a toggle's title as a toggle heading (`## 見出し` → level 2, 見出し), else as written. */
+export function toggleParts(rest: string): { heading: ToggleHeading | null; title: string } {
+  const trimmed = rest.trim();
+  const match = TOGGLE_HEADING.exec(trimmed);
+  return match ? { heading: match[1]!.length as ToggleHeading, title: match[2]! } : { heading: null, title: trimmed };
+}
+const TOGGLE_HEADING = /^(#{1,3})[ \t]+(\S.*)$/;
+
+/**
+ * M156: an image's fragment (`w=60&align=center`): the first piece with each key counts; a width of 10–100 written
+ * without a leading zero and left / center / right are read, anything else is ignored.
+ */
+export function imageFragment(fragment: string): { width: number | null; align: ImageAlign | null } {
+  let width: number | null = null;
+  let align: ImageAlign | null = null;
+  const seen = new Set<string>();
+  for (const piece of fragment.split("&")) {
+    const at = piece.indexOf("=");
+    if (at <= 0) continue;
+    const key = piece.slice(0, at);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const value = piece.slice(at + 1);
+    if (key === "w" && /^[1-9][0-9]{0,2}$/.test(value) && Number(value) >= 10 && Number(value) <= 100) width = Number(value);
+    else if (key === "align" && (value === "left" || value === "center" || value === "right")) align = value;
+  }
+  return { width, align };
+}
+
+/** M156: the pieces of an image's fragment other than `w` and `align` (kept when the editor writes the image anew). */
+export function otherFragmentPieces(fragment: string): string[] {
+  return fragment.split("&").filter((piece) => piece !== "" && piece.indexOf("=") > 0 && !/^(?:w|align)=/.test(piece));
+}
+
+/** M156: a line that is only a bare URL (spaces and tabs around it): the URL, else null. */
+export function loneUrl(line: string): string | null {
+  if (!LONE_URL_START.test(line)) return null;
+  const trimmed = line.replace(/^[ \t]+|[ \t]+$/g, "");
+  const tokens = tokenizeInline(trimmed, true);
+  const only = tokens.length === 1 ? tokens[0]! : null;
+  return only && only.kind === "link" && only.label === undefined && only.url === trimmed ? trimmed : null;
+}
+const LONE_URL_START = /^[ \t]*https?:\/\//;
+
+/** M156: `[[toc]]` on a line of its own (lower case, nothing before it). */
+export const TOC_LINE = /^\[\[toc\]\][ \t]*$/;
 
 /** M149: a container's opener (`::: callout 💡`, `::: toggle 見出し`) and its close (`:::`). */
 export const CONTAINER_OPEN = /^:::[ \t]*(callout|toggle)(?:[ \t]+(.*?))?[ \t]*$/;
@@ -110,7 +191,8 @@ export interface ParseOptions {
 
 /** A task line, as the server counts it (server/app/modules/canvases/service.py TASK_LINE). */
 export const TASK_LINE = /^([ \t]*)[-*] \[([ xX])\](?: (.*))?$/;
-const IMAGE_LINE = /^!\[([^\]\n]*)\]\(attachment:([0-9a-f-]{36})\)\s*$/i; // M44: an upper-case id too (Swift writes one)
+// M44: an upper-case id too (Swift writes one). M156: a fragment after the id (`#w=60&align=center`).
+const IMAGE_LINE = /^!\[([^\]\n]*)\]\(attachment:([0-9a-f-]{36})(?:#([^)\s]*))?\)\s*$/i;
 const RULE_LINE = /^-{3,}\s*$/;
 const EMBED_LINE = /^!\[([^\]\n]*)\]\(page:([0-9a-fA-F-]{36})(?:#view=([A-Za-z0-9_-]{1,40}))?\)\s*$/;
 
@@ -138,7 +220,13 @@ const WITH_BLOCKS = new RegExp(`(\`\`\`([\\s\\S]*?)\`\`\`)|${INLINE.source}|(\\n
  * `[label](attachment:<uuid>)` (a file of the page). Messages keep showing these as text. Same groups as INLINE.
  */
 const LINK_URL = "(https?:\\/\\/[^\\s)]+)\\)";
-const INLINE_CANVAS = new RegExp(INLINE.source.replace(LINK_URL, "(https?:\\/\\/[^\\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\\)"), "gu");
+/**
+ * M156 (apps/shared/inline-format.json `highlight`): the canvas dialect also reads `==text==` (groups 29–30, after every
+ * other construct, so the leftmost one wins as everywhere) and `\=` as a literal `=`.
+ */
+const ESCAPE_GROUP = "(\\\\([_*~`$]))";
+const HIGHLIGHT = String.raw`(==(?![\s=])((?:\\.|[^=\n\\])*?(?:\\.|[^\s=\\]))==)`;
+const INLINE_CANVAS = new RegExp(`${INLINE.source.replace(LINK_URL, "(https?:\\/\\/[^\\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\\)").replace(ESCAPE_GROUP, "(\\\\([_*~`$=]))")}|${HIGHLIGHT}`, "gu");
 const WORD_BEFORE = /[\p{L}\p{N}_]$/u;
 
 /**
@@ -210,6 +298,8 @@ export function mathBlockAt(lines: readonly string[], index: number): { tex: str
   return null;
 }
 const ESCAPED = /\\([_*~`$])/g;
+/** M156: the canvas dialect's escapes (`\=` too). */
+const ESCAPED_CANVAS = /\\([_*~`$=])/g;
 
 /** Whole-body tokens (inline markup, fenced code and newlines); kept for highlighting and old callers. */
 export function tokenize(body: string): Token[] {
@@ -218,10 +308,10 @@ export function tokenize(body: string): Token[] {
 
 /** Inline tokens of one line (no fences, no newlines). */
 export function tokenizeInline(line: string, canvas = false): Token[] {
-  return scan(line, new RegExp((canvas ? INLINE_CANVAS : INLINE).source, "gu"), false);
+  return scan(line, new RegExp((canvas ? INLINE_CANVAS : INLINE).source, "gu"), false, canvas);
 }
 
-function scan(body: string, pattern: RegExp, withBlocks: boolean): Token[] {
+function scan(body: string, pattern: RegExp, withBlocks: boolean, canvas = false): Token[] {
   const tokens: Token[] = [];
   const text = (value: string) => {
     if (value === "") return;
@@ -229,7 +319,7 @@ function scan(body: string, pattern: RegExp, withBlocks: boolean): Token[] {
     if (previous?.kind === "text") previous.text += value;
     else tokens.push({ kind: "text", text: value });
   };
-  const unescape = (value: string) => value.replace(ESCAPED, "$1");
+  const unescape = (value: string) => value.replace(canvas ? ESCAPED_CANVAS : ESCAPED, "$1");
   let last = 0;
   pattern.lastIndex = 0;
   for (let match = pattern.exec(body); match !== null; match = pattern.exec(body)) {
@@ -273,6 +363,7 @@ function scan(body: string, pattern: RegExp, withBlocks: boolean): Token[] {
       if (tex.length > MATH_MAX_LENGTH || tex.trim() === "") text(match[0]);
       else tokens.push({ kind: "math", text: tex, display: g(24) !== undefined });
     } else if (g(28) !== undefined) text(g(28) ?? ""); // a word's underscores: never an opener (INLINE's comment)
+    else if (canvas && g(29) !== undefined) tokens.push({ kind: "highlight", text: unescape(g(30) ?? "") });
     else tokens.push({ kind: "newline" });
     last = index + match[0].length;
   }
@@ -427,6 +518,7 @@ function readBlocks(lines: readonly string[], begin: number, depth: number, canv
     return header.includes("|") && TABLE_SEPARATOR.test(separator) && splitTableRow(header).length === splitTableRow(separator).length;
   };
   const isEmbed = (index: number) => canvas && EMBED_LINE.test(lines[index] ?? "");
+  const isToc = (index: number) => canvas && TOC_LINE.test(lines[index] ?? "");
   // M149: a container's close, counting the openers and closes below it and skipping fenced code (-1: none).
   const containerCloseAfter = (index: number) => {
     let open = 1;
@@ -457,11 +549,25 @@ function readBlocks(lines: readonly string[], begin: number, depth: number, canv
       const close = containerCloseAfter(i);
       const read = readBlocks(lines.slice(0, close), i + 1, depth + 1, canvas);
       const inner = read.blocks;
-      const rest = (open[2] ?? "").trim();
+      const rest = open[2] ?? "";
       i = close + 1;
-      const block: Block = open[1] === "callout" ? { kind: "callout", icon: rest || null, tone: calloutTone(rest || null), blocks: inner, line: start } : { kind: "toggle", title: inl(rest), blocks: inner, line: start };
+      let block: Block;
+      if (open[1] === "callout") {
+        // M156: `tone=<name>` after the icon is the callout's colour.
+        const { icon, color } = calloutParts(rest);
+        block = { kind: "callout", icon, tone: color ?? calloutTone(icon), color, blocks: inner, line: start };
+      } else {
+        // M156: `::: toggle ## 見出し` is a toggle heading.
+        const { heading, title } = toggleParts(rest);
+        block = { kind: "toggle", title: inl(title), heading, blocks: inner, line: start };
+      }
       containerLines.set(block, read.lines);
       push(block);
+      continue;
+    }
+    if (isToc(i)) {
+      i++;
+      push({ kind: "toc", line: start });
       continue;
     }
     if (isEmbed(i)) {
@@ -496,7 +602,8 @@ function readBlocks(lines: readonly string[], begin: number, depth: number, canv
     if (isImage(i)) {
       const m = IMAGE_LINE.exec(line)!;
       i++;
-      push({ kind: "image", alt: m[1] ?? "", attachmentId: (m[2] ?? "").toLowerCase(), line: start });
+      const fragment = m[3] ?? "";
+      push({ kind: "image", alt: m[1] ?? "", attachmentId: (m[2] ?? "").toLowerCase(), line: start, ...imageFragment(fragment), fragment });
       continue;
     }
     if (isRule(i)) {
@@ -544,14 +651,31 @@ function readBlocks(lines: readonly string[], begin: number, depth: number, canv
       continue;
     }
     // Paragraph: consecutive ordinary lines (blank lines stay as empty lines inside it).
-    const paragraph: Token[][] = [];
     while (i < lines.length) {
       const current = lines[i] ?? "";
-      if (paragraph.length > 0 && (opensFence(i) || opensTable(i) || HEADING.test(current) || QUOTE.test(current) || BULLET.test(current) || NUMBERED.test(current) || isImage(i) || isEmbed(i) || opensContainer(i) || isRule(i) || mathBlockAt(lines, i))) break;
-      paragraph.push(inl(current));
+      if (i > start && (opensFence(i) || opensTable(i) || HEADING.test(current) || QUOTE.test(current) || BULLET.test(current) || NUMBERED.test(current) || isImage(i) || isEmbed(i) || isToc(i) || opensContainer(i) || isRule(i) || mathBlockAt(lines, i))) break;
       i++;
     }
-    push({ kind: "paragraph", lines: paragraph });
+    // M156: a URL alone in its paragraph (blank lines or the paragraph's ends around it) is a bookmark: the paragraph is
+    // split around it, as around a rule.
+    const end = i;
+    let from = start;
+    for (let k = start; k < end && canvas; k++) {
+      if ((k > start && !blank(k - 1)) || (k < end - 1 && !blank(k + 1))) continue;
+      const url = loneUrl(lines[k] ?? "");
+      if (url === null) continue;
+      if (k > from) {
+        blocks.push({ kind: "paragraph", lines: lines.slice(from, k).map(inl) });
+        ranges.push({ from, to: k });
+      }
+      blocks.push({ kind: "bookmark", url, line: k });
+      ranges.push({ from: k, to: k + 1 });
+      from = k + 1;
+    }
+    if (from < end) {
+      blocks.push({ kind: "paragraph", lines: lines.slice(from, end).map(inl) });
+      ranges.push({ from, to: end });
+    }
   }
   return { blocks, lines: ranges };
 }

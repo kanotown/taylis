@@ -36,7 +36,7 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Selection, TextSelection } from "@tiptap/pm/state";
-import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, AtSign, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Columns3, Rows3, Bold, Code, Copy, GripVertical, Heading1, Heading2, Heading3, Heading4, ImagePlus, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Loader2, Minus, Pencil, Plus, BoxSelect, Strikethrough, Table as TableIcon, TextQuote, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, AtSign, BetweenHorizontalEnd, Bookmark, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Columns3, Rows3, Bold, Code, Copy, GripVertical, Heading1, Heading2, Heading3, Heading4, Highlighter, ImagePlus, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Loader2, Minus, Pencil, Plus, BoxSelect, Strikethrough, Table as TableIcon, TextQuote, Trash2 } from "lucide-react";
 import { Fragment, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
@@ -50,6 +50,7 @@ import { CanvasTableDialog } from "./CanvasTableDialog";
 import { attachmentRefs, MAX_CANVAS_IMAGES } from "./canvasText";
 import { readSlashRecents, rememberSlashKey, type SlashKey, slashSections } from "./docEditor";
 import { emojiByShortcode } from "./emoji";
+import { CALLOUT_TONES, type CalloutTone, loneUrl } from "./markdown";
 import { loadKatex, mathFits, MathView } from "./MathView";
 import { encodeMentions, type MentionCandidate, mentionCandidates, mentionQuery, mentionsToNames } from "./mentions";
 import { OverflowToolbar, type ToolbarTool } from "./OverflowToolbar";
@@ -57,9 +58,10 @@ import type { EditorCommand, PageEditorEnv, PageEditorSink } from "./pageEditorE
 import { cellPlace, editTable, type TableEdit } from "./pageEditorTable";
 import { blockPosAt, type BlockUnit, canPlace, deleteUnit, duplicateUnit, lineAfter, moveUnit, stepBlocks, unitAt } from "./pageEditorBlocks";
 import { applyMerge, caretLine, createPageDocument, placeCaretAtLine } from "./pageEditorDoc";
-import { editorMarkdown, markdownSlice, pageExtensions, type PageEditorHost, PortalRegistry, sliceMarkdown, SourceMap, untied } from "./pageEditorSchema";
+import { EditorToc, ImageBlock } from "./pageEditorAtoms";
+import { editorMarkdown, type ImageAttrs, markdownSlice, pageExtensions, type PageEditorHost, PortalRegistry, sliceMarkdown, SourceMap, untied } from "./pageEditorSchema";
 import { BlockSelection, clearedSelection, extendTo, pasteAfterBlocks } from "./pageEditorSelection";
-import { containerDepthAt, kindOf, mathSelectable, SelectionToolbar, setKind, slashIcon, stepMenuFocus, toolbarState, type ToolbarPlace, TURN_INTO, turnBlocks, TurnIntoList, type TurnKey, turnRange, wrapMath } from "./pageEditorToolbar";
+import { containerDepthAt, kindOf, mathSelectable, SelectionToolbar, setKind, slashIcon, stepMenuFocus, toolbarState, type ToolbarPlace, turnBlocks, TurnIntoList, type TurnKey, turnOptions, turnRange, wrapMath } from "./pageEditorToolbar";
 import { pageHtmlFromPaste } from "./pagePaste";
 import { cn, modKey } from "./primitives";
 import { type MessageKey, t } from "../i18n";
@@ -132,9 +134,11 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   const [iconPick, setIconPick] = useState<{ pos: number; rect: DOMRect } | null>(null);
   const [linkEdit, setLinkEdit] = useState<{ href: string; rect: DOMRect } | null>(null);
   const [mathEdit, setMathEdit] = useState<{ pos: number; tex: string; rect: DOMRect } | null>(null);
+  // M156: the choice under a URL just pasted as a bookmark (「ブックマーク」 / 「リンク」); gone with the next change.
+  const [pasteChoice, setPasteChoice] = useState<{ pos: number; url: string; rect: DOMRect } | null>(null);
   // M155: the toolbar over a text selection (gone while the pointer selects, during a composition, after Esc until the
   // selection changes), the 「変換」 list, the `/` menu's recents.
-  const [bubble, setBubble] = useState<{ place: ToolbarPlace; marks: { bold: boolean; italic: boolean; strike: boolean; code: boolean }; mathEnabled: boolean } | null>(null);
+  const [bubble, setBubble] = useState<{ place: ToolbarPlace; marks: { bold: boolean; italic: boolean; strike: boolean; highlight: boolean; code: boolean }; mathEnabled: boolean } | null>(null);
   const bubbleDismissed = useRef<string | null>(null);
   const pointerDown = useRef(false);
   const [turnMenu, setTurnMenu] = useState<TurnMenu | null>(null);
@@ -174,6 +178,8 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   const commitRef = useRef(commit);
   commitRef.current = commit;
 
+  /** The editor (M156: what `[[toc]]` reads its headings from). */
+  const currentEditor = useRef(() => editorRef.current).current;
   // The page around the nodes (portals, dialogs); read through a ref so the editor is built once.
   const live = useRef({ env, links, onTitle });
   live.current = { env, links, onTitle };
@@ -183,12 +189,25 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     render: {
       pageLink: (id, label) => live.current.env.render.pageLink(id, label),
       emoji: (md) => live.current.env.render.emoji(md),
-      image: (attachmentId, alt) => live.current.env.render.image(attachmentId, alt),
+      image: (attachmentId, alt, layout) => live.current.env.render.image(attachmentId, alt, layout),
       embed: (pageId, viewId) => live.current.env.render.embed(pageId, viewId),
+      bookmark: (url) => live.current.env.render.bookmark(url),
       inlineMath: (tex) => <InlineMathView tex={tex} />,
       math: (tex) => (tex.trim() ? <MathView tex={tex.trim()} display /> : <span className="text-xs text-muted">{t("docs.wysiwyg.mathEmpty")}</span>),
       calloutIcon: (icon) => live.current.env.render.calloutIcon(icon),
     },
+    // M156: an image with its caption field, handles and alignment; `[[toc]]` of the document as it is edited.
+    imageBlock: (attrs, getPos) => (
+      <ImageBlock
+        attrs={attrs}
+        editable={!live.current.env.readOnly()}
+        image={(layout) => live.current.env.render.image(attrs.attachmentId, attrs.alt, layout)}
+        onChange={(next) => updateImage(getPos, next)}
+        onDone={() => caretAfter(getPos)}
+      />
+    ),
+    toc: () => <EditorToc editor={currentEditor} />,
+    copyText: (text) => live.current.env.copyText(text),
     mentionLabel: (md) => {
       const people = live.current.env.people();
       return mentionsToNames(md, people.users, people.groups);
@@ -212,6 +231,11 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       checkbox: t("tasks.dialog.complete"),
       changeIcon: t("docs.wysiwyg.changeIcon"),
       untitledToggle: t("docs.wysiwyg.toggleTitle"),
+      codeLanguage: t("docs.code.language"),
+      plainText: t("docs.code.plainText"),
+      copyCode: t("docs.code.copy"),
+      copied: t("docs.code.copied"),
+      wrapCode: t("docs.code.wrap"),
     },
     editable: () => !live.current.env.readOnly(),
     // Built once; the latest page is read through `live`.
@@ -244,6 +268,8 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
             view.dispatch((slice.openStart > 0 && slice.content.childCount === 1 ? view.state.tr.replaceSelection(slice) : view.state.tr.insertText(text)).scrollIntoView());
             return true;
           }
+          // M156: a URL alone on an empty line is a bookmark (with 「ブックマーク / リンク」 under it).
+          if (files.length === 0 && pasteUrl(event.clipboardData?.getData("text/plain") ?? "")) return true;
           if (files.length === 0) return false;
           void insertImages(files);
           return true;
@@ -302,8 +328,12 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
         findMenu(current);
         findBubble(current);
         live.current.env.onSelection?.(current);
-        // The block handle goes with any change (typing, a move); the pointer brings it back.
-        if (transaction.docChanged) setHovered(null);
+        // The block handle goes with any change (typing, a move); the pointer brings it back. M156: so does the choice
+        // under a pasted URL.
+        if (transaction.docChanged) {
+          setHovered(null);
+          setPasteChoice(null);
+        }
         const place = cellPlace(current.state);
         const align: unknown = place?.table.child(0).maybeChild(place.col)?.attrs.align ?? null;
         setTableAt((was) => (!place ? null : was?.pos === place.tablePos && was.col === place.col && was.align === align ? was : { pos: place.tablePos, col: place.col, align }));
@@ -509,7 +539,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     bubbleDismissed.current = null;
     setBubble({
       place,
-      marks: { bold: editor.isActive("bold"), italic: editor.isActive("italic"), strike: editor.isActive("strike"), code: editor.isActive("code") },
+      marks: { bold: editor.isActive("bold"), italic: editor.isActive("italic"), strike: editor.isActive("strike"), highlight: editor.isActive("highlight"), code: editor.isActive("code") },
       mathEnabled: place.kind !== "code" && mathSelectable(editor.state),
     });
   }
@@ -595,9 +625,9 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
    * A block put in for the `/` menu or a dialog: in place of the empty line the caret is on, else after the caret's
    * block. An atom gets a line after it when nothing follows; the caret goes into the block (or after the atom).
    */
-  function putBlock(json: JSONContent, caretAt: "inside" | "after" = "inside") {
+  function putBlock(json: JSONContent, caretAt: "inside" | "after" = "inside"): number | null {
     const editor = editorRef.current;
-    if (!editor) return;
+    if (!editor) return null;
     const { state: editorState } = editor;
     const { $from } = editorState.selection;
     const node = editor.schema.nodeFromJSON(json);
@@ -622,13 +652,81 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     } else tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1)));
     editor.view.dispatch(tr.scrollIntoView());
     editor.commands.focus();
+    return pos;
   }
   const putBlockRef = useRef(putBlock);
   putBlockRef.current = putBlock;
 
+  /** M156: an image's caption, width or alignment changed in its block: one step (⌘Z takes it back). */
+  function updateImage(getPos: () => number | undefined, next: Partial<ImageAttrs>) {
+    const editor = editorRef.current;
+    const pos = getPos();
+    const node = pos === undefined ? null : editor?.state.doc.nodeAt(pos);
+    if (!editor || pos === undefined || node?.type.name !== "image" || live.current.env.readOnly()) return;
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...next }));
+  }
+
+  /** M156: a callout's colour (`tone=<name>` after its icon; null: the icon's). */
+  function setCalloutColor(pos: number, color: CalloutTone | null) {
+    const editor = editorRef.current;
+    const node = editor?.state.doc.nodeAt(pos);
+    if (editor && node?.type.name === "callout" && !live.current.env.readOnly() && node.attrs.color !== color) editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, color }));
+    editor?.commands.focus();
+  }
+
+  /** M156: the caret on the line under a block (Enter in an image's caption). */
+  function caretAfter(getPos: () => number | undefined) {
+    const editor = editorRef.current;
+    const pos = getPos();
+    const node = pos === undefined ? null : editor?.state.doc.nodeAt(pos);
+    if (!editor || pos === undefined || !node) return;
+    const tr = editor.state.tr;
+    const after = pos + node.nodeSize;
+    if (!tr.doc.resolve(after).nodeAfter) tr.insert(after, editor.schema.nodes.paragraph!.create());
+    tr.setSelection(TextSelection.near(tr.doc.resolve(after + 1)));
+    editor.view.dispatch(tr.scrollIntoView());
+    editor.commands.focus();
+  }
+
+  /**
+   * M156 (WIKI.md §32): a URL pasted alone on an empty line is a bookmark (its card), with Notion's choice under it:
+   * 「ブックマーク」 (kept) or 「リンク」 (the URL as a link in a line of text). True when it was taken.
+   */
+  function pasteUrl(text: string): boolean {
+    const editor = editorRef.current;
+    if (!editor || text.includes("\n")) return false;
+    const url = loneUrl(text.trim());
+    const { selection } = editor.state;
+    const parent = selection.$from.parent;
+    if (!url || !selection.empty || parent.type.name !== "paragraph" || parent.content.size > 0) return false;
+    const pos = putBlock({ type: "bookmark", attrs: { url } });
+    if (pos === null) return true;
+    const dom = editor.view.nodeDOM(pos);
+    const rect = dom instanceof HTMLElement ? dom.getBoundingClientRect() : editor.view.dom.getBoundingClientRect();
+    setPasteChoice({ pos, url, rect: new DOMRect(rect.left, rect.top, 1, Math.min(rect.height, 40)) });
+    return true;
+  }
+
+  /** M156: 「リンク」 for the URL just pasted: the bookmark becomes a line with the link (it stays a link, never a card). */
+  function pastedAsLink() {
+    const session = pasteChoice;
+    setPasteChoice(null);
+    const editor = editorRef.current;
+    const node = session ? editor?.state.doc.nodeAt(session.pos) : null;
+    if (!editor || !session || node?.type.name !== "bookmark" || node.attrs.url !== session.url) {
+      editor?.commands.focus();
+      return;
+    }
+    const line = editor.schema.nodes.paragraph!.create(null, editor.schema.text(session.url, [editor.schema.marks.link!.create({ href: session.url })]));
+    const tr = editor.state.tr.replaceWith(session.pos, session.pos + node.nodeSize, line);
+    tr.setSelection(TextSelection.create(tr.doc, session.pos + line.nodeSize - 1));
+    editor.view.dispatch(tr.scrollIntoView());
+    editor.commands.focus();
+  }
+
   /** Which `/` items the app around the editor can serve (callouts and toggles nest two deep). */
   function slashAvailable(key: SlashKey, depth: number): boolean {
-    if (key === "callout" || key === "toggle") return depth < 2;
+    if (key === "callout" || key === "toggle" || key === "toggleH1" || key === "toggleH2" || key === "toggleH3") return depth < 2;
     if (key === "childPage") return !!links.createChild;
     if (key === "database") return !!links.createDatabase;
     if (key === "embedDatabase") return !!links.lookupDatabases;
@@ -657,6 +755,17 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       case "toggle":
         chain.run();
         putBlock({ type: "toggle", content: [{ type: "toggleTitle" }, { type: "paragraph" }] });
+        return;
+      // M156: a toggle heading (its title is the heading), the table of contents.
+      case "toggleH1":
+      case "toggleH2":
+      case "toggleH3":
+        chain.run();
+        putBlock({ type: "toggle", attrs: { heading: Number(key.slice(-1)) }, content: [{ type: "toggleTitle" }, { type: "paragraph" }] });
+        return;
+      case "toc":
+        chain.run();
+        putBlock({ type: "toc" });
         return;
       case "divider":
         chain.run();
@@ -986,6 +1095,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     { group: true, icon: <Bold size={16} />, label: t("composer.format.boldKey", { key: `${modKey()}+B` }), run: run((e) => e.chain().focus().toggleBold().run()) },
     { icon: <Italic size={16} />, label: t("composer.format.italicKey", { key: `${modKey()}+I` }), run: run((e) => e.chain().focus().toggleItalic().run()) },
     { icon: <Strikethrough size={16} />, label: t("composer.syntax.strike"), run: run((e) => e.chain().focus().toggleStrike().run()) },
+    { icon: <Highlighter size={16} />, label: t("docs.wysiwyg.highlightKey", { key: `${modKey()}+Shift+H` }), run: run((e) => e.chain().focus().toggleMark("highlight").run()) },
     { group: true, icon: <List size={16} />, label: t("composer.format.bullets"), run: lineKind("bullet") },
     { icon: <ListOrdered size={16} />, label: t("composer.format.numbered"), run: lineKind("ordered", { number: 1 }) },
     { icon: <ListChecks size={16} />, label: t("canvasEditor.checklist"), run: lineKind("task") },
@@ -1168,6 +1278,14 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       )}
       {iconPick && (
         <FloatingBox rect={iconPick.rect} onClose={() => setIconPick(null)} width={340}>
+          {/* M156: the callout's colour above its icons. */}
+          <CalloutColors
+            current={(editorRef.current?.state.doc.nodeAt(iconPick.pos)?.attrs.color as CalloutTone | null | undefined) ?? null}
+            onPick={(color) => {
+              setCalloutColor(iconPick.pos, color);
+              setIconPick(null);
+            }}
+          />
           {env.render.emojiPicker((entry) => {
             const icon = entry.category === "custom" || !entry.glyph ? `:${entry.shortcode}:` : entry.glyph;
             const editor = editorRef.current;
@@ -1180,12 +1298,35 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       )}
       {blockMenu && (
         <FloatingBox rect={blockMenu.rect} onClose={() => { setBlockMenu(null); editorRef.current?.commands.focus(); }} width={240}>
-          <BlockMenu node={editorRef.current?.state.doc.nodeAt(blockMenu.pos) ?? null} canWrap={containerDepthAt(editorRef.current, blockMenu.pos) < 2} onPick={blockAction} />
+          <BlockMenu
+            node={editorRef.current?.state.doc.nodeAt(blockMenu.pos) ?? null}
+            canWrap={containerDepthAt(editorRef.current, blockMenu.pos) < 2}
+            onPick={blockAction}
+            onColor={(color) => {
+              const pos = blockMenu.pos;
+              setBlockMenu(null);
+              setCalloutColor(pos, color);
+            }}
+          />
         </FloatingBox>
       )}
       {turnMenu && (
         <FloatingBox rect={turnMenu.rect} onClose={() => { setTurnMenu(null); editorRef.current?.commands.focus(); }} width={240}>
           <TurnIntoList current={turnMenu.current} canWrap={turnMenu.canWrap} onPick={pickTurn} />
+        </FloatingBox>
+      )}
+      {pasteChoice && (
+        // M156: Notion's choice under a URL pasted alone on a line.
+        <FloatingBox rect={pasteChoice.rect} onClose={() => setPasteChoice(null)} width={200}>
+          <div role="menu" aria-label={t("docs.bookmark.pasteAs")} className="flex flex-col">
+            <div className="px-2 pb-0.5 pt-1 text-[11px] font-semibold text-muted">{t("docs.bookmark.pasteAs")}</div>
+            <button type="button" role="menuitemradio" aria-checked="true" className="flex items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-panel" onMouseDown={(event) => event.preventDefault()} onClick={() => setPasteChoice(null)}>
+              <Bookmark size={14} className="text-muted" /> {t("docs.bookmark.asBookmark")}
+            </button>
+            <button type="button" role="menuitemradio" aria-checked="false" className="flex items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-panel" onMouseDown={(event) => event.preventDefault()} onClick={pastedAsLink}>
+              <LinkIcon size={14} className="text-muted" /> {t("docs.bookmark.asLink")}
+            </button>
+          </div>
         </FloatingBox>
       )}
       {mathEdit && <MathBox key={mathEdit.pos} rect={mathEdit.rect} tex={mathEdit.tex} onClose={closeMath} />}
@@ -1408,22 +1549,31 @@ const moveKeys = () => (modKey() === "⌘" ? "⌘⇧" : "Ctrl+Shift+");
 
 type BlockMenuAction = "select" | "duplicate" | "delete" | "up" | "down" | TurnKey;
 
-/** The ⋮⋮ handle's menu: turn into (lines; M155: with the `/` menu's icons), select (M154), duplicate, delete, move up / down. */
-function BlockMenu({ node, canWrap, onPick }: { node: PMNode | null; canWrap: boolean; onPick: (action: BlockMenuAction) => void }) {
-  const line = !!node && ["paragraph", "heading", "listLine", "codeBlock", "mathBlock"].includes(node.type.name);
+/**
+ * The ⋮⋮ handle's menu: turn into (lines; M155: with the `/` menu's icons; M156: toggles and toggle headings too),
+ * M156 a callout's colour, select (M154), duplicate, delete, move up / down.
+ */
+function BlockMenu({ node, canWrap, onPick, onColor }: { node: PMNode | null; canWrap: boolean; onPick: (action: BlockMenuAction) => void; onColor: (color: CalloutTone | null) => void }) {
+  const kinds = turnOptions(node, canWrap);
   const item = "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-panel focus-visible:bg-panel focus-visible:outline-none";
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => menu.current?.querySelector<HTMLButtonElement>("button")?.focus(), []);
   return (
     <div ref={menu} role="menu" aria-label={t("docs.wysiwyg.blockMenu")} className="max-h-[70vh] overflow-y-auto" onKeyDown={(event) => stepMenuFocus(menu.current, event)}>
-      {line && (
+      {kinds.length > 0 && (
         <>
           <div className="px-2 pb-0.5 pt-1 text-[11px] font-semibold text-muted">{t("docs.wysiwyg.turnInto")}</div>
-          {TURN_INTO.filter((kind) => canWrap || (kind.key !== "callout" && kind.key !== "toggle")).map((kind) => (
+          {kinds.map((kind) => (
             <button key={kind.key} type="button" role="menuitem" className={item} onClick={() => onPick(kind.key)}>
               <span className="text-muted" aria-hidden="true">{slashIcon(kind.key, 14)}</span> {t(kind.label)}
             </button>
           ))}
+          <div className="my-1 border-t border-line" />
+        </>
+      )}
+      {node?.type.name === "callout" && (
+        <>
+          <CalloutColors current={(node.attrs.color as CalloutTone | null) ?? null} onPick={onColor} />
           <div className="my-1 border-t border-line" />
         </>
       )}
@@ -1432,6 +1582,50 @@ function BlockMenu({ node, canWrap, onPick }: { node: PMNode | null; canWrap: bo
       <button type="button" role="menuitem" className={item} onClick={() => onPick("up")}><ArrowUp size={14} /> {t("docs.wysiwyg.moveUp")}<span className="ml-auto text-xs text-muted">{moveKeys()}↑</span></button>
       <button type="button" role="menuitem" className={item} onClick={() => onPick("down")}><ArrowDown size={14} /> {t("docs.wysiwyg.moveDown")}<span className="ml-auto text-xs text-muted">{moveKeys()}↓</span></button>
       <button type="button" role="menuitem" className={cn(item, "text-danger")} onClick={() => onPick("delete")}><Trash2 size={14} /> {t("docs.wysiwyg.deleteBlock")}</button>
+    </div>
+  );
+}
+
+/** M156: each colour's name (keys written out: the phones' bundle keeps only the keys its modules name). */
+const TONE_LABELS: Record<CalloutTone, MessageKey> = {
+  gray: "docs.callout.tone.gray",
+  brown: "docs.callout.tone.brown",
+  orange: "docs.callout.tone.orange",
+  yellow: "docs.callout.tone.yellow",
+  green: "docs.callout.tone.green",
+  blue: "docs.callout.tone.blue",
+  purple: "docs.callout.tone.purple",
+  pink: "docs.callout.tone.pink",
+  red: "docs.callout.tone.red",
+};
+
+/**
+ * M156 (WIKI.md §32): a callout's colours (Notion's palette, `tone=<name>`): 「既定」 (the icon's) and nine swatches, the
+ * current one checked.
+ */
+function CalloutColors({ current, onPick }: { current: CalloutTone | null; onPick: (color: CalloutTone | null) => void }) {
+  return (
+    <div role="group" aria-label={t("docs.callout.color")} className="px-1 pb-1">
+      <div className="px-1 pb-1 pt-1 text-[11px] font-semibold text-muted">{t("docs.callout.color")}</div>
+      <div className="flex flex-wrap gap-1">
+        {[null, ...CALLOUT_TONES].map((tone) => (
+          <button
+            key={tone ?? "default"}
+            type="button"
+            role="menuitemradio"
+            aria-checked={tone === current}
+            aria-label={t(tone ? TONE_LABELS[tone] : "docs.callout.toneDefault")}
+            title={t(tone ? TONE_LABELS[tone] : "docs.callout.toneDefault")}
+            data-callout-color={tone ?? ""}
+            className={cn("callout grid h-6 w-6 place-items-center rounded-md text-[10px] text-muted", tone === current && "ring-2 ring-accent")}
+            data-tone={tone ?? "gray"}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => onPick(tone)}
+          >
+            {tone ? "" : "A"}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

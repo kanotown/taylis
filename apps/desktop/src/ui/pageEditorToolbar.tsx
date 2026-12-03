@@ -13,7 +13,7 @@
 import type { ChainedCommands, Editor } from "@tiptap/core";
 import { Fragment, type Node as PMNode } from "@tiptap/pm/model";
 import { type EditorState, NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
-import { Bold, Check, ChevronDown, ChevronRight, Code, Copy, Database, FilePlus, Heading1, Heading2, Heading3, Heading4, Image as ImageIcon, Italic, LayoutGrid, Lightbulb, Link as LinkIcon, List, ListChecks, ListOrdered, Minus, Sigma, SquareCode, Strikethrough, Table as TableIcon, TextQuote, Type } from "lucide-react";
+import { Bold, Check, ChevronDown, ChevronRight, Code, Copy, Database, FilePlus, Heading1, Heading2, Heading3, Heading4, Highlighter, Image as ImageIcon, Italic, LayoutGrid, Lightbulb, Link as LinkIcon, List, ListChecks, ListOrdered, Minus, Sigma, SquareCode, Strikethrough, Table as TableIcon, TableOfContents, TextQuote, Type } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
 import type { SlashKey } from "./docEditor";
@@ -22,7 +22,7 @@ import { cn, modKey } from "./primitives";
 import { type MessageKey, t } from "../i18n";
 
 /** A kind a line turns into (the handle's menu, the toolbar's 「変換 ▾」, ⌘/). */
-export type TurnKey = "text" | "h1" | "h2" | "h3" | "h4" | "bullets" | "numbered" | "tasks" | "quote" | "callout" | "toggle" | "code" | "math";
+export type TurnKey = "text" | "h1" | "h2" | "h3" | "h4" | "bullets" | "numbered" | "tasks" | "quote" | "callout" | "toggle" | "toggleH1" | "toggleH2" | "toggleH3" | "code" | "math";
 
 /** The kinds a block turns into, in the order the menus show them. */
 export const TURN_INTO: ReadonlyArray<{ key: TurnKey; label: MessageKey }> = [
@@ -37,6 +37,10 @@ export const TURN_INTO: ReadonlyArray<{ key: TurnKey; label: MessageKey }> = [
   { key: "quote", label: "docs.slash.quote" },
   { key: "callout", label: "docs.slash.callout" },
   { key: "toggle", label: "docs.slash.toggle" },
+  // M156: toggle headings (`::: toggle ## 見出し`).
+  { key: "toggleH1", label: "docs.slash.toggleH1" },
+  { key: "toggleH2", label: "docs.slash.toggleH2" },
+  { key: "toggleH3", label: "docs.slash.toggleH3" },
   { key: "code", label: "docs.slash.code" },
   { key: "math", label: "docs.slash.math" },
 ];
@@ -66,6 +70,19 @@ export function slashIcon(key: SlashKey | TurnKey, size = 15): ReactNode {
       return <Lightbulb size={size} />;
     case "toggle":
       return <ChevronRight size={size} />;
+    case "toggleH1":
+    case "toggleH2":
+    case "toggleH3": {
+      const Heading = key === "toggleH1" ? Heading1 : key === "toggleH2" ? Heading2 : Heading3;
+      return (
+        <span className="flex items-center">
+          <ChevronRight size={Math.round(size * 0.7)} />
+          <Heading size={size} />
+        </span>
+      );
+    }
+    case "toc":
+      return <TableOfContents size={size} />;
     case "table":
       return <TableIcon size={size} />;
     case "code":
@@ -100,8 +117,10 @@ export function kindOf(node: PMNode | null | undefined): TurnKey | null {
     case "blockquote":
       return "quote";
     case "callout":
+      return "callout";
     case "toggle":
-      return node.type.name;
+      // M156: a toggle heading's kind is its level.
+      return node.attrs.heading ? (`toggleH${Number(node.attrs.heading)}` as TurnKey) : "toggle";
     case "codeBlock":
       return "code";
     case "mathBlock":
@@ -237,6 +256,8 @@ export function turnRange(state: EditorState): { from: number; to: number } | nu
   if (selection instanceof BlockSelection) return { from: selection.from, to: selection.to };
   const { $from } = selection;
   if (!$from.parent.isTextblock || $from.depth === 0) return null;
+  // M156: in a toggle's title, the toggle itself (toggle ⇄ toggle heading ⇄ heading).
+  if ($from.parent.type.name === "toggleTitle") return { from: $from.before($from.depth - 1), to: $from.after($from.depth - 1) };
   const holder = $from.node($from.depth - 1).type.name;
   if (!HOLDERS.has(holder) || !["paragraph", "heading", "listLine", "codeBlock", "mathBlock"].includes($from.parent.type.name)) return null;
   return { from: $from.before(), to: $from.after() };
@@ -250,7 +271,29 @@ export function turnRange(state: EditorState): { from: number; to: number } | nu
 export function turnBlocks(editor: Editor, from: number, to: number, key: TurnKey, keep: { from: number; to: number } | null = null): void {
   const { state } = editor;
   const { schema, doc } = state;
-  if (key === "callout" || key === "toggle") {
+  const heading = key === "toggleH1" ? 1 : key === "toggleH2" ? 2 : key === "toggleH3" ? 3 : null;
+  const only = doc.nodeAt(from);
+  if (only?.type.name === "toggle" && from + only.nodeSize === to) {
+    // M156: a toggle (heading) turned: its level changed, or its title made a line with its blocks after it.
+    if (key === "toggle" || heading !== null) {
+      if ((only.attrs.heading ?? null) !== heading) editor.view.dispatch(state.tr.setNodeMarkup(from, undefined, { ...only.attrs, heading }));
+      editor.commands.focus();
+      return;
+    }
+    if (key !== "text" && key !== "h1" && key !== "h2" && key !== "h3" && key !== "h4") return;
+    const title = only.firstChild!;
+    const line = key === "text" ? schema.nodes.paragraph!.create(null, title.content) : schema.nodes.heading!.create({ level: Number(key.slice(1)) }, title.content);
+    const rest: PMNode[] = [];
+    only.forEach((child, _offset, index) => {
+      if (index > 0 && !(only.childCount === 2 && child.type.name === "paragraph" && child.content.size === 0)) rest.push(child);
+    });
+    const tr = state.tr.replaceWith(from, to, [line, ...rest]);
+    tr.setSelection(TextSelection.create(tr.doc, from + line.nodeSize - 1));
+    editor.view.dispatch(tr.scrollIntoView());
+    editor.commands.focus();
+    return;
+  }
+  if (key === "callout" || key === "toggle" || heading !== null) {
     if (containerDepthAt(editor, from, to) >= 2) return;
     const content = doc.slice(from, to).content;
     let node: PMNode;
@@ -261,7 +304,7 @@ export function turnBlocks(editor: Editor, from: number, to: number, key: TurnKe
       const titled = first.isTextblock && first.inlineContent && !first.type.spec.code;
       const title = schema.nodes.toggleTitle!.create(null, titled ? first.content : null);
       const rest = titled ? content.cut(first.nodeSize) : content;
-      node = schema.nodes.toggle!.create(null, Fragment.from(title).append(rest.childCount > 0 ? rest : Fragment.from(schema.nodes.paragraph!.create())));
+      node = schema.nodes.toggle!.create(heading !== null ? { heading } : null, Fragment.from(title).append(rest.childCount > 0 ? rest : Fragment.from(schema.nodes.paragraph!.create())));
     }
     const tr = state.tr.replaceWith(from, to, node);
     // The kept text is one position further in (inside the callout, or the toggle's title); else the end of the last block.
@@ -299,10 +342,10 @@ export function SelectionToolbar({ editor, wrapper, place, marks, mathEnabled, t
   wrapper: HTMLElement;
   place: ToolbarPlace;
   /** The marks at the selection (pressed buttons). */
-  marks: { bold: boolean; italic: boolean; strike: boolean; code: boolean };
+  marks: { bold: boolean; italic: boolean; strike: boolean; highlight: boolean; code: boolean };
   mathEnabled: boolean;
   turnOpen: boolean;
-  onToggle: (mark: "bold" | "italic" | "strike" | "code") => void;
+  onToggle: (mark: "bold" | "italic" | "strike" | "highlight" | "code") => void;
   onMath: () => void;
   onLink: () => void;
   /** 「変換 ▾」 pressed: its list under the button. */
@@ -362,6 +405,7 @@ export function SelectionToolbar({ editor, wrapper, place, marks, mathEnabled, t
           {button("bold", t("composer.format.boldKey", { key: `${mod}+B` }), <Bold size={15} />, () => onToggle("bold"), marks.bold)}
           {button("italic", t("composer.format.italicKey", { key: `${mod}+I` }), <Italic size={15} />, () => onToggle("italic"), marks.italic)}
           {button("strike", t("composer.format.strikeKey", { key: `${mod}+Shift+X` }), <Strikethrough size={15} />, () => onToggle("strike"), marks.strike)}
+          {button("highlight", t("docs.wysiwyg.highlightKey", { key: `${mod}+Shift+H` }), <Highlighter size={15} />, () => onToggle("highlight"), marks.highlight)}
           {button("code", t("composer.format.codeKey", { key: `${mod}+E` }), <Code size={15} />, () => onToggle("code"), marks.code)}
           {button("math", t("docs.wysiwyg.inlineMath"), <Sigma size={15} />, onMath, undefined, !mathEnabled)}
           {divider}
@@ -385,6 +429,24 @@ export function stepMenuFocus(container: HTMLElement | null, event: ReactKeyboar
   buttons[next]?.focus();
 }
 
+/** The wrapping kinds (a callout, a toggle, a toggle heading): offered only where containers may go one deeper. */
+const WRAPS = new Set<TurnKey>(["callout", "toggle", "toggleH1", "toggleH2", "toggleH3"]);
+/** M156: what a toggle (heading) turns into: another level, or its title as a line with its blocks after it. */
+const TOGGLE_TURNS = new Set<TurnKey>(["text", "h1", "h2", "h3", "h4", "toggle", "toggleH1", "toggleH2", "toggleH3"]);
+
+/**
+ * The kinds the 「変換」 lists offer for a block (by the block, or by its kind): a line any kind (the wrapping ones where
+ * `canWrap`), M156 a toggle the headings, text and the toggles; anything else nothing.
+ */
+export function turnOptions(block: PMNode | TurnKey | null, canWrap: boolean): ReadonlyArray<{ key: TurnKey; label: MessageKey }> {
+  const kind = typeof block === "string" || block === null ? block : kindOf(block);
+  const isToggle = kind === "toggle" || kind === "toggleH1" || kind === "toggleH2" || kind === "toggleH3";
+  if (isToggle) return TURN_INTO.filter((entry) => TOGGLE_TURNS.has(entry.key));
+  if (typeof block !== "string" && block !== null && !["paragraph", "heading", "listLine", "codeBlock", "mathBlock"].includes(block.type.name)) return [];
+  if (block === null) return [];
+  return TURN_INTO.filter((entry) => canWrap || !WRAPS.has(entry.key));
+}
+
 /** The kinds a block turns into, as a menu (the toolbar's 「変換 ▾」, ⌘/): the current kind is checked and focused first. */
 export function TurnIntoList({ current, canWrap, onPick }: { current: TurnKey | null; canWrap: boolean; onPick: (key: TurnKey) => void }) {
   const menu = useRef<HTMLDivElement>(null);
@@ -394,7 +456,7 @@ export function TurnIntoList({ current, canWrap, onPick }: { current: TurnKey | 
   return (
     <div ref={menu} role="menu" aria-label={t("docs.wysiwyg.turnMenu")} className="max-h-[70vh] overflow-y-auto" onKeyDown={(event) => stepMenuFocus(menu.current, event)}>
       <div className="px-2 pb-0.5 pt-1 text-[11px] font-semibold text-muted">{t("docs.wysiwyg.turnInto")}</div>
-      {TURN_INTO.filter((kind) => canWrap || (kind.key !== "callout" && kind.key !== "toggle")).map((kind) => (
+      {(current === null ? TURN_INTO.filter((entry) => canWrap || !WRAPS.has(entry.key)) : turnOptions(current, canWrap)).map((kind) => (
         <button
           key={kind.key}
           type="button"

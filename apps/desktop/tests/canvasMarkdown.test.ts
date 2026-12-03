@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { attachmentRefs, insertImageLine, insertRule, outline, preserveCaret, setHeading, toggleTaskLine, toggleTasks } from "../src/ui/canvasText";
 import { continueStructure } from "../src/ui/composerEdit";
-import { type Block, calloutTone, parseBlocks, parseBlocksWithLines, type Token } from "../src/ui/markdown";
+import { type Block, CALLOUT_TONES, calloutTone, parseBlocks, parseBlocksWithLines, type Token } from "../src/ui/markdown";
 
 interface Fixture {
   blocks: Array<{ name: string; body: string; canvas?: boolean; blocks: unknown[] }>;
@@ -17,6 +17,7 @@ interface Fixture {
   caret: Array<{ name: string; before: string; after: string; caret: number; expected: number }>;
   page_links: { cases: Array<{ name: string; body: string; canvas?: boolean; links: Array<{ url: string; label: string }> }> };
   containers: { tones: Record<string, string[]>; cases: Array<{ name: string; body: string; canvas?: boolean; blocks: unknown[] }> };
+  m156: { tones: string[]; cases: Array<{ name: string; body: string; canvas?: boolean; blocks: unknown[] }>; outline: Array<{ name: string; body: string; entries: unknown[] }> };
 }
 
 const fixture = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "shared", "canvas_markdown.json"), "utf8")) as Fixture;
@@ -36,7 +37,7 @@ function describeBlock(block: Block): unknown {
     case "task":
       return { kind: "task", items: block.items.map((item) => ({ level: item.level, done: item.done, text: text(item.tokens), line: item.line })) };
     case "image":
-      return { kind: "image", alt: block.alt, attachment_id: block.attachmentId, line: block.line };
+      return { kind: "image", alt: block.alt, attachment_id: block.attachmentId, line: block.line, ...(block.width !== null ? { width: block.width } : {}), ...(block.align !== null ? { align: block.align } : {}) };
     case "hr":
       return { kind: "hr" };
     case "codeblock":
@@ -44,7 +45,11 @@ function describeBlock(block: Block): unknown {
     case "callout":
       return { kind: "callout", icon: block.icon, tone: block.tone, blocks: block.blocks.map(describeBlock) };
     case "toggle":
-      return { kind: "toggle", title: text(block.title), blocks: block.blocks.map(describeBlock) };
+      return { kind: "toggle", title: text(block.title), ...(block.heading !== null ? { heading: block.heading } : {}), blocks: block.blocks.map(describeBlock) };
+    case "bookmark":
+      return { kind: "bookmark", url: block.url, line: block.line };
+    case "toc":
+      return { kind: "toc", line: block.line };
     case "embed":
       return { kind: "embed", label: block.label, page_id: block.pageId, view_id: block.viewId, line: block.line };
     default:
@@ -95,6 +100,26 @@ describe("containers and embeds (apps/shared/canvas_markdown.json)", () => {
   it("a container is one block for the scroll sync, from its opener to its close", () => {
     const { lines } = parseBlocksWithLines("前\n::: callout\na\n- b\n:::\n後", { canvas: true });
     expect(lines).toEqual([{ from: 0, to: 1 }, { from: 1, to: 5 }, { from: 5, to: 6 }]);
+  });
+});
+
+// M156 (WIKI.md §32): callout colours, toggle headings, image width and alignment, bookmarks, the table of contents.
+describe("M156 (apps/shared/canvas_markdown.json m156)", () => {
+  it.each(fixture.m156.cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
+    expect(parseBlocks(c.body, { canvas: c.canvas ?? true }).map(describeBlock)).toEqual(c.blocks);
+  });
+
+  it.each(fixture.m156.outline.map((c) => [c.name, c] as const))("outline: %s", (_name, c) => {
+    expect(outline(c.body)).toEqual(c.entries);
+  });
+
+  it("the palette is the editor's", () => {
+    expect([...CALLOUT_TONES]).toEqual(fixture.m156.tones);
+  });
+
+  it("a bookmark is one block for the scroll sync, the paragraph around it split", () => {
+    const { lines } = parseBlocksWithLines("前\n\nhttps://example.com\n\n後", { canvas: true });
+    expect(lines).toEqual([{ from: 0, to: 2 }, { from: 2, to: 3 }, { from: 3, to: 5 }]);
   });
 });
 
@@ -156,6 +181,6 @@ describe("images (M44)", () => {
   it("counts the distinct attachments a body names (upper-case ids too, as Swift writes them)", () => {
     const body = `![](attachment:${id})\n![x](attachment:${id.toUpperCase()})\n[資料](attachment:0190a2b4-0000-7000-8000-000000000002)`;
     expect([...attachmentRefs(body)]).toEqual([id, "0190a2b4-0000-7000-8000-000000000002"]);
-    expect(parseBlocks(`![](attachment:${id.toUpperCase()})`, { canvas: true })).toEqual([{ kind: "image", alt: "", attachmentId: id, line: 0 }]);
+    expect(parseBlocks(`![](attachment:${id.toUpperCase()})`, { canvas: true })).toEqual([{ kind: "image", alt: "", attachmentId: id, line: 0, width: null, align: null, fragment: "" }]);
   });
 });

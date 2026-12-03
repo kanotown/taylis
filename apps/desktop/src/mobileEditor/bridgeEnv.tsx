@@ -5,7 +5,7 @@
  * to native. Nothing here talks to the server.
  */
 import type { Editor } from "@tiptap/core";
-import { FileText, ImageOff, Search, Table2 } from "lucide-react";
+import { ExternalLink, FileText, ImageOff, Search, Table2 } from "lucide-react";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 
 import type { Bridge, BridgeEmoji, BridgePage, BridgePerson, EditorCommand, EditorSelectionState } from "../../../shared/mobile-editor/src/bridge";
@@ -14,6 +14,7 @@ import { t } from "../i18n";
 import { customEmojiBoxStyle, TextEmojiPill } from "../ui/customEmoji";
 import { EMOJI, type EmojiEntry, replaceShortcodes, searchEmoji } from "../ui/emoji";
 import type { PageEditorEnv, PageEditorPeople, PageEditorSink } from "../ui/pageEditorEnv";
+import type { ImageLayout } from "../ui/pageEditorSchema";
 import { kindOf, turnRange } from "../ui/pageEditorToolbar";
 import { cn } from "../ui/primitives";
 
@@ -325,8 +326,15 @@ export function bridgePageEditorEnv(bridge: Bridge, directory: BridgeDirectory, 
     render: {
       pageLink: (id, label) => <PageChip directory={directory} id={id} label={label} onOpen={open} />,
       emoji: (md) => <EmojiView directory={directory} name={md.slice(1, -1)} fallback={replaceShortcodes(md)} />,
-      image: (attachmentId, alt) => <ImageView directory={directory} attachmentId={attachmentId} alt={alt} onOpen={open} />,
+      image: (attachmentId, alt, layout) => <ImageView directory={directory} attachmentId={attachmentId} alt={alt} layout={layout} onOpen={open} />,
       embed: (pageId) => <EmbedPlaceholder directory={directory} pageId={pageId} onOpen={open} />,
+      // M156: a bookmark is its link on a phone (native has the link cards; the bundle fetches nothing itself).
+      bookmark: (url) => (
+        <button type="button" data-bookmark={url} className="my-1.5 flex w-full items-center gap-2 rounded-lg border border-line px-3 py-2 text-left text-sm" onClick={() => open(url)}>
+          <ExternalLink size={14} className="shrink-0 text-muted" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate text-accent">{url}</span>
+        </button>
+      ),
       calloutIcon: (icon) => (icon ? <span aria-hidden="true"><CalloutIcon directory={directory} icon={icon} /></span> : <span className="text-muted" aria-hidden="true">＋</span>),
       pageIcon: (icon, size) => <PageIconView directory={directory} icon={icon} size={size} />,
       emojiPicker: (onPick) => <SimpleEmojiPicker directory={directory} onPick={onPick} />,
@@ -401,8 +409,11 @@ function CalloutIcon({ directory, icon }: { directory: BridgeDirectory; icon: st
   return custom ? <EmojiView directory={directory} name={custom[1]!} fallback={icon} /> : <>{replaceShortcodes(icon)}</>;
 }
 
-/** `![alt](attachment:id)`: the picture from native's URL (a tap opens it in the app), or a box with the alt text. */
-function ImageView({ directory, attachmentId, alt, onOpen }: { directory: BridgeDirectory; attachmentId: string; alt: string; onOpen: (url: string) => void }) {
+/**
+ * `![alt](attachment:id)`: the picture from native's URL (a tap opens it in the app), or a box with the alt text. M156:
+ * at its width (percent of the column) and alignment; the caption left to the editor's field when `layout.caption` is false.
+ */
+function ImageView({ directory, attachmentId, alt, layout, onOpen }: { directory: BridgeDirectory; attachmentId: string; alt: string; layout?: ImageLayout; onOpen: (url: string) => void }) {
   const [failed, setFailed] = useState(false);
   const url = directory.imageUrl(attachmentId);
   if (!url || failed) {
@@ -412,13 +423,17 @@ function ImageView({ directory, attachmentId, alt, onOpen }: { directory: Bridge
       </span>
     );
   }
+  const width = layout?.width ?? null;
+  const align = layout?.align ?? null;
   return (
-    <>
-      <button type="button" data-attachment-id={attachmentId} className="my-2 block max-w-full overflow-hidden rounded-lg border border-line bg-panel" onClick={() => onOpen(`attachment:${attachmentId}`)}>
-        <img src={url} alt={alt} loading="lazy" decoding="async" className="block max-h-[480px] max-w-full object-contain" onError={() => setFailed(true)} />
-      </button>
-      {alt && <span className="-mt-1 mb-2 block text-xs text-muted">{alt}</span>}
-    </>
+    <div className={align === "center" ? "flex flex-col items-center" : align === "right" ? "flex flex-col items-end" : "flex flex-col items-start"}>
+      <div className="max-w-full" style={width ? { width: `${width}%` } : undefined}>
+        <button type="button" data-attachment-id={attachmentId} className={`my-2 block max-w-full overflow-hidden rounded-lg border border-line bg-panel${width ? " w-full" : ""}`} onClick={() => onOpen(`attachment:${attachmentId}`)}>
+          <img src={url} alt={alt} loading="lazy" decoding="async" className={`block max-w-full object-contain ${width ? "h-auto w-full" : "max-h-[480px]"}`} onError={() => setFailed(true)} />
+        </button>
+        {(layout?.caption ?? true) && alt && <span className="-mt-1 mb-2 block text-xs text-muted">{alt}</span>}
+      </div>
+    </div>
   );
 }
 

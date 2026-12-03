@@ -62,6 +62,9 @@ const PIECES = [
   "![](attachment:0190a2b4-0000-7000-8000-0000000000aa)", "![db](page:0190a2b4-0000-7000-8000-0000000000bb#view=v1)", "::: callout 💡", "::: callout", "::: toggle 詳細", "::: toggle", ":::",
   "[ページ](page:0190a2b4-0000-7000-8000-0000000000cc) と <@0190a2b4-0000-7000-8000-0000000000dd>", ":smile: :unknown: :party:", "https://example.com/a_b_c", "snake_case_name", "$5 and $10", "$x$ math",
   "\\_escaped\\_", "a | b", "--- | ---", "<!channel>", "[link](https://example.com)", "\t- tab item", "> > nested quote", "​# zwsp heading text",
+  // M156: colours, toggle headings, image fragments, bookmarks, the table of contents, highlights.
+  "::: callout 💡 tone=blue", "::: callout tone=teal", "::: toggle ## 見出し", "::: toggle #### 四", "![図](attachment:0190a2b4-0000-7000-8000-0000000000aa#w=50&align=center)",
+  "![](attachment:0190a2b4-0000-7000-8000-0000000000aa#w=5&x=1)", "https://example.com/paper", "  https://example.com/b\t", "[[toc]]", "[[toc]] です", "==重要== と a == b", "\\==x==", "a=b",
 ];
 
 function fuzzBody(next: () => number): string {
@@ -336,3 +339,81 @@ function originalOf(doc: RichNode) {
   walk(JSON.parse(JSON.stringify(doc)) as RichNode);
   return (node: RichNode) => typeof node.attrs?.sig === "string" && keep.get(node.attrs.sig) === JSON.stringify(node);
 }
+
+// M156 (WIKI.md §32): what the editor reads of the new blocks and writes when one is changed.
+describe("M156: colours, toggle headings, images, bookmarks, the table of contents, highlights", () => {
+  const edited = (body: string, change: (blocks: RichNode[]) => void) => {
+    const doc = pageToDoc(body, { emoji });
+    const original = originalOf(doc);
+    change(doc.content!);
+    return docToPage(doc, original);
+  };
+
+  it("reads a callout's colour, a toggle heading, an image's width and alignment, a bookmark and the table of contents", () => {
+    const doc = pageToDoc("::: callout 💡 tone=blue\na\n:::\n::: toggle ## 見出し\nb\n:::\n![図](attachment:0190a2b4-0000-7000-8000-0000000000aa#w=60&align=center&x=1)\n\nhttps://example.com/p\n\n[[toc]]");
+    const [callout, toggle, image, , bookmark, , toc] = doc.content!.map(shapeOf);
+    expect(callout!.attrs).toMatchObject({ icon: "💡", color: "blue" });
+    expect(toggle!.attrs).toMatchObject({ heading: 2 });
+    expect(toggle!.content![0]).toEqual({ type: "toggleTitle", content: [{ type: "text", text: "見出し" }] });
+    expect(image!.attrs).toMatchObject({ alt: "図", width: 60, align: "center", extra: "x=1" });
+    expect(bookmark).toEqual({ type: "bookmark", attrs: { url: "https://example.com/p" } });
+    expect(toc).toEqual({ type: "toc" });
+  });
+
+  it("a callout's colour changed or taken away: only its opener is written (an unknown colour stays while the inside is edited)", () => {
+    const body = "::: callout 💡 tone=blue\na\n:::";
+    expect(edited(body, (b) => (b[0]!.attrs!.color = "red"))).toBe("::: callout 💡 tone=red\na\n:::");
+    expect(edited(body, (b) => (b[0]!.attrs!.color = null))).toBe("::: callout 💡\na\n:::");
+    expect(edited("::: callout tone=teal\na\n:::", (b) => (b[0]!.content![0]!.content = [{ type: "text", text: "b" }]))).toBe("::: callout tone=teal\nb\n:::");
+    expect(edited("::: callout\na\n:::", (b) => (b[0]!.attrs!.color = "pink"))).toBe("::: callout tone=pink\na\n:::");
+  });
+
+  it("a toggle heading: its title edited keeps its #s; made plain or a heading; a plain title that looks like one stays a title", () => {
+    const body = "::: toggle ## 見出し\nb\n:::";
+    expect(edited(body, (b) => (b[0]!.content![0]!.content = [{ type: "text", text: "新しい" }]))).toBe("::: toggle ## 新しい\nb\n:::");
+    expect(edited(body, (b) => (b[0]!.attrs!.heading = null))).toBe("::: toggle 見出し\nb\n:::");
+    expect(edited("::: toggle t\nb\n:::", (b) => (b[0]!.attrs!.heading = 3))).toBe("::: toggle ### t\nb\n:::");
+    const plain = edited("::: toggle t\nb\n:::", (b) => (b[0]!.content![0]!.content = [{ type: "text", text: "## not a heading" }]));
+    expect(plain).toBe("::: toggle ​## not a heading\nb\n:::");
+    expect(pageToDoc(plain).content![0]!.attrs!.heading).toBeNull();
+    expect(shapeOf(pageToDoc(plain).content![0]!.content![0]!)).toEqual({ type: "toggleTitle", content: [{ type: "text", text: "## not a heading" }] });
+    // An empty title cannot be a heading (`::: toggle ##` is a title): a plain toggle.
+    expect(edited(body, (b) => (b[0]!.content![0]!.content = []))).toBe("::: toggle\nb\n:::");
+  });
+
+  it("an image's caption, width and alignment written into its line; the pieces it does not know kept", () => {
+    const body = "前\n![図](attachment:0190a2b4-0000-7000-8000-0000000000aa#x=1)\n後";
+    expect(edited(body, (b) => Object.assign(b[1]!.attrs!, { width: 40, align: "right" }))).toBe("前\n![図](attachment:0190a2b4-0000-7000-8000-0000000000aa#w=40&align=right&x=1)\n後");
+    expect(edited(body, (b) => (b[1]!.attrs!.alt = "キャプション [1]"))).toBe("前\n![キャプション ［1］](attachment:0190a2b4-0000-7000-8000-0000000000aa#x=1)\n後");
+    expect(edited("![a](attachment:0190a2b4-0000-7000-8000-0000000000aa#w=40)", (b) => (b[0]!.attrs!.width = null))).toBe("![a](attachment:0190a2b4-0000-7000-8000-0000000000aa)");
+  });
+
+  it("a bookmark put under a line of text gets a blank line; a link alone where a bookmark would read gets a zero-width space", () => {
+    const body = "参考\n\nhttps://example.com/a\n\n後";
+    // The blank line above the bookmark removed: one is put back so that it stays a bookmark.
+    expect(edited(body, (b) => b.splice(1, 1))).toBe("参考\n\nhttps://example.com/a\n\n後");
+    // A paragraph that is only a link (「リンク」 instead of the bookmark) is written so that it stays a link.
+    const link = edited(body, (b) => b.splice(2, 1, { type: "paragraph", content: [{ type: "text", text: "https://example.com/a", marks: [{ type: "link", attrs: { href: "https://example.com/a" } }] }] }));
+    expect(link).toBe("参考\n\n​https://example.com/a\n\n後");
+    expect(pageToDoc(link).content!.map((n) => n.type)).toEqual(["paragraph", "paragraph", "paragraph", "paragraph", "paragraph"]);
+    // A URL line beside text is a link already: it is written as it was.
+    expect(roundTrip("参考\nhttps://example.com/a\n後")).toBe("参考\nhttps://example.com/a\n後");
+    // A bookmark made anew is its URL alone.
+    expect(edited("a\n\nb", (b) => b.splice(1, 1, { type: "bookmark", attrs: { url: "https://example.com/x" } }))).toBe("a\n\nhttps://example.com/x\n\nb");
+  });
+
+  it("the table of contents and a typed [[toc]]", () => {
+    expect(edited("a\nb", (b) => b.splice(1, 0, { type: "toc" }))).toBe("a\n[[toc]]\nb");
+    expect(edited("a\nb", (b) => (b[1]!.content = [{ type: "text", text: "[[toc]]" }]))).toBe("a\n​[[toc]]");
+  });
+
+  it("highlights: read as a mark, written with ==; a typed == escaped where it would open one", () => {
+    const doc = pageToDoc("==重要== な点");
+    expect(shapeOf(doc.content![0]!).content).toEqual([{ type: "text", text: "重要", marks: [{ type: "highlight" }] }, { type: "text", text: " な点" }]);
+    expect(edited("x", (b) => (b[0]!.content = [{ type: "text", text: "a " }, { type: "text", text: "b=c ", marks: [{ type: "highlight" }] }]))).toBe("a ==b\\=c== ");
+    const typed = edited("x", (b) => (b[0]!.content = [{ type: "text", text: "==not==" }]));
+    expect(typed).toBe("==not=\\=");
+    expect(shapeOf(pageToDoc(typed).content![0]!).content).toEqual([{ type: "text", text: "==not==" }]);
+    expect(edited("x", (b) => (b[0]!.content = [{ type: "text", text: "a == b" }]))).toBe("a == b");
+  });
+});
