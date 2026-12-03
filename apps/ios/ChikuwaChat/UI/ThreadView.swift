@@ -39,7 +39,7 @@ struct ThreadView: View {
     /// A fetch of the replies or the thread's state failed while online; 「再読み込み」 bumps the attempt.
     @State private var loadFailed = false
     @State private var loadAttempt = 0
-    /// M15c: "also send to the channel", unticked again after each send (Slack).
+    /// M15c: "also send to the channel" (the composer's 「＋」, AlsoSendChoice), unticked again after each send (Slack).
     @State private var alsoInChannel = false
     @State private var atBottom = true
     /// The newest reply the reader has had on screen at the newest edge (ChannelView.seenSeq): replies from others after
@@ -195,12 +195,11 @@ struct ThreadView: View {
             }
             if let channel = controller.store.channel(channelId), channel.isMember, !channel.channel.archived, parent != nil {
                 TypingLine(controller: controller, channelId: channelId, parentId: parentId)
-                let canShare = channel.canPostTopLevel(isAdmin: controller.store.me?.role == "admin")
+                // 「#… にも送信」 is in the composer's 「＋」 (MOBILE_UI.md §32).
+                let alsoSend = AlsoSendChoice.make(channel, parentId: parentId, isAdmin: controller.store.me?.role == "admin")
                 ComposerView(channelId: channelId, parentId: parentId, users: Array(controller.store.users.values), placeholder: tr("スレッドに返信"), controller: controller,
-                             accessory: canShare ? AnyView(AlsoSendRow(title: channel.channel.isDm ? tr("会話にも送信") : tr("#\(channel.channel.name ?? "") にも送信"),
-                                                                       isOn: $alsoInChannel)) : nil,
-                             alsoInChannel: canShare ? $alsoInChannel : nil) { body, attachmentIds, _ in
-                    let shared = canShare && alsoInChannel
+                             alsoSend: alsoSend, alsoInChannel: alsoSend != nil ? $alsoInChannel : nil) { body, attachmentIds, _ in
+                    let shared = alsoSend != nil && alsoInChannel
                     alsoInChannel = false
                     Task { await controller.engine?.send(channelId, body: body, parentId: parentId, attachmentIds: attachmentIds,
                                                          options: SendOptions(alsoInChannel: shared)) }
@@ -607,40 +606,6 @@ private struct ToolbarPill: ViewModifier {
         } else {
             content.buttonStyle(.bordered).controlSize(.small)
         }
-    }
-}
-
-/// M15c / M38: 「#… にも送信」 as Slack has it, a checkbox inside the composer above the input. It was a switch between
-/// the replies and the composer, on the composer's top line (testers, 2026-09-30).
-/// Only the box and its label take the tap, with a strip under them that takes none: the whole row was the target,
-/// right on the input's top edge, and taps meant for the input ticked it (2026-10-06).
-private struct AlsoSendRow: View {
-    let title: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Button { isOn.toggle() } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: isOn ? "checkmark.square.fill" : "square")
-                        .font(.system(size: 18))
-                        .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
-                    Text(title).font(.footnote).foregroundStyle(.primary).lineLimit(1)
-                }
-                .padding(.horizontal, 6)
-                .frame(minHeight: 40)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(title)
-            .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, 10)
-        .padding(.trailing, 16)
-        .padding(.top, 2)
-        .padding(.bottom, 6) // with the input row's own top padding: 14 pt between the box and the input that toggle nothing
     }
 }
 

@@ -145,6 +145,28 @@ final class ChannelRulesTests: XCTestCase {
         XCTAssertTrue(announce.canPostTopLevel(isAdmin: false))
     }
 
+    /// M15c in the composer's 「＋」 (MOBILE_UI.md §32): only a thread's composer offers it, worded for a channel or a DM,
+    /// and not where I may not post top-level (M15a).
+    func testAlsoSendIsOfferedToThreadRepliesThatMayGoToTheConversation() {
+        let language = UILanguage.shared
+        let before = language.choice
+        defer { language.set(before) }
+        language.set(.ja)
+        let general = channel("general")
+        XCTAssertEqual(AlsoSendChoice.make(general, parentId: "p", isAdmin: false), AlsoSendChoice(title: "#general にも送信"))
+        XCTAssertNil(AlsoSendChoice.make(general, parentId: nil, isAdmin: false))  // a top-level post
+        XCTAssertNil(AlsoSendChoice.make(nil, parentId: "p", isAdmin: false))       // not loaded
+        XCTAssertEqual(AlsoSendChoice.make(channel("d", type: "dm"), parentId: "p", isAdmin: false)?.title, "会話にも送信")
+        XCTAssertEqual(AlsoSendChoice.make(channel("g", type: "group_dm"), parentId: "p", isAdmin: false)?.title, "会話にも送信")
+        var announce = channel("news")
+        announce.channel.postingPolicy = "owners"
+        announce.channel.membership = MembershipOut(role: "member", joinedAt: "")
+        XCTAssertNil(AlsoSendChoice.make(announce, parentId: "p", isAdmin: false))
+        XCTAssertNotNil(AlsoSendChoice.make(announce, parentId: "p", isAdmin: true))
+        language.set(.en)
+        XCTAssertEqual(AlsoSendChoice.make(general, parentId: "p", isAdmin: false)?.title, "Also send to #general")
+    }
+
     // MARK: times and quiet unread (M24, SYNC_PROTOCOL.md §10.5)
 
     /// One case of apps/shared/unread-rules.json.

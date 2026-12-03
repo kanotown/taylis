@@ -1877,6 +1877,21 @@ final class IsoDates: @unchecked Sendable {
     }
 }
 
+/// M15c: a thread reply's 「#… にも送信」 (a DM's 「会話にも送信」), an item of the composer's 「＋」 with a checkmark, and a chip
+/// over the input while it is on (MOBILE_UI.md §32, 2026-12-03). It was a checkbox on the input's top edge (M38), which
+/// taps meant for the input ticked, and replies went to the whole channel by mistake.
+struct AlsoSendChoice: Equatable {
+    let title: String
+    /// The conversation, for a channel and a DM alike (a 「#」 beside 「#general にも送信」 said the same twice).
+    let systemImage = "bubble.left.and.bubble.right"
+
+    /// Nil where a reply cannot also go to the conversation: not a thread, or a channel only its owners post in (M15a).
+    static func make(_ channel: ChannelState?, parentId: String?, isAdmin: Bool) -> AlsoSendChoice? {
+        guard parentId != nil, let channel, channel.canPostTopLevel(isAdmin: isAdmin) else { return nil }
+        return AlsoSendChoice(title: channel.channel.isDm ? tr("会話にも送信") : tr("#\(channel.channel.name ?? "") にも送信"))
+    }
+}
+
 struct ComposerView: View {
     @Environment(\.themeColors) private var themeColors
     let channelId: String
@@ -1886,9 +1901,10 @@ struct ComposerView: View {
     let users: [UserPublic]
     var placeholder = tr("メッセージを入力")
     var controller: AppController? = nil
-    /// A line of the composer's own above the input (the thread's 「#… にも送信」), inside its top edge.
-    var accessory: AnyView? = nil
-    /// The thread's 「#… にも送信」 (its `accessory`), read when the reply is scheduled and cleared after.
+    /// The thread's 「#… にも送信」 (M15c): an item of 「＋」, and a chip over the input while it is on (AlsoSendChoice).
+    /// Nil where the reply cannot also go to the conversation.
+    var alsoSend: AlsoSendChoice? = nil
+    /// Its state, read when the reply is sent or scheduled and cleared after.
     var alsoInChannel: Binding<Bool>? = nil
     let onSend: (String, [String], SendOptions) -> Void
     private var text: String { controller?.store.draft(channelId, parentId: parentId).text ?? "" }
@@ -2072,6 +2088,35 @@ struct ComposerView: View {
         .padding(.top, 6)
     }
 
+    /// The thread's 「#… にも送信」 while it is on: what the reply will do, seen before it is sent, and ✕ to turn it off
+    /// (MOBILE_UI.md §32). Nothing shows while it is off: the composer has no control that turns it on by a stray tap.
+    private func alsoSendChip(_ choice: AlsoSendChoice, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Label(choice.title, systemImage: choice.systemImage)
+                    .labelStyle(.titleAndIcon)
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                    .lineLimit(1)
+                    .padding(.leading, 10)
+                    .accessibilityAddTraits(.isSelected)
+                Button { isOn.wrappedValue = false } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("外す")
+            }
+            .background(Color.accentColor.opacity(0.12), in: Capsule())
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+    }
+
     private func send() {
         if let command = SlashCommands.parse(trimmed) {  // M13b
             guard let controller else { return }
@@ -2174,6 +2219,10 @@ struct ComposerView: View {
                     Label("緊急", systemImage: "exclamationmark.triangle").tag(String?.some("urgent"))
                 }
                 Toggle("確認を求める", systemImage: "checkmark.circle", isOn: $ackRequested)
+            } else if let alsoSend, let alsoInChannel {
+                // A reply's 「#… にも送信」, ticked by the menu's checkmark (MOBILE_UI.md §32). Choosing it closes the menu.
+                Divider()
+                Toggle(alsoSend.title, systemImage: alsoSend.systemImage, isOn: alsoInChannel)
             }
             if !typing {
                 Divider()
@@ -2284,7 +2333,6 @@ struct ComposerView: View {
     @ViewBuilder private var composerBody: some View {
         VStack(spacing: 0) {
             Divider()
-            if let accessory { accessory }
             // CF5: files over the attachment limit going up into a drive; their links come into the draft when done.
             if let controller { ComposerDriveUploadsView(controller: controller, channelId: channelId, parentId: parentId) }
             PendingAttachmentsView(items: pending, uploading: uploading, controller: controller) { item in
@@ -2338,6 +2386,7 @@ struct ComposerView: View {
                 .padding(.top, 6)
             }
             if priority != nil || ackRequested { priorityChips }
+            if let alsoSend, let alsoInChannel, alsoInChannel.wrappedValue { alsoSendChip(alsoSend, isOn: alsoInChannel) }
             // Slack / Mattermost (testers, 2026-09-29): at rest, 「＋」 beside the input; while typing, the input takes the
             // whole width and a row of tools goes under it (attach, mention, emoji, formatting, send later, send).
             HStack(alignment: .bottom, spacing: 8) {

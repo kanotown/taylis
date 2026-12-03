@@ -204,4 +204,25 @@ final class ComposerSnapshotTests: XCTestCase {
         store.setDraft("c1") { $0 = Draft() }
         _ = try render(NavigationStack { ChannelView(controller: controller, channelId: "c1", pendingThreadId: .constant(nil)) }, size: CGSize(width: 393, height: 760), name: "channel-empty-composer.png")
     }
+
+    /// MOBILE_UI.md §32: a thread's 「#… にも送信」 is in 「＋」; while it is on, a chip over the input says so, and nothing
+    /// shows while it is off.
+    func testThreadComposerShowsAlsoSendOnlyWhileOn() throws {
+        let controller = AppController()
+        let channel = ChannelOut(id: "c1", type: "public", name: "general", topic: nil, purpose: nil, archived: false, createdBy: nil, lastSeq: 0,
+                                 lastMessageAt: nil, createdAt: "", updatedAt: "", membership: MembershipOut(role: "member", joinedAt: ""), dmUserIds: nil)
+        controller.store.upsertChannel(channel, isMember: true)
+        let choice = try XCTUnwrap(AlsoSendChoice.make(controller.store.channel("c1"), parentId: "p1", isAdmin: false))
+        func composer(_ on: Bool) -> some View {
+            VStack {
+                Spacer()
+                ComposerView(channelId: "c1", parentId: "p1", users: [], placeholder: tr("スレッドに返信"), controller: controller,
+                             alsoSend: choice, alsoInChannel: .constant(on)) { _, _, _ in }
+            }
+        }
+        let on = try render(composer(true), size: CGSize(width: 393, height: 200), name: "thread-also-send-on.png")
+        let off = try render(composer(false), size: CGSize(width: 393, height: 200), name: "thread-also-send-off.png")
+        XCTAssertGreaterThan(on.size.width, 0)
+        XCTAssertNotEqual(on.pngData(), off.pngData())
+    }
 }
