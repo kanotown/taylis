@@ -156,7 +156,7 @@ object PageInfoText {
             }
         }
         blocks.forEach(::walk)
-        return out.joinToString("\n")
+        return out.filter { it.isNotBlank() }.joinToString("\n")
     }
 
     /**
