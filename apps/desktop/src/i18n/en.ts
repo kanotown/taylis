@@ -1996,7 +1996,7 @@ export const en: Readonly<Record<MessageKey, string>> = {
   "admin.channels.timesOwner": "Whose times",
   "admin.channels.notTimes": "Not a times",
   "admin.channels.archiveTitle": "Archive #{name}?",
-  "admin.channels.archiveNote": "No more posting after this. The history can still be read and searched. There is no undo here.",
+  "admin.channels.archiveNote": "No more posting after this. The history can still be read and searched. You can bring it back later with “Unarchive”.",
   "admin.channels.archiveConfirm": "Archive",
   "search.has.file": "Has files",
   "search.has.link": "Has links",

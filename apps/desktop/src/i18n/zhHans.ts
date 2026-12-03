@@ -1996,7 +1996,7 @@ export const zhHans: Readonly<Record<MessageKey, string>> = {
   "admin.channels.timesOwner": "谁的 times",
   "admin.channels.notTimes": "不设为 times",
   "admin.channels.archiveTitle": "要归档 #{name} 吗？",
-  "admin.channels.archiveNote": "之后将无法发布消息。仍可查看和搜索历史。此处没有撤销操作。",
+  "admin.channels.archiveNote": "之后将无法发布消息。仍可查看和搜索历史。之后可以通过“取消归档”恢复。",
   "admin.channels.archiveConfirm": "归档",
   "search.has.file": "含文件",
   "search.has.link": "含链接",

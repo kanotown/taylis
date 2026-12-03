@@ -1995,7 +1995,7 @@ export const ja = {
   "admin.channels.timesOwner": "誰の times か",
   "admin.channels.notTimes": "times にしない",
   "admin.channels.archiveTitle": "#{name} をアーカイブしますか？",
-  "admin.channels.archiveNote": "以後は投稿できなくなります。履歴の閲覧と検索はできます。元に戻す操作は用意していません。",
+  "admin.channels.archiveNote": "以後は投稿できなくなります。履歴の閲覧と検索はできます。あとから「アーカイブを解除」で元に戻せます。",
   "admin.channels.archiveConfirm": "アーカイブする",
   "search.has.file": "ファイルあり",
   "search.has.link": "リンクあり",
