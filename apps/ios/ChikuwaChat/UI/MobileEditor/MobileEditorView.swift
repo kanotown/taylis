@@ -238,9 +238,10 @@ struct MobileEditorToolbar: View {
     }
 
     private func icon(_ name: String, on: Bool = false) -> some View {
+        // The button's own colour (the tint; dimmed when disabled); a lit one gets a tinted square behind it.
         Image(systemName: name)
             .font(.body)
-            .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
+            .fontWeight(on ? .semibold : .regular)
             .frame(width: side, height: side)
             .background(on ? Color.accentColor.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
