@@ -1007,8 +1007,11 @@ class SyncEngine(
 
     /** M157: the app went to the background (`left` for the pages said) or came back (said again at once). */
     fun pagePresenceForeground(active: Boolean) {
-        if (active) wikiPresence.due(options.clock()).forEach(::sendPagePresence)
-        else wikiPresence.leaveAll().forEach(::sendPagePresence)
+        if (active) {
+            // What a screen said while the app was away never went out: every held page goes out now.
+            wikiPresence.reset()
+            wikiPresence.due(options.clock()).forEach(::sendPagePresence)
+        } else wikiPresence.leaveAll().forEach(::sendPagePresence)
     }
 
     private fun sendPagePresence(frame: WikiPresenceOut) {
