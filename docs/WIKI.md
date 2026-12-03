@@ -4131,7 +4131,7 @@ Notion の今の振る舞いで設計に効くもの（2026-12-03 に developers
 
 | # | 名前 | サーバ | Desktop / Web | iOS / Android | 方言 | 移行 | 大きさ | 依存 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| M220 | 同期の取りこぼしを減らす | §34.3-1 の変換、報告の `dropped` | 報告に 1 行 | — | なし | なし | サーバ 2〜3 日 | 一部は M156・M157 の後（先に出せる分を先に） |
+| M220 | 同期の取りこぼしを減らす（**実装済み 2026-12-04**、§34.8） | §34.3-1 の変換、報告の `dropped` | 報告に「取り込めなかったもの」の表 | — | なし | なし | サーバ 2〜3 日 | 一部は M156・M157 の後（先に出せる分を先に） |
 | M221 | データベースの問い合わせ | 相対の日付・入れ子・`q`・`calcs` | 集計の行・グループ・相対・🔍 | — | なし | なし | サーバ 2 日 + Desktop 3 日 | — |
 | M222 | Notion のビューとページだけのビュー | `host_page_id`、ビューの同期 | 埋め込みの「このページだけ」 | 確かめるだけ | なし | なし | サーバ 3〜4 日 + Desktop 2 日 | M221 |
 | M223 | ファイルのブロックと外部の埋め込み | CSP、`embed-providers.json` | ファイルのカード・再生・PDF、「▶ 読み込む」 | ファイルのカード・再生、埋め込みはアプリの中のブラウザ | 解釈 | なし | Desktop 3 日 + 各 OS 2 日 | M156、M153b / c、U6 |
@@ -4192,3 +4192,32 @@ M235 の方言）、DATA_MODEL.md（`wiki_comments`・`wiki_follows`・`wiki_pag
 SECURITY.md（閲覧の記録、埋め込みの `frame-src` と `sandbox`、公開リンク、数式の評価の上限）、ARCHITECTURE.md（判断：コメントの位置は
 本文の外でサーバが付け替える、計算する列はサーバだけ）、`apps/shared/`（`canvas_markdown.json`・`inline-format.json`・
 `embed-providers.json`・`errors.json`）、OpenAPI、website の使い方ガイド。
+
+### 34.8 M220 の実装（同期の取りこぼしを減らす：サーバ・Desktop / Web、2026-12-04）
+
+§34.3-1 のとおり。詳しくは NOTION_SYNC.md §4.9（対応の表は §4.4）。移行なし。方言の変更なし。API は `NotionSyncRunOut.dropped`
+を足した（OpenAPI と Desktop の型を作り直した）。
+
+- **写すもの**（`importer/notion_blocks.py`・`notion_sync.py`）：ページ・データベース・行のアイコン（絵文字、同じ名前のカスタム絵文字は
+  `:name:`）とカバー（Notion のファイルとギャラリーを添付にして `cover_attachment_id`）を **Taylis のものが空のときだけ**、その回に
+  読んだものだけ（ロックしたページ・Taylis で編集されたページは触らない）。インラインのデータベース → `![題名](page:…)`、
+  埋め込みと外の動画 → URL だけの行、日付のメンション → `2026-12-03`・`2026-12-03 15:00`・`… → …` の文字。M156 の分（`tone=`・
+  トグルの見出し・`[[toc]]`・`==…==`）は既にあった。
+- **報告の `dropped`**：種類（`text_color:red`・`background:blue`・`underline`・`block_color:…`・`columns`・`synced_block`・
+  `embed:<ホスト>`・`date_mention`・`block:<種類>`・`icon:image`・`cover:external`・`property:formula:number`・
+  `formula_fn:dateBetween`・`rollup_fn:sum`・`views`・`comments`・`comments_unreadable`・`file:too_large` など）ごとに数・ページの数・
+  数の多いページ 5 つ。その回に読んだものだけ。保存は `notion_sync_runs.items` の JSON の最後の 1 つ（列を足さない）。ビューは
+  `GET /v1/views`、コメントは `GET /v1/comments`（Read comments が無ければ 403 を 1 回だけ注記）で数える。
+- **変換の版**：覚える版を `last_edited_time#2` にしたので、M220 を入れた後の最初の回は同期済みのページをすべて 1 回読み直す
+  （Taylis で編集していないページは本文が変われば `import` の版で上書き、同じなら版を作らずアイコン・カバーだけ）。
+- **§34.3-1 からの違い（理由）**：（1）報告は「多い順のページ 10 件」ではなく**種類ごとに**数の多いページ 5 つ（どのページで何が
+  落ちたかを Notion で開いて確かめられるように）。（2）埋め込みは説明があっても URL の行と、その後の段落の説明（ブックマークと
+  同じ形。説明が URL と同じなら書かない）。（3）外のリンクの動画（YouTube など）も埋め込みと同じ URL の行にした（M223 で再生）。
+  （4）外のリンクのカバーは Notion のギャラリー（notion.so・Unsplash）だけ取る（サーバから任意のホストへ取りに行かない）。
+  （5）`dropped` の置き場所は回の行の新しい列ではなく `items` の JSON（移行を足さないため）。
+- **Desktop / Web**：管理 → ドキュメント → 「Notion から同期」の回の報告の下に「取り込めなかったもの」の表（種類・数・ページ・例
+  （Notion で開く））。ja / en / zh-Hans。
+- **テスト**：サーバ `tests/test_notion_blocks.py`（+1、M156 のケースに数）・`tests/test_notion_sync.py`（+3）、偽の Notion に
+  views・comments・アイコン・カバー・`is_inline`。Desktop `tests/notionSync.test.tsx`（+2）。
+- **利用者がすること**：インテグレーションに Read comments を足す（任意、U9）。最初の回の表で U2（数式の関数）・U3（文字・背景の
+  色）・U4（列を使うページが 10 以上か）を決める。
