@@ -475,8 +475,10 @@ async def _database_out(
             )
         )
     templates, default = await _templates(db, record)
+    locked = await db.scalar(select(WikiPage.locked).where(WikiPage.id == record.page_id))
     return DatabaseOut(
         page_id=record.page_id,
+        locked=bool(locked),
         schema_version=record.schema_version,
         properties=out,
         views=await _views_out(db, actor, record),

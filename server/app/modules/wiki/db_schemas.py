@@ -250,6 +250,9 @@ class DatabaseOut(BaseModel):
     # M145: the row templates (「新規 ▾」), oldest first, and the one 「新規」 starts from.
     templates: list[TemplateRef] = Field(default_factory=list)
     default_template_id: UUID | None = None
+    # M157 (WIKI.md §33): the database page is locked: its properties, views and default template
+    # stay as they are (409 wiki_page_locked); its rows can still be added and changed.
+    locked: bool = False
 
 
 class DefaultTemplateIn(BaseModel):

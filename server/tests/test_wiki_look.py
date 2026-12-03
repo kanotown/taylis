@@ -191,7 +191,12 @@ async def test_look_is_the_pages_and_goes_with_a_copy(
             json={"client_save_id": key(), "as_template": True},
         )
     ).json()["page"]
-    made = await create_page(client, title="From", template_page_id=template["id"], body=None)
+    response = await client.post(
+        f"{API}/wiki/pages",
+        json={"client_save_id": key(), "title": "From", "template_page_id": template["id"]},
+    )
+    assert response.status_code == 201, response.text
+    made = response.json()
     assert made["cover_attachment_id"] not in (None, template["cover_attachment_id"])
     assert made["font"] == "serif" and made["small_text"] is True
 
@@ -279,6 +284,7 @@ async def test_locked_database_keeps_schema_and_views_but_not_rows(
 
     as_user(bob)
     current = (await client.get(f"{API}/wiki/databases/{papers['page_id']}")).json()
+    assert current["locked"] is True
     refused = await client.patch(
         f"{API}/wiki/databases/{papers['page_id']}/schema",
         json={
@@ -346,7 +352,7 @@ async def test_locked_database_keeps_schema_and_views_but_not_rows(
     )
 
 
-# --- 「お気に入り」 ---------------------------------------------------------------------------------
+# --- 「お気に入り」 -------------------------------------------------------------------------------
 
 
 async def test_favorites_are_mine_in_my_order_and_only_readable(

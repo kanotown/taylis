@@ -10154,6 +10154,11 @@
           "limits": {
             "$ref": "#/components/schemas/DatabaseLimits"
           },
+          "locked": {
+            "default": false,
+            "title": "Locked",
+            "type": "boolean"
+          },
           "my_level": {
             "enum": [
               "view",
