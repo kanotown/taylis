@@ -282,6 +282,9 @@ class Settings(BaseSettings):
     # Scheduled tasks of AI bots (docs/AI.md §15, M196): the loop that carries out their runs
     # (planned by the scheduled loop) looks for work this often.
     ai_task_interval_seconds: float = 5.0
+    # M212 (docs/NOTION_SYNC.md): the loop of the sync from Notion looks at its schedule this
+    # often (「今すぐ同期」 wakes it at once).
+    notion_sync_interval_seconds: float = 30.0
     # The paper sources (arXiv, OpenAlex, Crossref, PubMed, J-STAGE, journal feeds) need no key.
     # PAPERS_CONTACT_EMAIL (optional): sent as Crossref's `mailto` and PubMed's `email`, nowhere
     # else. The key files are optional too (a missing or empty file: keyless use, or the key an

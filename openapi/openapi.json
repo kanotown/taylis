@@ -19227,6 +19227,416 @@
         "title": "NotificationPreferenceOut",
         "type": "object"
       },
+      "NotionOverwriteIn": {
+        "description": "N14 (「Notion の内容で上書き」): the Taylis page (or row) to write again from Notion.",
+        "properties": {
+          "page_id": {
+            "description": "A page or row the sync made or updated",
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_id"
+        ],
+        "title": "NotionOverwriteIn",
+        "type": "object"
+      },
+      "NotionSyncIn": {
+        "description": "Only what is sent changes. `parent_page_id: null` puts the next new top pages at the top\nlevel (pages synced before stay where they are).",
+        "properties": {
+          "parent_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Page Id"
+          },
+          "root_access": {
+            "anyOf": [
+              {
+                "enum": [
+                  "workspace-edit",
+                  "workspace-view",
+                  "private"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Access"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotionSyncSchedule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "NotionSyncIn",
+        "type": "object"
+      },
+      "NotionSyncItemOut": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "page",
+              "database",
+              "row",
+              "file"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "notion_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notion Id"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "result": {
+            "enum": [
+              "added",
+              "updated",
+              "skipped_edited",
+              "skipped_trashed",
+              "deleted_in_notion",
+              "failed"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "notion_id",
+          "page_id",
+          "result"
+        ],
+        "title": "NotionSyncItemOut",
+        "type": "object"
+      },
+      "NotionSyncOut": {
+        "properties": {
+          "can_store": {
+            "title": "Can Store",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "failures": {
+            "title": "Failures",
+            "type": "integer"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotionSyncRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "parent_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Page Id"
+          },
+          "parent_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Title"
+          },
+          "root_access": {
+            "enum": [
+              "workspace-edit",
+              "workspace-view",
+              "private"
+            ],
+            "title": "Root Access",
+            "type": "string"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/NotionSyncSchedule"
+          },
+          "shared_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Count"
+          },
+          "shared_more": {
+            "title": "Shared More",
+            "type": "boolean"
+          },
+          "token": {
+            "$ref": "#/components/schemas/ProviderKeyOut"
+          },
+          "workspace_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Name"
+          }
+        },
+        "required": [
+          "configured",
+          "can_store",
+          "token",
+          "workspace_name",
+          "shared_count",
+          "shared_more",
+          "checked_at",
+          "parent_page_id",
+          "parent_title",
+          "root_access",
+          "schedule",
+          "next_run_at",
+          "running",
+          "failures",
+          "last_run"
+        ],
+        "title": "NotionSyncOut",
+        "type": "object"
+      },
+      "NotionSyncRunOut": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "deleted_in_notion": {
+            "title": "Deleted In Notion",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "incomplete": {
+            "title": "Incomplete",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotionSyncItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "skipped_edited": {
+            "title": "Skipped Edited",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "schedule",
+              "manual"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "trigger",
+          "status",
+          "started_at",
+          "finished_at",
+          "added",
+          "updated",
+          "skipped_edited",
+          "deleted_in_notion",
+          "failed",
+          "incomplete",
+          "items",
+          "error"
+        ],
+        "title": "NotionSyncRunOut",
+        "type": "object"
+      },
+      "NotionSyncSchedule": {
+        "description": "daily at `time` (HH:MM in the lab's zone), hourly (on the hour), or off.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "daily",
+              "hourly",
+              "off"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "NotionSyncSchedule",
+        "type": "object"
+      },
       "OptionIn": {
         "additionalProperties": false,
         "description": "An option in a schema change: a new one has no id (the server gives one).",
@@ -21982,7 +22392,8 @@
               "anthropic",
               "openai",
               "openalex",
-              "ncbi"
+              "ncbi",
+              "notion"
             ],
             "title": "Provider",
             "type": "string"
@@ -31186,7 +31597,7 @@
     },
     "/api/v1/admin/ai/keys": {
       "get": {
-        "description": "The services' keys (anthropic, openai, openalex, ncbi): where each comes from (file /\nadmin / none / unreadable), its last 4 characters, who set it and the last check. Never the\nkey. `can_store` false: the server has no SECRET_KEY of its own, nothing can be entered.",
+        "description": "The services' keys (anthropic, openai, openalex, ncbi, notion): where each comes from (file /\nadmin / none / unreadable), its last 4 characters, who set it and the last check. Never the\nkey. `can_store` false: the server has no SECRET_KEY of its own, nothing can be entered.",
         "operationId": "list_keys_api_v1_admin_ai_keys_get",
         "responses": {
           "200": {
@@ -31225,7 +31636,8 @@
                 "anthropic",
                 "openai",
                 "openalex",
-                "ncbi"
+                "ncbi",
+                "notion"
               ],
               "title": "Provider",
               "type": "string"
@@ -31277,7 +31689,8 @@
                 "anthropic",
                 "openai",
                 "openalex",
-                "ncbi"
+                "ncbi",
+                "notion"
               ],
               "title": "Provider",
               "type": "string"
@@ -31341,7 +31754,8 @@
                 "anthropic",
                 "openai",
                 "openalex",
-                "ncbi"
+                "ncbi",
+                "notion"
               ],
               "title": "Provider",
               "type": "string"
@@ -34310,6 +34724,183 @@
         "summary": "Update Webhook",
         "tags": [
           "webhooks"
+        ]
+      }
+    },
+    "/api/v1/admin/wiki/notion-sync": {
+      "get": {
+        "description": "The sync's settings, whether a token is set (never the token: its last 4 characters), what\nits last check said (the workspace's name, the pages shared), the next time and the last run.",
+        "operationId": "get_notion_sync_api_v1_admin_wiki_notion_sync_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotionSyncOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Notion Sync",
+        "tags": [
+          "wiki"
+        ]
+      },
+      "put": {
+        "description": "Where new top pages go (a page the administrator can edit; 400\nnotion_sync_invalid_parent), their sharing, the schedule. Only what is sent changes.",
+        "operationId": "put_notion_sync_api_v1_admin_wiki_notion_sync_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotionSyncIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotionSyncOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Notion Sync",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/admin/wiki/notion-sync/overwrite": {
+      "post": {
+        "description": "N14 「Notion の内容で上書き」: a page or row the sync left (edited in Taylis) is read from\nNotion now and written as a new version of kind import (the Taylis edits stay in its history;\nits place and sharing do not change). 404 notion_ref_not_found, 409 notion_overwrite_in_trash,\nnotion_sync_not_configured, notion_unauthorized, notion_page_gone, notion_sync_running.",
+        "operationId": "overwrite_from_notion_api_v1_admin_wiki_notion_sync_overwrite_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotionOverwriteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotionSyncItemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Overwrite From Notion",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/admin/wiki/notion-sync/run": {
+      "post": {
+        "description": "「今すぐ同期」: a run the server starts within seconds (409 notion_sync_running, 409\nnotion_sync_not_configured).",
+        "operationId": "run_notion_sync_api_v1_admin_wiki_notion_sync_run_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotionSyncRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Notion Sync",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/admin/wiki/notion-sync/runs": {
+      "get": {
+        "description": "The last 20 runs, newest first, with their counts and items.",
+        "operationId": "list_notion_sync_runs_api_v1_admin_wiki_notion_sync_runs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NotionSyncRunOut"
+                  },
+                  "title": "Response List Notion Sync Runs Api V1 Admin Wiki Notion Sync Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Notion Sync Runs",
+        "tags": [
+          "wiki"
         ]
       }
     },

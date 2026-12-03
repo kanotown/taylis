@@ -13,7 +13,7 @@ error message, an audit row or an exception text written by this module.
 import asyncio
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -33,6 +33,7 @@ from app.modules.provider_keys.crypto import KeyBox
 from app.modules.provider_keys.models import (
     ANTHROPIC,
     HINT_LENGTH,
+    NOTION,
     OPENAI,
     PROVIDERS,
     ProviderKey,
@@ -53,10 +54,32 @@ log = logging.getLogger("app.provider_keys")
 CACHE_SECONDS = 60.0
 
 # A loose check of what is pasted (docs/AI.md §16.4): one line of printable ASCII without spaces,
-# 8 to 512 characters, and the prefix of the providers whose keys have one.
+# 8 to 512 characters, and the prefix of the providers whose keys have one (a Notion integration's
+# token: `ntn_` since 2024-09, `secret_` before; docs/NOTION_SYNC.md N4).
 MIN_KEY_LENGTH = 8
 MAX_KEY_LENGTH = 512
-PREFIXES: dict[str, str] = {ANTHROPIC: "sk-ant-", OPENAI: "sk-"}
+PREFIXES: dict[str, tuple[str, ...]] = {
+    ANTHROPIC: ("sk-ant-",),
+    OPENAI: ("sk-",),
+    NOTION: ("ntn_", "secret_"),
+}
+
+# M212: a service may want to know when its key changed or was checked (the Notion sync keeps the
+# workspace's name a check found). Set by the composition root (main.py); called inside the
+# caller's transaction with the administrator and the check's result, or None when the key was
+# set or deleted.
+KeyHook = Callable[[AsyncSession, User, CheckResult | None], Awaitable[None]]
+_hooks: dict[str, KeyHook] = {}
+
+
+def set_key_hook(provider: str, hook: KeyHook) -> None:
+    _hooks[provider] = hook
+
+
+async def _hook(db: AsyncSession, provider: str, actor: User, result: CheckResult | None) -> None:
+    hook = _hooks.get(provider)
+    if hook is not None:
+        await hook(db, actor, result)
 
 
 def read_key_file(path: str) -> str | None:
@@ -197,8 +220,8 @@ def normalized(provider: str, raw: str) -> str:
         raise _invalid("length", provider)
     if not all("!" <= c <= "~" for c in key):  # printable ASCII, no space inside
         raise _invalid("characters", provider)
-    prefix = PREFIXES.get(provider)
-    if prefix is not None and not key.startswith(prefix):
+    prefixes = PREFIXES.get(provider)
+    if prefixes is not None and not key.startswith(prefixes):
         raise _invalid("prefix", provider)
     if provider == OPENAI and key.startswith(PREFIXES[ANTHROPIC]):  # Anthropic's in OpenAI's place
         raise _invalid("prefix", provider)
@@ -303,6 +326,7 @@ async def set_key(
         details={"provider": provider, "hint": hint_of(key)},
     )
     await _announce(db, provider)
+    await _hook(db, provider, actor, None)
     await db.commit()
     keys.invalidate(provider)
     log.info("provider key set", extra={"provider": provider, "user_id": str(actor.id)})
@@ -326,6 +350,7 @@ async def delete_key(
             details={"provider": provider},
         )
         await _announce(db, provider)
+        await _hook(db, provider, actor, None)
         log.info("provider key deleted", extra={"provider": provider, "user_id": str(actor.id)})
     await db.commit()
     keys.invalidate(provider)
@@ -370,6 +395,7 @@ async def check_key(
         target_id=provider,
         details={"provider": provider, "source": source, "ok": result.ok, "error": result.error},
     )
+    await _hook(db, provider, actor, result)
     await db.commit()
     log.info(
         "provider key checked",

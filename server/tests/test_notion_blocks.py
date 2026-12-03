@@ -1,0 +1,417 @@
+"""M212 (docs/NOTION_SYNC.md N7, N11): Notion's blocks as the Docs' Markdown, and the API reader
+(rate limit, Retry-After, errors, the token kept out of everything). No network: MockTransport."""
+
+import logging
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from app.modules.importer.notion_api import (
+    NOTION_VERSION,
+    FileNotFetched,
+    FileTooLarge,
+    NotionClient,
+    NotionForbidden,
+    NotionNotFound,
+    NotionUnauthorized,
+    NotionUnavailable,
+)
+from app.modules.importer.notion_blocks import Block, render
+from tests.notion_fake import (
+    TOKEN,
+    block,
+    file_block,
+    mention_page,
+    mention_user,
+    para,
+    rt,
+)
+
+KNOWN_PAGE = "a" * 32
+OTHER_PAGE = "b" * 32
+TAYLIS_PAGE = "0190a2b4-0000-7000-8000-00000000000a"
+TARO = "11111111-2222-3333-4444-555555555555"
+
+
+class Hooks:
+    def __init__(self) -> None:
+        self.files: dict[str, str] = {}
+
+    def page_link(self, notion_id: str, label: str) -> str | None:
+        if notion_id == KNOWN_PAGE:
+            return f"[{label}](page:{TAYLIS_PAGE})"
+        return None
+
+    def person(self, user: dict[str, Any], plain: str) -> str:
+        return "<@taro-uuid>" if user["id"] == TARO else plain
+
+    def file(self, b: Block) -> str | None:
+        return self.files.get(b.id)
+
+
+def tree(raw: list[dict[str, Any]]) -> list[Block]:
+    out = []
+    for item in raw:
+        kids = item.pop("_children", None)
+        out.append(Block(item, tree(kids) if kids else []))
+    return out
+
+
+def md(raw: list[dict[str, Any]], hooks: Hooks | None = None) -> str:
+    return render(tree(raw), hooks or Hooks()).body
+
+
+def test_headings_paragraphs_and_inline_forms() -> None:
+    body = md(
+        [
+            block("heading_1", rich_text=[rt("One")]),
+            block("heading_2", rich_text=[rt("Two")]),
+            block("heading_3", rich_text=[rt("Three")]),
+            para(
+                rt("Plain "),
+                rt("bold", bold=True),
+                rt(" "),
+                rt("it ", italic=True),
+                rt("gone", strikethrough=True),
+                rt(" "),
+                rt("x = `y`", code=True),
+                rt(" "),
+                rt("site", href="https://example.com"),
+                rt(" and "),
+                {"type": "equation", "equation": {"expression": "E=mc^2"}, "plain_text": "E=mc^2"},
+            ),
+            para(rt("under", underline=True, color="red")),
+            para(rt("line one\nline two")),
+            para(),  # an empty paragraph is a gap, nothing else
+        ]
+    )
+    assert body == (
+        "# One\n\n## Two\n\n### Three\n\n"
+        "Plain **bold** *it* ~~gone~~ `` x = `y` `` [site](https://example.com) and $E=mc^2$\n\n"
+        "under\n\nline one\nline two\n"
+    )
+
+
+def test_adjacent_runs_of_the_same_form_merge() -> None:
+    assert md([para(rt("Hel", bold=True), rt("lo", bold=True), rt(" world"))]) == (
+        "**Hello** world\n"
+    )
+
+
+def test_mentions_and_links_between_pages() -> None:
+    body = md(
+        [
+            para(
+                mention_user(TARO, "Taro"),
+                rt(" and "),
+                mention_user("99999999-2222-3333-4444-555555555555", "Guest"),
+                rt(" see "),
+                mention_page(KNOWN_PAGE, "Guide"),
+                rt(" or "),
+                mention_page(OTHER_PAGE, "Elsewhere"),
+                rt(" and "),
+                rt("this", href=f"https://www.notion.so/Guide-{KNOWN_PAGE}"),
+                rt(" "),
+                rt("rel", href=f"/{KNOWN_PAGE}"),
+                rt(" "),
+                {
+                    "type": "mention",
+                    "mention": {"type": "date", "date": {"start": "2026-10-07"}},
+                    "plain_text": "2026-10-07",
+                },
+            )
+        ]
+    )
+    assert body == (
+        f"<@taro-uuid> and @Guest see [Guide](page:{TAYLIS_PAGE}) or Elsewhere and "
+        f"[this](page:{TAYLIS_PAGE}) [rel](page:{TAYLIS_PAGE}) 2026-10-07\n"
+    )
+
+
+def test_lists_to_dos_and_their_children() -> None:
+    body = md(
+        [
+            block(
+                "bulleted_list_item",
+                rich_text=[rt("a")],
+                children=[block("bulleted_list_item", rich_text=[rt("a.1")])],
+            ),
+            block("bulleted_list_item", rich_text=[rt("b")]),
+            block("numbered_list_item", rich_text=[rt("first")]),
+            block("numbered_list_item", rich_text=[rt("second")]),
+            para("between"),
+            block("numbered_list_item", rich_text=[rt("again one")]),
+            block("to_do", rich_text=[rt("open")], checked=False),
+            block(
+                "to_do",
+                rich_text=[rt("done")],
+                checked=True,
+                children=[block("to_do", rich_text=[rt("inner")], checked=False)],
+            ),
+            block("to_do", rich_text=[], checked=False),
+        ]
+    )
+    assert body == (
+        "- a\n    - a.1\n- b\n1. first\n2. second\n\nbetween\n\n1. again one\n"
+        "- [ ] open\n- [x] done\n    - [ ] inner\n- [ ] \n"
+    )
+
+
+def test_callouts_toggles_and_their_depth() -> None:
+    body = md(
+        [
+            block(
+                "callout",
+                rich_text=[rt("Remember "), rt("this", bold=True)],
+                icon={"type": "emoji", "emoji": "💡"},
+                children=[
+                    block(
+                        "toggle",
+                        rich_text=[rt("More")],
+                        children=[
+                            para("hidden"),
+                            # a third container: a quote, as the zip import writes it
+                            block(
+                                "callout",
+                                rich_text=[rt("deep")],
+                                icon={"type": "emoji", "emoji": "⚠️"},
+                            ),
+                        ],
+                    )
+                ],
+            ),
+            block("callout", rich_text=[rt("No icon")], icon=None),
+            # a toggle in a list item cannot open a ::: line: a list item with its content
+            block(
+                "bulleted_list_item",
+                rich_text=[rt("item")],
+                children=[block("toggle", rich_text=[rt("T")], children=[para("in")])],
+            ),
+        ]
+    )
+    assert body == (
+        "::: callout 💡\nRemember **this**\n\n::: toggle More\nhidden\n\n> ⚠️ deep\n:::\n:::\n\n"
+        "::: callout\nNo icon\n:::\n\n"
+        "- item\n    - T\n        in\n"
+    )
+
+
+def test_quotes_code_equations_tables_dividers() -> None:
+    body = md(
+        [
+            block("quote", rich_text=[rt("said\nonce")]),
+            block("code", rich_text=[rt("print('```')")], language="python"),
+            block("code", rich_text=[rt("plain")], language="plain text"),
+            block("equation", expression="a^2 + b^2"),
+            block("divider"),
+            block(
+                "table",
+                table_width=2,
+                has_column_header=True,
+                children=[
+                    block("table_row", cells=[[rt("Name")], [rt("Note")]]),
+                    block("table_row", cells=[[rt("a|b")], [rt("x\ny", bold=True)]]),
+                    block("table_row", cells=[[rt("short")]]),
+                ],
+            ),
+        ]
+    )
+    assert body == (
+        "> said\n> once\n\n````python\nprint('```')\n````\n\n```\nplain\n```\n\n"
+        "$$\na^2 + b^2\n$$\n\n---\n\n"
+        "| Name | Note |\n| --- | --- |\n| a\\|b | **x y** |\n| short |  |\n"
+    )
+
+
+def test_files_bookmarks_embeds_and_sub_pages() -> None:
+    hooks = Hooks()
+    image = file_block("image", "https://files.example/a/photo.png?sig=1", caption="Fig")
+    hooks.files[image["id"].replace("-", "")] = "![Fig](attachment:att-1)"
+    missing = file_block("pdf", "https://files.example/b/paper.pdf?sig=1", name="paper.pdf")
+    body = md(
+        [
+            image,
+            missing,  # could not be fetched: its name (reported by the sync)
+            block(
+                "image", type="external", external={"url": "https://img.example/x.png"}, caption=[]
+            ),
+            block(
+                "file", type="external", external={"url": "https://e.example/f.zip"}, name="f.zip"
+            ),
+            block("bookmark", url="https://example.com/read", caption=[rt("Read")]),
+            block("embed", url="https://youtube.example/v", caption=[]),
+            block("link_preview", url=f"https://www.notion.so/x-{KNOWN_PAGE}"),
+            block("child_page", id=KNOWN_PAGE, title="Guide"),
+            block("child_database", id=OTHER_PAGE, title="Papers"),
+            block("link_to_page", type="page_id", page_id=KNOWN_PAGE),
+        ],
+        hooks,
+    )
+    assert body == (
+        "![Fig](attachment:att-1)\n\npaper.pdf\n\n[https://img.example/x.png](https://img.example/x.png)\n\n"
+        "[f.zip](https://e.example/f.zip)\n\n[Read](https://example.com/read)\n\n"
+        "[https://youtube.example/v](https://youtube.example/v)\n\n"
+        f"[https://www.notion.so/x-{KNOWN_PAGE}](page:{TAYLIS_PAGE})\n\n"
+        f"[Guide](page:{TAYLIS_PAGE})\n\nPapers\n\n[無題](page:{TAYLIS_PAGE})\n"
+    )
+
+
+def test_synced_blocks_columns_and_what_is_left_out() -> None:
+    rendered = render(
+        tree(
+            [
+                block("synced_block", synced_from=None, children=[para("shared text")]),
+                block(
+                    "column_list",
+                    children=[
+                        block("column", children=[para("left")]),
+                        block("column", children=[para("right")]),
+                    ],
+                ),
+                block("table_of_contents", color="default"),
+                block("button"),
+                block("meeting_notes"),
+                block("unsupported"),
+            ]
+        ),
+        Hooks(),
+    )
+    assert rendered.body == "shared text\n\nleft\n\nright\n"
+    assert rendered.unsupported["目次"] == 1
+    assert rendered.unsupported["ボタン"] == 1
+    assert rendered.unsupported["会議メモ（AI）"] == 1
+    assert rendered.unsupported["API で読めないブロック"] == 1
+
+
+def test_unresolved_links_are_reported() -> None:
+    rendered = render(
+        tree(
+            [
+                para(mention_page(OTHER_PAGE, "Elsewhere")),
+                block("child_page", id=OTHER_PAGE, title="X"),
+            ]
+        ),
+        Hooks(),
+    )
+    assert rendered.unresolved == [f"https://www.notion.so/{OTHER_PAGE}"] * 2
+
+
+# --- the reader ----------------------------------------------------------------------------------
+
+
+class Clock:
+    """A clock that moves only when the client sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.slept: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+def client_with(handler: Any, clock: Clock) -> NotionClient:
+    return NotionClient(
+        TOKEN, transport=httpx.MockTransport(handler), sleep=clock.sleep, clock=clock
+    )
+
+
+async def test_requests_are_spaced_and_carry_the_pinned_version() -> None:
+    clock = Clock()
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"object": "user", "id": "x"})
+
+    async with client_with(handler, clock) as client:
+        for _ in range(7):
+            await client.me()
+    assert len(seen) == 7 and client.requests == 7
+    assert seen[0].headers["notion-version"] == NOTION_VERSION == "2026-03-11"
+    assert seen[0].headers["authorization"] == f"Bearer {TOKEN}"
+    # 3 a second on average: 6 waits of 1/3 s after the first request
+    assert sum(clock.slept) == pytest.approx(2.0)
+
+
+async def test_a_429_waits_its_retry_after_and_server_errors_are_tried_again() -> None:
+    clock = Clock()
+    answers = [429, 503, 200]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        status = answers.pop(0)
+        if status == 429:
+            return httpx.Response(429, json={"code": "rate_limited"}, headers={"Retry-After": "7"})
+        if status == 503:
+            return httpx.Response(503, json={"code": "service_unavailable"})
+        return httpx.Response(200, json={"results": [{"id": "p"}], "has_more": False})
+
+    async with client_with(handler, clock) as client:
+        assert await client.search() == [{"id": "p"}]
+    assert 7.0 in clock.slept or sum(clock.slept) >= 7.0
+    assert client.waited_for_rate_limit == 7.0
+    assert client.requests == 3
+
+
+async def test_errors_by_status_and_the_token_never_shows(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    clock = Clock()
+    status = [401]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if status[0] == 0:
+            raise httpx.ConnectError(f"refused {request.headers}", request=request)
+        return httpx.Response(status[0], json={"code": "x_code", "message": f"bad {TOKEN}"})
+
+    async with client_with(handler, clock) as client:
+        with pytest.raises(NotionUnauthorized) as unauthorized:
+            await client.me()
+        status[0] = 403
+        with pytest.raises(NotionForbidden):
+            await client.users()
+        status[0] = 404
+        with pytest.raises(NotionNotFound):
+            await client.page("a" * 32)
+        status[0] = 0
+        with pytest.raises(NotionUnavailable) as down:
+            await client.me()
+        with pytest.raises(Exception, match="invalid_id"):
+            await client.page("../../users")
+    for text in [caplog.text, str(unauthorized.value), str(down.value), repr(client)]:
+        assert TOKEN not in text and TOKEN[4:20] not in text
+    assert unauthorized.value.code == "x_code"
+
+
+async def test_files_come_without_the_token_and_within_the_limit(tmp_path: Path) -> None:
+    clock = Clock()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "authorization" not in request.headers
+        if request.url.path.endswith("big.bin"):
+            return httpx.Response(200, content=b"x" * 5000)
+        if request.url.path.endswith("gone.bin"):
+            return httpx.Response(403)
+        return httpx.Response(200, content=b"hello")
+
+    async with client_with(handler, clock) as client:
+        size = await client.download("https://files.example/a/ok.txt?sig=1", tmp_path / "a", 1000)
+        assert size == 5 and (tmp_path / "a").read_bytes() == b"hello"
+        with pytest.raises(FileTooLarge):
+            await client.download("https://files.example/a/big.bin", tmp_path / "b", 1000)
+        with pytest.raises(FileNotFetched, match="http_403"):
+            await client.download("https://files.example/a/gone.bin", tmp_path / "c", 1000)
+        for refused in (
+            "http://files.example/a/ok.txt",
+            "https://127.0.0.1/a",
+            "file:///etc/passwd",
+        ):
+            with pytest.raises(FileNotFetched, match="link_not_allowed"):
+                await client.download(refused, tmp_path / "d", 1000)

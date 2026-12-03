@@ -413,7 +413,7 @@ export interface paths {
         };
         /**
          * List Keys
-         * @description The services' keys (anthropic, openai, openalex, ncbi): where each comes from (file /
+         * @description The services' keys (anthropic, openai, openalex, ncbi, notion): where each comes from (file /
          *     admin / none / unreadable), its last 4 characters, who set it and the last check. Never the
          *     key. `can_store` false: the server has no SECRET_KEY of its own, nothing can be entered.
          */
@@ -1372,6 +1372,96 @@ export interface paths {
         head?: never;
         /** Update Webhook */
         patch: operations["update_webhook_api_v1_admin_webhooks__webhook_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/wiki/notion-sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Notion Sync
+         * @description The sync's settings, whether a token is set (never the token: its last 4 characters), what
+         *     its last check said (the workspace's name, the pages shared), the next time and the last run.
+         */
+        get: operations["get_notion_sync_api_v1_admin_wiki_notion_sync_get"];
+        /**
+         * Put Notion Sync
+         * @description Where new top pages go (a page the administrator can edit; 400
+         *     notion_sync_invalid_parent), their sharing, the schedule. Only what is sent changes.
+         */
+        put: operations["put_notion_sync_api_v1_admin_wiki_notion_sync_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/wiki/notion-sync/overwrite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Overwrite From Notion
+         * @description N14 「Notion の内容で上書き」: a page or row the sync left (edited in Taylis) is read from
+         *     Notion now and written as a new version of kind import (the Taylis edits stay in its history;
+         *     its place and sharing do not change). 404 notion_ref_not_found, 409 notion_overwrite_in_trash,
+         *     notion_sync_not_configured, notion_unauthorized, notion_page_gone, notion_sync_running.
+         */
+        post: operations["overwrite_from_notion_api_v1_admin_wiki_notion_sync_overwrite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/wiki/notion-sync/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Notion Sync
+         * @description 「今すぐ同期」: a run the server starts within seconds (409 notion_sync_running, 409
+         *     notion_sync_not_configured).
+         */
+        post: operations["run_notion_sync_api_v1_admin_wiki_notion_sync_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/wiki/notion-sync/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Notion Sync Runs
+         * @description The last 20 runs, newest first, with their counts and items.
+         */
+        get: operations["list_notion_sync_runs_api_v1_admin_wiki_notion_sync_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/wiki/pages": {
@@ -15135,6 +15225,135 @@ export interface components {
             muted_until: string | null;
         };
         /**
+         * NotionOverwriteIn
+         * @description N14 (「Notion の内容で上書き」): the Taylis page (or row) to write again from Notion.
+         */
+        NotionOverwriteIn: {
+            /**
+             * Page Id
+             * Format: uuid
+             * @description A page or row the sync made or updated
+             */
+            page_id: string;
+        };
+        /**
+         * NotionSyncIn
+         * @description Only what is sent changes. `parent_page_id: null` puts the next new top pages at the top
+         *     level (pages synced before stay where they are).
+         */
+        NotionSyncIn: {
+            /** Parent Page Id */
+            parent_page_id?: string | null;
+            /** Root Access */
+            root_access?: ("workspace-edit" | "workspace-view" | "private") | null;
+            schedule?: components["schemas"]["NotionSyncSchedule"] | null;
+        };
+        /** NotionSyncItemOut */
+        NotionSyncItemOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "page" | "database" | "row" | "file";
+            /** Notion Id */
+            notion_id: string | null;
+            /** Page Id */
+            page_id: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "added" | "updated" | "skipped_edited" | "skipped_trashed" | "deleted_in_notion" | "failed";
+            /** Title */
+            title: string;
+        };
+        /** NotionSyncOut */
+        NotionSyncOut: {
+            /** Can Store */
+            can_store: boolean;
+            /** Checked At */
+            checked_at: string | null;
+            /** Configured */
+            configured: boolean;
+            /** Failures */
+            failures: number;
+            last_run: components["schemas"]["NotionSyncRunOut"] | null;
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Parent Page Id */
+            parent_page_id: string | null;
+            /** Parent Title */
+            parent_title: string | null;
+            /**
+             * Root Access
+             * @enum {string}
+             */
+            root_access: "workspace-edit" | "workspace-view" | "private";
+            /** Running */
+            running: boolean;
+            schedule: components["schemas"]["NotionSyncSchedule"];
+            /** Shared Count */
+            shared_count: number | null;
+            /** Shared More */
+            shared_more: boolean;
+            token: components["schemas"]["ProviderKeyOut"];
+            /** Workspace Name */
+            workspace_name: string | null;
+        };
+        /** NotionSyncRunOut */
+        NotionSyncRunOut: {
+            /** Added */
+            added: number;
+            /** Deleted In Notion */
+            deleted_in_notion: number;
+            /** Error */
+            error: string | null;
+            /** Failed */
+            failed: number;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Incomplete */
+            incomplete: boolean;
+            /** Items */
+            items: components["schemas"]["NotionSyncItemOut"][];
+            /** Skipped Edited */
+            skipped_edited: number;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "done" | "failed";
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "schedule" | "manual";
+            /** Updated */
+            updated: number;
+        };
+        /**
+         * NotionSyncSchedule
+         * @description daily at `time` (HH:MM in the lab's zone), hourly (on the hour), or off.
+         */
+        NotionSyncSchedule: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "daily" | "hourly" | "off";
+            /** Time */
+            time?: string | null;
+        };
+        /**
          * OptionIn
          * @description An option in a schema change: a new one has no id (the server gives one).
          */
@@ -16242,7 +16461,7 @@ export interface components {
              * Provider
              * @enum {string}
              */
-            provider: "anthropic" | "openai" | "openalex" | "ncbi";
+            provider: "anthropic" | "openai" | "openalex" | "ncbi" | "notion";
             /** Set At */
             set_at: string | null;
             /** Set By */
@@ -19952,7 +20171,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: "anthropic" | "openai" | "openalex" | "ncbi";
+                provider: "anthropic" | "openai" | "openalex" | "ncbi" | "notion";
             };
             cookie?: never;
         };
@@ -19987,7 +20206,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: "anthropic" | "openai" | "openalex" | "ncbi";
+                provider: "anthropic" | "openai" | "openalex" | "ncbi" | "notion";
             };
             cookie?: never;
         };
@@ -20018,7 +20237,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: "anthropic" | "openai" | "openalex" | "ncbi";
+                provider: "anthropic" | "openai" | "openalex" | "ncbi" | "notion";
             };
             cookie?: never;
         };
@@ -21824,6 +22043,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_notion_sync_api_v1_admin_wiki_notion_sync_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotionSyncOut"];
+                };
+            };
+        };
+    };
+    put_notion_sync_api_v1_admin_wiki_notion_sync_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotionSyncIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotionSyncOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overwrite_from_notion_api_v1_admin_wiki_notion_sync_overwrite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotionOverwriteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotionSyncItemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_notion_sync_api_v1_admin_wiki_notion_sync_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotionSyncRunOut"];
+                };
+            };
+        };
+    };
+    list_notion_sync_runs_api_v1_admin_wiki_notion_sync_runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotionSyncRunOut"][];
                 };
             };
         };

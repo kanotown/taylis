@@ -16,12 +16,14 @@ from app.core.base import Base
 from app.core.time import utcnow
 
 # docs/AI.md §16: the services whose key an administrator may enter: the AI providers (bots,
-# summaries, 「AI に聞く」, the paper digest's model) and the paper digest's optional keys.
+# summaries, 「AI に聞く」, the paper digest's model), the paper digest's optional keys and (M212,
+# docs/NOTION_SYNC.md N4) the token of the Notion integration the Docs sync reads with.
 ANTHROPIC = "anthropic"
 OPENAI = "openai"
 OPENALEX = "openalex"
 NCBI = "ncbi"
-PROVIDERS: tuple[str, ...] = (ANTHROPIC, OPENAI, OPENALEX, NCBI)
+NOTION = "notion"
+PROVIDERS: tuple[str, ...] = (ANTHROPIC, OPENAI, OPENALEX, NCBI, NOTION)
 
 HINT_LENGTH = 4
 MAX_CHECK_ERROR_LENGTH = 32
@@ -49,7 +51,8 @@ class ProviderKey(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "provider IN ('anthropic', 'openai', 'openalex', 'ncbi')", name="provider_values"
+            "provider IN ('anthropic', 'openai', 'openalex', 'ncbi', 'notion')",
+            name="provider_values",
         ),
         CheckConstraint("octet_length(nonce) = 12", name="nonce_length"),
     )

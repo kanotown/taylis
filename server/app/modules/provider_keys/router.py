@@ -25,7 +25,7 @@ def _keys(request: Request) -> service.ProviderKeys:
 
 @router.get("/admin/ai/keys", response_model=ProviderKeysOut)
 async def list_keys(_: AiManager, db: Db, request: Request) -> ProviderKeysOut:
-    """The services' keys (anthropic, openai, openalex, ncbi): where each comes from (file /
+    """The services' keys (anthropic, openai, openalex, ncbi, notion): where each comes from (file /
     admin / none / unreadable), its last 4 characters, who set it and the last check. Never the
     key. `can_store` false: the server has no SECRET_KEY of its own, nothing can be entered."""
     return await service.list_status(db, _keys(request))

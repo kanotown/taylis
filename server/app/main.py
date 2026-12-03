@@ -77,6 +77,8 @@ from app.modules.favorites.router import router as favorites_router
 from app.modules.feeds import service as feeds_service
 from app.modules.feeds.router import router as feeds_router
 from app.modules.groups.router import router as groups_router
+from app.modules.importer import notion_sync_service as notion_sync
+from app.modules.importer.notion_sync_router import router as notion_sync_router
 from app.modules.invites.router import router as invites_router
 from app.modules.lab import service as lab_service
 from app.modules.lab.router import router as lab_router
@@ -531,6 +533,34 @@ async def _ai_task_loop(app: FastAPI, stop: asyncio.Event) -> None:
             continue
 
 
+async def _notion_sync_loop(app: FastAPI, stop: asyncio.Event) -> None:
+    """M212 (docs/NOTION_SYNC.md N11): the sync from Notion, on its schedule or 「今すぐ同期」
+    (which wakes it), one run at a time. Its own loop: a run reads Notion for up to 30 min."""
+    settings: Settings = app.state.settings
+    runtime: notion_sync.NotionSyncRuntime = app.state.notion_sync
+    while not stop.is_set():
+        runtime.wake.clear()
+        done = 0
+        try:
+            done = await notion_sync.process_due(
+                app.state.db, app.state.provider_keys, app.state.blobs, settings, runtime
+            )
+        except Exception:
+            log.exception("Notion sync loop failed")
+        if done:
+            continue
+        waits = [asyncio.ensure_future(stop.wait()), asyncio.ensure_future(runtime.wake.wait())]
+        try:
+            await asyncio.wait(
+                waits,
+                timeout=settings.notion_sync_interval_seconds,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+        finally:
+            for waiter in waits:
+                waiter.cancel()
+
+
 async def _ai_typing_loop(app: FastAPI, stop: asyncio.Event) -> None:
     """docs/AI.md §2.2: a bot working on a mention is shown as typing (volatile `typing` frames
     over the EventBus, every TYPING_INTERVAL seconds while its run is open). Apart from the AI
@@ -645,6 +675,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         tasks.append(asyncio.create_task(_scheduled_send_loop(app, stop), name="scheduled-send"))
         tasks.append(asyncio.create_task(_ai_loop(app, stop), name="ai-worker"))
         tasks.append(asyncio.create_task(_ai_task_loop(app, stop), name="ai-tasks"))
+        tasks.append(asyncio.create_task(_notion_sync_loop(app, stop), name="notion-sync"))
         tasks.append(asyncio.create_task(_ai_typing_loop(app, stop), name="ai-typing"))
         tasks.append(asyncio.create_task(_feed_loop(app, stop), name="feeds"))
         tasks.append(
@@ -714,6 +745,7 @@ def build_api_router() -> APIRouter:
     api.include_router(canvases_router)
     api.include_router(wiki_router)
     api.include_router(wiki_db_router)
+    api.include_router(notion_sync_router)
     api.include_router(calendar_router)
     api.include_router(tasks_router)
     api.include_router(scheduled_router)
@@ -819,6 +851,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         secret_key=settings.secret_key if own_secret else None,
     )
     app.state.provider_key_checker = ProviderKeyChecker()
+    # M212 (docs/NOTION_SYNC.md): the sync from Notion reads with the `notion` token entered there;
+    # what a check of it finds (the workspace's name, the pages shared) is kept with the sync's
+    # settings (the importer depends on provider_keys, so the step is handed over here).
+    provider_keys.set_key_hook("notion", notion_sync.remember_check)
+    app.state.notion_sync = notion_sync.NotionSyncRuntime()
     # M65: the model provider, built on first use from the provider's key (docs/AI.md §2.4, §16).
     app.state.ai = AiRuntime(
         keys=app.state.provider_keys,

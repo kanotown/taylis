@@ -926,6 +926,66 @@
    "en": "You can only attach files you uploaded.",
    "zh-Hans": "只能附加自己上传的文件。"
   },
+  "notion_overwrite_in_trash": {
+   "ja": "このページはゴミ箱にあります。元に戻してから上書きしてください",
+   "en": "This page is in the trash. Restore it before overwriting it.",
+   "zh-Hans": "此页面在回收站中。请先恢复后再覆盖。"
+  },
+  "notion_page_gone": {
+   "ja": "このページは Notion にありません（削除・アーカイブ、または共有が外されています）",
+   "en": "This page is no longer in Notion (deleted, archived or no longer shared).",
+   "zh-Hans": "此页面已不在 Notion 中（已删除、已归档或已取消共享）。"
+  },
+  "notion_ref_not_found": {
+   "ja": "このページは Notion から同期したものではありません",
+   "en": "This page was not synced from Notion.",
+   "zh-Hans": "此页面不是从 Notion 同步的。"
+  },
+  "notion_sync_failed": {
+   "ja": "Notion からの同期に失敗しました。サーバのログを確かめてください",
+   "en": "The sync from Notion failed. Check the server's log.",
+   "zh-Hans": "从 Notion 同步失败。请检查服务器日志。"
+  },
+  "notion_sync_interrupted": {
+   "ja": "Notion からの同期が途中で止まりました（サーバの再起動など）。次の回で続きを同期します",
+   "en": "The sync from Notion stopped part-way (e.g. a server restart). The next run carries on.",
+   "zh-Hans": "从 Notion 同步中途停止（如服务器重启）。下一次会继续同步。"
+  },
+  "notion_sync_invalid_parent": {
+   "ja": "置き場所には自分が編集できるページを選んでください（データベース・行は選べません）",
+   "en": "Choose a page you can edit as the place (not a database or a row).",
+   "zh-Hans": "请选择您可以编辑的页面作为位置（不能选择数据库或行）。"
+  },
+  "notion_sync_no_admin": {
+   "ja": "同期を書き込む管理者がいません",
+   "en": "There is no active admin to write the sync as.",
+   "zh-Hans": "没有可用于写入同步内容的管理员。"
+  },
+  "notion_sync_not_configured": {
+   "ja": "Notion のトークンが設定されていません",
+   "en": "No Notion token is set.",
+   "zh-Hans": "尚未设置 Notion 令牌。"
+  },
+  "notion_sync_parent_unavailable": {
+   "ja": "同期の置き場所のページがありません（ゴミ箱・権限を確かめてください）",
+   "en": "The page the sync puts pages under is gone (check the trash and its sharing).",
+   "zh-Hans": "同步放置位置的页面不存在（请检查回收站和权限）。"
+  },
+  "notion_sync_running": {
+   "ja": "Notion からの同期が実行中です。終わってからお試しください",
+   "en": "A sync from Notion is running. Try again after it ends.",
+   "zh-Hans": "正在从 Notion 同步。请在结束后重试。"
+  },
+  "notion_unauthorized": {
+   "ja": "Notion がトークンを受け付けませんでした。トークンを入れ直してください",
+   "en": "Notion refused the token. Enter it again.",
+   "zh-Hans": "Notion 拒绝了该令牌。请重新输入。"
+  },
+  "notion_unavailable": {
+   "ja": "Notion に接続できませんでした。しばらくしてからお試しください",
+   "en": "Could not reach Notion. Try again later.",
+   "zh-Hans": "无法连接 Notion。请稍后重试。"
+  },
   "owner_not_allowed": {
    "ja": "ゲストとボットはオーナーにできません",
    "en": "Guests and bots can't be owners.",

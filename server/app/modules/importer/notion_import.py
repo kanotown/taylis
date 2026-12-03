@@ -1475,17 +1475,34 @@ class NotionImport:
                 ):
                     continue
                 for row in dbp.rows:
-                    if not row.writes or row.item is None:
+                    if not row.writes:
                         continue
-                    wanted = []
-                    for _, nid in parse_relation(row.values.get(column.name, "")) or []:
-                        target = self.by_nid.get(nid)
-                        if target is not None and target.kind == "row" and target.live:
-                            wanted.append(target.target)
+                    linked = self._relation_targets(column, row)
+                    if linked is None:
+                        continue
+                    wanted = [t for t in map(self._live_row, linked) if t is not None]
                     if await self._set_links(dbp.plan.target, prop["id"], row.target, wanted):
                         touched.add(dbp.plan.target)
                         self.report.counts["relation links written"] += len(wanted)
         await events.emit_rows_changed(self.db, touched)
+        await self._audit()
+        await self.db.commit()
+
+    def _relation_targets(self, column: Column, row: Plan) -> list[str] | None:
+        """The Notion ids a row's relation cell links to (None: leave the row's links alone). The
+        zip's cells are ``Title (path%20<id>.md), …`` (M212's sync reads them from the API)."""
+        if row.item is None:
+            return None
+        return [nid for _, nid in parse_relation(row.values.get(column.name, "")) or []]
+
+    def _live_row(self, nid: str) -> uuid.UUID | None:
+        """The row a relation cell's Notion id stands for, when it is there after the import."""
+        target = self.by_nid.get(nid)
+        if target is not None and target.kind == "row" and target.live:
+            return target.target
+        return None
+
+    async def _audit(self) -> None:
         await audit.record_in_tx(
             self.db,
             actor_id=self.actor.id,
@@ -1504,7 +1521,6 @@ class NotionImport:
                 "files": self.report.counts.get("files: new", 0),
             },
         )
-        await self.db.commit()
 
     async def _set_links(
         self, database_id: uuid.UUID, prop_id: str, row_id: uuid.UUID, wanted: list[uuid.UUID]

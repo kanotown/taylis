@@ -1,0 +1,1444 @@
+"""The sync from the Notion API into the Docs (M212, docs/NOTION_SYNC.md).
+
+One run reads what the integration can see in Notion and writes it with the zip import's rules
+(notion_import.NotionImport, M125: this class is a NotionImport whose plan comes from the API
+instead of an export):
+
+- the same references: `import_refs (source = 'notion')`, a page, a database and a row by its
+  Notion id in 32 hex digits (the export's file names carry the same id), so a page imported from
+  a zip is updated by the sync (N3);
+- the same merge rules (N2): what is new is added; a page nobody changed in Taylis since the import
+  is overwritten by a new version of kind `import` when Notion's differs; a page changed in Taylis
+  is left and reported; a page in Taylis' trash or deleted there is not made again;
+- a page, a row and a database are read again only when their `last_edited_time` differs from the
+  one the last sync remembered (`import_refs.source_version`, N6); rows come with their values from
+  the data source's query, so only a changed row's blocks are read;
+- the blocks become Markdown (notion_blocks.py, N7), the properties typed values (no guessing:
+  the API has the types), the files the pages hold attachments (N8; the same file — the same block
+  and the same stored file in Notion — is not fetched again, and a file the page already has from
+  the zip import is used again by its content's hash), people by their email (N9);
+- what is gone from Notion (deleted, archived, in its trash, no longer shared) is reported once and
+  never deleted in Taylis (N10);
+- reading stops at the run's deadline (30 minutes, N11): what was read is written, the rest comes
+  with the next run (its pages keep their old version, so they are read then).
+
+`only` (N14, 「Notion の内容で上書き」): one page or row that the sync left because it was edited in
+Taylis is read now and written as a new version of kind `import` whatever Taylis has.
+"""
+
+import hashlib
+import logging
+import tempfile
+import time
+import unicodedata
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from datetime import time as dtime
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
+
+from app.core.ids import uuid7
+from app.core.settings import Settings
+from app.modules.attachments import service as attachments
+from app.modules.attachments import sniff
+from app.modules.attachments.blobstore import BlobStore
+from app.modules.attachments.models import Attachment
+from app.modules.importer.models import ImportRef
+from app.modules.importer.notion_api import (
+    FileNotFetched,
+    FileTooLarge,
+    NotionClient,
+    NotionForbidden,
+    NotionNotFound,
+    compact_id,
+)
+from app.modules.importer.notion_blocks import (
+    FILE_TYPES,
+    Block,
+    file_name,
+    inline_text,
+    plain_text,
+    render,
+)
+from app.modules.importer.notion_export import (
+    ExportFiles,
+    Guess,
+    Link,
+    Tree,
+    _Entry,
+    _opener,
+    label_text,
+)
+from app.modules.importer.notion_import import (
+    Column,
+    DatabaseLine,
+    DatabasePlan,
+    FilePlan,
+    NotionImport,
+    Options,
+    Plan,
+)
+from app.modules.users.models import User
+from app.modules.wiki import dbschema as ds
+from app.modules.wiki.models import WikiPage
+from app.modules.wiki.schemas import MAX_DEPTH
+
+log = logging.getLogger("app.importer.notion")
+
+SOURCE = "notion"
+DELETED = "deleted"  # import_refs.source_version of what a sync reported gone from Notion
+MAX_BLOCK_DEPTH = 30
+# What a run checks of the pages it no longer sees (the rest the next run).
+MAX_GONE_CHECKS = 300
+MAX_ITEMS = 1000
+NOTION_COLORS = {
+    "default": "gray",
+    "gray": "gray",
+    "brown": "brown",
+    "orange": "orange",
+    "yellow": "yellow",
+    "green": "green",
+    "blue": "blue",
+    "purple": "purple",
+    "pink": "pink",
+    "red": "red",
+}
+# Notion property type → the Docs' (WIKI.md §5.2). Formulas and rollups follow their values;
+# `files` go at the end of the row's body (the Docs have no files property yet); relations are
+# relations within the synced databases (else their titles as text).
+DIRECT_TYPES = {
+    "rich_text": "text",
+    "number": "number",
+    "select": "select",
+    "status": "select",
+    "multi_select": "multi_select",
+    "date": "date",
+    "people": "person",
+    "created_by": "person",
+    "last_edited_by": "person",
+    "checkbox": "checkbox",
+    "url": "url",
+    "email": "text",
+    "phone_number": "text",
+    "created_time": "date",
+    "last_edited_time": "date",
+    "unique_id": "text",
+}
+NOTES = {
+    "status": "ステータス → セレクト",
+    "email": "メール → テキスト",
+    "phone_number": "電話 → テキスト",
+    "created_time": "作成日時（Notion の値）",
+    "last_edited_time": "更新日時（Notion の値）",
+    "created_by": "作成者（Notion の人）",
+    "last_edited_by": "更新者（Notion の人）",
+    "unique_id": "ID → テキスト",
+}
+
+
+class NotionPageGone(Exception):
+    """N14: the page to overwrite is no longer in Notion (deleted, in the trash, archived,
+    or not shared with the integration)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _sha(value: str, n: int = 16) -> str:
+    return hashlib.sha1(value.encode()).hexdigest()[:n]
+
+
+def _sha256(path: Path) -> bytes:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.digest()
+
+
+def _title_key(title: str) -> str:
+    return unicodedata.normalize("NFKC", title).casefold()
+
+
+def page_title(obj: dict[str, Any]) -> str:
+    """A page's (or a row's) title: its title property's text."""
+    props = obj.get("properties")
+    if isinstance(props, dict):
+        for value in props.values():
+            if isinstance(value, dict) and value.get("type") == "title":
+                return " ".join(plain_text(value.get("title")).split())[:200]
+    return ""
+
+
+def gone_reason(obj: dict[str, Any]) -> str | None:
+    """Why a page or database Notion still answers for is gone (None: it is there)."""
+    if obj.get("in_trash") or obj.get("archived") is True:
+        return "in_notion_trash"
+    if obj.get("is_archived"):
+        return "archived_in_notion"
+    return None
+
+
+@dataclass
+class Found:
+    """A page, a database or a row the run found in Notion."""
+
+    nid: str
+    kind: str  # page | database | row
+    obj: dict[str, Any]
+    title: str
+    edited: str  # last_edited_time (a database: its own or its data source's, the later)
+    parent: str | None = None  # the Notion parent's nid after resolution (None: at the top)
+    source: dict[str, Any] | None = None  # a database: its (first) data source
+    rows: list[str] = field(default_factory=list)  # a database: its rows' nids, in order
+    database: str | None = None  # a row: its database's nid
+    blocks: list[Block] | None = None  # read this run
+    child_order: list[str] = field(default_factory=list)  # sub-pages in the body's order
+
+
+@dataclass
+class SyncFile(FilePlan):
+    # The page already has this file (the zip import's attachment, same content): only the
+    # reference is written.
+    adopt: bool = False
+
+
+@dataclass
+class SyncColumn(Column):
+    notion: dict[str, Any] = field(default_factory=dict)  # the Notion property's schema
+
+
+@dataclass
+class SyncResult:
+    items: list[dict[str, Any]]
+    added: int = 0
+    updated: int = 0
+    skipped_edited: int = 0
+    deleted_in_notion: int = 0
+    failed: int = 0
+    incomplete: bool = False
+    deferred: int = 0
+    workspace_name: str | None = None
+    shared_count: int = 0
+    shared_more: bool = False
+    requests: int = 0
+
+
+class Downloads(ExportFiles):
+    """The files a run fetched, by key, in a temporary folder (as ExportFiles holds an export's:
+    the import's writing reads them through the same calls)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._folder = tempfile.TemporaryDirectory(prefix="notion-sync-")
+
+    def path_for(self, key: str) -> Path:
+        return Path(self._folder.name) / _sha(key, 32)
+
+    def add(self, key: str, path: Path, size: int) -> None:
+        self.entries[key] = _Entry(size, _opener(path))
+
+    def close(self) -> None:
+        super().close()
+        self._folder.cleanup()
+
+
+class _Hooks:
+    """What a page's blocks need from the run: links to pages, people, the page's files."""
+
+    def __init__(
+        self, job: "NotionSync", files: dict[str, FilePlan | None], key: str | None = None
+    ) -> None:
+        self.job = job
+        self.files = files
+        self.key = key
+
+    def page_link(self, notion_id: str, label: str) -> str | None:
+        target = self.job.page_target(notion_id)
+        if target is None:
+            if self.key is not None and notion_id in self.job.found:
+                # A page of this sync that is not in Taylis yet (left for the next run): this
+                # page is read again then, so the link is made.
+                self.job.unsettled.add(self.key)
+            return None
+        plan = self.job.by_nid.get(notion_id)
+        title = plan.title if plan is not None else ""
+        return f"[{label_text(label) or label_text(title) or '…'}](page:{target})"
+
+    def person(self, user: dict[str, Any], plain: str) -> str:
+        uid = self.job.person_id(user)
+        if uid is not None:
+            self.job.report.counts["mentions"] += 1
+            return f"<@{uid}>"
+        name = plain.strip() or self.job.person_name(user)
+        return name if name.startswith("@") else f"@{name}"
+
+    def file(self, block: Block) -> str | None:
+        fp = self.files.get(block.id)
+        if fp is None:
+            return None
+        caption = plain_text(block.value.get("caption"))
+        return self.job._file_line(fp, Link(block.type == "image", caption, "", 0, 0))
+
+
+class NotionSync(NotionImport):
+    def __init__(
+        self,
+        db: AsyncSession,
+        *,
+        client: NotionClient,
+        actor: User,
+        blobs: BlobStore,
+        settings: Settings,
+        options: Options,
+        clock: Callable[[], float] = time.monotonic,
+        deadline: float | None = None,
+        only: str | None = None,
+    ) -> None:
+        self.downloads = Downloads()
+        tree = Tree(items={}, roots=[], by_path={}, files=self.downloads)
+        super().__init__(
+            db,
+            tree,
+            actor=actor,
+            blobs=blobs,
+            settings=settings,
+            options=options,
+            dry_run=False,
+        )
+        self.client = client
+        self.clock = clock
+        self.deadline = deadline
+        self.only = only
+        self.found: dict[str, Found] = {}
+        self.versions: dict[str, str | None] = {}
+        self.notion_people: dict[str, dict[str, Any]] = {}
+        self.by_email: dict[str, str] = {}
+        self.fresh: set[str] = set()
+        self.deferred: set[str] = set()
+        self.discovered = False
+        self.items: list[dict[str, Any]] = []
+        self.gone: list[str] = []
+        self.adopted_refs: dict[str, uuid.UUID] = {}
+        self.attachment_types: dict[uuid.UUID, str] = {}
+        self.workspace_name: str | None = None
+        self.shared_count = 0
+        self.shared_more = False
+        self.no_people = False
+        self.cut = False  # the deadline stopped the reading (the rest: the next run)
+        self.unsettled: set[str] = set()  # bodies linking to pages left for the next run
+        self.unmatched: set[str] = set()
+        self._blocks_of: dict[str, str | None] = {}
+        self._csv_pool: dict[str, list[tuple[str, uuid.UUID]]] = {}
+        self._csv_titles: dict[uuid.UUID, str] = {}
+
+    # ---- what the run knows ---------------------------------------------------------------
+
+    async def _load_refs(self) -> None:
+        rows = await self.db.execute(
+            select(
+                ImportRef.kind, ImportRef.source_id, ImportRef.target_id, ImportRef.source_version
+            ).where(ImportRef.source == SOURCE)
+        )
+        for kind, sid, tid, version in rows.all():
+            self.refs[(kind, sid)] = tid
+            if kind == "page":
+                self.versions[sid] = version
+        file_targets = [tid for (kind, _), tid in self.refs.items() if kind == "file"]
+        if file_targets:
+            found = await self.db.execute(
+                select(Attachment.id, Attachment.content_type).where(
+                    Attachment.id.in_(file_targets)
+                )
+            )
+            self.attachment_types = {aid: kind for aid, kind in found.all()}
+
+    async def _load_people(self) -> None:
+        """N9: Taylis' people by their email (active, not bots); everyone's name for the rows'
+        search text."""
+        rows = await self.db.execute(
+            select(User.id, User.display_name, User.email, User.deactivated_at, User.role)
+        )
+        for uid, display, email, gone, role in rows.all():
+            self.names[str(uid)] = display
+            if gone is None and role != "bot" and email:
+                self.by_email[str(email).casefold()] = str(uid)
+
+    def person_id(self, user: dict[str, Any]) -> str | None:
+        nid = compact_id(str(user.get("id", "")))
+        person = user.get("person") if isinstance(user.get("person"), dict) else None
+        if not person or not person.get("email"):
+            known = self.notion_people.get(nid) or {}
+            person = known.get("person") if isinstance(known.get("person"), dict) else None
+        email = (person or {}).get("email")
+        return self.by_email.get(email.casefold()) if isinstance(email, str) and email else None
+
+    def person_name(self, user: dict[str, Any]) -> str:
+        name = user.get("name")
+        if not isinstance(name, str) or not name:
+            known = self.notion_people.get(compact_id(str(user.get("id", "")))) or {}
+            name = known.get("name") if isinstance(known.get("name"), str) else ""
+        return str(name or "?")
+
+    def page_target(self, nid: str) -> uuid.UUID | None:
+        """The Taylis page a Notion page or database is (planned now, or synced before)."""
+        plan = self.by_nid.get(nid)
+        if plan is not None:
+            return None if plan.state in ("gone", "skipped") else plan.target
+        return self._ref("page", nid) or self.adopted_refs.get(nid)
+
+    def is_fresh(self, nid: str) -> bool:
+        return nid in self.fresh and nid not in self.deferred
+
+    def _past_deadline(self) -> bool:
+        return self.deadline is not None and self.clock() > self.deadline
+
+    # ---- reading Notion --------------------------------------------------------------------
+
+    async def _people_of_notion(self) -> None:
+        try:
+            users = await self.client.users()
+        except NotionForbidden:
+            # The integration may not read user information: mentions and people stay names.
+            self.no_people = True
+            return
+        for user in users:
+            if user.get("type") == "person":
+                self.notion_people[compact_id(str(user.get("id", "")))] = user
+
+    def _add(self, found: Found) -> None:
+        self.found[found.nid] = found
+        if self.only == found.nid or self.versions.get(found.nid) != found.edited:
+            self.fresh.add(found.nid)
+
+    async def discover(self) -> None:
+        """Every page and database the integration can read, their rows, and where each goes."""
+        me = await self.client.me()
+        bot = me.get("bot")
+        name = bot.get("workspace_name") if isinstance(bot, dict) else None
+        self.workspace_name = name[:200] if isinstance(name, str) and name else None
+        await self._people_of_notion()
+        results = await self.client.search()
+        pages: list[dict[str, Any]] = []
+        databases: dict[str, dict[str, Any]] = {}
+        for obj in results:
+            if gone_reason(obj) is not None:
+                continue
+            parent = obj.get("parent") if isinstance(obj.get("parent"), dict) else {}
+            assert isinstance(parent, dict)
+            if obj.get("object") == "page":
+                if parent.get("type") not in ("data_source_id", "database_id"):
+                    pages.append(obj)  # rows come with their database's query
+            elif obj.get("object") == "data_source":
+                database_id = parent.get("database_id")
+                if isinstance(database_id, str):
+                    databases.setdefault(compact_id(database_id), obj)
+        self.shared_count = len(pages) + len(databases)
+        for obj in pages:
+            nid = compact_id(str(obj.get("id", "")))
+            self._add(Found(nid, "page", obj, page_title(obj), str(obj.get("last_edited_time"))))
+        for nid in sorted(databases):
+            await self._add_database(nid, databases[nid])
+        for found in list(self.found.values()):
+            if found.kind != "row":
+                parent = found.obj.get("parent")
+                found.parent = await self._parent_of(parent if isinstance(parent, dict) else {})
+        self.discovered = True
+
+    async def _add_database(self, nid: str, source: dict[str, Any] | None) -> Found | None:
+        try:
+            database = await self.client.database(nid)
+        except (NotionNotFound, NotionForbidden):
+            return None
+        if gone_reason(database) is not None:
+            return None
+        sources = [s for s in database.get("data_sources") or [] if isinstance(s, dict)]
+        if not sources:
+            return None
+        first = compact_id(str(sources[0].get("id", "")))
+        if source is None or compact_id(str(source.get("id", ""))) != first:
+            source = await self.client.data_source(first)
+        title = " ".join(plain_text(database.get("title")).split())[:200]
+        title = title or " ".join(plain_text(source.get("title")).split())[:200]
+        edited = max(
+            str(database.get("last_edited_time") or ""), str(source.get("last_edited_time") or "")
+        )
+        found = Found(nid, "database", database, title, edited, source=source)
+        if len(sources) > 1:
+            self._fail(
+                "database", title, nid, None, "more_data_sources", note=str(len(sources) - 1)
+            )
+        self._add(found)
+        rows = await self.client.query(first)
+        for row in rows:
+            if gone_reason(row) is not None:
+                continue
+            await self._complete_properties(row)
+            rid = compact_id(str(row.get("id", "")))
+            found.rows.append(rid)
+            self._add(
+                Found(
+                    rid,
+                    "row",
+                    row,
+                    page_title(row),
+                    str(row.get("last_edited_time")),
+                    parent=nid,
+                    database=nid,
+                )
+            )
+        return found
+
+    async def _complete_properties(self, row: dict[str, Any]) -> None:
+        """A relation or people value of more than 25 comes with `has_more`: the rest is read."""
+        props = row.get("properties")
+        if not isinstance(props, dict):
+            return
+        for value in props.values():
+            if not isinstance(value, dict) or not value.get("has_more"):
+                continue
+            kind = value.get("type")
+            if kind not in ("relation", "people"):
+                continue
+            items = await self.client.property_items(str(row.get("id")), str(value.get("id")))
+            value[kind] = [i[kind] for i in items if isinstance(i, dict) and kind in i]
+            value["has_more"] = False
+
+    async def _parent_of(self, parent: dict[str, Any], hops: int = 0) -> str | None:
+        """The nid of the page or database a parent object stands for (None: the top: the
+        workspace, or a parent the integration cannot read)."""
+        kind = parent.get("type")
+        if kind == "page_id":
+            nid = compact_id(str(parent.get("page_id", "")))
+            return nid if nid in self.found else None
+        if kind in ("database_id", "data_source_id"):
+            nid = compact_id(str(parent.get("database_id", "")))
+            return nid if nid in self.found else None
+        if kind == "block_id" and hops < 20:
+            block_id = compact_id(str(parent.get("block_id", "")))
+            if block_id not in self._blocks_of:
+                try:
+                    block = await self.client.block(block_id)
+                except (NotionNotFound, NotionForbidden):
+                    self._blocks_of[block_id] = None
+                else:
+                    above = block.get("parent")
+                    self._blocks_of[block_id] = await self._parent_of(
+                        above if isinstance(above, dict) else {}, hops + 1
+                    )
+            return self._blocks_of[block_id]
+        return None
+
+    async def discover_one(self, nid: str, kind: str) -> None:
+        """N14: only the page (or the row, with its database's schema) to overwrite."""
+        await self._people_of_notion()
+        try:
+            obj = await (self.client.database(nid) if kind == "database" else self.client.page(nid))
+        except (NotionNotFound, NotionForbidden) as exc:
+            raise NotionPageGone("deleted_or_unshared") from exc
+        reason = gone_reason(obj)
+        if reason is not None:
+            raise NotionPageGone(reason)
+        if kind == "database":
+            found = await self._add_database(nid, None)
+            if found is None:
+                raise NotionPageGone("deleted_or_unshared")
+            for rid in found.rows:  # the rows stay as they are
+                self.found.pop(rid, None)
+            found.rows = []
+            return
+        parent = obj.get("parent") if isinstance(obj.get("parent"), dict) else {}
+        assert isinstance(parent, dict)
+        if parent.get("type") in ("data_source_id", "database_id"):
+            dbid = compact_id(str(parent.get("database_id", "")))
+            database = await self.client.database(dbid)
+            sources = [s for s in database.get("data_sources") or [] if isinstance(s, dict)]
+            source = await self.client.data_source(str(sources[0]["id"])) if sources else {}
+            title = " ".join(plain_text(database.get("title")).split())[:200]
+            self.found[dbid] = Found(
+                dbid, "database", database, title, "", source=source, rows=[nid]
+            )
+            await self._complete_properties(obj)
+            edited = str(obj.get("last_edited_time"))
+            self._add(Found(nid, "row", obj, page_title(obj), edited, dbid, database=dbid))
+            return
+        self._add(Found(nid, "page", obj, page_title(obj), str(obj.get("last_edited_time"))))
+
+    async def _block_tree(self, block_id: str, depth: int = 0) -> list[Block]:
+        out: list[Block] = []
+        for raw in await self.client.children(block_id):
+            if raw.get("in_trash") or raw.get("archived") is True:
+                continue
+            block = Block(raw)
+            if raw.get("has_children") and block.type not in ("child_page", "child_database"):
+                if depth >= MAX_BLOCK_DEPTH:
+                    self.report.unsupported["深すぎる入れ子（中身は読まない）"] += 1
+                elif block.type == "synced_block":
+                    block.children = await self._synced(block, depth)
+                else:
+                    block.children = await self._block_tree(block.id, depth + 1)
+            elif block.type == "synced_block":
+                block.children = await self._synced(block, depth)
+            out.append(block)
+        return out
+
+    async def _synced(self, block: Block, depth: int) -> list[Block]:
+        """A synced block: the original's content (a copy, N7: the sync is not kept)."""
+        source = block.value.get("synced_from")
+        original = source.get("block_id") if isinstance(source, dict) else None
+        for target in ([compact_id(original)] if isinstance(original, str) else []) + [block.id]:
+            try:
+                children = await self._block_tree(target, depth + 1)
+            except (NotionNotFound, NotionForbidden):
+                continue
+            if children or target == block.id:
+                return children
+        self.report.unsupported["同期ブロック（元を読めない）"] += 1
+        return []
+
+    @staticmethod
+    def _sub_pages(blocks: list[Block], out: list[str]) -> list[str]:
+        for block in blocks:
+            if block.type in ("child_page", "child_database"):
+                out.append(block.id)
+            elif block.children:
+                NotionSync._sub_pages(block.children, out)
+        return out
+
+    async def read_blocks(self) -> None:
+        """The blocks of the fresh pages and rows that will be written (N6), until the deadline
+        (N11): those left are read by the next run."""
+        for plan in self.plans:
+            found = self.found.get(plan.key)
+            if found is None or found.kind == "database" or found.nid not in self.fresh:
+                continue
+            if plan.state not in ("new", "same"):
+                continue
+            if self._past_deadline():
+                self.cut = True
+                self.deferred.add(found.nid)
+                continue
+            try:
+                found.blocks = await self._block_tree(found.nid)
+            except (NotionNotFound, NotionForbidden):
+                self.deferred.add(found.nid)
+                self._fail(found.kind, found.title, found.nid, plan, "not_readable")
+                continue
+            found.child_order = self._sub_pages(found.blocks, [])
+        # What was not read: a new page waits for the next run (and what is under it); a page
+        # synced before keeps what it has.
+        for plan in self.plans:
+            if plan.key in self.deferred and plan.state == "new":
+                self._skip_new(plan)
+
+    def _skip_new(self, plan: Plan) -> None:
+        plan.state = "skipped"
+        for child in plan.children:
+            if child.state == "new":
+                self.deferred.add(child.key)
+                self._skip_new(child)
+
+    # ---- planning --------------------------------------------------------------------------
+
+    def _plan_tree(self) -> None:
+        children: dict[str | None, list[Found]] = {}
+        for found in self.found.values():
+            if found.kind == "row":
+                continue
+            parent = found.parent
+            moved = False
+            while parent is not None and self.found[parent].kind == "row":
+                # Rows hold no pages (WIKI.md §6.2): up to the row's database's place.
+                parent = self.found[parent].parent
+                parent = self.found[parent].parent if parent is not None else None
+                moved = True
+            if moved:
+                self.report.warn(f"{found.title}: 行の下のページ・データベースは上のページの下へ")
+            children.setdefault(parent, []).append(found)
+
+        def visit(found: Found, parent: Plan | None) -> None:
+            kind = "database" if found.kind == "database" else "page"
+            plan = self._new_plan(
+                key=found.nid,
+                ref_kind="page",
+                kind=kind,
+                title=found.title,
+                parent=parent,
+                label=found.title or found.nid,
+            )
+            self.by_nid[found.nid] = plan
+            if found.kind == "database":
+                self._plan_db_rows(plan, found)
+            for child in sorted(children.get(found.nid, []), key=lambda f: _title_key(f.title)):
+                visit(child, plan)
+
+        for root in sorted(children.get(None, []), key=lambda f: _title_key(f.title)):
+            visit(root, None)
+
+    def _header(self, found: Found) -> list[str]:
+        props = (found.source or {}).get("properties")
+        props = props if isinstance(props, dict) else {}
+        title = next(
+            (n for n, p in props.items() if isinstance(p, dict) and p.get("type") == "title"),
+            "Name",
+        )
+        return [title, *(n for n in props if n != title)]
+
+    def _plan_db_rows(self, plan: Plan, found: Found) -> None:
+        header = self._header(found)
+        dbp = DatabasePlan(plan, header, header)
+        dbp.line = DatabaseLine(title=found.title)
+        self.databases[plan.key] = dbp
+        rows = found.rows
+        if len(rows) > ds.MAX_ROWS:
+            self._fail("database", found.title, found.nid, plan, "too_many_rows")
+            rows = rows[: ds.MAX_ROWS]
+        for rid in rows:
+            row = self.found[rid]
+            self._adopt_csv_row(found, row)
+            rp = self._new_plan(
+                key=rid,
+                ref_kind="page",
+                kind="row",
+                title=row.title,
+                parent=plan,
+                database=dbp,
+                label=f"{found.title} / {row.title or rid}",
+            )
+            dbp.rows.append(rp)
+            self.by_nid[rid] = rp
+        dbp.line.rows = len(dbp.rows)
+
+    def _adopt_csv_row(self, database: Found, row: Found) -> None:
+        """A row the zip import made from a CSV line without a page (kind `row`, no Notion id):
+        the API's row of the same title in the same database is that row."""
+        if ("page", row.nid) in self.refs:
+            return
+        prefix = f"{database.nid}:csv:"
+        if database.nid not in self._csv_pool:
+            self._csv_pool[database.nid] = [
+                (sid, tid)
+                for (kind, sid), tid in self.refs.items()
+                if kind == "row" and sid.startswith(prefix)
+            ]
+        candidates = self._csv_pool[database.nid]
+        for n, (_, target) in enumerate(candidates):
+            if _title_key(self._csv_titles.get(target, "")) == _title_key(row.title):
+                self.refs[("page", row.nid)] = target
+                self.adopted_refs[row.nid] = target
+                del candidates[n]
+                return
+
+    async def _load_csv_titles(self) -> None:
+        targets = [tid for (kind, _), tid in self.refs.items() if kind == "row"]
+        if not targets:
+            return
+        rows = await self.db.execute(
+            select(WikiPage.id, WikiPage.title).where(WikiPage.id.in_(targets))
+        )
+        self._csv_titles = {pid: title for pid, title in rows.all()}
+
+    def reorder(self) -> None:
+        """Siblings in the order their parent's body has them (then by title), parents first,
+        so new pages are added in that order."""
+        ordered: list[Plan] = []
+
+        def rank(parent: Plan | None, plan: Plan) -> tuple[int, str]:
+            order = (
+                self.found[parent.key].child_order if parent and parent.key in self.found else []
+            )
+            position = order.index(plan.key) if plan.key in order else len(order)
+            return position, _title_key(plan.title)
+
+        def visit(plan: Plan) -> None:
+            ordered.append(plan)
+            if plan.kind != "database":
+                plan.children.sort(key=lambda c: rank(plan, c))
+            for child in plan.children:
+                visit(child)
+
+        for root in sorted(
+            (p for p in self.plans if p.parent is None), key=lambda p: rank(None, p)
+        ):
+            visit(root)
+        self.plans = ordered
+
+    def _plan_databases(self) -> None:
+        for key, dbp in sorted(self.databases.items()):
+            found = self.found[key]
+            props = (found.source or {}).get("properties")
+            props = props if isinstance(props, dict) else {}
+            for name in dbp.header[1:]:
+                schema = props.get(name)
+                if not isinstance(schema, dict):
+                    continue
+                guess = self._guess(schema, found)
+                if guess is None:
+                    continue
+                dbp.columns.append(SyncColumn(name, guess, notion=schema))
+        self._pair_dual_relations()
+
+    def _guess(self, schema: dict[str, Any], found: Found) -> Guess | None:
+        kind = str(schema.get("type"))
+        if kind in DIRECT_TYPES:
+            guess = Guess(DIRECT_TYPES[kind], NOTES.get(kind, ""))
+            if kind == "number":
+                fmt = str((schema.get("number") or {}).get("format", "number"))
+                guess.number_format = fmt if fmt in ("percent", "yen") else "number"
+            return guess
+        if kind == "relation":
+            relation = schema.get("relation") if isinstance(schema.get("relation"), dict) else {}
+            assert isinstance(relation, dict)
+            target = compact_id(str(relation.get("database_id", "")))
+            if target in self.databases:
+                return Guess("relation", target=target)
+            return Guess("text", "関係（同期していないデータベース）→ 題名の文字")
+        if kind in ("formula", "rollup"):
+            for rid in found.rows:
+                value = (self.found[rid].obj.get("properties") or {}).get(schema.get("name")) or {}
+                inner = value.get(kind) if isinstance(value, dict) else None
+                if not isinstance(inner, dict) or inner.get(inner.get("type")) in (None, [], ""):
+                    continue
+                result = inner.get("type")
+                mapped = {
+                    "string": "text",
+                    "number": "number",
+                    "boolean": "checkbox",
+                    "date": "date",
+                    "array": "text",
+                }.get(str(result))
+                if mapped is not None:
+                    return Guess(
+                        mapped, f"{'数式' if kind == 'formula' else 'ロールアップ'}（値だけ）"
+                    )
+            return Guess("text", f"{'数式' if kind == 'formula' else 'ロールアップ'}（値だけ）")
+        return None  # files (in the row's body), buttons, verification, places …
+
+    def _pair_dual_relations(self) -> None:
+        """Notion's two-way relation (dual_property) is the Docs' two-way relation: the side
+        met first (databases by id) is the primary, the other its reverse (WIKI.md §5.7)."""
+        columns = [
+            (dbp, c)
+            for _, dbp in sorted(self.databases.items())
+            for c in dbp.columns
+            if c.guess.type == "relation" and isinstance(c, SyncColumn)
+        ]
+        paired: set[int] = set()
+        for dbp, column in columns:
+            assert isinstance(column, SyncColumn)
+            relation = column.notion.get("relation") or {}
+            if id(column) in paired or relation.get("type") != "dual_property":
+                continue
+            synced = (relation.get("dual_property") or {}).get("synced_property_id")
+            target_dbp = self.databases.get(column.guess.target or "")
+            if target_dbp is None:
+                continue
+            for other in target_dbp.columns:
+                if (
+                    other is column
+                    or id(other) in paired
+                    or not isinstance(other, SyncColumn)
+                    or other.guess.type != "relation"
+                    or other.notion.get("id") != synced
+                    or other.guess.target != dbp.plan.key
+                ):
+                    continue
+                column.guess.note = f"双方向（{target_dbp.plan.title} / {other.name}）"
+                other.guess.note = f"双方向の逆側（{dbp.plan.title} / {column.name}）"
+                other.guess.target = f"pair:{id(column)}"
+                paired |= {id(column), id(other)}
+                break
+
+    def _options(self, dbp: DatabasePlan, column: Column) -> None:
+        assert column.prop is not None
+        options: list[dict[str, Any]] = column.prop.setdefault("options", [])
+        names = {o["name"] for o in options}
+        schema = column.notion if isinstance(column, SyncColumn) else {}
+        kind = str(schema.get("type"))
+        listed = (schema.get(kind) or {}).get("options") or []
+        for option in listed:
+            if not isinstance(option, dict):
+                continue
+            name = str(option.get("name", "")).strip()[:100]
+            if not name or name in names:
+                continue
+            if len(options) >= ds.MAX_OPTIONS:
+                break
+            options.append(
+                {
+                    "id": ds.new_id(o["id"] for o in options),
+                    "name": name,
+                    "color": NOTION_COLORS.get(str(option.get("color")), "gray"),
+                }
+            )
+            names.add(name)
+            dbp.schema_changed = True
+
+    # ---- values ----------------------------------------------------------------------------
+
+    def _date(self, value: Any, *, local: bool = False) -> dict[str, Any] | None:
+        if isinstance(value, str):
+            value = {"start": value}
+        if not isinstance(value, dict) or not isinstance(value.get("start"), str):
+            return None
+        start, end = value["start"], value.get("end")
+        end = end if isinstance(end, str) and end else None
+        zone: Any = self.zone
+        if isinstance(value.get("time_zone"), str):
+            try:
+                zone = ZoneInfo(value["time_zone"])
+            except (ZoneInfoNotFoundError, ValueError):
+                pass
+        if "T" not in start and (end is None or "T" not in end):
+            return {"start": start[:10], "end": end[:10] if end else None, "time": False}
+
+        def moment(raw: str) -> str:
+            if "T" in raw:
+                at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            else:
+                at = datetime.combine(date.fromisoformat(raw[:10]), dtime(0, 0))
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=zone)
+            if local:
+                at = at.astimezone(self.zone)
+            return at.isoformat()
+
+        try:
+            return {"start": moment(start), "end": moment(end) if end else None, "time": True}
+        except ValueError:
+            return None
+
+    def _people_value(self, users: Any, label: str) -> list[str] | None:
+        if isinstance(users, dict):
+            users = [users]
+        if not isinstance(users, list):
+            return None
+        ids: list[str] = []
+        for user in users:
+            if not isinstance(user, dict):
+                continue
+            uid = self.person_id(user)
+            if uid is None:
+                self.report.counts["people not matched by email (left out)"] += 1
+                name = self.person_name(user)
+                if name not in self.unmatched:
+                    self.unmatched.add(name)
+                    self.report.warn(f"{label}: 「{name}」はメールで Taylis の人に対応しない")
+            elif uid not in ids:
+                ids.append(uid)
+        return ids or None
+
+    def _value_text(self, value: dict[str, Any]) -> str:
+        """A formula's or a rollup's value, or a relation to rows not synced, as text."""
+        kind = value.get("type")
+        inner = value.get(kind) if isinstance(kind, str) else None
+        if kind in ("title", "rich_text"):
+            return plain_text(inner)
+        if kind == "relation":
+            titles = [
+                self.found[compact_id(str(r.get("id")))].title
+                for r in inner or []
+                if isinstance(r, dict) and compact_id(str(r.get("id"))) in self.found
+            ]
+            return ", ".join(t for t in titles if t)
+        if kind in ("formula", "rollup") and isinstance(inner, dict):
+            result = inner.get("type")
+            item = inner.get(result) if isinstance(result, str) else None
+            if result == "array" and isinstance(item, list):
+                return ", ".join(
+                    t for t in (self._value_text(i) for i in item if isinstance(i, dict)) if t
+                )
+            if result == "date":
+                found = self._date(item)
+                return found["start"] if found else ""
+            if isinstance(item, bool):
+                return "✓" if item else ""
+            return "" if item is None else str(item)
+        if kind in ("number", "url", "email", "phone_number"):
+            return "" if inner is None else str(inner)
+        if kind in ("select", "status") and isinstance(inner, dict):
+            return str(inner.get("name", ""))
+        if kind == "multi_select" and isinstance(inner, list):
+            return ", ".join(str(o.get("name", "")) for o in inner if isinstance(o, dict))
+        if kind == "date":
+            found = self._date(inner)
+            return found["start"] if found else ""
+        if kind == "checkbox":
+            return "✓" if inner else ""
+        return ""
+
+    def _raw_value(
+        self, prop: dict[str, Any], schema: dict[str, Any], value: dict[str, Any], label: str
+    ) -> Any:
+        kind = prop["type"]
+        notion_kind = value.get("type")
+        inner = value.get(notion_kind) if isinstance(notion_kind, str) else None
+        if notion_kind in ("formula", "rollup") and isinstance(inner, dict):
+            result = inner.get("type")
+            inner = inner.get(result) if isinstance(result, str) else None
+            notion_kind = {"string": "rich_text", "boolean": "checkbox"}.get(
+                str(result), str(result)
+            )
+            if notion_kind == "array" or kind == "text":
+                return self._value_text(value) or None
+        if kind == "text":
+            if notion_kind in ("rich_text", "title"):
+                return inline_text(inner, _Hooks(self, {})) or None
+            if notion_kind == "unique_id" and isinstance(inner, dict):
+                number = inner.get("number")
+                if number is None:
+                    return None
+                prefix = inner.get("prefix")
+                return f"{prefix}-{number}" if prefix else str(number)
+            return self._value_text(value) or None
+        if kind == "number":
+            return inner if isinstance(inner, int | float) and not isinstance(inner, bool) else None
+        if kind == "checkbox":
+            return True if inner is True else None
+        if kind == "url":
+            return inner if isinstance(inner, str) and ds.is_url(inner) else None
+        if kind == "date":
+            if notion_kind in ("created_time", "last_edited_time"):
+                return self._date(inner, local=True)
+            return self._date(inner)
+        if kind == "person":
+            return self._people_value(inner, label)
+        if kind == "select":
+            name = str(inner.get("name", ""))[:100] if isinstance(inner, dict) else ""
+            return next((o["id"] for o in prop.get("options", []) if o["name"] == name), None)
+        if kind == "multi_select":
+            names = [str(o.get("name", ""))[:100] for o in inner or [] if isinstance(o, dict)]
+            return [
+                o["id"] for n in names for o in prop.get("options", []) if o["name"] == n
+            ] or None
+        return None
+
+    def _values(self, dbp: DatabasePlan, row: Plan) -> dict[str, Any]:
+        found = self.found.get(row.key)
+        if found is None:
+            return dict(row.current[2] or {}) if row.current else {}
+        props = found.obj.get("properties")
+        props = props if isinstance(props, dict) else {}
+        out: dict[str, Any] = {}
+        for column in dbp.columns:
+            prop = column.prop
+            if prop is None or prop.get("type") == "relation" or not isinstance(column, SyncColumn):
+                continue
+            value = props.get(column.name)
+            if not isinstance(value, dict):
+                continue
+            raw = self._raw_value(prop, column.notion, value, row.label)
+            if raw is None:
+                continue
+            if prop["type"] == "text" and isinstance(raw, str) and len(raw) > ds.MAX_TEXT:
+                self.report.warn(
+                    f"{row.label}: 「{column.name}」が {ds.MAX_TEXT} 字を超える（切った）"
+                )
+                raw = raw[: ds.MAX_TEXT]
+            try:
+                normalized = ds.normalize_value(prop, raw, known_users=None)
+            except ds.InvalidValue:
+                self.report.counts["cells not fitting their type (left empty)"] += 1
+                continue
+            if normalized is not None:
+                out[prop["id"]] = normalized
+        return out
+
+    def _relation_targets(self, column: Column, row: Plan) -> list[str] | None:
+        found = self.found.get(row.key)
+        if found is None or not isinstance(column, SyncColumn):
+            return None
+        value = (found.obj.get("properties") or {}).get(column.name)
+        if not isinstance(value, dict) or value.get("type") != "relation":
+            return None
+        return [
+            compact_id(str(r["id"]))
+            for r in value.get("relation") or []
+            if isinstance(r, dict) and r.get("id")
+        ]
+
+    def _live_row(self, nid: str) -> uuid.UUID | None:
+        target = super()._live_row(nid)
+        if target is None and self.only is not None and nid not in self.by_nid:
+            return self._ref("page", nid)  # N14: the other rows are not planned
+        return target
+
+    # ---- bodies and files ------------------------------------------------------------------
+
+    def _fail(
+        self,
+        kind: str,
+        title: str,
+        nid: str | None,
+        plan: Plan | None,
+        reason: str,
+        *,
+        note: str | None = None,
+    ) -> None:
+        self.items.append(
+            {
+                "kind": kind,
+                "title": title,
+                "notion_id": nid,
+                "page_id": str(plan.target) if plan is not None and plan.state != "new" else None,
+                "result": "failed",
+                "reason": f"{reason}:{note}" if note else reason,
+            }
+        )
+
+    async def _fetch(
+        self, plan: Plan, key: str, url: str, name: str, image: bool
+    ) -> FilePlan | None:
+        """One file of a page: referenced again, used again (same content already on the page),
+        or fetched now. None when it cannot be (reported)."""
+        existing = self._ref("file", key)
+        if existing is not None:
+            fp = SyncFile(key, name, None, None, existing, image, True)
+            fp.content_type = self.attachment_types.get(existing, "application/octet-stream")
+            plan.files.append(fp)
+            return fp
+        if len(plan.files) >= attachments.MAX_ATTACHMENTS_PER_PAGE:
+            self._fail("file", name, None, plan, "too_many_files")
+            return None
+        dest = self.downloads.path_for(key)
+        try:
+            size = await self.client.download(url, dest, self.settings.attachment_max_bytes)
+        except FileTooLarge:
+            dest.unlink(missing_ok=True)
+            self._fail("file", name, None, plan, "too_large")
+            return None
+        except FileNotFetched as exc:
+            dest.unlink(missing_ok=True)
+            self._fail("file", name, None, plan, "fetch_failed", note=exc.reason)
+            return None
+        if size == 0:
+            dest.unlink(missing_ok=True)
+            self._fail("file", name, None, plan, "empty")
+            return None
+        with dest.open("rb") as fh:
+            head = fh.read(attachments.SNIFF_BYTES)
+        content_type = sniff.content_type(head)
+        if plan.state != "new":
+            digest = await run_in_threadpool(_sha256, dest)
+            same = await self.db.scalar(
+                select(Attachment.id).where(
+                    Attachment.page_id == plan.target,
+                    Attachment.sha256 == digest,
+                    Attachment.size_bytes == size,
+                    Attachment.status == "attached",
+                )
+            )
+            if same is not None:
+                dest.unlink(missing_ok=True)
+                fp = SyncFile(key, name, None, None, same, image, True, content_type, adopt=True)
+                plan.files.append(fp)
+                return fp
+        self.downloads.add(key, dest, size)
+        fp = SyncFile(key, name, key, None, uuid7(), image, False, content_type)
+        plan.files.append(fp)
+        return fp
+
+    async def _page_files(self, plan: Plan, blocks: list[Block]) -> dict[str, FilePlan | None]:
+        out: dict[str, FilePlan | None] = {}
+        for block in _walk(blocks):
+            if block.type not in FILE_TYPES or block.value.get("type") != "file":
+                continue
+            url = str((block.value.get("file") or {}).get("url", ""))
+            if not url:
+                continue
+            name = attachments.sanitize_filename(
+                str(block.value.get("name") or "") or file_name(url, f"{block.type}")
+            )
+            # The block and the stored file in Notion (its link's path, without the signature):
+            # import_refs.source_id holds 64 characters.
+            key = f"{plan.key}:f:{_sha(f'{block.id}:{urlsplit(url).path}', 24)}"
+            out[block.id] = await self._fetch(plan, key, url, name, block.type == "image")
+        return out
+
+    async def _row_files(self, plan: Plan, found: Found) -> list[str]:
+        """A row's `files` properties: links at the end of its body (as the zip import does)."""
+        lines: list[str] = []
+        props = found.obj.get("properties")
+        for value in (props or {}).values() if isinstance(props, dict) else []:
+            if not isinstance(value, dict) or value.get("type") != "files":
+                continue
+            for entry in value.get("files") or []:
+                if not isinstance(entry, dict):
+                    continue
+                name = attachments.sanitize_filename(str(entry.get("name") or "file"))
+                if entry.get("type") == "external":
+                    url = str((entry.get("external") or {}).get("url", ""))
+                    if url.startswith(("http://", "https://")):
+                        lines.append(f"[{label_text(name) or url}]({url})")
+                    continue
+                url = str((entry.get("file") or {}).get("url", ""))
+                if not url:
+                    continue
+                where = f"{value.get('id')}:{urlsplit(url).path}"
+                key = f"{plan.key}:p:{_sha(where, 24)}"
+                fp = await self._fetch(plan, key, url, name, False)
+                if fp is not None:
+                    lines.append(f"[{label_text(fp.name)}](attachment:{fp.target})")
+        return lines
+
+    async def convert(self) -> None:
+        """Each page's body: its blocks as Markdown (read this run), or what it has (unchanged in
+        Notion: N6)."""
+        for plan in self.plans:
+            if plan.state not in ("new", "same"):
+                continue
+            found = self.found.get(plan.key)
+            if found is None:
+                continue
+            if found.kind == "database":
+                if self.is_fresh(found.nid):
+                    description = (found.source or {}).get("description") or found.obj.get(
+                        "description"
+                    )
+                    body = inline_text(description, _Hooks(self, {})).strip()
+                    plan.body = body + "\n" if body else ""
+                elif plan.current is not None:
+                    plan.body = plan.current[1]
+                continue
+            if not self.is_fresh(found.nid) or found.blocks is None:
+                if plan.current is not None:
+                    plan.body = plan.current[1]
+                continue
+            files = await self._page_files(plan, found.blocks)
+            rendered = render(found.blocks, _Hooks(self, files, plan.key))
+            self.report.unsupported.update(rendered.unsupported)
+            self.report.unresolved_links.extend(f"{plan.label} → {u}" for u in rendered.unresolved)
+            body = rendered.body
+            if found.kind == "row":
+                lines = await self._row_files(plan, found)
+                if lines:
+                    body = (body.rstrip("\n") + "\n\n" if body else "") + "\n".join(lines) + "\n"
+            plan.body = body
+        await self.db.commit()  # nothing written: no transaction stays open while Notion is read
+
+    async def _store_file(self, plan: Plan, fp: FilePlan) -> None:
+        if isinstance(fp, SyncFile) and fp.adopt:
+            if self._ref("file", fp.key) is None:
+                self.db.add(
+                    ImportRef(source=SOURCE, kind="file", source_id=fp.key, target_id=fp.target)
+                )
+                self.refs[("file", fp.key)] = fp.target
+            return
+        await super()._store_file(plan, fp)
+
+    async def _audit(self) -> None:
+        """The service writes wiki.notion_synced (N12) for every run, failed ones too."""
+
+    # ---- what is gone from Notion (N10) ----------------------------------------------------
+
+    async def check_gone(self) -> None:
+        if not self.discovered or self.only is not None:
+            return
+        candidates = [
+            sid
+            for sid, version in self.versions.items()
+            if version and version != DELETED and sid not in self.found and ":" not in sid
+        ]
+        if not candidates:
+            return
+        targets = {sid: self.refs[("page", sid)] for sid in candidates}
+        pages = {
+            p.id: p
+            for p in (
+                await self.db.execute(
+                    select(WikiPage).where(WikiPage.id.in_(list(targets.values())))
+                )
+            ).scalars()
+        }
+        await self.db.commit()
+        for sid in candidates[:MAX_GONE_CHECKS]:
+            page = pages.get(targets[sid])
+            try:
+                if page is not None and page.kind == "database":
+                    obj = await self.client.database(sid)
+                else:
+                    obj = await self.client.page(sid)
+            except (NotionNotFound, NotionForbidden):
+                reason: str | None = "deleted_or_unshared"
+            else:
+                reason = gone_reason(obj)
+            if reason is None:
+                continue  # still there (search did not list it): the next run sees it
+            self.gone.append(sid)
+            self.items.append(
+                {
+                    "kind": page.kind if page is not None else "page",
+                    "title": page.title if page is not None else "",
+                    "notion_id": sid,
+                    "page_id": str(page.id)
+                    if page is not None and page.deleted_at is None
+                    else None,
+                    "result": "deleted_in_notion",
+                    "reason": reason,
+                }
+            )
+
+    # ---- after the writes ------------------------------------------------------------------
+
+    async def remember(self) -> None:
+        """N6: the version each page, row and database was read (or found unchanged) at, so the
+        next run reads only what changes; what is gone is marked so it is reported once."""
+        rows: list[dict[str, Any]] = []
+        for plan in self.plans:
+            found = self.found.get(plan.key)
+            if found is None or not found.edited or plan.key in self.deferred or plan.changed:
+                continue
+            if plan.key in self.unsettled:
+                continue
+            if plan.state in ("new", "update", "same", "edited", "trashed", "gone"):
+                if self.versions.get(plan.key) != found.edited or plan.key in self.adopted_refs:
+                    rows.append({"sid": plan.key, "v": found.edited[:40], "t": plan.target})
+        for sid in self.gone:
+            rows.append({"sid": sid, "v": DELETED, "t": self.refs[("page", sid)]})
+        for row in rows:
+            await self.db.execute(
+                pg_insert(ImportRef)
+                .values(
+                    source=SOURCE,
+                    kind="page",
+                    source_id=row["sid"],
+                    target_id=row["t"],
+                    source_version=row["v"],
+                )
+                .on_conflict_do_update(
+                    index_elements=[ImportRef.source, ImportRef.kind, ImportRef.source_id],
+                    set_={"source_version": row["v"]},
+                )
+            )
+        await self.db.commit()
+
+    def result(self) -> SyncResult:
+        items: list[dict[str, Any]] = []
+        out = SyncResult(items=items)
+        for plan in self.plans:
+            found = self.found.get(plan.key)
+            if found is None:
+                continue
+            fresh = self.is_fresh(plan.key)
+            result: str | None = None
+            reason: str | None = None
+            if plan.state == "new":
+                result = "added"
+                out.added += 1
+            elif plan.state == "update":
+                result = "updated"
+                out.updated += 1
+            elif plan.state == "edited" and fresh:
+                result, reason = "skipped_edited", "edited_in_taylis"
+                out.skipped_edited += 1
+            elif plan.state in ("trashed", "gone") and fresh:
+                result = "skipped_trashed"
+                reason = "in_taylis_trash" if plan.state == "trashed" else "deleted_in_taylis"
+            elif plan.state == "skipped" and plan.key not in self.deferred:
+                result = "failed"
+                too_deep = plan.parent is not None and len(plan.parent.path) + 1 > MAX_DEPTH
+                reason = "too_deep" if too_deep else "parent_not_in_taylis"
+            if result is None:
+                continue
+            items.append(
+                {
+                    "kind": plan.kind,
+                    "title": plan.title,
+                    "notion_id": plan.key,
+                    "page_id": str(plan.target) if plan.state not in ("gone", "skipped") else None,
+                    "result": result,
+                    "reason": reason,
+                }
+            )
+        items.extend(self.items)
+        out.failed = sum(1 for i in items if i["result"] == "failed")
+        out.deleted_in_notion = sum(1 for i in items if i["result"] == "deleted_in_notion")
+        if len(items) > MAX_ITEMS:
+            del items[MAX_ITEMS:]
+        out.deferred = len(self.deferred)
+        out.incomplete = self.cut
+        out.workspace_name = self.workspace_name
+        out.shared_count = self.shared_count
+        out.requests = self.client.requests
+        return out
+
+    # ---- the run ---------------------------------------------------------------------------
+
+    def _force(self) -> None:
+        """N14: the page to overwrite is written whatever Taylis has (a page in Taylis' trash is
+        refused before)."""
+        plan = self.by_nid.get(self.only or "")
+        if plan is not None and plan.state == "edited":
+            plan.state = "same"
+
+    async def _load_state(self, *, only_new_keys: bool = False) -> None:
+        await super()._load_state(only_new_keys=only_new_keys)
+        if self.only is not None and not only_new_keys:
+            self._force()
+
+    async def run(self) -> SyncResult:
+        try:
+            if self.only is None:
+                await self._load_parent()
+            await self._load_people()
+            await self._load_refs()
+            await self._load_csv_titles()
+            await self.db.commit()
+            if self.only is None:
+                await self.discover()
+            else:
+                kind = await self.db.scalar(
+                    select(WikiPage.kind).where(WikiPage.id == self.refs[("page", self.only)])
+                )
+                await self.discover_one(self.only, str(kind))
+            self._plan_tree()
+            await self._load_state()
+            await self.load_databases()
+            await self.db.commit()
+            await self.read_blocks()
+            self.reorder()
+            self._plan_databases()
+            await self.convert()
+            self._split_long_bodies()
+            await self._load_state(only_new_keys=True)
+            self._plan_places_and_values()
+            if self.only is not None:
+                plan = self.by_nid.get(self.only)
+                if plan is not None and plan.state == "same":
+                    plan.state = "update"  # a new version of kind import, even when equal
+            self._count()
+            await self.check_gone()
+            await self.db.commit()
+            await self.blobs.ensure_bucket()
+            self._tmp = tempfile.TemporaryDirectory(prefix="notion-files-")
+            try:
+                await self._write_pages()
+                await self._write_links_and_relations()
+                await self.remember()
+            finally:
+                self._tmp.cleanup()
+        except BaseException:
+            await self.db.rollback()
+            raise
+        finally:
+            self.downloads.close()
+        return self.result()
+
+
+def _walk(blocks: list[Block]) -> list[Block]:
+    out: list[Block] = []
+    for block in blocks:
+        out.append(block)
+        if block.type not in ("child_page", "child_database"):
+            out.extend(_walk(block.children))
+    return out

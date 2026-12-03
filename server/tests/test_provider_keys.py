@@ -128,6 +128,7 @@ async def test_set_status_and_delete_never_return_the_key(
         "openai",
         "openalex",
         "ncbi",
+        "notion",  # M212 (docs/NOTION_SYNC.md N4)
     ]
     assert all(p["source"] == "none" and not p["stored"] for p in empty.json()["providers"])
 

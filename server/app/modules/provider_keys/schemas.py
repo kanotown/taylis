@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-KeyProvider = Literal["anthropic", "openai", "openalex", "ncbi"]
+KeyProvider = Literal["anthropic", "openai", "openalex", "ncbi", "notion"]
 # file: the server's secret file (wins, not editable here); admin: entered in the admin screen;
 # none: neither; unreadable: an entered key that does not decrypt with this server's SECRET_KEY.
 KeySource = Literal["file", "admin", "none", "unreadable"]
