@@ -1,5 +1,5 @@
-"""docs/AI.md §5 (and §13.5): the contract the three clients code against (JSON keys as written
-there)."""
+"""docs/AI.md §5 (and §13.5, docs/RECORDING.md §2): the contract the three clients code against
+(JSON keys as written there)."""
 
 import re
 from datetime import datetime
@@ -23,7 +23,8 @@ AiModel = Literal[
 ]
 AiProviderName = Literal["anthropic", "openai"]
 AiEffort = Literal["low", "medium", "high"]
-AiRunKind = Literal["mention", "summary", "ask"]
+# "minutes" (M208, docs/RECORDING.md §2): apps that do not know a kind drop its runs (§13.5).
+AiRunKind = Literal["mention", "summary", "ask", "minutes"]
 AiRunStatus = Literal["pending", "running", "done", "failed"]
 AiScope = Literal["unread", "thread", "recent"]
 
@@ -146,6 +147,13 @@ class AiAskCreate(BaseModel):
     channel_id: UUID | None = None
 
 
+class AiMinutesCreate(BaseModel):
+    """POST /ai/minutes (docs/RECORDING.md §2): the message, my own top-level one with a `.md` or
+    `.txt` attachment (the transcript), whose thread gets the AI bot's minutes."""
+
+    message_id: UUID
+
+
 class AiSourceOut(BaseModel):
     """A message an answer cites as [n] (docs/AI.md §13.3)."""
 
@@ -187,6 +195,8 @@ class AiRunOut(BaseModel):
     status: AiRunStatus
     # null only for a question (ask) not narrowed to one conversation.
     channel_id: UUID | None
+    # A summary's thread; for minutes (docs/RECORDING.md §2) the message with the transcript,
+    # whose thread gets the bot's reply.
     thread_id: UUID | None
     scope: AiScope | None
     days: int | None
@@ -224,6 +234,18 @@ class AiSummaryTargetOut(BaseModel):
 class AiAskTargetOut(BaseModel):
     """GET /ai/ask/target (docs/AI.md §13.5): where a question would be sent, shown before
     asking; the same shape and reasons as AiSummaryTargetOut."""
+
+    available: bool
+    provider: AiProviderName | None
+    model: str | None
+    agent_name: str | None
+    reason: str | None
+
+
+class AiMinutesTargetOut(BaseModel):
+    """GET /ai/minutes/target (docs/RECORDING.md §2): the bot of the conversation that would write
+    the minutes, shown before asking; the same shape as AiSummaryTargetOut. `reason`:
+    ai_unavailable, ai_no_bot_in_channel, ai_private_not_allowed, ai_budget_exceeded."""
 
     available: bool
     provider: AiProviderName | None

@@ -96,6 +96,11 @@
       "en": "Today's AI usage limit has been reached. Try again tomorrow.",
       "zh-Hans": "已达到今天的 AI 使用次数上限。请明天再试。"
     },
+    "ai_no_bot_in_channel": {
+      "ja": "この会話には AI のボットがいません。ボットを会話に追加すると使えます",
+      "en": "There is no AI bot in this conversation. Add one to the conversation to use this.",
+      "zh-Hans": "此对话中没有 AI 机器人。将机器人添加到对话后即可使用。"
+    },
     "ai_private_not_allowed": {
       "ja": "この AI のボットは公開チャンネルでだけ使えます（非公開チャンネルと DM には参加・要約できません）",
       "en": "This AI bot works in public channels only (it can't join or summarize private channels and DMs).",

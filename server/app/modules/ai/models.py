@@ -87,14 +87,16 @@ class AiAgent(Base):
 
 
 class AiRun(Base):
-    """One call to the model (docs/AI.md §2.2-§2.3, §13): a mention's reply, a summary, or an
-    answer to a question about past conversations (ask). Kept for audit and cost; `input` (the
-    prompt text) is dropped after 90 days."""
+    """One call to the model (docs/AI.md §2.2-§2.3, §13): a mention's reply, a summary, an
+    answer to a question about past conversations (ask), or the minutes of a recorded meeting
+    (docs/RECORDING.md, M208). Kept for audit and cost; `input` (the prompt text) is dropped after
+    90 days."""
 
     __tablename__ = "ai_runs"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
-    # mention | summary | ask | paper_digest (a scheduled task's choice, docs/AI.md §15)
+    # mention | summary | ask | paper_digest (a scheduled task's choice, docs/AI.md §15) |
+    # minutes (docs/RECORDING.md: thread_id is the message whose transcript it summarises)
     kind: Mapped[str] = mapped_column(String(16))
     # pending | running | done | failed
     status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
@@ -115,6 +117,11 @@ class AiRun(Base):
     # ([{n, kind, title, path, page_id, file_id, location_id, page_number, updated_at, excerpt,
     # private}]; `private`: not readable by every member but a guest when it was sent).
     doc_sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    # M208 (docs/RECORDING.md §4, migration 0140): the minutes' transcript, the `.md` / `.txt`
+    # file attached to the message (NULL once the file itself is gone).
+    attachment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("attachments.id", ondelete="SET NULL")
+    )
     output: Mapped[str | None] = mapped_column(Text)
     error: Mapped[str | None] = mapped_column(Text)
     omitted_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
@@ -153,7 +160,7 @@ class AiRun(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('mention', 'summary', 'ask', 'paper_digest')", name="kind_values"
+            "kind IN ('mention', 'summary', 'ask', 'paper_digest', 'minutes')", name="kind_values"
         ),
         CheckConstraint("status IN ('pending', 'running', 'done', 'failed')", name="status_values"),
         CheckConstraint(
@@ -182,6 +189,12 @@ class AiRun(Base):
             "ai_runs_reply_due_idx",
             "reply_next_at",
             postgresql_where=text("reply_state = 'pending'"),
+        ),
+        # M208: the attachment GC deletes rows; their minutes runs are found without a scan.
+        Index(
+            "ai_runs_attachment_idx",
+            "attachment_id",
+            postgresql_where=text("attachment_id IS NOT NULL"),
         ),
     )
 

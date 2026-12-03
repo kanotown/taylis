@@ -2,6 +2,8 @@
 
 ai.run_updated goes to the person who asked for a summary (all their devices) whenever its state
 changes (running, done, failed). Mention runs emit nothing: their reply is an ordinary message.
+Minutes (docs/RECORDING.md) emit running, then done once the bot's reply is in the thread, or
+failed.
 
 ai.status_updated goes to everyone when an administrator adds, changes or deletes a bot, or enters
 or removes a provider's key: open apps read GET /ai/status again instead of waiting for their next

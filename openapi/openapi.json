@@ -3085,6 +3085,87 @@
         "title": "AiDocSourceOut",
         "type": "object"
       },
+      "AiMinutesCreate": {
+        "description": "POST /ai/minutes (docs/RECORDING.md §2): the message, my own top-level one with a `.md` or\n`.txt` attachment (the transcript), whose thread gets the AI bot's minutes.",
+        "properties": {
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id"
+        ],
+        "title": "AiMinutesCreate",
+        "type": "object"
+      },
+      "AiMinutesTargetOut": {
+        "description": "GET /ai/minutes/target (docs/RECORDING.md §2): the bot of the conversation that would write\nthe minutes, shown before asking; the same shape as AiSummaryTargetOut. `reason`:\nai_unavailable, ai_no_bot_in_channel, ai_private_not_allowed, ai_budget_exceeded.",
+        "properties": {
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "anthropic",
+                  "openai"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "available",
+          "provider",
+          "model",
+          "agent_name",
+          "reason"
+        ],
+        "title": "AiMinutesTargetOut",
+        "type": "object"
+      },
       "AiProviderOut": {
         "description": "docs/AI.md §12 (admin only): a provider, whether its key file is configured, its models.",
         "properties": {
@@ -3194,7 +3275,8 @@
             "enum": [
               "mention",
               "summary",
-              "ask"
+              "ask",
+              "minutes"
             ],
             "title": "Kind",
             "type": "string"
@@ -34671,6 +34753,102 @@
         ]
       }
     },
+    "/api/v1/ai/minutes": {
+      "post": {
+        "description": "The minutes of a recorded meeting (docs/RECORDING.md §2): the conversation's AI bot\nsummarises the `.md` / `.txt` transcript attached to my own top-level message (要点・決まった\nこと・宿題（担当と期限）・次回) and replies in its thread, for everyone there. I am told through\nai.run_updated (kind \"minutes\") when it is posted or failed. Asking again for the same\nmessage returns its run unless that failed. 400 validation_error (not my message, a reply,\nno text attachment, an empty transcript), 404 message_not_found, 409 ai_no_bot_in_channel /\nai_private_not_allowed / ai_unavailable, 429 ai_budget_exceeded / ai_daily_limit.",
+        "operationId": "create_minutes_api_v1_ai_minutes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiMinutesCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Minutes",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/minutes/target": {
+      "get": {
+        "description": "Which AI bot would write the minutes of a recording posted in this conversation (provider,\nmodel, bot), shown before asking (docs/RECORDING.md §2): a member bot of the conversation.\n`available = false` with `reason` (ai_unavailable, ai_no_bot_in_channel,\nai_private_not_allowed, ai_budget_exceeded) when it cannot be asked now; 404\nchannel_not_found for a conversation one is not a member of.",
+        "operationId": "get_minutes_target_api_v1_ai_minutes_target_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiMinutesTargetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Minutes Target",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/ai/runs": {
       "get": {
         "description": "My most recent 20 runs, newest first.",
@@ -34686,7 +34864,8 @@
                   "enum": [
                     "mention",
                     "summary",
-                    "ask"
+                    "ask",
+                    "minutes"
                   ],
                   "type": "string"
                 },

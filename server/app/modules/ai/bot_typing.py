@@ -1,6 +1,7 @@
-"""An AI bot shown as typing while it works on a mention (docs/AI.md §2.2).
+"""An AI bot shown as typing while it works on a mention (docs/AI.md §2.2) or on the minutes of a
+recorded meeting (docs/RECORDING.md, M208: shown like a top-level mention of the message).
 
-While a mention run is open (pending or running), the ordinary volatile `typing` frame
+While such a run is open (pending or running), the ordinary volatile `typing` frame
 (SYNC_PROTOCOL.md §5.2) goes out with the bot's user id every TYPING_INTERVAL seconds, to the
 conversation's members (not the bot), over the EventBus. Clients drop a typer after 5 s without a
 refresh, so the indicator ends by itself once the run is done or failed (or cancelled, e.g. the
@@ -49,7 +50,7 @@ def _targets(
 async def publish_typing(database: Database, bus: EventBus) -> int:
     """One tick: a typing frame for every open mention run. Returns how many frames went out."""
     async with database.session_factory() as db:
-        rows = await repo.typing_mentions(db, MAX_TYPING)
+        rows = await repo.typing_runs(db, MAX_TYPING)
         if not rows:
             return 0
         members = await channel_repo.member_ids_for_channels(db, list({r[1] for r in rows}))

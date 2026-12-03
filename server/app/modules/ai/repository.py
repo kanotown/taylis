@@ -112,34 +112,37 @@ async def open_runs(
     agent_id: uuid.UUID,
     *,
     channel_id: uuid.UUID | None = None,
-    kind: str | None = None,
+    kinds: tuple[str, ...] | None = None,
 ) -> list[AiRun]:
     """A bot's pending and running runs, locked (to cancel them)."""
     stmt = select(AiRun).where(AiRun.agent_id == agent_id, AiRun.status.in_(("pending", "running")))
     if channel_id is not None:
         stmt = stmt.where(AiRun.channel_id == channel_id)
-    if kind is not None:
-        stmt = stmt.where(AiRun.kind == kind)
+    if kinds is not None:
+        stmt = stmt.where(AiRun.kind.in_(kinds))
     stmt = (
         stmt.order_by(AiRun.created_at).with_for_update().execution_options(populate_existing=True)
     )
     return list((await db.execute(stmt)).scalars().all())
 
 
-async def typing_mentions(
+async def typing_runs(
     db: AsyncSession, limit: int
 ) -> list[tuple[uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID]]:
-    """The open (pending or running) mention runs, oldest first, as (bot user id, channel id,
-    thread id, source message id): the bots shown as typing (docs/AI.md §2.2). No lock."""
+    """The open (pending or running) runs that end in a bot's reply, oldest first, as (bot user
+    id, channel id, thread id, source message id): the bots shown as typing (docs/AI.md §2.2).
+    A mention's source is the mention; minutes (docs/RECORDING.md) come from the thread's root
+    message, a top-level one, like a top-level mention. No lock."""
+    source = func.coalesce(AiRun.source_message_id, AiRun.thread_id)
     stmt = (
-        select(AiAgent.bot_user_id, AiRun.channel_id, AiRun.thread_id, AiRun.source_message_id)
+        select(AiAgent.bot_user_id, AiRun.channel_id, AiRun.thread_id, source)
         .join(AiAgent, AiAgent.id == AiRun.agent_id)
         .where(
             AiRun.status.in_(("pending", "running")),
-            AiRun.kind == "mention",
+            AiRun.kind.in_(("mention", "minutes")),
             AiRun.channel_id.is_not(None),
             AiRun.thread_id.is_not(None),
-            AiRun.source_message_id.is_not(None),
+            source.is_not(None),
         )
         .order_by(AiRun.created_at)
         .limit(limit)
@@ -149,6 +152,22 @@ async def typing_mentions(
         for bot, channel, thread, source in (await db.execute(stmt)).all()
         if channel is not None and thread is not None and source is not None
     ]
+
+
+async def live_minutes(db: AsyncSession, message_id: uuid.UUID) -> AiRun | None:
+    """docs/RECORDING.md §4: the minutes run of a message that has not failed (one per message;
+    asking again returns it), the newest."""
+    stmt = (
+        select(AiRun)
+        .where(
+            AiRun.kind == "minutes",
+            AiRun.thread_id == message_id,
+            AiRun.status != "failed",
+        )
+        .order_by(AiRun.created_at.desc())
+        .limit(1)
+    )
+    return (await db.execute(stmt)).scalar_one_or_none()
 
 
 async def due_replies(db: AsyncSession, now: datetime, limit: int) -> list[AiRun]:

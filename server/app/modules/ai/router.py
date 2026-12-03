@@ -13,6 +13,8 @@ from app.modules.ai.schemas import (
     AiAgentUpdate,
     AiAskCreate,
     AiAskTargetOut,
+    AiMinutesCreate,
+    AiMinutesTargetOut,
     AiProviderOut,
     AiRunOut,
     AiStatusOut,
@@ -227,6 +229,39 @@ async def create_ask(body: AiAskCreate, user: CurrentUser, db: Db, request: Requ
     )
 
 
+@router.get("/ai/minutes/target", response_model=AiMinutesTargetOut)
+async def get_minutes_target(
+    channel_id: UUID, user: CurrentUser, db: Db, request: Request
+) -> AiMinutesTargetOut:
+    """Which AI bot would write the minutes of a recording posted in this conversation (provider,
+    model, bot), shown before asking (docs/RECORDING.md §2): a member bot of the conversation.
+    `available = false` with `reason` (ai_unavailable, ai_no_bot_in_channel,
+    ai_private_not_allowed, ai_budget_exceeded) when it cannot be asked now; 404
+    channel_not_found for a conversation one is not a member of."""
+    return await service.minutes_target(db, _runtime(request), user, channel_id)
+
+
+@router.post("/ai/minutes", response_model=AiRunOut, status_code=202)
+async def create_minutes(
+    body: AiMinutesCreate, user: CurrentUser, db: Db, request: Request
+) -> AiRunOut:
+    """The minutes of a recorded meeting (docs/RECORDING.md §2): the conversation's AI bot
+    summarises the `.md` / `.txt` transcript attached to my own top-level message (要点・決まった
+    こと・宿題（担当と期限）・次回) and replies in its thread, for everyone there. I am told through
+    ai.run_updated (kind "minutes") when it is posted or failed. Asking again for the same
+    message returns its run unless that failed. 400 validation_error (not my message, a reply,
+    no text attachment, an empty transcript), 404 message_not_found, 409 ai_no_bot_in_channel /
+    ai_private_not_allowed / ai_unavailable, 429 ai_budget_exceeded / ai_daily_limit."""
+    return await service.create_minutes(
+        db,
+        _runtime(request),
+        user,
+        body,
+        blobs=request.app.state.blobs,
+        max_bytes=request.app.state.settings.attachment_max_bytes,
+    )
+
+
 @router.get("/ai/runs/{run_id}", response_model=AiRunOut)
 async def get_run(run_id: UUID, user: CurrentUser, db: Db) -> AiRunOut:
     """One of my runs (others' are 404 ai_run_not_found)."""
@@ -237,7 +272,7 @@ async def get_run(run_id: UUID, user: CurrentUser, db: Db) -> AiRunOut:
 async def list_runs(
     user: CurrentUser,
     db: Db,
-    kind: Literal["mention", "summary", "ask"] | None = Query(default=None),
+    kind: Literal["mention", "summary", "ask", "minutes"] | None = Query(default=None),
 ) -> list[AiRunOut]:
     """My most recent 20 runs, newest first."""
     return await service.list_runs(db, user, kind)

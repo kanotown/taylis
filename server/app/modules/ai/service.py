@@ -3,6 +3,9 @@
 A leaf module. An AI bot is a `bot` user with an `ai_agents` row; it answers a mention in the
 mention's thread, through the ordinary message path (seq, outbox, pushes and search need nothing
 special). A summary is shown only to the person who asked (`ai.run_updated`, `GET /ai/runs/{id}`).
+The minutes of a recorded meeting (docs/RECORDING.md, M208) are both: the conversation's bot
+replies in the thread of the message with the transcript, and its requester is told
+(`ai.run_updated`) once the reply is posted or the run failed.
 
 Flow: the outbox handler `AiMentionHandler` (message.created) or `POST /ai/summaries` writes an
 `ai_runs` row with the prompt text already built (what the requester could read at that moment);
@@ -21,7 +24,7 @@ mention whose handling failed in the relay waits in `ai_mention_inbox` for anoth
 import asyncio
 import logging
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 
 from fastapi import UploadFile
@@ -62,6 +65,8 @@ from app.modules.ai.schemas import (
     AiAgentUpdate,
     AiAskCreate,
     AiAskTargetOut,
+    AiMinutesCreate,
+    AiMinutesTargetOut,
     AiProviderOut,
     AiRunOut,
     AiStatusOut,
@@ -74,7 +79,9 @@ from app.modules.ai.schemas import (
     to_agent_public,
     to_run_out,
 )
+from app.modules.attachments import service as attachments
 from app.modules.attachments.blobstore import BlobStore
+from app.modules.attachments.models import Attachment
 from app.modules.audit import service as audit
 from app.modules.avatars import service as avatars
 from app.modules.channels import service as channels
@@ -124,6 +131,8 @@ CHANNEL_ARCHIVED = "この会話はアーカイブされています"
 PRIVATE_REVOKED = "このボットは非公開の会話を扱えなくなりました"
 PRIVATE_DOCS_REVOKED = "このボットは非公開のページやファイルを扱えなくなりました"
 AGENT_DELETED = "このボットは削除されました"
+# M208 (docs/RECORDING.md §4): the message with the transcript was deleted before it was sent.
+RECORDING_DELETED = "録音のメッセージが削除されました"
 MENTION_LOST = "一時的なエラーで依頼を受け付けられませんでした"
 # A reply the server refuses to post for good (review v0.1.18 #11), by error code.
 _POST_REFUSALS = {
@@ -149,7 +158,8 @@ def _channel_label(channel: Channel) -> str:
 
 
 async def _emit_run(db: AsyncSession, run: AiRun) -> None:
-    """ai.run_updated to the requester's devices (summaries and questions; not mentions)."""
+    """ai.run_updated to the requester's devices (summaries, questions and minutes; not
+    mentions)."""
     if run.kind == "mention":
         return
     await write_outbox(
@@ -190,6 +200,7 @@ def estimate_run(
     max_output = {
         "mention": prompts.REPLY_MAX_TOKENS,
         "ask": prompts.ASK_MAX_TOKENS,
+        "minutes": prompts.MINUTES_MAX_TOKENS,
     }.get(kind, prompts.SUMMARY_MAX_TOKENS)
     if provider_of(model) == OPENAI:
         max_output += OPENAI_REASONING_ROOM
@@ -864,6 +875,197 @@ async def create_ask(
     return to_run_out(run)
 
 
+# --- minutes of a recorded meeting (docs/RECORDING.md, M208) ---------------------------------
+
+# The transcript files (docs/RECORDING.md R5): by name, as uploads of text are not sniffed.
+MINUTES_SUFFIXES = (".md", ".txt")
+_TARGET_CONFLICTS = {
+    "ai_unavailable": "AI is not available on this server",
+    "ai_no_bot_in_channel": "No AI bot is a member of this conversation",
+    "ai_private_not_allowed": (
+        "The AI bot for this conversation may not read private conversations"
+    ),
+}
+
+
+async def _minutes_agent(
+    db: AsyncSession, runtime: AiRuntime, channel: Channel
+) -> tuple[AiAgent | None, str | None]:
+    """docs/RECORDING.md R7: the bot that writes the minutes of a recording in `channel`, and why
+    it may not be asked. It replies in the conversation, so it is one of its members, as for a
+    mention (docs/AI.md §2.2): among the enabled member bots whose provider has a key (and, in a
+    private channel, DM or group DM, that have allow_private), the default bot, else the oldest.
+    `ai_unavailable`: no bot can be used at all, or the member bots' providers have no key;
+    `ai_no_bot_in_channel`: no member bot; `ai_private_not_allowed`: member bots, none allowed
+    here (the one that would write them is given)."""
+    agents = await repo.list_agents(db, enabled_only=True)  # oldest first
+    members = [
+        a for a in agents if await channels.membership_of(db, a.bot_user_id, channel.id) is not None
+    ]
+    usable = [a for a in members if await runtime.serves(a.model)]
+    if not usable:
+        if members or not await _usable_agents(db, runtime):
+            return None, "ai_unavailable"
+        return None, "ai_no_bot_in_channel"
+    allowed = [a for a in usable if channel.type == "public" or a.allow_private]
+    agent = _default_of(allowed or usable)
+    return agent, None if allowed else "ai_private_not_allowed"
+
+
+async def minutes_target(
+    db: AsyncSession, runtime: AiRuntime, actor: User, channel_id: uuid.UUID
+) -> AiMinutesTargetOut:
+    """GET /ai/minutes/target: which bot would write the minutes of a recording in this
+    conversation, before asking (404 channel_not_found for a conversation one is not in)."""
+    channel = await _readable_channel(db, actor, channel_id)
+    agent, problem = await _minutes_agent(db, runtime, channel)
+    if problem is None and await month_committed(db, utcnow()) >= _budget(runtime):
+        problem = "ai_budget_exceeded"
+    return AiMinutesTargetOut(
+        available=problem is None,
+        provider=provider_of(agent.model) if agent else None,  # type: ignore[arg-type]
+        model=agent.model if agent else None,
+        agent_name=agent.name if agent else None,
+        reason=problem,
+    )
+
+
+async def _minutes_message(
+    db: AsyncSession, actor: User, message_id: uuid.UUID
+) -> tuple[Message, Channel]:
+    """docs/RECORDING.md §2: the message to make minutes of: live, in a conversation the actor is
+    a member of (else, as for a message that does not exist, 404 message_not_found), sent by the
+    actor, top-level (its thread gets the reply)."""
+    message = await messages.find_message(db, message_id)
+    if message is None:
+        raise not_found("message_not_found", "Message not found")
+    try:
+        channel, _ = await channels.require_member(db, actor.id, message.channel_id)
+    except AppError as exc:
+        raise not_found("message_not_found", "Message not found") from exc
+    if message.sender_id != actor.id:
+        raise bad_request("validation_error", "Minutes can be asked for one's own message only")
+    if message.parent_id is not None or message.type != "user":
+        raise bad_request("validation_error", "The message must be a top-level message")
+    return message, channel
+
+
+async def _transcript_file(db: AsyncSession, message: Message) -> Attachment | None:
+    """The message's first `.md` / `.txt` attachment that is still there (posted to a channel's
+    drive: not moved, trashed or deleted since)."""
+    for attachment in await attachments.get_many(db, await attachments.shown_ids(db, message.id)):
+        if (
+            attachment.status == "attached"
+            and attachment.drive_state in (None, "available")
+            and attachment.filename.lower().endswith(MINUTES_SUFFIXES)
+        ):
+            return attachment
+    return None
+
+
+async def _read_transcript(
+    blobs: BlobStore, attachment: Attachment, max_bytes: int
+) -> tuple[str, int]:
+    """The transcript's text (UTF-8, undecodable bytes replaced) cut to MINUTES_CHARS, and how
+    many characters were left out (at least: no more than MINUTES_READ_BYTES are read, nor more
+    than the attachment size limit, which is far more than the characters sent need)."""
+    take = min(attachment.size_bytes, prompts.MINUTES_READ_BYTES, max_bytes)
+    data = bytearray()
+    if take > 0:
+        async for chunk in blobs.stream(attachment.storage_key, 0, take - 1):
+            data.extend(chunk)
+    text = bytes(data[:take]).decode("utf-8", errors="replace")
+    if take < attachment.size_bytes:
+        text = text.rstrip("\ufffd")  # a character the cut split
+    # PostgreSQL text holds no NUL; one line ending.
+    text = text.removeprefix("\ufeff").replace("\x00", "")
+    text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    omitted = max(len(text) - prompts.MINUTES_CHARS, 0)
+    if take < attachment.size_bytes:
+        omitted = max(omitted, 1)
+    return text[: prompts.MINUTES_CHARS], omitted
+
+
+def _minutes_title(body: str) -> str:
+    """The message's first line: the recording's title (docs/RECORDING.md R5)."""
+    first = next((line.strip() for line in body.splitlines() if line.strip()), "")
+    if len(first) > prompts.MINUTES_TITLE_CHARS:
+        first = first[: prompts.MINUTES_TITLE_CHARS - 1] + "…"
+    return first
+
+
+async def create_minutes(
+    db: AsyncSession,
+    runtime: AiRuntime,
+    actor: User,
+    data: AiMinutesCreate,
+    *,
+    blobs: BlobStore,
+    max_bytes: int,
+) -> AiRunOut:
+    """POST /ai/minutes (docs/RECORDING.md §2): the conversation's AI bot summarises the
+    transcript attached to the actor's message (要点・決まったこと・宿題・次回) and replies in its
+    thread. One run per message: asking again returns the run that has not failed (a retry of
+    the request makes nothing twice); after a failure a new one may be asked for. The transcript
+    is read and the prompt built now; the budget and the daily count are those of summaries."""
+    actor_id = actor.id
+    message, channel = await _minutes_message(db, actor, data.message_id)
+    existing = await repo.live_minutes(db, message.id)
+    if existing is not None:
+        return to_run_out(existing)
+    transcript_file = await _transcript_file(db, message)
+    if transcript_file is None:
+        raise bad_request("validation_error", "The message has no .md or .txt attachment")
+    channels.require_writable(channel)
+    agent, problem = await _minutes_agent(db, runtime, channel)
+    if problem is not None or agent is None:
+        code = problem or "ai_unavailable"
+        raise conflict(code, _TARGET_CONFLICTS[code])
+    agent_id, model = agent.id, agent.model
+    transcript, omitted = await _read_transcript(blobs, transcript_file, max_bytes)
+    if not transcript:
+        raise bad_request("validation_error", "The transcript is empty")
+    zone = timezone(timedelta(minutes=prompts.DEFAULT_TZ_OFFSET))
+    text = prompts.minutes_prompt(
+        _channel_label(channel),
+        _minutes_title(message.body),
+        message.created_at.astimezone(zone).strftime("%Y-%m-%d %H:%M"),
+        transcript_file.filename,
+        transcript,
+        omitted,
+    )
+    now = utcnow()
+    reserve = estimate_run("minutes", model, text, prompts.minutes_system())
+    # The requester's lock first: two requests for one message (a retry) make one run.
+    await repo.lock_new_runs(db, actor_id)
+    existing = await repo.live_minutes(db, message.id)
+    if existing is not None:
+        out = to_run_out(existing)
+        await db.rollback()
+        return out
+    problem = await _admit(db, runtime, actor_id, now, reserve)
+    if problem is not None:
+        raise AppError(429, problem, _LIMIT_NOTICES[problem])
+    run = AiRun(
+        kind="minutes",
+        agent_id=agent_id,
+        model=model,
+        provider=provider_of(model),
+        reserved_usd=reserve,
+        requester_id=actor_id,
+        channel_id=channel.id,
+        thread_id=message.id,
+        attachment_id=transcript_file.id,
+        input=text,
+        omitted_count=omitted,
+        created_at=now,
+    )
+    db.add(run)
+    await db.flush()
+    await db.commit()
+    return to_run_out(run)
+
+
 # --- mentions -----------------------------------------------------------------------------------
 
 
@@ -1062,13 +1264,19 @@ async def retry_mentions(database: Database, runtime: AiRuntime, now: datetime) 
 
 
 async def _bot_left(db: AsyncSession, user_id: uuid.UUID, channel_id: uuid.UUID) -> None:
-    """Review v0.1.18 #3: a bot taken out of a conversation drops the mentions it has not sent."""
+    """Review v0.1.18 #3: a bot taken out of a conversation drops the mentions (and, M208, the
+    minutes) it has not sent: it could not post their reply there."""
     agents = await repo.agents_for_bots(db, [user_id])
     if not agents or await channels.membership_of(db, user_id, channel_id) is not None:
         return  # a person, or back in the channel since
     for agent in agents:
         await _cancel_open_runs(
-            db, agent.id, BOT_REMOVED, now=utcnow(), channel_id=channel_id, kind="mention"
+            db,
+            agent.id,
+            BOT_REMOVED,
+            now=utcnow(),
+            channel_id=channel_id,
+            kinds=("mention", "minutes"),
         )
 
 
@@ -1119,7 +1327,7 @@ async def _cancel_open_runs(
     *,
     now: datetime,
     channel_id: uuid.UUID | None = None,
-    kind: str | None = None,
+    kinds: tuple[str, ...] | None = None,
     private_only: bool = False,
 ) -> int:
     """Review v0.1.18 #3: a bot's pending and running runs end as failed with `reason`, before
@@ -1127,7 +1335,7 @@ async def _cancel_open_runs(
     A mention's notice is posted by the worker (when the bot still can). `private_only`: only
     the runs that send something private, each with what it is (_private_reason)."""
     cancelled = 0
-    for run in await repo.open_runs(db, agent_id, channel_id=channel_id, kind=kind):
+    for run in await repo.open_runs(db, agent_id, channel_id=channel_id, kinds=kinds):
         if run.kind == "paper_digest":
             continue  # a scheduled task's call: its own loop checks the bot again (§15)
         why = reason
@@ -1153,7 +1361,9 @@ async def _finish(
     post_now: bool = True,
 ) -> None:
     """The run's outcome (the reservation settles: cost_usd is what it cost). A summary tells
-    its requester; a mention's reply or notice is posted (now, or by the worker later)."""
+    its requester; a mention's reply or notice is posted (now, or by the worker later). Minutes
+    (docs/RECORDING.md) are posted like a mention's reply, and their requester is told once that
+    is over (_post_reply); minutes that failed are told at once, nothing is posted."""
     run.status = "failed" if error is not None else "done"
     run.output = output
     run.error = error
@@ -1162,8 +1372,8 @@ async def _finish(
     run.next_attempt_at = None
     run.reserved_usd = Decimal(0)
     await db.flush()
-    if run.kind != "mention":  # a summary or a question: its requester is told
-        await _emit_run(db, run)
+    if run.kind != "mention" and not (run.kind == "minutes" and error is None):
+        await _emit_run(db, run)  # a summary, a question, failed minutes: the requester is told
         return
     run.reply_state = "pending"
     run.reply_attempts = 0
@@ -1175,9 +1385,10 @@ async def _finish(
 
 async def _post_reply(db: AsyncSession, run: AiRun, now: datetime) -> None:
     """Review v0.1.18 #11: post a finished mention run's reply (its output, or the notice of its
-    error) from what is stored, without calling the model again. Posted → `posted`; refused for
-    good → `failed` (a done run becomes failed with the reason); a temporary failure → tried
-    again after REPLY_BACKOFF, up to REPLY_MAX_ATTEMPTS."""
+    error), or the minutes of a done minutes run, from what is stored, without calling the model
+    again. Posted → `posted`; refused for good → `failed` (a done run becomes failed with the
+    reason); a temporary failure → tried again after REPLY_BACKOFF, up to REPLY_MAX_ATTEMPTS.
+    Minutes tell their requester once posted or failed."""
     run_id, attempts = run.id, run.reply_attempts + 1
     agent = await repo.get_agent_any(db, run.agent_id) if run.agent_id else None
     refused: str | None
@@ -1217,6 +1428,8 @@ async def _post_reply(db: AsyncSession, run: AiRun, now: datetime) -> None:
             run.error = refused
         log.warning("AI run %s: the reply was not posted: %s", run_id, refused)
     await db.flush()
+    if run.kind == "minutes":  # docs/RECORDING.md §2: in the thread, or failed for good
+        await _emit_run(db, run)
 
 
 async def post_due_replies(database: Database, now: datetime) -> int:
@@ -1323,10 +1536,15 @@ async def _prepare(
         if run.input is None:
             return None, "送る内容がありません"
         agent = await repo.get_agent_any(db, run.agent_id) if run.agent_id else None
-        if run.kind == "mention":
+        if run.kind in ("mention", "minutes"):  # the bot posts in the conversation
             problem = await _mention_problem(db, agent, run)
         else:
             problem = await _summary_problem(db, agent, run)
+        if problem is None and run.kind == "minutes":
+            # A recording deleted meanwhile (the wrong one posted?) is not sent anywhere.
+            source = await messages.find_message(db, run.thread_id) if run.thread_id else None
+            if source is None:
+                problem = RECORDING_DELETED
         if problem is not None:
             return None, problem
         assert agent is not None
@@ -1355,6 +1573,17 @@ async def _prepare(
                     system=prompts.summary_system(),
                     user=run.input,
                     max_tokens=prompts.SUMMARY_MAX_TOKENS,
+                ),
+                None,
+            )
+        if run.kind == "minutes":  # as a summary: no character, little thinking
+            return (
+                LlmRequest(
+                    model=model,
+                    effort="low",
+                    system=prompts.minutes_system(),
+                    user=run.input,
+                    max_tokens=prompts.MINUTES_MAX_TOKENS,
                 ),
                 None,
             )
@@ -1440,6 +1669,8 @@ async def _execute(
             else:
                 if result.stop_reason == "max_tokens":
                     text += "\n\n(長さの上限に達したため、ここまでです)"
+                if run.kind == "minutes" and run.omitted_count:
+                    text += "\n\n" + prompts.MINUTES_CUT_NOTE  # docs/RECORDING.md R7
                 text += prompts.sources_section(_cited(result.sources))
                 await _finish(db, run, output=text, error=None, now=now)
         await db.commit()

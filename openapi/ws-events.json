@@ -394,7 +394,8 @@
                 "enum": [
                   "mention",
                   "summary",
-                  "ask"
+                  "ask",
+                  "minutes"
                 ],
                 "title": "Kind",
                 "type": "string"
