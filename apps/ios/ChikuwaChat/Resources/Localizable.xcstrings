@@ -568,6 +568,22 @@
         }
       }
     },
+    "Markdown で編集" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit in Markdown"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Markdown 编辑"
+          }
+        }
+      }
+    },
     "Taylis を開いてサインインしてください" : {
       "localizations" : {
         "en" : {
@@ -1808,6 +1824,22 @@
         }
       }
     },
+    "ドキュメントの見たまま編集" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visual editing of Docs pages"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文档的所见即所得编辑"
+          }
+        }
+      }
+    },
     "パーセントの値を入力します（50 は 50 パーセント）" : {
       "localizations" : {
         "en" : {
@@ -1852,6 +1884,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将关注的话题中的所有回复标为已读。"
+          }
+        }
+      }
+    },
+    "ブロックを変換" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn into"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "转换块"
           }
         }
       }
@@ -1916,6 +1964,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此页面是模板：在这里的更改会用于今后从它新建的页面（已新建的页面不变）。"
+          }
+        }
+      }
+    },
+    "ページへのリンク" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link to a page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "链接到页面"
+          }
+        }
+      }
+    },
+    "ページを Desktop / Web と同じ見たままの形で編集します。オフにすると Markdown で編集します（編集中の「見たまま | Markdown」でも切り替えられます）。この端末だけの設定です。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit pages in the same visual form as Desktop / Web. When this is off, pages are edited in Markdown (you can also switch with “Visual | Markdown” while editing). This setting is for this device only."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以与桌面版 / 网页版相同的所见即所得形式编辑页面。关闭后用 Markdown 编辑（编辑时也可用“所见即所得 | Markdown”切换）。此设置仅对本设备有效。"
           }
         }
       }
@@ -36889,38 +36969,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "编辑方式"
-          }
-        }
-      }
-    },
-    "ドキュメントの見たまま編集（試作）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Visual editing of Docs pages (prototype)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文档的所见即所得编辑（试作）"
-          }
-        }
-      }
-    },
-    "ページを Desktop / Web と同じ見たままの形で編集します。試作のため、うまく動かないときはページの「Markdown」に切り替えてください。この端末だけの設定です。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit pages in the same visual form as Desktop / Web. This is a prototype: if something does not work, switch the page to “Markdown”. This setting is for this device only."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "以与桌面版 / 网页版相同的所见即所得形式编辑页面。此功能为试作版，若运行不正常，请在页面上切换到“Markdown”。此设置仅适用于此设备。"
           }
         }
       }

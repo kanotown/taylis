@@ -1,14 +1,21 @@
 import Foundation
 
-/// M153a (docs/WIKI.md §30.4): the per-device switch 「ドキュメントの見たまま編集（試作）」 (自分 → 表示) and the editing
-/// form last chosen on a page (見たまま / Markdown), both this device's only. The bundled editor is a prototype: off by
-/// default, the Markdown editor stays the default.
+/// M153a (docs/WIKI.md §30.4): the per-device switch 「ドキュメントの見たまま編集」 (自分 → 表示) and the editing form last
+/// chosen on a page (見たまま / Markdown), both this device's only.
+///
+/// M153b (§30.6): on by default. The key is the prototype's, which was off by default and is written only when someone
+/// turns the switch: absent (never touched) is on now, a `false` written then stays off. Every `@AppStorage` of the key
+/// has `enabledByDefault` as its default.
 enum MobileEditorSettings {
     static let enabledKey = "chikuwa.docs.wysiwyg"
     static let modeKey = "chikuwa.docs.editorMode"
+    static let enabledByDefault = true
 
-    static var isEnabled: Bool {
-        UserDefaults.standard.bool(forKey: enabledKey) && MobileEditorBundle.isAvailable
+    static var isEnabled: Bool { enabled(in: .standard) && MobileEditorBundle.isAvailable }
+
+    /// The switch as `defaults` holds it (the bundle aside).
+    static func enabled(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: enabledKey) as? Bool ?? enabledByDefault
     }
 }
 

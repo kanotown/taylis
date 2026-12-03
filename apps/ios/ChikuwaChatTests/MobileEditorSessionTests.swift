@@ -98,6 +98,114 @@ final class MobileEditorSessionTests: XCTestCase {
         }
     }
 
+    /// The bundled editor as far as the merge rules go (apps/desktop/src/mobileEditor/bridgeEnv.tsx BridgeSink and
+    /// PageEditor's canReplace): what it shows, the body (`gen`) it writes on, the texts it handed over (`seq`), a
+    /// `replace` held while a composition is open or an edit waits to be written, dropped by that edit or when it is
+    /// stale (`seq`). What it sends waits in `outbox` until `deliver()` (a message on its way to the app); `pump()` takes
+    /// what the session sent since.
+    @MainActor
+    private final class EditorModel {
+        private let h: Harness
+        private var read = 0
+        private(set) var text = ""
+        private var handed = ""
+        private var baseGen: Int?
+        private var seq = 0
+        private var composing = false
+        private var unwritten = false
+        private var held: (body: String, gen: Int?, seq: Int?)?
+        var checksSeq = true
+        private var outbox: [EditorWebMessage] = []
+        var holding: Bool { held != nil }
+
+        init(_ h: Harness) {
+            self.h = h
+            pump()
+        }
+
+        func pump() {
+            while read < h.transport.sent.count {
+                let message = h.transport.sent[read]
+                read += 1
+                switch message {
+                case .load(let body, _, _, _, _, _, _, let gen):
+                    text = body
+                    handed = body
+                    baseGen = gen
+                    seq = 0
+                    held = nil
+                case .replace(let body, let gen, let seq):
+                    replace(body, gen: gen, seq: seq)
+                default: break
+                }
+            }
+        }
+
+        private func stale(_ seq: Int?) -> Bool { checksSeq && seq.map { $0 < self.seq } == true }
+
+        private func replace(_ body: String, gen: Int?, seq: Int?) {
+            if body == text {
+                handed = body
+                baseGen = gen
+                held = nil
+                return
+            }
+            if stale(seq) {
+                held = nil
+                return
+            }
+            if composing || unwritten {
+                held = (body, gen, seq)
+                return
+            }
+            apply(body, gen: gen)
+        }
+
+        private func apply(_ body: String, gen: Int?) {
+            held = nil
+            text = body
+            handed = body
+            baseGen = gen
+        }
+
+        /// A keystroke (not written out yet).
+        func type(_ next: String) {
+            text = next
+            unwritten = true
+        }
+
+        /// Typing inside an IME composition.
+        func compose(_ next: String) {
+            composing = true
+            type(next)
+        }
+
+        /// The composition is converted (the text as converted, still to be written out).
+        func endComposition(_ converted: String) {
+            composing = false
+            type(converted)
+        }
+
+        /// The 300 ms write-out: `changed` (a held body is dropped by it).
+        func writeOut() {
+            unwritten = false
+            guard text != handed else {
+                if let held, !composing, !stale(held.seq) { apply(held.body, gen: held.gen) }
+                return
+            }
+            held = nil
+            handed = text
+            seq += 1
+            outbox.append(.changed(body: text, dirty: true, baseGen: baseGen, seq: seq))
+        }
+
+        func deliver() {
+            let messages = outbox
+            outbox = []
+            for message in messages { h.transport.web(message) }
+        }
+    }
+
     // MARK: into the editor
 
     @MainActor
@@ -120,8 +228,6 @@ final class MobileEditorSessionTests: XCTestCase {
         h.transport.web(.changed(body: typed, dirty: true))
         XCTAssertEqual(h.saver.text, typed)
         XCTAssertEqual(h.saver.status, .editing)
-        // The editor is not focused and the edit is older than `quietAfter` when the save lands.
-        h.session.now = { Date().addingTimeInterval(MobileEditorSession.quietAfter + 1) }
         try h.server.saveOnHead("alice", h.canvas.id, Self.body.replacingOccurrences(of: "- [ ] 練習", with: "- [x] 練習"))
         await h.clock.advance(2)
         await h.saver.settled()
@@ -134,41 +240,86 @@ final class MobileEditorSessionTests: XCTestCase {
         XCTAssertEqual(h.transport.sent.last, .replace(body: merged, gen: h.saver.textLineage))
     }
 
-    /// The simulator's data loss (2026-10-10, §30.4): a merge sent as `replace` while the editor composed was held back
-    /// by the editor and dropped at its next edit, and that edit (written on the body before the merge) was saved on the
-    /// merged version, deleting the other person's line. While the editor is focused the loop keeps the merge back and
-    /// saves on the version the editor's body was written on; the merge comes in after the blur.
+    /// The simulator's data loss (2026-10-10, §30.4) with M153b's rule (§30.6): the merge goes in while the editor is
+    /// focused and composing. The editor holds it (IME), the converted text drops it (written on the body before the
+    /// merge, `baseGen` 1), the loop saves that text on the version it was written on and the server merges again: the
+    /// other person's line survives, and the merged body comes in at once, keyboard up.
     @MainActor
-    func testWhileTheEditorIsFocusedAMergeWaitsAndNothingIsLost() async throws {
+    func testAMergeGoesInWhileTheEditorComposesAndNothingIsLost() async throws {
         let h = await harness()
-        var focused = true
-        h.session.editorFocused = { focused }
-        let composing = Self.body.replacingOccurrences(of: "最初の行", with: "最初の行にほん")
-        h.transport.web(.changed(body: composing, dirty: true))
+        let editor = EditorModel(h)
+        editor.compose(Self.body.replacingOccurrences(of: "最初の行", with: "最初の行にほん"))
+        editor.writeOut() // the 300 ms write-out of the text being composed (`changed`, seq 1)
+        editor.deliver()
         try h.server.saveOnHead("alice", h.canvas.id, Self.body + "\n相手の行\n")
         await h.clock.advance(2)
         await h.saver.settled()
         await settle()
         XCTAssertTrue(h.head.body.contains("相手の行") && h.head.body.contains("最初の行にほん"), h.head.body)
-        XCTAssertFalse(h.transport.types.contains("replace"), "nothing goes in while the editor is focused")
-        // The composition is converted: the editor's body is still the one before the merge.
-        let converted = Self.body.replacingOccurrences(of: "最初の行", with: "最初の行日本")
-        h.transport.web(.changed(body: converted, dirty: true))
+        XCTAssertEqual(h.transport.types.last, "replace", "the merge goes out while the editor is focused")
+        editor.pump()
+        XCTAssertTrue(editor.holding, "held: a composition is open")
+        XCTAssertFalse(editor.text.contains("相手の行"))
+        // The composition is converted: the edit drops the held body (its text is still on gen 1).
+        editor.endComposition(Self.body.replacingOccurrences(of: "最初の行", with: "最初の行日本"))
+        XCTAssertTrue(editor.holding, "still held: the converted text waits to be written")
+        editor.writeOut()
+        XCTAssertFalse(editor.holding, "dropped by the edit")
+        editor.deliver()
         await h.clock.advance(2)
         await h.saver.settled()
         await settle()
         XCTAssertTrue(h.head.body.contains("相手の行"), "the other person's line survives: \(h.head.body)")
         XCTAssertTrue(h.head.body.contains("最初の行日本") && !h.head.body.contains("にほん"), h.head.body)
-        XCTAssertFalse(h.transport.types.contains("replace"))
-        // The keyboard goes away (`caret`): once quiet, the merged body comes in.
-        focused = false
-        h.session.now = { Date().addingTimeInterval(MobileEditorSession.quietAfter + 1) }
-        h.transport.web(.caret(line: 3))
-        try await Task.sleep(nanoseconds: UInt64((MobileEditorSession.quietAfter + 0.4) * 1_000_000_000))
-        await h.saver.settled()
-        await settle()
+        // The merged body is in the editor without the keyboard going away.
+        editor.pump()
+        XCTAssertEqual(editor.text, h.head.body)
         XCTAssertEqual(h.saver.text, h.head.body)
-        XCTAssertEqual(h.transport.sent.last, .replace(body: h.head.body, gen: h.saver.textLineage))
+    }
+
+    /// M153b: a merge computed before the editor's latest text reached the app (its `changed` on the way) carries the
+    /// `seq` of the text the app had; the editor drops it instead of taking that text off the screen. Without the check
+    /// (the bundle of M153a), the text typed after that went on the merged body and the text on the way was lost.
+    @MainActor
+    func testAMergeComputedBeforeTheEditorsLatestTextArrivedIsDropped() async throws {
+        for checksSeq in [true, false] {
+            let h = await harness(body: "a\nb\nc")
+            let editor = EditorModel(h)
+            editor.checksSeq = checksSeq
+            editor.type("A\nb\nc")
+            editor.writeOut()
+            editor.deliver()
+            XCTAssertEqual(h.saver.text, "A\nb\nc")
+            // "B" is written out (seq 2) but still on its way when the save of "A" lands with alice's line merged in.
+            editor.type("AB\nb\nc")
+            editor.writeOut()
+            try h.server.saveOnHead("alice", h.canvas.id, "a\nb\nREMOTE")
+            await h.clock.advance(2)
+            await h.saver.settled()
+            await settle()
+            XCTAssertEqual(h.head.body, "A\nb\nREMOTE")
+            XCTAssertEqual(h.transport.sent.last, .replace(body: "A\nb\nREMOTE", gen: 2, seq: 1))
+            editor.pump()
+            if checksSeq {
+                XCTAssertEqual(editor.text, "AB\nb\nc", "dropped: the text on its way stays on screen")
+                editor.type("ABC\nb\nc")
+            } else {
+                XCTAssertEqual(editor.text, "A\nb\nREMOTE", "the old bundle took it: 「B」 went off the screen")
+                editor.type("AC\nb\nREMOTE")
+            }
+            editor.writeOut()
+            editor.deliver()
+            await h.clock.advance(2)
+            await h.saver.settled()
+            await settle()
+            if checksSeq {
+                XCTAssertEqual(h.head.body, "ABC\nb\nREMOTE")
+                editor.pump()
+                XCTAssertEqual(editor.text, "ABC\nb\nREMOTE", "the merge with every text comes in")
+            } else {
+                XCTAssertEqual(h.head.body, "AC\nb\nREMOTE", "the hazard the seq check removes: 「B」 lost")
+            }
+        }
     }
 
     @MainActor
@@ -335,7 +486,7 @@ final class MobileEditorSessionTests: XCTestCase {
     private func gen(of message: EditorNativeMessage?) -> Int? {
         switch message {
         case .load(_, _, _, _, _, _, _, let gen)?: gen
-        case .replace(_, let gen)?: gen
+        case .replace(_, let gen, _)?: gen
         default: nil
         }
     }
@@ -346,77 +497,56 @@ final class MobileEditorSessionTests: XCTestCase {
     }
 
     /// The reviewer's scenario up to the answer: base `a\nb\nc`, I save `A\nb\nc` (on gen 1, the body of the first
-    /// read), someone else saves `a\nb\nREMOTE` before the answer, the answer merges to `A\nb\nREMOTE`. `quiet`: whether the session takes the
-    /// editor for quiet when the answer lands (focus not seen / typing begun just as the replace goes out) — then the
-    /// merge goes out as `replace` and the editor may still hold and drop it; else (focused) it is kept back.
-    /// The session's clock (`editorQuiet`), moved by hand.
+    /// read), someone else saves `a\nb\nREMOTE` before the answer, the answer merges to `A\nb\nREMOTE` and goes out as
+    /// `replace` (M153b: focused or not); the editor may still hold and drop it.
     @MainActor
-    final class Time {
-        var now = Date()
-        func pass(_ seconds: TimeInterval) { now = now.addingTimeInterval(seconds) }
-    }
-
-    @MainActor
-    private func mergeLands(quiet: Bool) async throws -> (Harness, Time) {
+    private func mergeLands() async throws -> Harness {
         let h = await harness(body: "a\nb\nc")
-        let time = Time()
-        h.session.now = { time.now }
-        h.session.editorFocused = { !quiet }
         XCTAssertEqual(gen(of: h.transport.sent.last), 1, "gen 1: the first read put the body in")
         h.transport.web(.changed(body: "A\nb\nc", dirty: true, baseGen: 1))
         try h.server.saveOnHead("alice", h.canvas.id, "a\nb\nREMOTE")
-        if quiet { time.pass(MobileEditorSession.quietAfter + 1) }
         await h.clock.advance(2)
         await h.saver.settled()
         await settle()
         XCTAssertEqual(h.head.body, "A\nb\nREMOTE")
-        return (h, time)
+        return h
     }
 
     /// Typing on during the save (the edit still in the web view's 300 ms write-out when the answer lands).
     @MainActor
     func testReview1TypingOnWhileTheSaveIsOutKeepsTheOtherPersonsLine() async throws {
-        for quiet in [false, true] {
-            let (h, time) = try await mergeLands(quiet: quiet)
-            if quiet {
-                XCTAssertEqual(lastReplace(h), .replace(body: "A\nb\nREMOTE", gen: 2))
-            } else {
-                XCTAssertNil(lastReplace(h), "kept back while the editor is focused")
-            }
-            // The editor held the replace back (an edit waited to be written) and dropped it: its text is on gen 1.
-            h.transport.web(.changed(body: "AA\nb\nc", dirty: true, baseGen: 1))
-            if quiet { time.pass(MobileEditorSession.quietAfter + 1) }
-            await h.clock.advance(2)
-            await h.saver.settled()
-            await settle()
-            XCTAssertEqual(h.head.body, "AA\nb\nREMOTE", "quiet=\(quiet)")
-            XCTAssertEqual(h.saver.status, .saved)
-            if quiet {
-                // The merged body comes in again with a new gen; taken this time, the next edit is saved on the head.
-                let again = try XCTUnwrap(lastReplace(h))
-                XCTAssertEqual(again, .replace(body: "AA\nb\nREMOTE", gen: 3))
-                h.transport.web(.changed(body: "AAA\nb\nREMOTE", dirty: true, baseGen: gen(of: again)))
-                try h.server.saveOnHead("alice", h.canvas.id, "AA\nb\nREMOTE2")
-                await h.clock.advance(2)
-                await h.saver.settled()
-                XCTAssertEqual(h.head.body, "AAA\nb\nREMOTE2")
-            }
-        }
+        let h = try await mergeLands()
+        XCTAssertEqual(lastReplace(h), .replace(body: "A\nb\nREMOTE", gen: 2))
+        // The editor held the replace back (an edit waited to be written) and dropped it: its text is on gen 1.
+        h.transport.web(.changed(body: "AA\nb\nc", dirty: true, baseGen: 1))
+        await h.clock.advance(2)
+        await h.saver.settled()
+        await settle()
+        XCTAssertEqual(h.head.body, "AA\nb\nREMOTE")
+        XCTAssertEqual(h.saver.status, .saved)
+        // The merged body comes in again with a new gen; taken this time, the next edit is saved on the head.
+        let again = try XCTUnwrap(lastReplace(h))
+        XCTAssertEqual(again, .replace(body: "AA\nb\nREMOTE", gen: 3))
+        h.transport.web(.changed(body: "AAA\nb\nREMOTE", dirty: true, baseGen: gen(of: again)))
+        try h.server.saveOnHead("alice", h.canvas.id, "AA\nb\nREMOTE2")
+        await h.clock.advance(2)
+        await h.saver.settled()
+        XCTAssertEqual(h.head.body, "AAA\nb\nREMOTE2")
     }
 
     /// An IME composition held the replace: dropped by the converted text (on gen 1), or let in when it ends (gen 2).
     @MainActor
     func testReview1AMergeHeldThroughACompositionKeepsTheOtherPersonsLine() async throws {
-        for quiet in [false, true] {
-            let (h, _) = try await mergeLands(quiet: quiet)
+        do {
+            let h = try await mergeLands()
             h.transport.web(.changed(body: "A日本\nb\nc", dirty: true, baseGen: 1))
             await h.clock.advance(2)
             await h.saver.settled()
             await settle()
-            XCTAssertEqual(h.head.body, "A日本\nb\nREMOTE", "quiet=\(quiet)")
+            XCTAssertEqual(h.head.body, "A日本\nb\nREMOTE")
         }
         // The composition ended without an edit of its own and the editor let the held body in: written on gen 2.
-        let (h, _) = try await mergeLands(quiet: true)
+        let h = try await mergeLands()
         XCTAssertEqual(gen(of: lastReplace(h)), 2)
         h.transport.web(.changed(body: "A\nb\nREMOTE。", dirty: true, baseGen: 2))
         await h.clock.advance(2)
@@ -427,16 +557,14 @@ final class MobileEditorSessionTests: XCTestCase {
     /// 完了 / the Markdown switch / the app going away right after typing: `requestBody` writes the edit at once.
     @MainActor
     func testReview1RequestBodyRightAfterTypingKeepsTheOtherPersonsLine() async throws {
-        for quiet in [false, true] {
-            let (h, _) = try await mergeLands(quiet: quiet)
-            async let done: Void = h.session.detach()
-            await asked(h)
-            XCTAssertEqual(h.transport.sent.last, .requestBody(id: 1))
-            h.transport.web(.bodyRequested(body: "AA\nb\nc", dirty: true, caretLine: 0, baseGen: 1, id: 1))
-            await done
-            XCTAssertEqual(h.head.body, "AA\nb\nREMOTE", "quiet=\(quiet)")
-            XCTAssertFalse(h.saver.unsaved)
-        }
+        let h = try await mergeLands()
+        async let done: Void = h.session.detach()
+        await asked(h)
+        XCTAssertEqual(h.transport.sent.last, .requestBody(id: 1))
+        h.transport.web(.bodyRequested(body: "AA\nb\nc", dirty: true, caretLine: 0, baseGen: 1, id: 1))
+        await done
+        XCTAssertEqual(h.head.body, "AA\nb\nREMOTE")
+        XCTAssertFalse(h.saver.unsaved)
     }
 
     /// Someone else's version read while idle goes in as `replace`; a text the editor wrote on the body before it is
@@ -459,11 +587,80 @@ final class MobileEditorSessionTests: XCTestCase {
     /// A text that names no generation (a bundle of bridge version 1) is taken as before: on the saver's base.
     @MainActor
     func testATextWithoutBaseGenIsWrittenOnTheCurrentBody() async throws {
-        let (h, _) = try await mergeLands(quiet: true)
+        let h = try await mergeLands()
         h.transport.web(.changed(body: "A\nb\nREMOTE!", dirty: true))
         await h.clock.advance(2)
         await h.saver.settled()
         XCTAssertEqual(h.head.body, "A\nb\nREMOTE!")
+    }
+
+    // MARK: M153b
+
+    @MainActor
+    func testTheEditorsLastSeqGoesBackWithReplaceAndALoadStartsAgain() async throws {
+        let h = await harness()
+        h.transport.web(.changed(body: Self.body + "x", dirty: true, baseGen: 1, seq: 4))
+        XCTAssertEqual(h.session.editorSeq, 4)
+        h.saver.edit(Self.body + "y", external: true)
+        await settle()
+        XCTAssertEqual(h.transport.sent.last, .replace(body: Self.body + "y", gen: h.saver.textLineage, seq: 4))
+        // A body asked back counts once it is the saver's.
+        async let line = h.session.commit(timeout: 5)
+        await asked(h)
+        h.transport.web(.bodyRequested(body: Self.body + "yz", dirty: true, caretLine: 1, baseGen: h.saver.textLineage, id: 1, seq: 5))
+        _ = await line
+        XCTAssertEqual(h.session.editorSeq, 5)
+        // A new editor counts from 0: no seq until it hands a text over.
+        h.session.attach(saver: h.saver, caretLine: nil, theme: .light)
+        XCTAssertNil(h.session.editorSeq)
+        h.saver.edit(Self.body, external: true)
+        await settle()
+        XCTAssertEqual(h.transport.sent.last, .replace(body: Self.body, gen: h.saver.textLineage))
+    }
+
+    @MainActor
+    func testTheLoopTakesMergesWhileTheEditorIsOnAndKeepsTheMarkdownEditorsRuleAfter() async {
+        let h = await harness(attach: false)
+        h.saver.canReplace = { false } // a rule the Markdown editor left behind
+        h.session.attach(saver: h.saver, caretLine: nil, theme: .light)
+        XCTAssertTrue(h.saver.canReplace())
+        async let done: Void = h.session.detach()
+        // The Markdown editor takes over before the 見たまま editor has let go.
+        h.saver.canReplace = { false }
+        await asked(h)
+        h.transport.web(.bodyRequested(body: Self.body, dirty: false, caretLine: 0, baseGen: 1, id: 1))
+        await done
+        XCTAssertFalse(h.saver.canReplace(), "detach leaves the next editor's rule")
+    }
+
+    @MainActor
+    func testFocusAfterLoadAndTheFormatRowsState() async {
+        let h = await harness()
+        h.session.focusAfterLoad()
+        XCTAssertEqual(Array(h.transport.types.suffix(2)), ["load", "focus"])
+        XCTAssertNil(h.session.selection)
+        let state = EditorSelection(active: ["bold", "h2"], block: "h2", canUndo: true, canRedo: false)
+        h.transport.web(.selection(state))
+        XCTAssertEqual(h.session.selection, state)
+        XCTAssertTrue(h.session.selection?.isActive(.bold) == true)
+        XCTAssertFalse(h.session.selection?.isActive(.italic) == true)
+        h.session.command(.turnInto)
+        XCTAssertEqual(h.transport.sent.last, .command(.turnInto))
+        h.session.command(.pageLink)
+        XCTAssertEqual(h.transport.sent.last, .command(.pageLink))
+    }
+
+    /// The per-device switch: on unless turned off (the prototype's `false` stays).
+    func testTheSwitchIsOnUnlessTurnedOff() throws {
+        let name = "MobileEditorSettingsTests"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertTrue(MobileEditorSettings.enabled(in: defaults), "never touched: on")
+        defaults.set(false, forKey: MobileEditorSettings.enabledKey)
+        XCTAssertFalse(MobileEditorSettings.enabled(in: defaults), "turned off in the prototype: stays off")
+        defaults.set(true, forKey: MobileEditorSettings.enabledKey)
+        XCTAssertTrue(MobileEditorSettings.enabled(in: defaults))
     }
 
     // MARK: review v0.1.49 #2 — a page read again never gives an empty body

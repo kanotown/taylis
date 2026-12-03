@@ -20,6 +20,12 @@ protocol MobileEditorHost: AnyObject {
 /// the emoji and `load` when 編集 is tapped. The saver's merged bodies go in as `replace`; the editor's `changed` goes
 /// to `saver.edit`; leaving (完了, the Markdown switch, the app going inactive) asks the body back (`requestBody`) and
 /// flushes.
+///
+/// M153b (§30.6): merges go in while the editor is focused too, between keystrokes as on Desktop. The editor holds a
+/// `replace` while an IME composition is open or an edit waits to be written, and drops it when that edit goes out
+/// first; the edit's `baseGen` then names the body it was written on and the loop saves it on that body's version (the
+/// server merges again). A `replace` computed before the editor's latest text reached the app carries the `seq` of the
+/// last text the app had, and the editor drops it too.
 @MainActor
 @Observable
 final class MobileEditorSession {
@@ -35,6 +41,8 @@ final class MobileEditorSession {
     var onOpenPage: ((String) -> Void)?
     /// The editor said so (`log`), or a message failed: for the console and the trace.
     var onLog: ((String) -> Void)?
+    /// M153b: the format row's state the editor reported (`selection`; nil until it did).
+    var selection: EditorSelection?
     @ObservationIgnored private var theme: EditorTheme = .light
     @ObservationIgnored private var readOnly = false
     /// The `requestBody`s waiting for their answer, by id (an answer to another id — one from before a reload — is not
@@ -46,28 +54,9 @@ final class MobileEditorSession {
     @ObservationIgnored private(set) var pageLost = false
     @ObservationIgnored private var watching: CanvasSaver?
     @ObservationIgnored private(set) var loadCount = 0
-    /// Whether the editor holds the keyboard focus (the WebView's content view is the first responder). While it does,
-    /// or right after it reported an edit or took a command, the save loop keeps a merged body to itself (see `attach`).
-    @ObservationIgnored var editorFocused: () -> Bool = { false }
-    /// The clock of `editorQuiet` (the tests move it).
-    @ObservationIgnored var now: () -> Date = Date.init
-    @ObservationIgnored private var lastActivity = Date.distantPast
-    @ObservationIgnored private var catchUp: Task<Void, Never>?
-    /// How long after the editor's last edit or command a merged body may go in.
-    static let quietAfter: TimeInterval = 1
-
-    /// No composition can be open and no edit can be waiting to be written in the editor: not focused, and nothing
-    /// reported or commanded for `quietAfter`. Only then does the saver put a merged body in and send it as `replace`
-    /// (the editor applies it at once then); while typing, every save goes on the version the editor's body was written
-    /// on and the server merges it, and the merged body comes in when the editor lets go of the focus (`caret`).
-    /// A `replace` the editor held back (IME, an edit about to be written) is dropped by its next edit, and that edit —
-    /// written on the body before the merge — saved on the merged version deleted the other person's lines (seen on the
-    /// simulator, 2026-10-10, docs/WIKI.md §30.4). This rule made that rare; what makes it impossible is the body's
-    /// generation (`load.gen` / `replace.gen` → `baseGen`): a text written on an earlier body is saved on that body's
-    /// version whatever this guessed (review v0.1.49 #1: focus not seen, typing begun as the `replace` was on its way).
-    var editorQuiet: Bool {
-        !editorFocused() && now().timeIntervalSince(lastActivity) >= Self.quietAfter
-    }
+    /// M153b: the `seq` of the last text the editor handed over (`changed` / `bodyRequested`) since the last `load`; sent
+    /// back with `replace`, so the editor can tell a body computed before its latest text arrived.
+    @ObservationIgnored private(set) var editorSeq: Int?
 
     init(transport: EditorTransport, host: MobileEditorHost?) {
         self.transport = transport
@@ -87,12 +76,18 @@ final class MobileEditorSession {
         self.caretLine = caretLine
         self.readOnly = readOnly
         pageLost = false // the load below goes to the page read again, once it is up
-        // Not while the editor may be composing or about to write an edit (`editorQuiet`): the editor would hold the
-        // replacement back and drop it at its next edit. Nothing would be lost then (the edit's `baseGen` names the body
-        // it was written on and the loop saves it on that body's version), but the merge would come in only later.
-        saver.canReplace = { [weak self] in self?.editorQuiet ?? true }
+        // M153b: the loop puts a merged body in whenever it has one, focused or not (until then it waited for the
+        // keyboard to go, `editorQuiet`). The editor holds it back itself while it composes or has an edit to write, and
+        // what it drops is never lost (`baseGen`, `seq`; docs/WIKI.md §30.6). A rule the Markdown editor left is replaced.
+        saver.canReplace = { true }
         sendLoad(saver)
         watch(saver)
+    }
+
+    /// The keyboard into the editor (after the switch from the Markdown editor, whose keyboard was up): queued after
+    /// `load`, the caret where `load.caretLine` put it.
+    func focusAfterLoad() {
+        transport.send(.focus)
     }
 
     /// The people, the emoji and the saver's text (with its generation) into a new editor.
@@ -102,6 +97,7 @@ final class MobileEditorSession {
             transport.send(.provideEmoji(host.editorEmoji()))
         }
         loadCount += 1
+        editorSeq = nil // a new editor counts from 0
         let load = EditorNativeMessage.load(body: saver.text, title: nil, theme: theme, readOnly: readOnly, caretLine: caretLine,
                                             locale: host?.editorLocale, attachmentUrl: EditorBridge.attachmentURLTemplate,
                                             gen: saver.textLineage)
@@ -127,7 +123,7 @@ final class MobileEditorSession {
     /// with its generation (the editor's next `changed` says whether it took it).
     func textReplaced() {
         guard let saver else { return }
-        transport.send(.replace(body: saver.text, gen: saver.textLineage))
+        transport.send(.replace(body: saver.text, gen: saver.textLineage, seq: editorSeq))
     }
 
     /// The body as the editor holds it now, into the saver (and the caret line kept): 完了, the Markdown switch, the
@@ -158,8 +154,10 @@ final class MobileEditorSession {
                 self?.answerWaiter(id, with: nil)
             }
         }
-        if case .bodyRequested(let body, _, let line, let baseGen, _)? = answer, self.saver === saver {
+        if case .bodyRequested(let body, _, let line, let baseGen, _, let seq)? = answer, self.saver === saver {
             caretLine = line
+            // The editor's text is the saver's from here: a `replace` from now on is computed with it.
+            if let seq { editorSeq = seq }
             saver.edit(body, basedOn: baseGen)
         }
         return caretLine
@@ -170,9 +168,7 @@ final class MobileEditorSession {
         guard let saver else { return }
         await commit()
         detachWatching()
-        catchUp?.cancel()
-        catchUp = nil
-        saver.canReplace = { true }
+        // `canReplace` is left as it is: the Markdown editor taking over may have put its own rule in already.
         self.saver = nil
         await saver.flush()
     }
@@ -209,7 +205,6 @@ final class MobileEditorSession {
     }
 
     func command(_ name: EditorCommand) {
-        lastActivity = now()
         transport.send(.command(name))
     }
     func focus() { transport.send(.focus) }
@@ -217,7 +212,6 @@ final class MobileEditorSession {
 
     /// The picked picture is on the server: its block at the caret.
     func insertImage(_ attachmentId: String) {
-        lastActivity = now()
         transport.send(.insertImage(attachmentId: attachmentId, url: EditorBridge.attachmentURL(attachmentId), alt: ""))
     }
 
@@ -237,12 +231,13 @@ final class MobileEditorSession {
             guard pageLost else { break }
             pageLost = false
             if let saver { sendLoad(saver) }
-        case .changed(let body, let dirty, let baseGen):
-            MobileEditorTrace.log("changed chars=\(body.count) dirty=\(dirty) baseGen=\(baseGen.map(String.init) ?? "nil")")
-            lastActivity = now()
+        case .changed(let body, let dirty, let baseGen, let seq):
+            MobileEditorTrace.log("changed chars=\(body.count) dirty=\(dirty) baseGen=\(baseGen.map(String.init) ?? "nil") seq=\(seq.map(String.init) ?? "nil")")
+            if let seq { editorSeq = seq }
             saver?.edit(body, basedOn: baseGen)
-        case .bodyRequested(let body, let dirty, let line, let baseGen, let id):
-            MobileEditorTrace.log("bodyRequested chars=\(body.count) dirty=\(dirty) caretLine=\(line) baseGen=\(baseGen.map(String.init) ?? "nil") id=\(id.map(String.init) ?? "nil")")
+        case .bodyRequested(let body, let dirty, let line, let baseGen, let id, let seq):
+            MobileEditorTrace.log("bodyRequested chars=\(body.count) dirty=\(dirty) caretLine=\(line) baseGen=\(baseGen.map(String.init) ?? "nil") id=\(id.map(String.init) ?? "nil") seq=\(seq.map(String.init) ?? "nil")")
+            // `seq` is taken by `commit` as it puts the text into the saver (until then a `replace` lacks the text).
             if let id {
                 answerWaiter(id, with: message) // an id no one waits for (asked before a reload, given up): ignored
             } else {
@@ -255,7 +250,6 @@ final class MobileEditorSession {
             if let saver, !pageLost { sendLoad(saver) } // it should have one: the body goes in again
         case .caret(let line):
             caretLine = line
-            catchUpAfterBlur()
         case .height(let px):
             MobileEditorTrace.log("height px=\(Int(px))")
         case .needPeople:
@@ -275,17 +269,8 @@ final class MobileEditorSession {
         case .log(let level, let text, let detail):
             MobileEditorTrace.log("log [\(level)] \(text)")
             onLog?("[\(level)] \(text)" + (detail.map { "\n" + $0 } ?? ""))
-        }
-    }
-
-    /// The editor let go of the focus (`caret`): once it is quiet, what the server merged meanwhile comes in (a read
-    /// when nothing is unsaved; otherwise the pending save lands and brings it).
-    private func catchUpAfterBlur() {
-        catchUp?.cancel()
-        catchUp = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64((Self.quietAfter + 0.1) * 1_000_000_000))
-            guard let self, !Task.isCancelled, let saver = self.saver, self.editorQuiet else { return }
-            await saver.flush() // unsaved: saved now (and merged); else, when the server merged meanwhile (stale), read
+        case .selection(let state):
+            if selection != state { selection = state }
         }
     }
 

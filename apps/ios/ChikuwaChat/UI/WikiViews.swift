@@ -547,12 +547,17 @@ struct WikiPageDocument: View {
     @State private var duplicating = false
     @State private var duplicateKey: String?
     @State private var offerTopLevel = false
-    /// M153a (docs/WIKI.md §30.4): the bundled 見たまま editor behind the per-device switch (自分 → 表示, off by default),
-    /// warmed up while the page is read (the WebView made and its page loaded; 編集 only sends the body); the form last
-    /// chosen (見たまま / Markdown) is kept on the device; the caret's line crosses the switch both ways.
-    @AppStorage(MobileEditorSettings.enabledKey) private var wysiwygEnabled = false
+    /// M153a (docs/WIKI.md §30.4): the bundled 見たまま editor behind the per-device switch (自分 → 表示; on by default
+    /// since M153b, §30.6), warmed up while the page is read (the WebView made and its page loaded; 編集 only sends the
+    /// body); the form last chosen (見たまま / Markdown) is kept on the device; the caret's line crosses the switch both
+    /// ways, and so does the keyboard (M153b).
+    @AppStorage(MobileEditorSettings.enabledKey) private var wysiwygEnabled = MobileEditorSettings.enabledByDefault
     @AppStorage(MobileEditorSettings.modeKey) private var editorModeRaw = MobileEditorMode.wysiwyg.rawValue
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var editorSession: MobileEditorSession?
+    /// M153b: the 見たまま editor takes the keyboard as it opens (from the Markdown editor with its keyboard up, or
+    /// 「セクションを編集」).
+    @State private var focusOnOpen = false
     @State private var switchLine: Int?
     @State private var markdownCaret: Int?
     @State private var leaving = false
@@ -661,10 +666,12 @@ struct WikiPageDocument: View {
     // MARK: editing (M153a: 見たまま / Markdown)
 
     /// The editor in the form chosen: the bundled 見たまま editor (MobileEditorView) or the Markdown editor, with the
-    /// switch above them while the prototype is on.
+    /// switch above them. M153b: in landscape the 見たまま editor's row carries the switch instead, so the body keeps
+    /// some height above the keyboard.
     @ViewBuilder
     private var editorArea: some View {
-        if wysiwygOffered {
+        let landscape = verticalSizeClass == .compact
+        if wysiwygOffered && !(landscape && wysiwygActive) {
             Picker("編集の形", selection: Binding(get: { editorMode }, set: { switchEditor(to: $0) })) {
                 ForEach(MobileEditorMode.allCases) { Text($0.label).tag($0) }
             }
@@ -676,14 +683,15 @@ struct WikiPageDocument: View {
             Divider()
         }
         if wysiwygActive, let session = editorSession {
-            MobileEditorView(controller: controller, saver: saver, session: session, caretLine: switchLine, onOpenPage: onOpenPage)
+            MobileEditorView(controller: controller, saver: saver, session: session, caretLine: switchLine, focusOnAppear: focusOnOpen,
+                             compact: landscape, onSwitchToMarkdown: { switchEditor(to: .markdown) }, onOpenPage: onOpenPage)
         } else {
             CanvasEditor(controller: controller, saver: saver, isPage: true, initialLine: wysiwygOffered ? switchLine : nil,
                          onCaretLine: wysiwygOffered ? { markdownCaret = $0 } : nil)
         }
     }
 
-    /// The WebView made and its page read while the page is still being read (§30.3 温め), when the prototype is on.
+    /// The WebView made and its page read while the page is still being read (§30.3 温め), when the switch is on.
     private func warmUpEditor() {
         guard wysiwygOffered else {
             editorSession = nil
@@ -695,7 +703,6 @@ struct WikiPageDocument: View {
         web.onError = { message in print("mobile editor: \(message)") }
         let session = MobileEditorSession(transport: web, host: controller)
         session.onLog = { line in print("mobile editor: \(line)") }
-        session.editorFocused = { [weak web] in web?.editorFocused ?? false }
         web.start()
         editorSession = session
     }
@@ -706,6 +713,7 @@ struct WikiPageDocument: View {
         guard mode == .edit else {
             switchLine = nil
             markdownCaret = nil
+            focusOnOpen = false // a tap in the body brings the keyboard, as in the Markdown editor
             mode = .edit
             return
         }
@@ -734,6 +742,9 @@ struct WikiPageDocument: View {
             return
         }
         switchLine = markdownCaret
+        // M153b: the Markdown editor had the keyboard: the 見たまま editor takes it on (`focus` after `load`). The other
+        // way the Markdown editor takes it by itself (it opens on `initialLine` with the keyboard up).
+        focusOnOpen = next == .wysiwyg && KeyboardBehavior.isUp
         editorModeRaw = next.rawValue
     }
 
@@ -741,6 +752,7 @@ struct WikiPageDocument: View {
     private func editSection(_ line: Int) {
         if wysiwygActive {
             switchLine = line
+            focusOnOpen = true // the caret on that heading, the keyboard up, as the Markdown section sheet opens
             mode = .edit
         } else {
             section = WikiSectionTarget(line: line)

@@ -9,7 +9,9 @@ import Foundation
 enum EditorBridge {
     /// `ready.version`: a bundle of another version is refused (the messages' shapes changed). 2: the body's generation
     /// (`load.gen` / `replace.gen` → `changed.baseGen` / `bodyRequested.baseGen`), the request's id and
-    /// `bodyRequested {loaded: false}` (review v0.1.49 #1 / #2, docs/WIKI.md §30.3).
+    /// `bodyRequested {loaded: false}` (review v0.1.49 #1 / #2, docs/WIKI.md §30.3). M153b added to 2 what either side
+    /// may leave out: the editor's count of texts (`changed.seq` / `bodyRequested.seq` → `replace.seq`), `selection`, and
+    /// the commands `turnInto` / `pageLink`.
     static let version = 2
     /// The WKScriptMessageHandler's name: `window.webkit.messageHandlers.taylis.postMessage(json)`.
     static let messageHandler = "taylis"
@@ -105,6 +107,46 @@ enum EditorCommand: String, Codable, CaseIterable, Equatable {
     case bullet, ordered, task, quote, codeBlock, divider
     case link, mention, slash, image, table
     case undo, redo, indent, outdent
+    /// M153b: the 「変換」 list for the caret's block (⌘/ on Desktop); `[[` typed at the caret (its page menu).
+    case turnInto, pageLink
+}
+
+/// M153b: the format row's state the editor reports (`selection`): the commands that are on where the caret is, the
+/// caret's block as the 「変換」 list names it ("text", "h1"…, nil: a table, an image…), and whether undo / redo would do
+/// anything.
+struct EditorSelection: Codable, Equatable {
+    /// The commands' names as the editor sent them (one this app does not know is kept, and never matches a button).
+    var active: [String] = []
+    var block: String? = nil
+    var canUndo = false
+    var canRedo = false
+
+    func isActive(_ command: EditorCommand) -> Bool { active.contains(command.rawValue) }
+
+    enum CodingKeys: String, CodingKey { case active, block, canUndo, canRedo }
+
+    init(active: [String] = [], block: String? = nil, canUndo: Bool = false, canRedo: Bool = false) {
+        self.active = active
+        self.block = block
+        self.canUndo = canUndo
+        self.canRedo = canRedo
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        active = try c.decode([String].self, forKey: .active)
+        block = try c.decodeIfPresent(String.self, forKey: .block)
+        canUndo = try c.decode(Bool.self, forKey: .canUndo)
+        canRedo = try c.decode(Bool.self, forKey: .canRedo)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(active, forKey: .active)
+        try c.encode(block, forKey: .block) // `null` as the editor sends it
+        try c.encode(canUndo, forKey: .canUndo)
+        try c.encode(canRedo, forKey: .canRedo)
+    }
 }
 
 /// A person or a group `@` offers (`providePeople`); `<@id>` / `<@group:id>` chips show their names.
@@ -156,7 +198,9 @@ enum EditorNativeMessage: Equatable {
     /// The body as the server now holds it (a merge, someone else's version): the changed blocks are replaced, outside
     /// the undo history; the editor holds it back while an IME composition is open or an edit waits to be written, and
     /// an edit written first drops it (its `changed` then still carries the earlier `baseGen`). `gen` as in `load`.
-    case replace(body: String, gen: Int? = nil)
+    /// `seq` (M153b): the last `changed.seq` / `bodyRequested.seq` taken when this body was computed; the editor drops a
+    /// body computed before its latest text reached the app (that text then merges and comes back in a later one).
+    case replace(body: String, gen: Int? = nil, seq: Int? = nil)
     case setTheme(EditorTheme)
     /// What the keyboard covers, in CSS px, when the WebView is not resized above it (0 when it is).
     case setViewport(keyboardHeight: Double, safeBottom: Double? = nil)
@@ -196,7 +240,7 @@ enum EditorNativeMessage: Equatable {
 extension EditorNativeMessage: Encodable {
     private enum Keys: String, CodingKey {
         case type, body, title, theme, readOnly, caretLine, locale, attachmentUrl, keyboardHeight, safeBottom
-        case attachmentId, url, alt, people, query, pages, emoji, name, gen, id
+        case attachmentId, url, alt, people, query, pages, emoji, name, gen, id, seq
     }
 
     func encode(to encoder: Encoder) throws {
@@ -212,9 +256,10 @@ extension EditorNativeMessage: Encodable {
             try c.encodeIfPresent(locale, forKey: .locale)
             try c.encodeIfPresent(attachmentUrl, forKey: .attachmentUrl)
             try c.encodeIfPresent(gen, forKey: .gen)
-        case .replace(let body, let gen):
+        case .replace(let body, let gen, let seq):
             try c.encode(body, forKey: .body)
             try c.encodeIfPresent(gen, forKey: .gen)
+            try c.encodeIfPresent(seq, forKey: .seq)
         case .setTheme(let theme):
             try c.encode(theme, forKey: .theme)
         case .setViewport(let keyboardHeight, let safeBottom):
@@ -248,10 +293,11 @@ enum EditorWebMessage: Equatable {
     case ready(version: Int)
     /// The body changed (typing paused 300 ms, or the editor lost the focus). `dirty`: differs from the last load / replace.
     /// `baseGen`: the `gen` of the last `load` / `replace` the editor took — the body this text was written on (nil: a
-    /// message without it, as bridge version 1 sent).
-    case changed(body: String, dirty: Bool, baseGen: Int? = nil)
-    /// The answer to `requestBody` (`id` as asked), `baseGen` as in `changed`.
-    case bodyRequested(body: String, dirty: Bool, caretLine: Int, baseGen: Int? = nil, id: Int? = nil)
+    /// message without it, as bridge version 1 sent). `seq` (M153b): how many texts this editor has handed the app since
+    /// its `load` (sent back with `replace`).
+    case changed(body: String, dirty: Bool, baseGen: Int? = nil, seq: Int? = nil)
+    /// The answer to `requestBody` (`id` as asked), `baseGen` and `seq` as in `changed`.
+    case bodyRequested(body: String, dirty: Bool, caretLine: Int, baseGen: Int? = nil, id: Int? = nil, seq: Int? = nil)
     /// The answer to `requestBody` from a page that has no editor (no `load` since it was read, e.g. after its web
     /// process ended): `{type: "bodyRequested", loaded: false}`. Never a body (an empty one would be saved over the page).
     case bodyUnavailable(id: Int? = nil)
@@ -271,6 +317,8 @@ enum EditorWebMessage: Equatable {
     case focusTitle
     /// A line for the app's log (an error in the page, a message it did not understand, a refused action).
     case log(level: String, message: String, detail: String? = nil)
+    /// M153b: the format row's state, when it changed.
+    case selection(EditorSelection)
 
     var type: String {
         switch self {
@@ -285,13 +333,14 @@ enum EditorWebMessage: Equatable {
         case .openLink: "openLink"
         case .focusTitle: "focusTitle"
         case .log: "log"
+        case .selection: "selection"
         }
     }
 }
 
 extension EditorWebMessage: Codable {
     private enum Keys: String, CodingKey {
-        case type, version, body, dirty, caretLine, line, px, query, url, level, message, detail, baseGen, id, loaded
+        case type, version, body, dirty, caretLine, line, px, query, url, level, message, detail, baseGen, id, loaded, seq
     }
 
     init(from decoder: Decoder) throws {
@@ -314,13 +363,14 @@ extension EditorWebMessage: Codable {
         switch type {
         case "ready": self = .ready(version: try field(.version, Int.self))
         case "changed":
-            self = .changed(body: try field(.body, String.self), dirty: try field(.dirty, Bool.self), baseGen: try optional(.baseGen, Int.self))
+            self = .changed(body: try field(.body, String.self), dirty: try field(.dirty, Bool.self), baseGen: try optional(.baseGen, Int.self),
+                            seq: try optional(.seq, Int.self))
         case "bodyRequested":
             if try optional(.loaded, Bool.self) == false {
                 self = .bodyUnavailable(id: try optional(.id, Int.self))
             } else {
                 self = .bodyRequested(body: try field(.body, String.self), dirty: try field(.dirty, Bool.self), caretLine: try field(.caretLine, Int.self),
-                                      baseGen: try optional(.baseGen, Int.self), id: try optional(.id, Int.self))
+                                      baseGen: try optional(.baseGen, Int.self), id: try optional(.id, Int.self), seq: try optional(.seq, Int.self))
             }
         case "caret": self = .caret(line: try field(.line, Int.self))
         case "height": self = .height(px: try field(.px, Double.self))
@@ -332,6 +382,12 @@ extension EditorWebMessage: Codable {
         case "log":
             self = .log(level: try field(.level, String.self), message: try field(.message, String.self),
                         detail: try c.decodeIfPresent(String.self, forKey: .detail))
+        case "selection":
+            do {
+                self = .selection(try EditorSelection(from: decoder))
+            } catch {
+                throw EditorBridgeError.badField("selection")
+            }
         default: throw EditorBridgeError.unknownType(type)
         }
     }
@@ -341,16 +397,18 @@ extension EditorWebMessage: Codable {
         try c.encode(type, forKey: .type)
         switch self {
         case .ready(let version): try c.encode(version, forKey: .version)
-        case .changed(let body, let dirty, let baseGen):
+        case .changed(let body, let dirty, let baseGen, let seq):
             try c.encode(body, forKey: .body)
             try c.encode(dirty, forKey: .dirty)
             try c.encodeIfPresent(baseGen, forKey: .baseGen)
-        case .bodyRequested(let body, let dirty, let caretLine, let baseGen, let id):
+            try c.encodeIfPresent(seq, forKey: .seq)
+        case .bodyRequested(let body, let dirty, let caretLine, let baseGen, let id, let seq):
             try c.encode(body, forKey: .body)
             try c.encode(dirty, forKey: .dirty)
             try c.encode(caretLine, forKey: .caretLine)
             try c.encodeIfPresent(baseGen, forKey: .baseGen)
             try c.encodeIfPresent(id, forKey: .id)
+            try c.encodeIfPresent(seq, forKey: .seq)
         case .bodyUnavailable(let id):
             try c.encode(false, forKey: .loaded)
             try c.encodeIfPresent(id, forKey: .id)
@@ -363,6 +421,8 @@ extension EditorWebMessage: Codable {
             try c.encode(level, forKey: .level)
             try c.encode(message, forKey: .message)
             try c.encodeIfPresent(detail, forKey: .detail)
+        case .selection(let selection):
+            try selection.encode(to: encoder)
         }
     }
 }

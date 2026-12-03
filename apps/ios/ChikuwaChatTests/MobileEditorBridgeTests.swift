@@ -23,7 +23,7 @@ final class MobileEditorBridgeTests: XCTestCase {
     /// Every web → native example decodes, and encodes back to the same JSON.
     func testDecodesEveryWebMessageOfTheFixture() throws {
         let examples = try XCTUnwrap(try fixture()["web_to_native"] as? [[String: Any]])
-        XCTAssertEqual(examples.count, 14)
+        XCTAssertEqual(examples.count, 17)
         var types: [String] = []
         for example in examples {
             let json = String(decoding: try JSONSerialization.data(withJSONObject: example), as: UTF8.self)
@@ -35,7 +35,15 @@ final class MobileEditorBridgeTests: XCTestCase {
             XCTAssertEqual(message.type, example["type"] as? String)
             XCTAssertEqual(try object(try EditorBridge.json(message)), example as NSDictionary, "round trip of \(message.type)")
         }
-        XCTAssertEqual(types, ["ready", "changed", "changed", "bodyRequested", "bodyRequested", "caret", "height", "needPeople", "needPages", "pickImage", "openLink", "openLink", "focusTitle", "log"])
+        XCTAssertEqual(types, ["ready", "changed", "changed", "bodyRequested", "bodyRequested", "caret", "height", "needPeople", "needPages", "pickImage", "openLink", "openLink", "focusTitle", "log",
+                               "changed", "bodyRequested", "selection"])
+        // M153b's additions (optional both ways).
+        XCTAssertEqual(EditorBridge.decode(String(decoding: try JSONSerialization.data(withJSONObject: examples[14]), as: UTF8.self)),
+                       .success(.changed(body: "# 手順\n\n最初の行を直した\n", dirty: true, baseGen: 3, seq: 2)))
+        XCTAssertEqual(EditorBridge.decode(String(decoding: try JSONSerialization.data(withJSONObject: examples[15]), as: UTF8.self)),
+                       .success(.bodyRequested(body: "# 手順\n\n最初の行を直した。\n", dirty: true, caretLine: 2, baseGen: 3, id: 9, seq: 3)))
+        XCTAssertEqual(EditorBridge.decode(String(decoding: try JSONSerialization.data(withJSONObject: examples[16]), as: UTF8.self)),
+                       .success(.selection(EditorSelection(active: ["bold", "h2"], block: "h2", canUndo: true, canRedo: false))))
     }
 
     /// Every native → web example is what the Swift messages encode to.
@@ -65,6 +73,8 @@ final class MobileEditorBridgeTests: XCTestCase {
             .requestBody(),
             .requestBody(id: 7),
             .command(.bold),
+            .replace(body: "# 手順\n\n最初の行（直した）\n", gen: 5, seq: 2),
+            .command(.turnInto),
         ]
         XCTAssertEqual(messages.count, examples.count, "the fixture and this list name the same messages")
         for (message, example) in zip(messages, examples) {
@@ -77,12 +87,17 @@ final class MobileEditorBridgeTests: XCTestCase {
     /// the reason.
     func testRefusedExamples() throws {
         let refused = try XCTUnwrap(try fixture()["refused"] as? [[String: Any]])
-        XCTAssertEqual(refused.count, 7)
+        XCTAssertEqual(refused.count, 8)
         XCTAssertEqual(EditorBridge.decode("{not json"), .failure(.notJSON))
         XCTAssertEqual(EditorBridge.decode(#"{"type":"ping"}"#), .failure(.unknownType("ping")))
         XCTAssertNil(EditorTheme(rawValue: "sepia"))
         XCTAssertNil(EditorCommand(rawValue: "explode"))
-        XCTAssertEqual(EditorCommand.allCases.count, 22)
+        XCTAssertEqual(EditorCommand.allCases.count, 24)
+        // A selection whose command this app does not know is still read (that name lights no button); a block of null too.
+        XCTAssertEqual(EditorBridge.decode(#"{"type":"selection","active":["bold","sparkle"],"block":null,"canUndo":false,"canRedo":true}"#),
+                       .success(.selection(EditorSelection(active: ["bold", "sparkle"], block: nil, canUndo: false, canRedo: true))))
+        XCTAssertEqual(EditorBridge.decode(#"{"type":"selection","active":"bold","block":null,"canUndo":false,"canRedo":true}"#), .failure(.badField("selection")))
+        XCTAssertEqual(EditorBridge.decode(#"{"type":"changed","body":"x","dirty":true,"seq":1.5}"#), .failure(.badField("changed: seq")))
         XCTAssertEqual(EditorBridge.decode(#"{"type":"changed","body":1,"dirty":true}"#), .failure(.badField("changed: body")))
         XCTAssertEqual(EditorBridge.decode(#"{"type":"caret"}"#), .failure(.badField("caret: line")))
         XCTAssertEqual(EditorBridge.decode(#"{"type":"changed","body":"x","dirty":true,"baseGen":"1"}"#), .failure(.badField("changed: baseGen")))
