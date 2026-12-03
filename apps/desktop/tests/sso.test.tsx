@@ -65,6 +65,8 @@ describe("helpers", () => {
 
   it("builds the start URL on the server", () => {
     expect(ssoStartUrl("https://chat.example.ac.jp/", "web", "abc")).toBe("https://chat.example.ac.jp/api/v1/auth/sso/google/start?platform=web&challenge=abc");
+    // M215: a claim (an invite, 「ログイン方法」) says so; a sign-in keeps the URL older servers know.
+    expect(ssoStartUrl("https://chat.example.ac.jp", "desktop", "abc", "claim")).toBe("https://chat.example.ac.jp/api/v1/auth/sso/google/start?platform=desktop&challenge=abc&purpose=claim");
   });
 
   it("reads the return fragment", () => {
@@ -104,6 +106,18 @@ describe("helpers", () => {
     expect(saveSsoPending({ serverUrl: "http://localhost:3000", verifier: "v" })).toBe(true);
     expect(takeSsoPending()).toEqual({ serverUrl: "http://localhost:3000", verifier: "v" });
     expect(takeSsoPending()).toBeNull();
+  });
+
+  it("keeps a claim's purpose with it, and drops one it cannot read (M215)", () => {
+    const token = "t".repeat(32);
+    for (const claim of [{ kind: "invite" as const, token }, { kind: "link" as const }, { kind: "reauth" as const, then: { action: "unlink" as const, identityId: "0b6c4c53-9a3e-4a55-a0a8-6a0c6b0c5a11" } }, { kind: "reauth" as const, then: { action: "set_password" as const } }]) {
+      saveSsoPending({ serverUrl: "http://localhost:3000", verifier: "v", claim });
+      expect(takeSsoPending()).toEqual({ serverUrl: "http://localhost:3000", verifier: "v", claim });
+    }
+    for (const claim of [{ kind: "invite", token: "short" }, { kind: "steal" }, { kind: "reauth", then: { action: "unlink", identityId: "<script>" } }, { kind: "reauth" }]) {
+      sessionStorage.setItem("chikuwa.sso", JSON.stringify({ serverUrl: "http://localhost:3000", verifier: "v", claim }));
+      expect(takeSsoPending()).toBeNull();
+    }
   });
 });
 
@@ -149,12 +163,33 @@ describe("login screen", () => {
   });
 
   it("words the Google button from the domains and the label", () => {
-    expect(googleButtonText({ domains: ["example.ac.jp"] })).toEqual({ title: "example.ac.jp のアカウントでログイン", subtitle: "組織の Google Workspace アカウント" });
+    expect(googleButtonText({ domains: ["example.ac.jp"] })).toEqual({ title: "example.ac.jp のアカウントでログイン", subtitle: "組織の Google Workspace アカウント", mark: "organization" });
     expect(googleButtonText({ domains: ["example.ac.jp", "lab.example.jp"] }).title).toBe("example.ac.jp など のアカウントでログイン");
     expect(googleButtonText({ domains: ["example.ac.jp", "lab.example.jp"], label: " 例示大学 " }).title).toBe("例示大学 のアカウントでログイン");
     // Unrestricted, or an older server without the field.
-    expect(googleButtonText({ domains: [] })).toEqual({ title: "Google でログイン", subtitle: null });
-    expect(googleButtonText({})).toEqual({ title: "Google でログイン", subtitle: null });
+    expect(googleButtonText({ domains: [] })).toEqual({ title: "Google でログイン", subtitle: null, mark: "google" });
+    expect(googleButtonText({})).toEqual({ title: "Google でログイン", subtitle: null, mark: "google" });
+    // M215 (docs/SIGN_IN.md §9.1): personal accounts too — 「Google でログイン」 with the "G", the organisation under it.
+    expect(googleButtonText({ domains: ["example.ac.jp"], label: "例示大学", personal: "invite" })).toEqual({ title: "Google でログイン", subtitle: "組織のアカウント、または連携した Google アカウント", mark: "google" });
+    expect(googleButtonText({ domains: [], personal: "invite" })).toEqual({ title: "Google でログイン", subtitle: null, mark: "google" });
+    expect(googleButtonText({ domains: ["example.ac.jp"], personal: "off" }).mark).toBe("organization");
+  });
+
+  it("offers 「Google でログイン」 with the G for a server that also takes linked personal accounts (no Apple on the web)", async () => {
+    const controller = new AppController();
+    vi.spyOn(controller, "authMethods").mockResolvedValue({ password: true, google: { enabled: true, domains: ["example.ac.jp"], label: "例示大学", personal: "invite" }, apple: { enabled: true } });
+    const navigate = vi.fn();
+    controller.navigate = navigate;
+    render(<Login controller={controller} />);
+    await flush();
+    const button = screen.getByRole("button", { name: "Google でログイン" });
+    expect(button.querySelector("svg path[fill='#4285F4']")).toBeTruthy(); // Google's "G", not the building
+    expect(screen.getByText("組織のアカウント、または連携した Google アカウント")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Apple/ })).toBeNull(); // decision 6: no Apple button off iOS
+    fireEvent.click(button);
+    await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+    // A sign-in, not a claim: the start URL has no purpose (the server's default is `login`).
+    expect(new URL(navigate.mock.calls[0]![0] as string).searchParams.get("purpose")).toBeNull();
   });
 
   it("shows no Google button when the server does not offer it (or cannot say)", async () => {

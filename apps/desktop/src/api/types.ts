@@ -242,15 +242,36 @@ export type TextEmojiCreate = components["schemas"]["TextEmojiCreate"];
 export type CustomEmojiUpdate = components["schemas"]["CustomEmojiUpdate"];
 export type TextEmojiColor = NonNullable<CustomEmojiOut["color"]>;
 
-/** Invite links (M12h). */
-export type InviteOut = components["schemas"]["InviteOut"];
+/** Invite links (M12h). M214: `kind` (join / recover) is missing from a server before it (= join). */
+export type InviteKind = components["schemas"]["InviteOut"]["kind"];
+export type InviteOut = Omit<components["schemas"]["InviteOut"], "kind"> & { kind?: InviteKind };
 export type InviteCreate = components["schemas"]["InviteCreate"];
-export type InviteCreated = components["schemas"]["InviteCreated"];
-export type InvitePreviewOut = components["schemas"]["InvitePreviewOut"];
+export type InviteCreated = Omit<components["schemas"]["InviteCreated"], "invite"> & { invite: InviteOut };
+/** M214 (docs/SIGN_IN.md §5.6): `kind`, `account` (recover) and `methods`; a server before it sends none (a join with a password). */
+export type InvitePreviewOut = Omit<components["schemas"]["InvitePreviewOut"], "kind"> & { kind?: InviteKind };
+export type InviteMethodsOut = components["schemas"]["InviteMethodsOut"];
 export type InviteAccept = components["schemas"]["InviteAccept"];
+export type InviteRecover = components["schemas"]["InviteRecover"];
 
-/** Sign-in methods and Google sign-in (M48, docs/SSO.md). */
-export type AuthMethodsOut = components["schemas"]["AuthMethodsOut"];
+/**
+ * Sign-in methods and Google sign-in (M48, docs/SSO.md). M214: `google.personal` and `apple` are missing from a server
+ * before it (= off).
+ */
+type ServerProviderMethod = components["schemas"]["ProviderMethod"];
+export type AuthMethodsOut = Omit<components["schemas"]["AuthMethodsOut"], "google"> & {
+  google: Omit<ServerProviderMethod, "personal"> & { personal?: ServerProviderMethod["personal"] };
+};
+/** M214 (docs/SIGN_IN.md §5.5 and §5.7): a claim ticket with this app's verifier, and what it proves. */
+export type SsoClaim = components["schemas"]["SsoClaim"];
+export type TicketInfoOut = components["schemas"]["TicketInfoOut"];
+/** 「ログイン方法」: my password and external accounts, and until when this session may change them. */
+export type SignInMethodsOut = components["schemas"]["SignInMethodsOut"];
+export type IdentityOut = components["schemas"]["IdentityOut"];
+export type ReauthRequest = components["schemas"]["ReauthRequest"];
+export type ReauthOut = components["schemas"]["ReauthOut"];
+/** The administrators' list's summary of someone's methods (docs/SIGN_IN.md §5.8). */
+export type SignInMethodKind = NonNullable<components["schemas"]["AdminUserOut"]["sign_in_methods"]>[number];
+export type SignInReminderOut = components["schemas"]["SignInReminderOut"];
 
 /** Two-factor authentication (M12i). */
 export type TotpStatusOut = components["schemas"]["TotpStatusOut"];
@@ -275,8 +296,9 @@ export type Grade = NonNullable<LabProfileOut["grade"]>;
 export type LabPreset = components["schemas"]["LabPreset"];
 export type InviteLabPreview = components["schemas"]["InviteLabPreview"];
 /** L7 (M32): the yearly rollover. */
-export type RolloverPreviewOut = components["schemas"]["RolloverPreviewOut"];
-export type RolloverPreviewItem = components["schemas"]["RolloverPreviewItem"];
+/** M214: `org_google_only` is missing from a server before it (no reminder offered). */
+export type RolloverPreviewItem = Omit<components["schemas"]["RolloverPreviewItem"], "org_google_only"> & { org_google_only?: boolean };
+export type RolloverPreviewOut = Omit<components["schemas"]["RolloverPreviewOut"], "items"> & { items: RolloverPreviewItem[] };
 export type RolloverApply = components["schemas"]["RolloverApply"];
 export type RolloverItem = components["schemas"]["RolloverItem"];
 export type RolloverAction = RolloverItem["action"];

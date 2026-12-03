@@ -10,10 +10,44 @@ import { t } from "../i18n";
 
 const PENDING_KEY = "chikuwa.sso";
 const CODE = /^[a-z_]{1,40}$/;
+const INVITE_TOKEN = /^[A-Za-z0-9_-]{20,128}$/;
+const IDENTITY_ID = /^[A-Za-z0-9-]{1,64}$/;
+
+/**
+ * M215 (docs/SIGN_IN.md §5.5): what a session does once a re-authentication succeeds — link (another trip to Google),
+ * unlink the account chosen before, or open the 「パスワードを設定」 form. Nothing secret: never the new password.
+ */
+export type ReauthNext = { action: "link" } | { action: "unlink"; identityId: string } | { action: "set_password" } | { action: "none" };
+
+/**
+ * What a claim (a Google sign-in that only proves who signed in; no session) is for: an invite link (join or recover;
+ * the token says which link), linking it in 「ログイン方法」, or proving who I am again.
+ */
+export type ClaimUse = { kind: "invite"; token: string } | { kind: "link" } | { kind: "reauth"; then: ReauthNext };
 
 export interface SsoPending {
   serverUrl: string;
   verifier: string;
+  /** M215: a claim and what it is for; absent = a sign-in (the ticket is exchanged for a session). */
+  claim?: ClaimUse;
+}
+
+export type SsoPurpose = "login" | "claim";
+
+function isReauthNext(value: unknown): value is ReauthNext {
+  if (!value || typeof value !== "object") return false;
+  const next = value as { action?: unknown; identityId?: unknown };
+  if (next.action === "unlink") return typeof next.identityId === "string" && IDENTITY_ID.test(next.identityId);
+  return next.action === "link" || next.action === "set_password" || next.action === "none";
+}
+
+/** A stored claim's purpose, checked field by field (sessionStorage is the page's, but its contents are never trusted). */
+export function isClaimUse(value: unknown): value is ClaimUse {
+  if (!value || typeof value !== "object") return false;
+  const use = value as { kind?: unknown; token?: unknown; then?: unknown };
+  if (use.kind === "invite") return typeof use.token === "string" && INVITE_TOKEN.test(use.token);
+  if (use.kind === "reauth") return isReauthNext(use.then);
+  return use.kind === "link";
 }
 
 export type SsoReturn = { kind: "ticket"; ticket: string } | { kind: "error"; code: string };
@@ -38,8 +72,9 @@ export async function challengeFor(verifier: string): Promise<string> {
   return base64url(new Uint8Array(digest));
 }
 
-export function ssoStartUrl(serverUrl: string, platform: string, challenge: string): string {
-  const params = new URLSearchParams({ platform, challenge });
+/** M214: `purpose=claim` only proves who signed in to Google (an invite, 「ログイン方法」, a re-authentication). */
+export function ssoStartUrl(serverUrl: string, platform: string, challenge: string, purpose: SsoPurpose = "login"): string {
+  const params = new URLSearchParams({ platform, challenge, ...(purpose === "claim" ? { purpose } : {}) });
   return `${serverUrl.replace(/\/+$/, "")}/api/v1/auth/sso/google/start?${params}`;
 }
 
@@ -59,7 +94,12 @@ export function takeSsoPending(): SsoPending | null {
     const raw = sessionStorage.getItem(PENDING_KEY);
     sessionStorage.removeItem(PENDING_KEY);
     const value: unknown = raw ? JSON.parse(raw) : null;
-    if (value && typeof value === "object" && typeof (value as SsoPending).serverUrl === "string" && typeof (value as SsoPending).verifier === "string") return value as SsoPending;
+    if (value && typeof value === "object" && typeof (value as SsoPending).serverUrl === "string" && typeof (value as SsoPending).verifier === "string") {
+      const { serverUrl, verifier, claim } = value as SsoPending;
+      if (claim === undefined) return { serverUrl, verifier };
+      // An unreadable purpose is no pending sign-in at all: a claim's ticket must never be taken for a login's.
+      return isClaimUse(claim) ? { serverUrl, verifier, claim } : null;
+    }
   } catch {
     // unreadable storage: treated as no pending sign-in
   }
@@ -129,22 +169,54 @@ export function ssoErrorText(code: string): string {
   return errorMessageFor(code) ?? t("sso.failed");
 }
 
-/** What the Google button says (App Store guideline 4.8, docs/SSO.md §6). */
+/** What the Google button says (App Store guideline 4.8, docs/SSO.md §6; M215 docs/SIGN_IN.md §9). */
 export interface GoogleButtonText {
   title: string;
-  /** Set when the server takes only its organisation's accounts: the button names that organisation. */
+  /** A second, smaller line: the organisation's accounts, or (personal accounts too) which accounts are meant. */
   subtitle: string | null;
+  /** Google's "G" goes with 「Google で…」 only (Google's branding rules); an organisation's login gets a neutral mark. */
+  mark: "google" | "organization";
+}
+
+type GoogleMethod = { domains?: string[]; label?: string | null; personal?: "off" | "invite" } | null | undefined;
+
+function organisation(method: GoogleMethod): string | null {
+  const domains = (method?.domains ?? []).filter((domain) => domain.trim());
+  if (domains.length === 0) return null;
+  const label = method?.label?.trim();
+  return label || (domains.length > 1 ? t("sso.andOthers", { domain: domains[0] }) : domains[0]!);
 }
 
 /**
- * A server restricted to Workspace domains names the organisation (its label, else the first domain, 「など」 for
- * several): 「example.ac.jp のアカウントでログイン」 over 「組織の Google Workspace アカウント」. An unrestricted answer, or
- * an older server without `domains`, keeps 「Google でログイン」.
+ * The login button. A server restricted to Workspace domains names the organisation (its label, else the first domain,
+ * 「など」 for several): 「example.ac.jp のアカウントでログイン」 over 「組織の Google Workspace アカウント」. A server that
+ * also takes linked personal accounts (M214 `personal: "invite"`) says 「Google でログイン」 with the "G" (SIGN_IN.md
+ * §9.1), with 「組織のアカウント、または連携した Google アカウント」 under it when it has domains. An unrestricted answer,
+ * or an older server without `domains`, keeps 「Google でログイン」.
  */
-export function googleButtonText(method: { domains?: string[]; label?: string | null } | null | undefined): GoogleButtonText {
-  const domains = (method?.domains ?? []).filter((domain) => domain.trim());
-  if (domains.length === 0) return { title: t("sso.google"), subtitle: null };
-  const label = method?.label?.trim();
-  const org = label || (domains.length > 1 ? t("sso.andOthers", { domain: domains[0] }) : domains[0]);
-  return { title: t("sso.orgTitle", { org }), subtitle: t("sso.orgSubtitle") };
+export function googleButtonText(method: GoogleMethod): GoogleButtonText {
+  const org = organisation(method);
+  if (method?.personal === "invite") return { title: t("sso.google"), subtitle: org ? t("sso.personalSubtitle") : null, mark: "google" };
+  if (org === null) return { title: t("sso.google"), subtitle: null, mark: "google" };
+  return { title: t("sso.orgTitle", { org }), subtitle: t("sso.orgSubtitle"), mark: "organization" };
+}
+
+/**
+ * The invite's button (SIGN_IN.md §9.2): 「Google で続ける」 (Google's own wording: sign in / sign up / continue), or
+ * 「<組織> のアカウントで参加」 with the neutral mark on a server that takes only its organisation's accounts. Without the
+ * server's answer (an older server, offline): 「Google で続ける」.
+ */
+export function googleContinueText(method: GoogleMethod): GoogleButtonText {
+  const org = method?.personal === "invite" ? null : organisation(method);
+  if (org === null) return { title: t("sso.continue"), subtitle: null, mark: "google" };
+  return { title: t("sso.orgJoin", { org }), subtitle: t("sso.orgSubtitle"), mark: "organization" };
+}
+
+/**
+ * 「ログイン方法」's 「Google アカウントを連携」 (SIGN_IN.md §9.3); on a server that takes only its organisation's accounts,
+ * a second line says so.
+ */
+export function googleLinkText(method: GoogleMethod): GoogleButtonText {
+  const org = method?.personal === "invite" ? null : organisation(method);
+  return { title: t("signIn.linkGoogle"), subtitle: org ? t("signIn.linkOrgOnly", { org }) : null, mark: "google" };
 }

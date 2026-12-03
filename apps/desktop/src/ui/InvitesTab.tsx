@@ -1,11 +1,11 @@
-import { Ban, Copy, Link2 } from "lucide-react";
+import { Ban, Copy, LifeBuoy, Link2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { describeError } from "../api/errors";
 import type { Affiliation, FacultyRank, Grade, InviteOut, UserPublic } from "../api/types";
 import type { AppController } from "../state/app";
 import { fullTimestamp } from "./format";
-import { EMPTY_PRESET, INVITE_STATUS_LABELS, type InvitePresetForm, inviteLink, invitePreset, inviteUsesLabel } from "./invite";
+import { EMPTY_PRESET, INVITE_STATUS_LABELS, type InvitePresetForm, inviteLink, invitePreset, inviteTitle, inviteUsesLabel } from "./invite";
 import { Badge, Button, cn, Field, Input } from "./primitives";
 import { AFFILIATIONS, GRADES, grantableAffiliations, invitePresetSummary, RANKS } from "./roster";
 import { t, labelled } from "../i18n";
@@ -230,22 +230,24 @@ export function InvitesTab({ controller }: { controller: AppController }) {
         <ul className="divide-y divide-line rounded-xl border border-line">
           {invites.map((invite) => {
             const active = invite.status === "active";
+            // M215: an administrator's recovery link (管理 →「ユーザー」 makes it) sets a sign-in method of one account.
+            const recovery = invite.kind === "recover";
             return (
-              <li key={invite.id} className={cn("flex items-center gap-3 px-3 py-2 text-sm", !active && "opacity-60")}>
-                <Link2 size={16} className="shrink-0 text-muted" />
+              <li key={invite.id} data-invite-kind={invite.kind ?? "join"} className={cn("flex items-center gap-3 px-3 py-2 text-sm", !active && "opacity-60")}>
+                {recovery ? <LifeBuoy size={16} className="shrink-0 text-muted" /> : <Link2 size={16} className="shrink-0 text-muted" />}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="truncate font-medium">{invite.note || t("invites.link")}</span>
+                    <span className="truncate font-medium">{inviteTitle(invite, (id) => store.users.get(id)?.username)}</span>
                     <Badge tone={active ? "accent" : "neutral"}>{INVITE_STATUS_LABELS[invite.status]}</Badge>
-                    {invite.role === "admin" && <Badge tone="danger">{t("admin.users.role.admin")}</Badge>}
-                    {invite.role === "manager" && <Badge tone="accent">{t("admin.users.role.manager")}</Badge>}
-                    {invite.role === "guest" && <Badge>{t("dialogs.guest")}</Badge>}
-                    <span className="text-xs text-muted">{inviteUsesLabel(invite)}</span>
+                    {!recovery && invite.role === "admin" && <Badge tone="danger">{t("admin.users.role.admin")}</Badge>}
+                    {!recovery && invite.role === "manager" && <Badge tone="accent">{t("admin.users.role.manager")}</Badge>}
+                    {!recovery && invite.role === "guest" && <Badge>{t("dialogs.guest")}</Badge>}
+                    {!recovery && <span className="text-xs text-muted">{inviteUsesLabel(invite)}</span>}
                   </div>
                   <div className="truncate text-[11px] text-muted">
                     {t("invites.issuedBy", { name: nameOf(invite.created_by) })} · {active ? t("invites.expires") : t("invites.expired")} {fullTimestamp(invite.expires_at)}
                     {invite.channel_ids.length > 0 && ` · ${invite.channel_ids.map((id) => store.channels.get(id)?.name).filter(Boolean).map((name) => `#${name}`).join(" ")}`}
-                    {invite.used_by.length > 0 && t("invites.joined", { names: invite.used_by.map(nameOf).join(", ") })}
+                    {!recovery && invite.used_by.length > 0 && t("invites.joined", { names: invite.used_by.map(nameOf).join(", ") })}
                   </div>
                   {invite.lab && <div className="truncate text-[11px] text-muted">{t("invites.roster", { summary: invitePresetSummary(invite.lab, store.users) })}</div>}
                 </div>

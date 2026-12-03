@@ -1,9 +1,11 @@
-import { Copy, KeyRound, LogOut, MoreHorizontal, Pencil, Search, ShieldCheck, ShieldOff, UserCheck, UserPlus, UserX } from "lucide-react";
+import { Copy, KeyRound, LogIn, LogOut, MoreHorizontal, Pencil, Search, ShieldCheck, ShieldOff, UserCheck, UserPlus, UserX } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 import { describeError } from "../api/errors";
 import type { AdminUserOut, Role } from "../api/types";
 import type { AppController } from "../state/app";
+import { AdminSignInMethodsDialog } from "./AdminSignInMethods";
+import { methodsSummary } from "./signIn";
 import { readUsersView, USER_FILTERS, USER_SORTS, userFilterCounts, type UserFilter, type UserSort, visibleUsers, matchesUserSearch, writeUsersView } from "./adminUsers";
 import { Avatar } from "./Avatar";
 import { absoluteTime, relativeTime } from "./analytics";
@@ -36,6 +38,8 @@ export function UsersTab({ controller }: { controller: AppController }) {
   const [confirm, setConfirm] = useState<AdminUserOut | null>(null);
   // M96: 「ユーザー名を変更」 (anyone, bots included; administrators are not limited).
   const [renaming, setRenaming] = useState<AdminUserOut | null>(null);
+  // M215: 「ログイン方法」 (someone's methods, 外す, 復帰リンク).
+  const [signingIn, setSigningIn] = useState<AdminUserOut | null>(null);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [view, setView] = useState(readUsersView);
@@ -184,6 +188,10 @@ export function UsersTab({ controller }: { controller: AppController }) {
                     {off && <Badge>{t("admin.users.filter.deactivated")}</Badge>}
                     {user.must_change_password && !off && <Badge tone="danger">{t("admin.users.temporaryPassword")}</Badge>}
                     {user.totp_enabled && <Badge tone="accent">2FA</Badge>}
+                    {/* M215 (SIGN_IN.md §5.8): nothing left to sign in with (a lost university account, a personal one switched off). */}
+                    {user.can_sign_in === false && user.role !== "bot" && !off && (
+                      <span title={t("admin.users.cannotSignInTitle")}><Badge tone="danger">{t("admin.users.cannotSignIn")}</Badge></span>
+                    )}
                     {self && <span className="text-xs text-muted">{t("calendar.me")}</span>}
                   </div>
                   {/* The username keeps its width (cut only when it alone is wider than the row); the email gives way first. */}
@@ -195,6 +203,10 @@ export function UsersTab({ controller }: { controller: AppController }) {
                     {title && <>{title} · </>}{t("admin.users.createdAt", { at: fullTimestamp(user.created_at) })}
                     {user.role !== "bot" && lastLoginText(user) && <> · <span data-part="last-login">{lastLoginText(user)}</span></>}
                   </div>
+                  {/* M215: how the person signs in (users.manage only: the server sends null to a manager). */}
+                  {user.role !== "bot" && user.sign_in_methods && user.sign_in_methods.length > 0 && (
+                    <div data-part="sign-in-methods" className="truncate text-[11px] text-muted">{t("admin.users.signInWith", { methods: methodsSummary(user.sign_in_methods) })}</div>
+                  )}
                 </div>
                 <UserActions
                   user={user}
@@ -207,6 +219,7 @@ export function UsersTab({ controller }: { controller: AppController }) {
                   onResetPassword={() => void run(async () => { const out = await controller.api!.adminResetPassword(user.id); setIssued({ username: user.username, password: out.temporary_password }); })}
                   onRevokeSessions={() => void run(async () => { await controller.api!.adminRevokeSessions(user.id); })}
                   onResetTotp={() => void run(async () => { await controller.api!.adminResetTotp(user.id); })}
+                  onSignInMethods={user.role === "bot" || anonymized || user.sign_in_methods === undefined ? null : () => setSigningIn(user)}
                   onDeactivate={() => void run(async () => { await controller.api!.adminUpdateUser(user.id, { deactivated: true }); })}
                   onReactivate={() => void run(async () => { await controller.api!.adminUpdateUser(user.id, { deactivated: false }); })}
                   onAnonymize={anonymized || self || user.role === "bot" ? null : () => setConfirm(user)}
@@ -216,6 +229,9 @@ export function UsersTab({ controller }: { controller: AppController }) {
           })}
           {shown.length === 0 && <li className="px-3 py-6 text-center text-sm text-muted">{t("admin.users.noMatch")}</li>}
         </ul>
+      )}
+      {signingIn && (
+        <AdminSignInMethodsDialog controller={controller} user={signingIn} onClose={() => setSigningIn(null)} onChanged={() => void load()} />
       )}
       {profiling && (
         <ProfileEditor
@@ -313,7 +329,7 @@ function lastLoginTitle(user: AdminUserOut): string {
  * bots), ユーザー名を変更, パスワード再設定, セッション失効, 2FA を解除 (with 2FA), 無効化. Someone else, deactivated:
  * 再有効化, ユーザー名を変更, 匿名化 (not twice). Me: ユーザー名を変更 only. An anonymized person cannot be renamed.
  */
-function UserActions({ user, self, busy, manage, onEditProfile, onRole, onRename, onResetPassword, onRevokeSessions, onResetTotp, onDeactivate, onReactivate, onAnonymize }: {
+function UserActions({ user, self, busy, manage, onEditProfile, onRole, onRename, onResetPassword, onRevokeSessions, onResetTotp, onSignInMethods, onDeactivate, onReactivate, onAnonymize }: {
   user: AdminUserOut;
   self: boolean;
   busy: boolean;
@@ -325,6 +341,8 @@ function UserActions({ user, self, busy, manage, onEditProfile, onRole, onRename
   onResetPassword: () => void;
   onRevokeSessions: () => void;
   onResetTotp: () => void;
+  /** M215: 「ログイン方法」 (a server before M214, and bots: none). */
+  onSignInMethods: (() => void) | null;
   onDeactivate: () => void;
   onReactivate: () => void;
   onAnonymize: (() => void) | null;
@@ -387,6 +405,11 @@ function UserActions({ user, self, busy, manage, onEditProfile, onRole, onRename
             {user.totp_enabled && (
               <MenuItem disabled={busy} title={t("admin.users.resetTotpTitle")} onSelect={onResetTotp}>
                 <ShieldOff size={14} /> {t("admin.users.resetTotp")}
+              </MenuItem>
+            )}
+            {onSignInMethods && (
+              <MenuItem disabled={busy} title={t("admin.users.signInMethodsTitle")} onSelect={onSignInMethods}>
+                <LogIn size={14} /> {t("admin.users.signInMethods")}
               </MenuItem>
             )}
             <MenuSeparator />

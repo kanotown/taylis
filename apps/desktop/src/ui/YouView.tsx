@@ -54,6 +54,14 @@ export function YouView({ controller, popToRoot = 0, onAttendance }: {
     setSection(null);
     if (isWeb() && history.state?.[FIELD]) history.back();
   };
+  // M215: back from Google for 「ログイン方法」: 「アカウント」 is pushed (MainScreen selected this tab).
+  const asked = controller.openSettingsRequest;
+  useEffect(() => {
+    if (!asked) return;
+    controller.openSettingsRequest = null;
+    open(asked);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
 
   if (section) {
     const admin = section === "admin";

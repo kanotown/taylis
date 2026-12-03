@@ -104,6 +104,22 @@ export function RolloverView({ controller }: { controller: AppController }) {
 
   const body = preview ? rolloverBody(preview.academic_year, preview.items, choices, [...stayIds]) : null;
   const counts = body ? rolloverCounts(body) : null;
+  // M215 (docs/SIGN_IN.md §5.8): graduates (as chosen here) who can sign in only with the university's Google account,
+  // which ends at graduation; 「案内を送る」 asks each by DM to add another sign-in method.
+  const orgOnlyGraduates = preview ? preview.items.filter((item) => item.org_google_only === true && (choices.get(item.user_id)?.action ?? item.action) === "graduate") : [];
+
+  const sendReminder = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      const out = await controller.api!.rolloverSignInReminder(orgOnlyGraduates.map((item) => item.user_id));
+      setNote({ tone: "ok", text: out.skipped > 0 ? t("rollover.reminderSentSkipped", { sent: out.sent, skipped: out.skipped }) : t("rollover.reminderSent", { sent: out.sent }) });
+    } catch (error) {
+      setNote({ tone: "error", text: describeError(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const apply = async () => {
     if (!body) return;
@@ -167,6 +183,7 @@ export function RolloverView({ controller }: { controller: AppController }) {
                   <div className="flex items-center gap-3">
                     <Avatar id={item.user_id} name={name} size={24} />
                     <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+                    {item.org_google_only && <span title={t("rollover.orgOnlyTitle")}><Badge>{t("rollover.orgOnly")}</Badge></span>}
                     <Badge tone="accent">{item.grade ?? t("rollover.noGrade")}</Badge>
                     <select
                       aria-label={t("rollover.forPerson", { name })}
@@ -206,6 +223,14 @@ export function RolloverView({ controller }: { controller: AppController }) {
             })}
             {preview.items.length === 0 && <li className="px-3 py-6 text-center text-sm text-muted">{t("rollover.noStudents")}</li>}
           </ul>
+          {orgOnlyGraduates.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm" data-sign-in-reminder>
+              <p className="min-w-0 flex-1">
+                {t("rollover.orgOnlyGraduates", { count: orgOnlyGraduates.length, names: orgOnlyGraduates.map((item) => nameOf(item.user_id)).join(t("common.listSeparator")) })}
+              </p>
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => void sendReminder()}>{t("rollover.sendReminder")}</Button>
+            </div>
+          )}
           <div className="flex items-end gap-3">
             <div className="min-w-0 flex-1">
               <div className="text-xs font-medium text-muted" id="stay-channels-label">

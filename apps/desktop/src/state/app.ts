@@ -10,7 +10,8 @@ import { reactionText } from "../ui/customEmoji";
 import { clearEmojiImages, serverKey } from "../ui/emojiImageCache";
 import { canvasLink, messagePermalink, pageLink } from "../ui/permalink";
 import { inviteErrorText } from "../ui/invite";
-import { challengeFor, issuerMatches, newVerifier, parseSsoDeepLink, saveSsoPending, type SsoPending, ssoErrorText, ssoStartUrl, takeSsoPending, takeSsoReturn } from "../ui/sso";
+import { challengeFor, type ClaimUse, issuerMatches, newVerifier, parseSsoDeepLink, saveSsoPending, type SsoPending, ssoErrorText, type SsoReturn, ssoStartUrl, takeSsoPending, takeSsoReturn } from "../ui/sso";
+import { isSignInMethods } from "../ui/signIn";
 import { totpErrorText } from "../ui/totp";
 import { shareBody } from "../ui/share";
 import { conversationTitle, hasUnread, isDmChannel, unreadBadgeTotal } from "../ui/channels";
@@ -24,9 +25,9 @@ import { scheduleLabel } from "../ui/schedule";
 import { orderTemplates, readSchedule, scheduleUsage } from "../ui/templates";
 import { answersBody, slotsFromEntries, slotToIn } from "../ui/scheduling";
 import { localZone } from "../ui/calendarDates";
-import { ApiError, describeError, describeFeatureError, NetworkError, UserMessageError } from "../api/errors";
+import { ApiError, describeError, describeFeatureError, isMissingRoute, NetworkError, UserMessageError } from "../api/errors";
 import { hostLabel, isServerInfo, loadWorkspaces, moveWorkspace, normalizeServerUrl, sameServer, saveWorkspaces as persistWorkspaces, signInName, type WorkspaceEntry } from "./workspaces";
-import type { DriveItemDetailOut, DriveMessageFileOut, DriveReachOut } from "../api/types";
+import type { DriveItemDetailOut, DriveMessageFileOut, DriveReachOut, InviteAccept, InviteRecover, ReauthRequest, SignInMethodsOut, SsoClaim, TicketInfoOut } from "../api/types";
 import type { AttachmentOut, AuthMethodsOut, CalendarEventOut, PollAnswer, PollAnswersIn, ScheduleSlotIn, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasTemplateOut, CustomEmojiOut, CustomEmojiUpdate, EmojiPackImportOut, TextEmojiCreate, InvitePreviewOut, LinkPreviewOut, MemberOut, MemberRole, MessageOut, MessagePreviewOut, NotificationLevel, PoolCreate, PoolOut, PoolUpdate, PostingPolicy, ReadAllScope, ReminderOut, ScheduledOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarSectionOut, SidebarSort, TaskOut, TemplateCreate, TemplateOut, TemplateUpdate, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UserMe, UserUpdate, MyLabProfileUpdate, PresenceUpdate } from "../api/types";
 import { canOpenDownloaded, openDownloaded, revealDownloaded, saveDownload } from "../platform/download";
 import { browserDownload, downloadRoute, saveStreamToFile, ticketUrl } from "../drive/download";
@@ -60,6 +61,14 @@ import { type Capability, canAdminister as canAdministerWith, hasCapability } fr
 import { setLocalePreference, type UiLocale, t } from "../i18n";
 
 export type Screen = "boot" | "login" | "change_password" | "main";
+
+/**
+ * M215 (docs/SIGN_IN.md §5.5): what a claim's trip to Google gave: the ticket with this app's verifier (one use, 10
+ * minutes), or the words for why not. `server` is where it started; `use` what it was for.
+ */
+export type ClaimOutcome =
+  | { kind: "ticket"; server: string; use: ClaimUse; claim: SsoClaim }
+  | { kind: "error"; server: string; use: ClaimUse; message: string };
 
 /** M44: what a `/c/<id>` link stands for (its card, CANVAS.md §4.13). */
 export type CanvasLinkState =
@@ -399,8 +408,12 @@ export class AppController {
     this.deviceName = await resolveDeviceName();
     try {
       // M48: back from Google sign-in (`/#sso_ticket=` / `#sso_error=`); the fragment is removed at once.
-      const sso = isWeb() ? takeSsoReturn() : null;
+      const returned = isWeb() ? takeSsoReturn() : null;
       if (isWeb()) this.takeEntryPath();
+      // M215: a claim came back (an invite link, 「ログイン方法」): no sign-in; the screen that started it takes it.
+      const pending = returned ? takeSsoPending() : null;
+      const claimed = returned && pending?.claim ? claimOutcome(returned, pending, pending.claim) : null;
+      const sso = claimed ? null : returned;
       const saved = loadWorkspaces();
       // A browser serves one workspace: the page's own origin (§9).
       this.workspaces = isWeb() ? saved.entries.filter((e) => sameServer(e.serverUrl, location.origin)) : saved.entries;
@@ -410,8 +423,15 @@ export class AppController {
       }
       this.activeServer = this.workspaces.find((e) => e.serverUrl === saved.active)?.serverUrl ?? this.workspaces[0]?.serverUrl ?? null;
       setThemeWorkspace(this.activeServer); // main.tsx painted the saved one; a browser serves its own origin's
+      if (claimed?.use.kind === "invite") {
+        // Back to the invite screen at the same link (it was the login screen's): it reads the ticket's account.
+        this.claimReturn = claimed;
+        this.entryInvite = claimed.use.token;
+        this.setScreen("login", null);
+        return;
+      }
       if (sso?.kind === "ticket") {
-        const failure = await this.completeSso(sso.ticket, takeSsoPending());
+        const failure = await this.completeSso(sso.ticket, pending);
         if (failure !== null) this.setScreen("login", failure);
         return;
       }
@@ -423,6 +443,12 @@ export class AppController {
       }
       await this.restoreWorkspace(entry, true);
       if (ssoError !== null && this.screen === "login") this.setScreen("login", ssoError);
+      // 「ログイン方法」's link or re-authentication: the settings open at 「アカウント」 and use the ticket there (a
+      // session that did not come back drops it: the ticket proves nothing without one).
+      if (claimed && this.screen === "main") {
+        this.claimReturn = claimed;
+        this.requestOpenSettings("account");
+      }
       if (this.multiWorkspace) {
         for (const other of this.workspaces) {
           if (other.serverUrl !== entry.serverUrl && !other.signedOut) void this.restoreWorkspace(other, false).catch((err) => console.error("could not restore a workspace", err));
@@ -557,11 +583,20 @@ export class AppController {
     return new ApiClient(server.replace(/\/+$/, "")).invitePreview(token);
   }
 
-  /** M12h: create the account the link allows and enter the session; returns the failure text, if any. */
-  async acceptInvite(server: string, token: string, form: { username: string; display_name: string; password: string }): Promise<string | null> {
+  /** An invite link's server as a workspace's key: the page's own origin in a browser, a registered spelling kept. */
+  private inviteServer(server: string): string | null {
     const normalized = isWeb() ? location.origin : normalizeServerUrl(server);
-    if (!normalized) return t("app.badServerUrl");
-    const target = this.workspaces.find((e) => sameServer(e.serverUrl, normalized))?.serverUrl ?? normalized;
+    if (!normalized) return null;
+    return this.workspaces.find((e) => sameServer(e.serverUrl, normalized))?.serverUrl ?? normalized;
+  }
+
+  /**
+   * M12h: create the account the link allows and enter the session; returns the failure text, if any. M215: `password`
+   * or `sso` (a Google claim, docs/SIGN_IN.md §5.6).
+   */
+  async acceptInvite(server: string, token: string, form: Omit<InviteAccept, "device">): Promise<string | null> {
+    const target = this.inviteServer(server);
+    if (!target) return t("app.badServerUrl");
     const api = this.createApi(target, form.username);
     try {
       const tokens = await api.acceptInvite(token, form, this.deviceInfo());
@@ -577,6 +612,173 @@ export class AppController {
     } catch (err) {
       return inviteErrorText(err);
     }
+  }
+
+  /**
+   * M215 (docs/SIGN_IN.md §5.6): a recovery link sets the account's password, or links the Google account of a claim,
+   * and signs in as that account (known from the answer). Returns the failure text, if any.
+   */
+  async recoverWithInvite(server: string, token: string, body: Omit<InviteRecover, "device">): Promise<string | null> {
+    const target = this.inviteServer(server);
+    if (!target) return t("app.badServerUrl");
+    try {
+      const tokens = await new ApiClient(target).recoverWithInvite(token, body, this.deviceInfo());
+      const username = tokens.user.username;
+      const api = this.createApi(target, username);
+      api.adoptTokens(tokens);
+      let info: ServerInfoOut | null = null;
+      try {
+        const answer: unknown = await api.serverInfo();
+        info = isServerInfo(answer) ? answer : null;
+      } catch {
+        // the name follows when the workspace opens
+      }
+      this.totpRequired = false;
+      await this.enterNewSession(api, username, tokens.user, info);
+      return null;
+    } catch (err) {
+      return inviteErrorText(err);
+    }
+  }
+
+  /** M215: which Google account a claim proves, for the invite screen (the ticket stays usable). */
+  ticketInfo(server: string, claim: SsoClaim): Promise<TicketInfoOut> {
+    return new ApiClient(this.inviteServer(server) ?? server).ticketInfo(claim);
+  }
+
+  // --- claims (M215, docs/SIGN_IN.md §5.5): a Google sign-in that only proves who signed in, for an invite link,
+  // 「ログイン方法」's link or a re-authentication. The browser build leaves the tab (sessionStorage keeps the verifier and
+  // the purpose; the answer comes back at boot as `claimReturn`); the Tauri app waits for the `chikuwachat://sso` link.
+
+  /** Tauri: "waiting" while a claim is open in the system browser (the screen that started it says so). */
+  claimState: "idle" | "waiting" = "idle";
+  private claimFlow: { serverUrl: string; verifier: string; use: ClaimUse; resolve: (outcome: ClaimOutcome | null) => void } | null = null;
+  /** The browser build: the claim the tab came back with, until the screen that started it takes it. */
+  private claimReturn: ClaimOutcome | null = null;
+
+  /**
+   * Starts a claim at `server` (the browser build: the page's own origin). Tauri: resolves with the answer, or null when
+   * cancelled. The browser build: resolves null as the tab leaves for Google (or with an error when it cannot).
+   */
+  async startGoogleClaim(server: string, use: ClaimUse): Promise<ClaimOutcome | null> {
+    const verifier = newVerifier();
+    const challenge = await challengeFor(verifier);
+    if (isWeb()) {
+      const serverUrl = location.origin;
+      if (!saveSsoPending({ serverUrl, verifier, claim: use })) return { kind: "error", server: serverUrl, use, message: t("app.ssoStorageBlocked") };
+      this.navigate(ssoStartUrl(serverUrl, this.deviceInfo().platform, challenge, "claim"));
+      return null;
+    }
+    // One browser trip at a time: a waiting sign-in or claim is given up (its answer no longer finds its verifier).
+    this.cancelGoogleClaim();
+    if (this.ssoState === "waiting") this.cancelGoogleSignIn();
+    const url = ssoStartUrl(server, this.deviceInfo().platform, challenge, "claim");
+    const outcome = new Promise<ClaimOutcome | null>((resolve) => {
+      this.claimFlow = { serverUrl: server, verifier, use, resolve };
+    });
+    this.claimState = "waiting";
+    this.emit();
+    try {
+      await this.openBrowser(url);
+    } catch (err) {
+      console.error("could not open the browser for Google", err);
+      this.finishClaim({ kind: "error", server, use, message: t("app.browserOpenFailed") });
+    }
+    return outcome;
+  }
+
+  /** 「キャンセル」 while the browser is open: a ticket that still comes back is ignored. */
+  cancelGoogleClaim(): void {
+    if (this.claimFlow) this.finishClaim(null);
+  }
+
+  private finishClaim(outcome: ClaimOutcome | null): void {
+    const flow = this.claimFlow;
+    this.claimFlow = null;
+    this.claimState = "idle";
+    flow?.resolve(outcome);
+    this.emit();
+  }
+
+  /** The browser build: the claim the tab came back with, if `wanted` is its purpose; taken once. */
+  takeClaimReturn(wanted: (use: ClaimUse) => boolean): ClaimOutcome | null {
+    const found = this.claimReturn;
+    if (!found || !wanted(found.use)) return null;
+    this.claimReturn = null;
+    return found;
+  }
+
+  // --- 「ログイン方法」 (M215, docs/SIGN_IN.md §5.7 and §9.3) -------------------------------------------
+
+  /** The settings should open at a section (a claim came back for 「ログイン方法」); MainScreen / YouView take it. */
+  openSettingsRequest: "account" | null = null;
+
+  requestOpenSettings(section: "account"): void {
+    this.openSettingsRequest = section;
+    this.emit();
+  }
+
+  /** GET /users/me/sign-in-methods; null for a server before M214 (the settings keep the older 「アカウント」). */
+  async signInMethods(): Promise<SignInMethodsOut | null> {
+    if (!this.api) throw new UserMessageError(t("app.notLoggedIn"));
+    try {
+      const out: unknown = await this.api.signInMethods();
+      return isSignInMethods(out) ? out : null;
+    } catch (error) {
+      if (isMissingRoute(error)) return null;
+      throw error;
+    }
+  }
+
+  /** GET /auth/methods of the signed-in workspace (which accounts 「Google アカウントを連携」 takes); null if unknown. */
+  async workspaceAuthMethods(): Promise<AuthMethodsOut | null> {
+    if (!this.api) return null;
+    try {
+      const out: unknown = await this.api.authMethods();
+      return out && typeof out === "object" && "google" in out ? (out as AuthMethodsOut) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private requireApi(): ApiClient {
+    if (!this.api) throw new UserMessageError(t("app.notLoggedIn"));
+    return this.api;
+  }
+
+  reauthenticate(body: ReauthRequest): Promise<{ reauth_until: string }> {
+    return this.requireApi().reauth(body);
+  }
+
+  linkIdentity(claim: SsoClaim): Promise<SignInMethodsOut> {
+    return this.requireApi().linkIdentity(claim);
+  }
+
+  unlinkIdentity(identityId: string): Promise<void> {
+    return this.requireApi().unlinkIdentity(identityId);
+  }
+
+  /** A password for an account without one; `has_password` follows at once (the deletion dialog asks for it). */
+  async setFirstPassword(newPassword: string): Promise<void> {
+    await this.requireApi().setPassword(newPassword);
+    this.noteHasPassword(true);
+  }
+
+  async removePassword(currentPassword: string, totpCode?: string): Promise<void> {
+    await this.requireApi().removePassword(currentPassword, totpCode);
+    this.noteHasPassword(false);
+  }
+
+  private noteHasPassword(value: boolean): void {
+    const me = this.store.me;
+    if (me && me.has_password !== value) this.store.setMe({ ...me, has_password: value });
+    if (this.active?.me && this.active.me.has_password !== value) this.active.me = { ...this.active.me, has_password: value };
+    this.emit();
+  }
+
+  /** The server this workspace signs in at (a claim for 「ログイン方法」 starts there). */
+  get activeServerUrl(): string | null {
+    return this.active?.serverUrl ?? null;
   }
 
   // --- Google sign-in (M48, docs/SSO.md §6): the browser build leaves the tab; the Tauri app opens the system browser
@@ -626,6 +828,7 @@ export class AppController {
   private async startGoogleSignInInBrowser(server: string): Promise<void> {
     const target = await this.resolveServer(server);
     if (target === null) return;
+    this.cancelGoogleClaim(); // one browser trip at a time
     const verifier = newVerifier();
     const url = ssoStartUrl(target.server, this.deviceInfo().platform, await challengeFor(verifier));
     // A second start replaces the first: its ticket, if it still comes back, no longer matches the verifier.
@@ -667,6 +870,20 @@ export class AppController {
   async handleSsoLink(url: string): Promise<void> {
     const found = parseSsoDeepLink(url);
     if (!found) return;
+    // M215: a claim waiting (an invite, 「ログイン方法」) takes the answer; the same issuer check as a sign-in's.
+    const claim = this.claimFlow;
+    if (claim) {
+      const { serverUrl: server, use } = claim;
+      if (!issuerMatches(found.issuer, server)) {
+        console.warn("refused a Google answer from another server", found.issuer);
+        this.finishClaim({ kind: "error", server, use, message: t("app.claimWrongIssuer") });
+      } else if (found.kind === "error") {
+        this.finishClaim({ kind: "error", server, use, message: ssoErrorText(found.code) });
+      } else {
+        this.finishClaim({ kind: "ticket", server, use, claim: { ticket: found.ticket, verifier: claim.verifier } });
+      }
+      return;
+    }
     const flow = this.ssoFlow;
     if (!flow || this.ssoState !== "waiting") {
       console.info("ignored a sign-in link: no Google sign-in is waiting");
@@ -3904,6 +4121,14 @@ const TEST_ECHO_MS = 30_000;
 
 function describe(err: unknown): string {
   return describeError(err);
+}
+
+/** The browser build's return from a claim's trip to Google, as the screen that started it reads it. */
+function claimOutcome(returned: SsoReturn, pending: SsoPending, use: ClaimUse): ClaimOutcome {
+  const server = pending.serverUrl;
+  return returned.kind === "ticket"
+    ? { kind: "ticket", server, use, claim: { ticket: returned.ticket, verifier: pending.verifier } }
+    : { kind: "error", server, use, message: ssoErrorText(returned.code) };
 }
 
 /**

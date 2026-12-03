@@ -37,6 +37,7 @@ import { TestNotificationCard } from "./TestNotification";
 import { displayTitle } from "./roster";
 import { applyThemeToAllWorkspaces, FONT_OPTIONS, PALETTES, SIDEBAR_TONES, THEME_OPTIONS, type ThemeScope, themeLabel, useFont, usePalette, useSidebarTone, useTheme, useWorkspaceThemesDiffer, writeFont, writePalette, writeSidebarTone, writeTheme } from "./theme";
 import { TotpDisableDialog, TotpSetupDialog } from "./TotpDialog";
+import { SignInMethodsSection } from "./SignInMethods";
 import { DeleteAccountDialog, ProblemReportDialog } from "./ModerationDialogs";
 import { UsernameEditor } from "./UsernameEditor";
 import { PausedBell, StatusGlyph } from "./UserPopover";
@@ -1251,9 +1252,13 @@ function AccountSection({ controller }: { controller: AppController }) {
   const [passwordChanged, setPasswordChanged] = useState(false);
   // M48: an account made by Google sign-in has no password (nothing to change, and 2FA is Google's).
   const hasPassword = (controller.store.me ?? controller.me)?.has_password !== false;
+  // M215: a server before 「ログイン方法」 (the blocks below read the 2FA state; the new section reads its own), and
+  // whether Apple is linked (the deletion's note).
+  const [legacyServer, setLegacyServer] = useState(false);
+  const [appleLinked, setAppleLinked] = useState(false);
   useEffect(() => {
-    if (hasPassword) void controller.totpStatus().then(setTotp);
-  }, [controller, hasPassword]);
+    if (hasPassword && legacyServer) void controller.totpStatus().then(setTotp);
+  }, [controller, hasPassword, legacyServer]);
 
   const savePassword = async (event: FormEvent) => {
     event.preventDefault();
@@ -1275,8 +1280,9 @@ function AccountSection({ controller }: { controller: AppController }) {
     }
   };
 
-  return (
-    <div className="space-y-6">
+  // M215 (docs/SIGN_IN.md §9.3): 「ログイン方法」 on a server with M214; the blocks below on an older one.
+  const legacy = (
+    <>
       {!hasPassword && (
         <p className="text-sm text-muted">{t("settings.account.googleOnly")}</p>
       )}
@@ -1322,6 +1328,18 @@ function AccountSection({ controller }: { controller: AppController }) {
           </section>
         </>
       )}
+    </>
+  );
+
+  return (
+    <div className="space-y-6">
+      <SignInMethodsSection
+        controller={controller}
+        legacy={legacy}
+        onSessionsChanged={() => setSessionsVersion((value) => value + 1)}
+        onLegacy={() => setLegacyServer(true)}
+        onLoaded={(methods) => setAppleLinked(methods.identities.some((identity) => identity.provider === "apple"))}
+      />
       <SessionsList controller={controller} version={sessionsVersion} />
       <BlockedUsersList controller={controller} />
       {/* M104 (docs/MODERATION.md §2): deleting my account from inside the app (App Store 5.1.1(v), Google Play). */}
@@ -1330,7 +1348,7 @@ function AccountSection({ controller }: { controller: AppController }) {
         <p className="text-xs text-muted">{t("settings.account.deleteNote")}</p>
         <Button size="sm" variant="danger" onClick={() => setDeleting(true)}>{t("settings.account.deleteButton")}</Button>
       </section>
-      {deleting && <DeleteAccountDialog controller={controller} onClose={() => setDeleting(false)} />}
+      {deleting && <DeleteAccountDialog controller={controller} appleLinked={appleLinked} onClose={() => setDeleting(false)} />}
       {totpDialog === "setup" && <TotpSetupDialog controller={controller} onClose={() => setTotpDialog(null)} onEnabled={() => { setTotpDialog(null); void controller.totpStatus().then(setTotp); }} />}
       {totpDialog === "disable" && <TotpDisableDialog controller={controller} onClose={() => setTotpDialog(null)} onDisabled={() => { setTotpDialog(null); void controller.totpStatus().then(setTotp); }} />}
     </div>

@@ -788,6 +788,20 @@ export function MainScreen({ controller }: { controller: AppController }) {
     void controller.loadTask(request.taskId).then((task) => { if (task) setTaskDialog(task); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller.openTaskRequest]);
+  // M215 (docs/SIGN_IN.md §9.3): back from Google for 「ログイン方法」 (the browser build): the settings open at 「アカウント」
+  // (the phone's 「自分」 tab pushes it: YouView takes the request).
+  useEffect(() => {
+    const section = controller.openSettingsRequest;
+    if (!section) return;
+    if (compact) {
+      if (mobileTab !== "you") selectTabRef.current("you");
+      return;
+    }
+    controller.openSettingsRequest = null;
+    setSettingsSection(section);
+    setDialog("settings");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controller.openSettingsRequest]);
 
   /** M44: the comments of a canvas are its shared message's thread, beside the canvas (over it on a phone). */
   const openCanvasThread = (channelId: string, messageId: string) => {

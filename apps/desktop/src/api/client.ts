@@ -3,7 +3,7 @@ import { ApiError, isRetryable, NetworkError } from "./errors";
 import { acceptLanguage } from "../i18n";
 import type { ActionAdminOut, ActionCreate, ActionInvocationOut, ActionInvokeOut, ActionListOut, ActionSettingsOut, ActionSettingsUpdate, ActionStatusListOut, ActionStatusOut, ActionUpdate } from "./types";
 import type { AttendanceAdminSettingsOut, AttendanceBoardOut, AttendanceDeliveryOut, AttendanceEntryOut, AttendanceIntegrationCreate, AttendanceIntegrationCreated, AttendanceIntegrationOut, AttendanceIntegrationUpdate, AttendanceLogPage, AttendanceSettingsUpdate, AttendanceStateCreate, AttendanceStateOut, AttendanceStateUpdate, AttendanceTokenOut } from "./types";
-import type { ActivityFilter, ActivityListOut, ActivitySummaryOut, AckPendingOut, AckRemindOut, AdminUserCreate, AdminUserCreated, AdminUserOut, AdminUserUpdate, AttachmentOut, AuthMethodsOut, BookmarkListOut, BookmarkStateOut, BootstrapOut, LegacyCallOut, CalendarEventCreate, CalendarEventOut, CalendarEventUpdate, CalendarFeedCreated, CalendarFeedOut, CalendarFeedScope, CalendarOccurrenceUpdate, CanvasCreate, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasSaveIn, CanvasSaveOut, CanvasSearchOut, CanvasTemplateCreate, CanvasTemplateOut, CanvasTemplateUpdate, CanvasUpdate, ChannelLinkOut, ChannelOut, ChannelReadStateOut, ChannelUpdate, CustomEmojiOut, CustomEmojiUpdate, DeltaOut, DmCloseStateOut, DmPinStateOut, EmojiPackImportOut, EmojiPackOut, TextEmojiCreate, DraftOut, FavoriteStateOut, FeedBotOut, FeedBotUpdate, FeedCreate, FeedOut, FeedUpdate, FileListOut, GroupCreate, GroupOut, GroupUpdate, HistoryOut, InviteAccept, InviteCreate, InviteCreated, InviteOut, InvitePreviewOut, LabProfileOut, LabProfilePut, LinkPreviewOut, MemberOut, MemberRole, MentionListOut, MessageOut, MessagePreviewsOut, MessageRevisionOut, MyLabProfileUpdate, NotificationLevel, NotificationPreferenceOut, OccurrenceScope, PollAnswersIn, PollCreate, PoolCreate, PoolOut, PoolUpdate, ReadAllScope, ReadStateOut, RecurringPostCreate, RecurringPostOut, RecurringPostUpdate, RecurringRunOut, ReminderCreate, ReminderOut, RolloverApply, RolloverOut, RolloverPreviewOut, ScheduledCreate, ScheduledOut, SearchOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarDefaultOut, SidebarSort, SidebarSectionOut, TemplateCreate, TemplateOut, SubtaskUpdate, TaskColumnCreate, TaskColumnOut, TaskColumnUpdate, TaskCreate, TaskMove, TaskOut, TaskUpdate, TemplateUpdate, TemporaryPasswordOut, ThreadFilter, ThreadListOut, ThreadState, ThreadsReadAllOut, TimesFeedOut, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UnreadSummaryOut, UserMe, UserPublic, UserUpdate, WebhookCreate, WebhookCreated, WebhookOut, WebhookUpdate, AdminWorkspaceSettingsOut, WorkspaceSettingsUpdate, DefaultChannelsApplyOut, WorkflowCreate, WorkflowOut, WorkflowSubmit, WorkflowTemplateOut, WorkflowUpdate, AdminPageOut, PageCreate, PageItem, PageMeta, PageMove, PageOut, PageRef, PageRevisionMeta, PageRevisionOut, PageRevisionPage, PageSaveIn, PageSaveOut, PageSearchOut, PageUpdate, WikiAccessOut, WikiAccessUpdate, WikiChangesOut, WikiMoveOut, WikiTreeOut, DatabaseOut, DbSchemaChange, DbViewIn, DbRowQuery, DbCsvExport, DbRowQueryOut, DbRowCreate, DbRowWithRefs, DbRowMove, DbRowDetail, DbRowRef, WikiTemplatesOut, PageDuplicate, PageDuplicateOut, PageTemplateApply } from "./types";
+import type { ActivityFilter, ActivityListOut, ActivitySummaryOut, AckPendingOut, AckRemindOut, AdminUserCreate, AdminUserCreated, AdminUserOut, AdminUserUpdate, AttachmentOut, AuthMethodsOut, BookmarkListOut, BookmarkStateOut, BootstrapOut, LegacyCallOut, CalendarEventCreate, CalendarEventOut, CalendarEventUpdate, CalendarFeedCreated, CalendarFeedOut, CalendarFeedScope, CalendarOccurrenceUpdate, CanvasCreate, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasSaveIn, CanvasSaveOut, CanvasSearchOut, CanvasTemplateCreate, CanvasTemplateOut, CanvasTemplateUpdate, CanvasUpdate, ChannelLinkOut, ChannelOut, ChannelReadStateOut, ChannelUpdate, CustomEmojiOut, CustomEmojiUpdate, DeltaOut, DmCloseStateOut, DmPinStateOut, EmojiPackImportOut, EmojiPackOut, TextEmojiCreate, DraftOut, FavoriteStateOut, FeedBotOut, FeedBotUpdate, FeedCreate, FeedOut, FeedUpdate, FileListOut, GroupCreate, GroupOut, GroupUpdate, HistoryOut, InviteAccept, InviteCreate, InviteCreated, InviteOut, InvitePreviewOut, InviteRecover, ReauthOut, ReauthRequest, SignInMethodsOut, SignInReminderOut, SsoClaim, TicketInfoOut, LabProfileOut, LabProfilePut, LinkPreviewOut, MemberOut, MemberRole, MentionListOut, MessageOut, MessagePreviewsOut, MessageRevisionOut, MyLabProfileUpdate, NotificationLevel, NotificationPreferenceOut, OccurrenceScope, PollAnswersIn, PollCreate, PoolCreate, PoolOut, PoolUpdate, ReadAllScope, ReadStateOut, RecurringPostCreate, RecurringPostOut, RecurringPostUpdate, RecurringRunOut, ReminderCreate, ReminderOut, RolloverApply, RolloverOut, RolloverPreviewOut, ScheduledCreate, ScheduledOut, SearchOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarDefaultOut, SidebarSort, SidebarSectionOut, TemplateCreate, TemplateOut, SubtaskUpdate, TaskColumnCreate, TaskColumnOut, TaskColumnUpdate, TaskCreate, TaskMove, TaskOut, TaskUpdate, TemplateUpdate, TemporaryPasswordOut, ThreadFilter, ThreadListOut, ThreadState, ThreadsReadAllOut, TimesFeedOut, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UnreadSummaryOut, UserMe, UserPublic, UserUpdate, WebhookCreate, WebhookCreated, WebhookOut, WebhookUpdate, AdminWorkspaceSettingsOut, WorkspaceSettingsUpdate, DefaultChannelsApplyOut, WorkflowCreate, WorkflowOut, WorkflowSubmit, WorkflowTemplateOut, WorkflowUpdate, AdminPageOut, PageCreate, PageItem, PageMeta, PageMove, PageOut, PageRef, PageRevisionMeta, PageRevisionOut, PageRevisionPage, PageSaveIn, PageSaveOut, PageSearchOut, PageUpdate, WikiAccessOut, WikiAccessUpdate, WikiChangesOut, WikiMoveOut, WikiTreeOut, DatabaseOut, DbSchemaChange, DbViewIn, DbRowQuery, DbCsvExport, DbRowQueryOut, DbRowCreate, DbRowWithRefs, DbRowMove, DbRowDetail, DbRowRef, WikiTemplatesOut, PageDuplicate, PageDuplicateOut, PageTemplateApply } from "./types";
 import type { AiAgentCreate, AiAgentOut, AiAgentUpdate, AiAskCreate, AiAskTargetOut, AiProviderOut, AiRunOut, AiStatusOut, AiSummaryCreate, AiSummaryTargetOut, AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskUpdate, AiUsageOut, AiVenueOut, KeyProvider, ProviderKeyOut, ProviderKeysOut } from "./ai";
 import type { NotionSyncIn, NotionSyncItemOut, NotionSyncOut, NotionSyncRunOut } from "./types";
 import type { WikiFavoritesOut } from "./types";
@@ -180,6 +180,14 @@ export class ApiClient {
     return this.request("POST", "/api/v1/auth/sso/exchange", { ticket, verifier, device }, { auth: false });
   }
 
+  /**
+   * POST /auth/sso/ticket-info (M214, docs/SIGN_IN.md §5.5): which Google / Apple account an unspent claim ticket proves
+   * (the invite screen's 「Google（taro@gmail.com）で参加します」). The ticket stays usable.
+   */
+  ticketInfo(claim: SsoClaim): Promise<TicketInfoOut> {
+    return this.request("POST", "/api/v1/auth/sso/ticket-info", claim, { auth: false });
+  }
+
   /** Use tokens another client obtained (an SSO exchange). */
   adoptTokens(tokens: TokenResponse): void {
     this.applyTokens(tokens);
@@ -203,6 +211,52 @@ export class ApiClient {
       current_password: currentPassword,
       new_password: newPassword,
     });
+  }
+
+  // --- 「ログイン方法」 (M214, docs/SIGN_IN.md §5.7) ------------------------------------------------
+
+  /** My password and external accounts, and until when this session may change them (`reauth_until`). */
+  signInMethods(): Promise<SignInMethodsOut> {
+    return this.request("GET", "/api/v1/users/me/sign-in-methods");
+  }
+
+  /** Prove who I am again on this session: `{password, totp_code?}` or `{sso: claim}`; opens a 10-minute window. */
+  reauth(body: ReauthRequest): Promise<ReauthOut> {
+    return this.request("POST", "/api/v1/auth/reauth", body);
+  }
+
+  /** Link the Google / Apple account a claim ticket proves (inside the window: else 403 reauth_required). */
+  linkIdentity(claim: SsoClaim): Promise<SignInMethodsOut> {
+    return this.request("POST", "/api/v1/users/me/identities", claim);
+  }
+
+  unlinkIdentity(identityId: string): Promise<void> {
+    return this.request("DELETE", `/api/v1/users/me/identities/${encodeURIComponent(identityId)}`);
+  }
+
+  /** A password for an account without one (inside the window). */
+  setPassword(newPassword: string): Promise<void> {
+    return this.request("PUT", "/api/v1/users/me/password", { new_password: newPassword });
+  }
+
+  /** Removes my password (and two-factor authentication with it), proved by the password itself. */
+  removePassword(currentPassword: string, totpCode?: string): Promise<void> {
+    return this.request("DELETE", "/api/v1/users/me/password", { current_password: currentPassword, ...(totpCode ? { totp_code: totpCode } : {}) });
+  }
+
+  /** The administrators' view of someone's methods (users.manage; no Apple `subject`, no window). */
+  adminSignInMethods(userId: string): Promise<SignInMethodsOut> {
+    return this.request("GET", `/api/v1/admin/users/${userId}/sign-in-methods`);
+  }
+
+  /** Remove someone's external account, even the last one (the person gets a DM). */
+  adminRemoveIdentity(userId: string, identityId: string): Promise<void> {
+    return this.request("DELETE", `/api/v1/admin/users/${userId}/identities/${encodeURIComponent(identityId)}`);
+  }
+
+  /** A recovery link (`<server>/invite/<token>`, one use); the token comes back once and older unused ones are revoked. */
+  adminCreateRecoveryInvite(userId: string, expiresInHours: number): Promise<InviteCreated> {
+    return this.request("POST", `/api/v1/admin/users/${userId}/recovery-invite`, { expires_in_hours: expiresInHours });
   }
 
   users(): Promise<UserPublic[]> {
@@ -1404,6 +1458,11 @@ export class ApiClient {
     return this.request("POST", "/api/v1/lab/rollover/preview", { academic_year: academicYear });
   }
 
+  /** M214 (docs/SIGN_IN.md §5.8): a DM to each person who can sign in only with an organisation's Google account. */
+  rolloverSignInReminder(userIds: string[]): Promise<SignInReminderOut> {
+    return this.request("POST", "/api/v1/lab/rollover/sign-in-reminder", { user_ids: userIds });
+  }
+
   /** One transaction for the year (409 rollover_applied while it is in force). */
   applyRollover(body: RolloverApply): Promise<RolloverOut> {
     return this.request("POST", "/api/v1/lab/rollovers", body);
@@ -1881,7 +1940,10 @@ export class ApiClient {
     return this.request("GET", `/api/v1/invites/${encodeURIComponent(token)}`, undefined, { auth: false });
   }
 
-  /** Creates the account and logs it in (the response is the same as a login). */
+  /**
+   * Creates the account and logs it in (the response is the same as a login). M214: `password` or `sso` (a claim
+   * ticket of Google), exactly one.
+   */
   async acceptInvite(token: string, form: Omit<InviteAccept, "device">, device: DeviceInfo): Promise<TokenResponse> {
     const tokens = await this.request<TokenResponse>(
       "POST",
@@ -1891,6 +1953,14 @@ export class ApiClient {
     );
     this.applyTokens(tokens);
     return tokens;
+  }
+
+  /**
+   * M214 (docs/SIGN_IN.md §5.6): a recovery link sets the account's password or links the Google account of a claim
+   * ticket, then signs in. The tokens are not taken here: the account is known only from the answer (`adoptTokens`).
+   */
+  recoverWithInvite(token: string, body: Omit<InviteRecover, "device">, device: DeviceInfo): Promise<TokenResponse> {
+    return this.request("POST", `/api/v1/invites/${encodeURIComponent(token)}/recover`, { ...body, device }, { auth: false });
   }
 
   // --- pins and bookmarks (M11c) ---------------------------------------------------------

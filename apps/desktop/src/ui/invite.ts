@@ -25,6 +25,15 @@ export const INVITE_STATUS_LABELS: Record<InviteOut["status"], string> = {
   get revoked() { return t("invites.status.revoked"); },
 };
 
+/** M215: an administrator's recovery link in the invite list (SIGN_IN.md §5.6): 「復帰：@taro」. */
+export function inviteTitle(invite: InviteOut, usernameOf: (userId: string) => string | undefined): string {
+  if (invite.kind === "recover") {
+    const username = invite.target_user_id ? usernameOf(invite.target_user_id) : undefined;
+    return username ? t("invites.recoverFor", { username }) : t("invites.recoverLink");
+  }
+  return invite.note || t("invites.link");
+}
+
 export function inviteUsesLabel(invite: InviteOut): string {
   return invite.max_uses === null ? t("invites.usesUnlimited", { count: invite.use_count }) : t("invites.uses", { count: invite.use_count, max: invite.max_uses });
 }
@@ -38,6 +47,8 @@ const ERROR_TEXT: Record<string, string> = {
   get password_too_short() { return t("invites.error.passwordTooShort"); },
   get validation_error() { return t("workflow.checkInput"); },
   get rate_limited() { return t("invites.error.rateLimited"); },
+  // M215: joining with an organisation's Google account whose address another account has (SIGN_IN.md §5.6).
+  get email_taken() { return t("invites.error.emailTaken"); },
 };
 
 /** Invite failures in words; anything else gets the shared Japanese error text (ARCHITECTURE.md §9). */

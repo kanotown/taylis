@@ -128,7 +128,15 @@ export function ReportDialog({ controller, message, onClose }: { controller: App
  * 「アカウントを削除」 (docs/MODERATION.md §2): confirmed with the password, or the username for an account without one
  * (Google sign-in). Immediate and final; messages stay under 「退会したユーザー」.
  */
-export function DeleteAccountDialog({ controller, onClose }: { controller: AppController; onClose: () => void }) {
+export function DeleteAccountDialog({ controller, appleLinked = false, onClose }: {
+  controller: AppController;
+  /**
+   * M215 (docs/SIGN_IN.md §9.4): Sign in with Apple is linked. Only the iPhone / iPad app can revoke Apple's grant (it
+   * asks Apple for a code): here the dialog says where the person stops it themselves (§6.4, TN3194's way).
+   */
+  appleLinked?: boolean;
+  onClose: () => void;
+}) {
   const me = controller.store.me;
   const hasPassword = me?.has_password !== false;
   const [secret, setSecret] = useState("");
@@ -149,6 +157,7 @@ export function DeleteAccountDialog({ controller, onClose }: { controller: AppCo
           <li>{t("deleteAccount.point1")}</li>
           <li>{t("deleteAccount.point2")}</li>
           <li>{t("deleteAccount.point3")}</li>
+          {appleLinked && <li data-apple-note>{t("deleteAccount.appleNote")}</li>}
         </ul>
         <label className="block">
           <span className="text-xs text-muted">{hasPassword ? t("deleteAccount.enterPassword") : t("deleteAccount.enterUsername", { username: me?.username ?? "" })}</span>
