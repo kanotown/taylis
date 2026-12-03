@@ -17,6 +17,7 @@
     <string name="sign_in_choose_another_way">Choose another way</string>
     <string name="sign_in_joining_as">You\'ll join with %1$s</string>
     <string name="sign_in_recovering_with">You\'ll be able to sign in with %1$s</string>
+    <string name="sign_in_recovery_link">Recovery link</string>
     <string name="sign_in_recover_title">Set up how @%1$s (%2$s) signs in</string>
     <string name="sign_in_set_up_and_sign_in">Set up and sign in</string>
     <string name="sign_in_claim_expired">It\'s been a while since you signed in with Google. Start again with “Continue with Google”.</string>

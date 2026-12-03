@@ -16,8 +16,9 @@
     <string name="sign_in_join_with_password">パスワードを決めて参加</string>
     <string name="sign_in_choose_new_password">新しいパスワードを決める</string>
     <string name="sign_in_choose_another_way">ほかの方法を選ぶ</string>
-    <string name="sign_in_joining_as">%1$s で参加します</string>
-    <string name="sign_in_recovering_with">%1$s でログインできるようにします</string>
+    <string name="sign_in_joining_as">%1$sで参加します</string>
+    <string name="sign_in_recovering_with">%1$sでログインできるようにします</string>
+    <string name="sign_in_recovery_link">復帰リンク</string>
     <string name="sign_in_recover_title">\@%1$s（%2$s）のログイン方法を設定します</string>
     <string name="sign_in_set_up_and_sign_in">設定してログイン</string>
     <string name="sign_in_claim_expired">Google でのログインから時間がたちました。もう一度「Google で続ける」から始めてください</string>
@@ -27,9 +28,9 @@
     <string name="sign_in_provider_with_address">%1$s（%2$s）</string>
     <string name="sign_in_kind_organization">組織</string>
     <string name="sign_in_kind_personal">個人</string>
-    <string name="sign_in_linked">%1$s を連携しました</string>
+    <string name="sign_in_linked">%1$sを連携しました</string>
     <string name="sign_in_linked_plain">Google アカウントを連携しました</string>
-    <string name="sign_in_unlinked">%1$s の連携を解除しました</string>
+    <string name="sign_in_unlinked">%1$sの連携を解除しました</string>
     <string name="sign_in_linked_accounts">連携したアカウント</string>
     <string name="sign_in_no_linked_accounts">連携したアカウントはありません</string>
     <string name="sign_in_link_google">Google アカウントを連携</string>
@@ -48,7 +49,7 @@
     <string name="sign_in_totp_note">パスワードでのログインにだけ効きます。Google・Apple はそれぞれの 2 段階認証で守ってください</string>
     <string name="sign_in_organization_only_note">大学のアカウントは卒業すると使えなくなります。個人の Google・Apple・パスワードも追加しておくと安心です</string>
     <string name="sign_in_unlink">連携を解除</string>
-    <string name="sign_in_unlink_title">%1$s の連携を解除しますか？</string>
+    <string name="sign_in_unlink_title">%1$sの連携を解除しますか？</string>
     <string name="sign_in_unlink_body">このアカウントでは、このサーバにログインできなくなります</string>
     <string name="sign_in_unlink_apple_body">どの端末からも、この Apple のアカウントではこのサーバにログインできなくなります</string>
     <string name="sign_in_apple_unlinked_title">Apple の連携を解除しました</string>

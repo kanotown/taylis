@@ -30,8 +30,8 @@ import jp.chikuwachat.android.app.GoogleButtonText
  * own login with a neutral building mark, else Google's "G" beside Google's words; a second, smaller line when set.
  */
 @Composable
-fun GoogleButton(text: GoogleButtonText, enabled: Boolean, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier) {
+fun GoogleButton(text: GoogleButtonText, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth()) {
         if (text.organization) {
             Icon(Icons.Outlined.Business, contentDescription = null, modifier = Modifier.size(20.dp))
         } else {

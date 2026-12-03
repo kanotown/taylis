@@ -2994,7 +2994,12 @@ class AppController(private val app: Application) {
      * M104 「アカウントを削除」 (MODERATION.md §2): my password, or my username for an account without one. On success the
      * server has ended every session and this workspace is signed out here. Returns the error to show, or null.
      */
-    suspend fun deleteAccount(secret: String): String? {
+    suspend fun deleteAccount(secret: String): String? =
+        // In the controller's scope: the session ends on the server at once (the socket may sign this workspace out
+        // before the answer arrives), and the screen whose dialog asked goes away with it.
+        scope.async { deleteAccountNow(secret) }.await()
+
+    private suspend fun deleteAccountNow(secret: String): String? {
         val api = api ?: return L10n.str(R.string.app_controller_not_signed_in)
         val key = activeKey ?: return L10n.str(R.string.app_controller_not_signed_in)
         val hasPassword = store.me?.hasPassword ?: true
@@ -3008,8 +3013,8 @@ class AppController(private val app: Application) {
         } catch (e: Exception) {
             return describe(e)
         }
-        signOutWorkspace(key)
         if (apple) appleStopGuidance = true
+        signOutWorkspace(key)
         return null
     }
 

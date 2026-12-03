@@ -200,7 +200,7 @@ fun SignInMethodsScreen(controller: AppController, onOpen: (SettingsPage) -> Uni
                     if (SignInMethods.canLinkGoogle(google)) {
                         GoogleButton(
                             GoogleButtonText(stringResource(R.string.sign_in_link_google), null, organization = false),
-                            enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                            enabled = !busy, modifier = Modifier.padding(top = 12.dp),
                         ) { run(SignInChange.LinkGoogle) }
                     }
                     if (SignInMethods.organizationOnly(current)) {
@@ -407,7 +407,7 @@ private fun ReauthDialog(controller: AppController, choices: SignInMethods.Reaut
                             if (choices.password) MethodsHint(stringResource(R.string.login_screen_or), Modifier.padding(top = 10.dp).fillMaxWidth())
                             GoogleButton(
                                 GoogleButtonText(stringResource(R.string.sign_in_continue_with_google), null, organization = false),
-                                enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = onGoogle,
+                                enabled = !busy, modifier = Modifier.padding(top = 8.dp), onClick = onGoogle,
                             )
                         }
                         error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
@@ -430,7 +430,8 @@ private fun ReauthDialog(controller: AppController, choices: SignInMethods.Reaut
                     }
                 }) { Text(stringResource(R.string.sign_in_confirm)) }
             } else {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+                // Google only (the browser does the rest): 「キャンセル」; nothing to do here (Apple only): 「閉じる」.
+                TextButton(onClick = onDismiss) { Text(stringResource(if (choices.google) R.string.common_cancel else R.string.common_close)) }
             }
         },
         dismissButton = { if (choices.password) TextButton(enabled = !busy, onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },

@@ -17,6 +17,7 @@
     <string name="sign_in_choose_another_way">选择其他方式</string>
     <string name="sign_in_joining_as">将使用 %1$s 加入</string>
     <string name="sign_in_recovering_with">之后可以使用 %1$s 登录</string>
+    <string name="sign_in_recovery_link">恢复链接</string>
     <string name="sign_in_recover_title">为 @%1$s（%2$s）设置登录方式</string>
     <string name="sign_in_set_up_and_sign_in">设置并登录</string>
     <string name="sign_in_claim_expired">距离使用 Google 登录已过去较长时间。请从“使用 Google 继续”重新开始。</string>

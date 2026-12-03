@@ -174,7 +174,7 @@ fun InviteScreen(controller: AppController, onBack: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(stringResource(R.string.invite_screen_join_with_an_invite_link), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(if (recovery) R.string.sign_in_recovery_link else R.string.invite_screen_join_with_an_invite_link), style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(16.dp))
         val shown = preview
         val chosen = target
