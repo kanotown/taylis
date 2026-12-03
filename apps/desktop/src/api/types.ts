@@ -471,6 +471,12 @@ export type PageRevisionPage = components["schemas"]["PageRevisionPage"];
 export type PageSearchHit = components["schemas"]["PageSearchHit"];
 export type PageSearchOut = components["schemas"]["PageSearchOut"];
 export type AdminPageOut = components["schemas"]["AdminPageOut"];
+// M212 / M213 (docs/NOTION_SYNC.md §2): the sync from Notion, 管理 → ドキュメント.
+export type NotionSyncOut = components["schemas"]["NotionSyncOut"];
+export type NotionSyncIn = components["schemas"]["NotionSyncIn"];
+export type NotionSyncSchedule = components["schemas"]["NotionSyncSchedule"];
+export type NotionSyncRunOut = components["schemas"]["NotionSyncRunOut"];
+export type NotionSyncItemOut = components["schemas"]["NotionSyncItemOut"];
 export type ActivityPage = components["schemas"]["ActivityPage"];
 // M123: wiki databases (WIKI.md §5).
 export type DatabaseOut = components["schemas"]["DatabaseOut"];

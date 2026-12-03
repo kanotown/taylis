@@ -13,7 +13,7 @@ import { Badge, Button, cn, Input, Modal } from "./primitives";
  * screen only ever sees its last 4 characters. A key in the server's file wins and cannot be changed here.
  */
 
-interface KeyService {
+export interface KeyService {
   value: KeyProvider;
   label: MessageKey;
   use: MessageKey;
@@ -21,6 +21,8 @@ interface KeyService {
   url: string;
   /** What a key of the service starts with (the server checks it loosely too). */
   placeholder: string;
+  /** M213: the texts of a key that is not an AI key (the Notion sync's token, 管理 → ドキュメント). */
+  texts?: { input: MessageKey; saved: MessageKey; deleteTitle: MessageKey; deleteNote: MessageKey; getKey: MessageKey };
 }
 
 export const KEY_SERVICES: readonly KeyService[] = [
@@ -111,7 +113,7 @@ export function ApiKeysSection({ controller, onChanged }: { controller: AppContr
   );
 }
 
-function KeyRow({ controller, service, row, canStore, onSaved }: { controller: AppController; service: KeyService; row: ProviderKeyOut; canStore: boolean; onSaved: (row: ProviderKeyOut) => void }) {
+export function KeyRow({ controller, service, row, canStore, onSaved }: { controller: AppController; service: KeyService; row: ProviderKeyOut; canStore: boolean; onSaved: (row: ProviderKeyOut) => void }) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState<"save" | "delete" | "check" | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -137,7 +139,7 @@ function KeyRow({ controller, service, row, canStore, onSaved }: { controller: A
     void run("save", () => controller.api!.adminSetAiKey(service.value, key)).then((ok) => {
       if (!ok) return;
       setDraft("");
-      controller.setNotice(t("aiKeys.saved", { provider: name }));
+      controller.setNotice(service.texts ? t(service.texts.saved) : t("aiKeys.saved", { provider: name }));
     });
   };
   const checked = checkText(row);
@@ -151,7 +153,7 @@ function KeyRow({ controller, service, row, canStore, onSaved }: { controller: A
         </Badge>
         {fileManaged && row.hint && <span className="text-xs text-muted tabular-nums">…{row.hint}</span>}
         <a href={service.url} target="_blank" rel="noreferrer noopener" className="ml-auto inline-flex items-center gap-1 text-xs text-accent hover:underline" onClick={(event) => openExternalLink(event, service.url)}>
-          {t("aiKeys.getKey")} <ExternalLink size={12} />
+          {t(service.texts?.getKey ?? "aiKeys.getKey")} <ExternalLink size={12} />
         </a>
       </div>
       <p className="text-xs text-muted">{t(service.use)}</p>
@@ -162,7 +164,7 @@ function KeyRow({ controller, service, row, canStore, onSaved }: { controller: A
           autoComplete="off"
           spellCheck={false}
           data-key-input={service.value}
-          aria-label={t("aiKeys.input", { provider: name })}
+          aria-label={service.texts ? t(service.texts.input) : t("aiKeys.input", { provider: name })}
           placeholder={editable ? (row.stored ? t("aiKeys.placeholder.replace") : `${t("aiKeys.placeholder.new")}${service.placeholder ? `（${service.placeholder}）` : ""}`) : ""}
           disabled={!editable || busy !== null}
           className="min-w-0 flex-1 font-mono"
@@ -185,8 +187,8 @@ function KeyRow({ controller, service, row, canStore, onSaved }: { controller: A
         </div>
       )}
       {confirming && (
-        <Modal onClose={() => setConfirming(false)} title={t("aiKeys.deleteTitle", { provider: name })} className="w-[420px]">
-          <p className="mt-3 text-sm text-muted">{fileManaged ? t("aiKeys.deleteNoteFile") : t("aiKeys.deleteNote")}</p>
+        <Modal onClose={() => setConfirming(false)} title={service.texts ? t(service.texts.deleteTitle) : t("aiKeys.deleteTitle", { provider: name })} className="w-[420px]">
+          <p className="mt-3 text-sm text-muted">{fileManaged ? t("aiKeys.deleteNoteFile") : t(service.texts?.deleteNote ?? "aiKeys.deleteNote")}</p>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setConfirming(false)}>{t("common.cancel")}</Button>
             <Button variant="danger" disabled={busy !== null} onClick={() => void run("delete", () => controller.api!.adminDeleteAiKey(service.value)).then((ok) => { if (ok) setConfirming(false); })}>

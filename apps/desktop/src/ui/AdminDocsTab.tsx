@@ -12,6 +12,7 @@ import type { AppController } from "../state/app";
 import { pageTitle, wikiCall } from "./docsActions";
 import { levelLabel, principalName } from "./DocsDialogs";
 import { sinceLabel } from "./format";
+import { NotionSyncSection } from "./NotionSync";
 import { PageIcon } from "./PageIcon";
 import { Badge, Button, Input, Modal } from "./primitives";
 import { t } from "../i18n";
@@ -52,6 +53,8 @@ export function AdminDocsTab({ controller }: { controller: AppController }) {
 
   return (
     <div className="space-y-3">
+      {/* M213 (docs/NOTION_SYNC.md N13): the sync from Notion, above the pages' list. */}
+      <NotionSyncSection controller={controller} />
       <p className="text-sm text-muted">{t("docs.admin.description")}</p>
       <div className="relative max-w-sm">
         <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />
