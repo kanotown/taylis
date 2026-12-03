@@ -1612,6 +1612,11 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
         return try await request("PUT", "/api/v1/wiki/pages/\(pageId)/favorite", body: fields.isEmpty ? nil : .object(fields))
     }
 
+    /// M224 (docs/WIKI.md §34.3-6): the pages I opened lately, the newest first (`limit` 1…100).
+    func wikiRecent(limit: Int) async throws -> RecentPagesOut {
+        try await request("GET", Self.pathWithQuery("/api/v1/wiki/recent", [URLQueryItem(name: "limit", value: String(min(100, max(1, limit))))]))
+    }
+
     // M146 (docs/WIKI.md §24.3): templates and duplicates.
 
     func wikiTemplates() async throws -> WikiTemplatesOut { try await request("GET", "/api/v1/wiki/templates") }

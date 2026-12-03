@@ -227,10 +227,14 @@ struct MainView: View {
         }
         // The split's 移動・検索 (the phone's is the 検索 tab, `openJump`).
         .fullScreenCover(isPresented: $jumpShown) {
-            JumpView(controller: controller) { id in
+            JumpView(controller: controller, onOpen: { id in
                 jumpShown = false
                 land(id)
-            }
+            }, onOpenPage: { id in
+                // M224: a page, over 「ドキュメント」 in the detail column (as from its notification).
+                jumpShown = false
+                nav.landPage(id, docsId: DocsView.selectionId)
+            })
         }
         // The home's picture opens the quick status menu on the phone and in the split alike (the home list is the
         // first screen of both); its rows lead to 自分 (the tab, or the sheet over the split) or the 在室状況 page.

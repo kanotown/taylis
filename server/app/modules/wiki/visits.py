@@ -3,8 +3,9 @@
 GET /wiki/pages/{id} records a visit of the person who read it (the router, after the access
 check; never the MCP tools or the AI, which read through the service). One statement: the
 person's row (wiki_page_visits) is written at most once every VISIT_GAP, and only then the page's
-count of the day (wiki_page_view_days, without anyone's id). A page opened again within the gap,
-read again after wiki.page.updated or answered 304 writes nothing.
+count of the day (wiki_page_view_days, without anyone's id). An answer 304 (a device that kept the
+page sends If-None-Match) is a visit as well; within the gap — the page opened again, or read
+again after wiki.page.updated — nothing is written.
 
 The rows name the person for their own 「最近」 only: the page info counts the people whose last
 visit is within VIEW_DAYS and the day counts, never who (WIKI.md §34.3-6: 誰がいつ読んだかを見張る

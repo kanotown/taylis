@@ -22,6 +22,8 @@ protocol WikiApi: AnyObject {
     func setPageLocked(id: String, locked: Bool) async throws -> WikiPageOut
     func wikiFavorites() async throws -> WikiFavoritesOut
     func setFavorite(pageId: String, favorite: Bool, beforeId: String?, afterId: String?) async throws -> WikiFavoritesOut
+    /// M224: GET /wiki/recent.
+    func wikiRecent(limit: Int) async throws -> RecentPagesOut
 }
 
 /// GET /wiki/tree's answer with its ETag (the next read sends it as If-None-Match).
@@ -248,6 +250,9 @@ final class WikiHub {
     private(set) var reconnects = 0
     /// M157 (WIKI.md §33): 「お気に入り」 as GET /wiki/favorites last answered, in my order (nil: not read yet).
     private(set) var favorites: [WikiPageItem]?
+    /// M224 (WIKI.md §34.3-6): 「最近」 as GET /wiki/recent last answered, the newest first, with the pages opened here
+    /// since put on top (nil: not read yet, or the server has no such list).
+    private(set) var recent: [RecentPage]?
 
     @ObservationIgnored private let api: WikiApi?
     @ObservationIgnored private let store: Store
@@ -264,6 +269,11 @@ final class WikiHub {
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var favoritesTask: Task<Void, Never>?
     @ObservationIgnored private var favoritesRead: Task<Void, Never>?
+    @ObservationIgnored private var recentTask: Task<Void, Never>?
+    @ObservationIgnored private var recentRead: Task<Void, Never>?
+    /// M224: when each page was opened on this device while the app runs. The server notes a visit at most every 10
+    /// minutes (and its list may be read before a visit is written), so these keep a page opened here on top of its list.
+    @ObservationIgnored private var visits: [String: Date] = [:]
 
     init(api: WikiApi?, store: Store, clock: CanvasClock? = nil, options: CanvasSaverOptions = .init(), feedDelay: TimeInterval = 0.3) {
         self.api = api
@@ -348,6 +358,11 @@ final class WikiHub {
                     let gone = Set(changes.removed)
                     if favorites.contains(where: { gone.contains($0.id) }) { self.favorites = favorites.filter { !gone.contains($0.id) } }
                 }
+                // M224: so does a recent page.
+                if let recent, !changes.removed.isEmpty {
+                    let gone = Set(changes.removed)
+                    if recent.contains(where: { gone.contains($0.id) }) { self.recent = recent.filter { !gone.contains($0.id) } }
+                }
                 offline = false
             } else {
                 tree = nil
@@ -390,6 +405,7 @@ final class WikiHub {
     /// A page I can no longer read (removed by the feed, a 404): its kept copy and last read go; an open one stops saving.
     private func forget(_ id: String) {
         pages[id] = nil
+        visits[id] = nil
         dropKeptPage(id)
         savers[id]?.gone()
         setPending(id, nil)
@@ -402,6 +418,7 @@ final class WikiHub {
         case "wiki.changed":
             changed(seq: data["seq"].flatMap { if case .number(let n) = $0 { Int(n) } else { nil } })
             scheduleFavorites(after: feedDelay)
+            scheduleRecent(after: feedDelay) // M224: a recent page moved, was trashed or shared away
         case "wiki.favorites.updated":
             // M157: my 「お気に入り」 changed on some device (to me only): read it again.
             scheduleFavorites(after: 0)
@@ -447,6 +464,10 @@ final class WikiHub {
             let next = favorites[index].updated(with: meta)
             if next != favorites[index] { self.favorites?[index] = next }
         }
+        if let recent, let index = recent.firstIndex(where: { $0.id == meta.id }) {
+            let next = recent[index].page.updated(with: meta)
+            if next != recent[index].page { self.recent?[index].page = next }
+        }
         if refs[meta.id] != nil { refs[meta.id] = WikiPageRef(id: meta.id, title: meta.title, icon: meta.icon, kind: meta.kind) }
         if let saver = savers[meta.id] {
             saver.applyMeta(WikiPageContent(item: meta, body: "").canvas.meta)
@@ -474,6 +495,7 @@ final class WikiHub {
     func hold(_ id: String) -> CanvasSaver? {
         let saver = saver(id)
         holds[id, default: 0] += 1
+        noteVisit(id)
         return saver
     }
 
@@ -519,6 +541,8 @@ final class WikiHub {
             if next != tree { setTree(next) }
         }
         keepPage(page)
+        // M224: a page opened here that was not known when it opened (a link to a page outside the tree) joins 「最近」 now.
+        if holds[page.id] != nil, visits[page.id] != nil, recent?.contains(where: { $0.id == page.id }) == false { putFirst(page.id) }
     }
 
     /// A save's answer (or a conflict's head): the body and metadata over the last read.
@@ -539,6 +563,8 @@ final class WikiHub {
     private func vanished(_ id: String) {
         unreadable.insert(id)
         pages[id] = nil
+        visits[id] = nil
+        if recent?.contains(where: { $0.id == id }) == true { recent?.removeAll { $0.id == id } }
         dropKeptPage(id)
         setPending(id, nil)
         if var next = tree {
@@ -694,6 +720,89 @@ final class WikiHub {
         }
     }
 
+    // MARK: 「最近」 (M224, §34.3-6)
+
+    /// GET /wiki/recent's `limit`: the Docs list shows 5 and 「もっと見る」 the rest.
+    static let recentLimit = 20
+
+    /// My recent pages, each with its newer metadata (the tree's row, the last read).
+    var recentPages: [RecentPage] {
+        (recent ?? []).map { entry in
+            guard let shown = item(entry.id) else { return entry }
+            let page = entry.page
+            let newer = shown.version > page.version || (shown.version == page.version && shown.metaSeq >= page.metaSeq)
+            return newer ? RecentPage(page: shown, visitedAt: entry.visitedAt) : entry
+        }
+    }
+
+    /// GET /wiki/recent (one read at a time). A failure (offline, a server without it) keeps what was read: the lists
+    /// leave the section out while there is nothing.
+    func loadRecent() async {
+        guard let api, !stopped else { return }
+        if let running = recentRead { return await running.value }
+        let read = Task { @MainActor in
+            if let answer = try? await api.wikiRecent(limit: Self.recentLimit), !self.stopped { self.recent = self.merged(answer.pages) }
+        }
+        recentRead = read
+        await read.value
+        recentRead = nil
+    }
+
+    /// Reads the list again after `after` seconds (several events fold into one read), once it has been read.
+    private func scheduleRecent(after delay: TimeInterval) {
+        guard api != nil, recent != nil, recentTask == nil else { return }
+        recentTask = Task { [weak self] in
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            guard let self, !Task.isCancelled else { return }
+            self.recentTask = nil
+            await self.loadRecent()
+        }
+    }
+
+    /// A page opened on this device: on top of 「最近」 at once (the server's list follows within its 10 minutes).
+    func noteVisit(_ id: String, now: Date = Date()) {
+        visits[id] = now
+        putFirst(id)
+    }
+
+    private func putFirst(_ id: String) {
+        guard var list = recent else { return }
+        let index = list.firstIndex { $0.id == id }
+        if index == 0 {
+            if let at = visits[id].map(Self.iso), list[0].visitedAt != at { recent?[0].visitedAt = at }
+            return
+        }
+        let known = index.map { list.remove(at: $0) }
+        // Not known yet (a page outside the tree, never read here): it joins once it has been read (`received`).
+        guard let page = item(id) ?? known?.page else { return }
+        list.insert(RecentPage(page: page, visitedAt: visits[id].map(Self.iso) ?? known?.visitedAt ?? ""), at: 0)
+        recent = Array(list.prefix(Self.recentLimit))
+    }
+
+    /// The server's list with this device's later visits: a page opened here since the server last noted it goes up,
+    /// and one it has not listed yet joins while I can still read it (it is in the tree or was read here).
+    private func merged(_ pages: [RecentPage]) -> [RecentPage] {
+        guard !visits.isEmpty else { return pages }
+        var keyed = pages.enumerated().map { offset, entry -> (Date, Int, RecentPage) in
+            let server = parseIsoDate(entry.visitedAt) ?? .distantPast
+            guard let local = visits[entry.id], local > server else { return (server, offset, entry) }
+            return (local, offset, RecentPage(page: entry.page, visitedAt: Self.iso(local)))
+        }
+        let listed = Set(pages.map(\.id))
+        for (id, local) in visits where !listed.contains(id) && !unreadable.contains(id) {
+            guard let page = item(id), page.deletedAt == nil else { continue }
+            keyed.append((local, pages.count, RecentPage(page: page, visitedAt: Self.iso(local))))
+        }
+        let ordered = keyed.sorted { a, b in
+            if a.0 != b.0 { return a.0 > b.0 }
+            if a.1 != b.1 { return a.1 < b.1 }
+            return a.2.id < b.2.id
+        }
+        return Array(ordered.map(\.2).prefix(Self.recentLimit))
+    }
+
+    private static func iso(_ date: Date) -> String { date.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+
     func backlinks(_ id: String) async throws -> [WikiPageItem] {
         guard let api else { return [] }
         return try await api.pageBacklinks(id: id)
@@ -782,6 +891,7 @@ final class WikiHub {
         guard api != nil, !stopped else { return }
         reconnects += 1
         scheduleFavorites(after: 0) // M157: changed elsewhere while away
+        scheduleRecent(after: 0) // M224: likewise (opened on another device, trashed, shared away)
         for saver in savers.values { saver.online() }
         for key in store.wikiKeys(prefix: Self.pendingPrefix) {
             let id = String(key.dropFirst(Self.pendingPrefix.count))
@@ -804,6 +914,8 @@ final class WikiHub {
         feedTask = nil
         favoritesTask?.cancel()
         favoritesTask = nil
+        recentTask?.cancel()
+        recentTask = nil
         for saver in savers.values { saver.dispose() }
         savers = [:]
         holds = [:]

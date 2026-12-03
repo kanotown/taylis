@@ -276,6 +276,7 @@
 		9FBDEF1808F26E2BC1702A0A /* CanvasModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D9445FDFBAD2DC117144EAB /* CanvasModels.swift */; };
 		9FE00E5EE37687842E6BA362 /* CanvasHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88EF402B1E9AB04B9002ACC7 /* CanvasHub.swift */; };
 		A00C2869858E1A91F1B96D7D /* WikiTemplateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65EAA3EC31512F63E8B587DF /* WikiTemplateTests.swift */; };
+		ACCD2FF89E34140D507FF949 /* WikiRecentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A643BA75EC06403A5CB77300 /* WikiRecentTests.swift */; };
 		A00D3D2574285DE0FEA21A2A /* ActivityFeedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8DAAC489596E1988D437875 /* ActivityFeedView.swift */; };
 		A03EA59917F14D6087656DE5 /* DND.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0979C692C57AD564B5051EAC /* DND.swift */; };
 		A0544F07A3D171862EA416C5 /* MobileEditorWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27A231B3F5FE161DE15FFB11 /* MobileEditorWebView.swift */; };
@@ -663,6 +664,7 @@
 		6585197779C1477D4A4F32A0 /* Activity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Activity.swift; sourceTree = "<group>"; };
 		65B215C112421691ACFEB2C9 /* ModerationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModerationTests.swift; sourceTree = "<group>"; };
 		65EAA3EC31512F63E8B587DF /* WikiTemplateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiTemplateTests.swift; sourceTree = "<group>"; };
+		A643BA75EC06403A5CB77300 /* WikiRecentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiRecentTests.swift; sourceTree = "<group>"; };
 		6780C52C05AEC899D8C039CD /* AttendanceWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceWidgetViews.swift; sourceTree = "<group>"; };
 		67D57345E7590757CCB1C214 /* AttendanceIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceIntents.swift; sourceTree = "<group>"; };
 		682DE93257C582C623C1FAB5 /* AiSummarySnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AiSummarySnapshotTests.swift; sourceTree = "<group>"; };
@@ -1216,6 +1218,7 @@
 				34432AA995DD81E8D3575FF6 /* WikiDatabaseTests.swift */,
 				E2770FFA9DF9A5149A51C621 /* WikiDbViewTests.swift */,
 				65EAA3EC31512F63E8B587DF /* WikiTemplateTests.swift */,
+				A643BA75EC06403A5CB77300 /* WikiRecentTests.swift */,
 				E81E4FF3B371677FF4F600D5 /* WikiTests.swift */,
 				D79BC6E6143225F08A21EECD /* WorkflowSnapshotTests.swift */,
 				A07E85FF7965E4D1558A04EB /* WorkflowsTests.swift */,
@@ -1821,6 +1824,7 @@
 				4822BD768A149B3B31DC01E3 /* WikiDatabaseTests.swift in Sources */,
 				775F70306E448A51BA90066F /* WikiDbViewTests.swift in Sources */,
 				A00C2869858E1A91F1B96D7D /* WikiTemplateTests.swift in Sources */,
+				ACCD2FF89E34140D507FF949 /* WikiRecentTests.swift in Sources */,
 				802653367DC53E8D609CE826 /* WikiTests.swift in Sources */,
 				1413ADD650CCAF71AF9BA7A3 /* WorkflowSnapshotTests.swift in Sources */,
 				4D946F259735F0F933A6C100 /* WorkflowsTests.swift in Sources */,

@@ -169,6 +169,39 @@ struct WikiFavoritesOut: Codable, Equatable {
     var pages: [WikiPageItem] = []
 }
 
+/// M224 (WIKI.md §34.3-6): a page I opened lately (`RecentPage`: the page's fields and `visited_at`). The server notes
+/// a visit when GET /wiki/pages/{id} answers the page (at most once every 10 minutes).
+struct RecentPage: Codable, Equatable, Identifiable {
+    var page: WikiPageItem
+    /// When I last opened it (ISO 8601; this device's own time for a page opened here since).
+    var visitedAt: String
+
+    var id: String { page.id }
+
+    private enum Keys: String, CodingKey { case visitedAt }
+
+    init(page: WikiPageItem, visitedAt: String) {
+        self.page = page
+        self.visitedAt = visitedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        page = try WikiPageItem(from: decoder)
+        visitedAt = (try? decoder.container(keyedBy: Keys.self).decodeIfPresent(String.self, forKey: .visitedAt)) ?? ""
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try page.encode(to: encoder)
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(visitedAt, forKey: .visitedAt)
+    }
+}
+
+/// GET /wiki/recent: my recent pages, the newest first — only the live ones I can read now (rows and templates too).
+struct RecentPagesOut: Codable, Equatable {
+    var pages: [RecentPage] = []
+}
+
 /// An ancestor in the breadcrumbs, root first. One I cannot read has no id, title or icon (「…」, §4.6).
 struct WikiCrumb: Codable, Equatable {
     var id: String?

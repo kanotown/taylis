@@ -382,6 +382,16 @@ final class FakeWikiApi: WikiApi {
         return try await wikiFavorites()
     }
 
+    // M224
+    var recent: [RecentPage] = []
+    var recentLimits: [Int] = []
+
+    func wikiRecent(limit: Int) async throws -> RecentPagesOut {
+        recentLimits.append(limit)
+        if failNetwork { throw ApiError.network(URLError(.notConnectedToInternet)) }
+        return RecentPagesOut(pages: Array(recent.prefix(limit)))
+    }
+
     func resolvePages(ids: [String]) async throws -> [WikiPageRef] {
         calls.append("resolve:\(ids.joined(separator: ","))")
         return ids.compactMap { id in pages[id].map { WikiPageRef(id: id, title: $0.item.title, icon: $0.item.icon, kind: "page") } }

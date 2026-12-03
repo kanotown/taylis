@@ -116,6 +116,29 @@ enum JumpMatch {
         return Array((normalize(query).isEmpty ? byName(bots) : ranked(query, bots)).prefix(limit))
     }
 
+    /// M224 (WIKI.md §34.3-6) 「ドキュメント」: the pages of the tree on this device (no server call) whose title matches,
+    /// ranked by the same rule (a page has no unread; an untitled one goes by 「無題」, as it shows); never a database
+    /// row or a template (the tree has neither). At most `limit`.
+    static func pages(_ query: String, tree: WikiTree, limit: Int = 8) -> [String] {
+        let items = tree.pages.values.filter { WikiTree.listed($0) && $0.deletedAt == nil }
+            .map { Item(id: $0.id, title: $0.displayTitle, names: [$0.displayTitle]) }
+        return Array(rank(query, items).prefix(limit).map(\.id))
+    }
+
+    /// Where a page is, as its row's note: the titles of its ancestors in the tree, root first (「研究室 / 手順」); an
+    /// ancestor not in the tree (one I cannot read) ends the chain. nil at the top level.
+    static func pagePath(_ page: WikiPageItem, tree: WikiTree?) -> String? {
+        guard let tree else { return nil }
+        var chain: [String] = []
+        var seen: Set<String> = [page.id]
+        var next = page.parentId
+        while let id = next, let parent = tree.page(id), seen.insert(id).inserted {
+            chain.insert(parent.displayTitle, at: 0)
+            next = parent.parentId
+        }
+        return chain.isEmpty ? nil : chain.joined(separator: " / ")
+    }
+
     private static func ranked(_ query: String, _ users: [UserPublic]) -> [String] {
         rank(query, users.map { Item(id: $0.id, title: $0.displayName, names: [$0.displayName, $0.username]) }).map(\.id)
     }

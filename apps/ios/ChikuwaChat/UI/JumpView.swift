@@ -107,9 +107,33 @@ struct PersonLabel: View {
     }
 }
 
+/// M224 (WIKI.md §34.3-6): one Docs page in 移動・検索: its icon (or the kind's symbol), its title (「無題」 for none) and,
+/// after it, where it is (its ancestors in the tree, cut at the front when long).
+struct PageLabel: View {
+    @Bindable var controller: AppController
+    let page: WikiPageItem
+    var path: String? = nil
+    var rowHeight: CGFloat = 44
+
+    var body: some View {
+        HStack(spacing: 10) {
+            WikiIconView(icon: page.icon, controller: controller, kind: page.kind).frame(width: 24)
+            Text(page.displayTitle).lineLimit(1).layoutPriority(1)
+            if let path { Text(path).font(.footnote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head) }
+            Spacer(minLength: 4)
+        }
+        .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("ページ：\(page.displayTitle)")
+        .accessibilityValue(path ?? "")
+    }
+}
+
 /// M37 「移動・検索」 (MOBILE_UI.md §6.2), over the whole screen. Empty: the conversations last opened on this device
 /// and the recent searches. Typing: the matching conversations, then people (a tap opens the DM), then 「"語" を
-/// メッセージ検索」, the existing results screen.
+/// メッセージ検索」, the existing results screen. M224: Docs pages too — 「最近のページ」 (GET /wiki/recent) after the recent
+/// conversations, and while typing the pages of the tree whose title matches, after the conversations.
 struct JumpView: View {
     /// Rows tighter than the home's 44 pt: a list to pick from, read at a glance (tester, 2026-09-30).
     static let rowHeight: CGFloat = 36
@@ -118,6 +142,8 @@ struct JumpView: View {
     /// A conversation to open (the cover: MainView routes it, a DM on the DM tab, a channel on the home tab; the 検索 tab:
     /// pushed on its stack).
     let onOpen: (String) -> Void
+    /// M224: a Docs page to open (the cover: over 「ドキュメント」; the 検索 tab: pushed on its stack). Nil: no pages here.
+    var onOpenPage: ((String) -> Void)? = nil
     /// The 検索 tab's first screen (2026-10-27, SearchTabView): a message search (「"語" をメッセージ検索」, a recent
     /// search) is handed to the tab, there is no 「キャンセル」 and the field is not focused when the tab shows. Nil (the
     /// iPad's cover): the search shows here, in place of the list.
@@ -177,6 +203,8 @@ struct JumpView: View {
                 }
             }
             .background(Color(.systemBackground))
+            // M224: 「最近のページ」, read each time the view shows (the list shows what was read meanwhile).
+            .task { if onOpenPage != nil, let hub = controller.wiki, hub.available { await hub.loadRecent() } }
             .onAppear {
                 recent = RecentConversations.read(key: controller.recentConversationKey)
                 recentSearches = RecentSearches.read(key: controller.recentSearchKey)
@@ -203,6 +231,12 @@ struct JumpView: View {
                         .listRowInsets(ChannelListView.rowInsets)
                 }
             } header: { header(tr("最近の会話")) }
+        }
+        let pages = recentPages
+        if !pages.isEmpty {
+            Section {
+                ForEach(pages) { entry in pageRow(entry.page) }
+            } header: { header(tr("最近のページ")) }
         }
         if !recentSearches.isEmpty {
             Section {
@@ -251,7 +285,7 @@ struct JumpView: View {
                 }
             }
         }
-        if conversations.isEmpty && recentSearches.isEmpty {
+        if conversations.isEmpty && pages.isEmpty && recentSearches.isEmpty {
             Text("会話や人の名前を入力すると移動できます。メッセージの検索もここから始められます。")
                 .font(.footnote).foregroundStyle(.secondary)
                 .listRowSeparator(.hidden)
@@ -276,6 +310,12 @@ struct JumpView: View {
                         .listRowInsets(ChannelListView.rowInsets)
                 }
             } header: { header(tr("会話")) }
+        }
+        let pages = matchedPages
+        if !pages.isEmpty {
+            Section {
+                ForEach(pages) { page in pageRow(page) }
+            } header: { header(tr("ドキュメント")) }
         }
         if !people.isEmpty {
             Section {
@@ -351,6 +391,35 @@ struct JumpView: View {
 
     private func header(_ title: String) -> some View {
         Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+    }
+
+    /// M224: the server's recent pages (at most 5), while the server has Docs.
+    private var recentPages: [RecentPage] {
+        guard onOpenPage != nil, let hub = controller.wiki, hub.available || hub.tree != nil else { return [] }
+        return Array(hub.recentPages.prefix(Self.recentPageLimit))
+    }
+
+    /// M224: the tree's pages whose title matches the words (at most 8).
+    private var matchedPages: [WikiPageItem] {
+        guard onOpenPage != nil, let tree = controller.wiki?.tree else { return [] }
+        return JumpMatch.pages(query, tree: tree).compactMap { tree.page($0) }
+    }
+
+    static let recentPageLimit = 5
+
+    private func pageRow(_ page: WikiPageItem) -> some View {
+        Button { openPage(page.id) } label: {
+            PageLabel(controller: controller, page: page, path: JumpMatch.pagePath(page, tree: controller.wiki?.tree), rowHeight: Self.rowHeight)
+        }
+        .buttonStyle(.plain)
+        .listRowSeparator(.hidden)
+        .listRowInsets(ChannelListView.rowInsets)
+        .accessibilityHint("ページを開きます")
+    }
+
+    private func openPage(_ id: String) {
+        focused = false
+        onOpenPage?(id)
     }
 
     private func describe(_ params: SearchParams) -> String {
@@ -434,7 +503,8 @@ struct SearchTabView: View {
                     .id(searchSerial)
             } else {
                 NavigationStack(path: $path) {
-                    JumpView(controller: controller, onOpen: { path.append(.channel($0)) }, onSearch: { params in
+                    JumpView(controller: controller, onOpen: { path.append(.channel($0)) },
+                             onOpenPage: { path.append(.page(SearchPageRoute(pageId: $0))) }, onSearch: { params in
                         searchSerial += 1
                         searchingAsks = false
                         searching = params

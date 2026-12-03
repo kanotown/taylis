@@ -127,14 +127,18 @@ struct WikiNewPageTarget: Identifiable, Equatable {
 
 /// The home's 「ドキュメント」: the tree I can read, under 共有 and プライベート (§3.1), each row opening its children; a tap
 /// opens the page on this stack. The filter narrows by title; submitting it searches the bodies (the search's tab).
+/// Above the tree: 「お気に入り」 (M157) and 「最近」 (M224).
 struct DocsView: View {
     static let selectionId = "docs"
+    /// M224: 「最近」 shows this many until 「もっと見る」 (then all that GET /wiki/recent answered, WikiHub.recentLimit).
+    static let recentShown = 5
 
     @Bindable var controller: AppController
     let onOpen: (String) -> Void
     let onSearch: (SearchParams) -> Void
     @State private var query = ""
     @State private var newPage: WikiNewPageTarget?
+    @State private var recentExpanded = false
 
     var body: some View {
         Group {
@@ -203,6 +207,7 @@ struct DocsView: View {
                     }
                 } else {
                     favorites(hub)
+                    recent(hub)
                     section(tr("共有"), hub: hub, tree: tree, roots: tree.roots(private: false), empty: tr("まだページはありません。"))
                     section(tr("プライベート"), hub: hub, tree: tree, roots: tree.roots(private: true), empty: tr("自分だけが読めるページはここに入ります。"))
                 }
@@ -211,8 +216,12 @@ struct DocsView: View {
             .refreshable {
                 await hub.refresh()
                 await hub.loadFavorites()
+                await hub.loadRecent()
             }
-            .task { await hub.loadFavorites() }
+            .task {
+                await hub.loadFavorites()
+                await hub.loadRecent()
+            }
         } else if let failure = hub.treeFailure {
             ContentUnavailableView {
                 Label("ドキュメントを読み込めませんでした", systemImage: "exclamationmark.triangle")
@@ -259,6 +268,47 @@ struct DocsView: View {
                     Task {
                         do { try await hub.moveFavorite(from: source, to: destination) } catch { controller.error = controller.describe(error) }
                     }
+                }
+            }
+        }
+    }
+
+    /// M224 (WIKI.md §34.3-6): 「最近」 under 「お気に入り」 (at the top without favorites), only when there are some: the
+    /// pages I opened lately, newest first, 5 of them until 「もっと見る」. A tap opens the page (a database row or a
+    /// template too, as from 「お気に入り」).
+    @ViewBuilder
+    private func recent(_ hub: WikiHub) -> some View {
+        let pages = hub.recentPages
+        if !pages.isEmpty {
+            Section(tr("最近")) {
+                ForEach(recentExpanded ? pages : Array(pages.prefix(Self.recentShown))) { entry in
+                    let page = entry.page
+                    Button { onOpen(page.id) } label: {
+                        HStack(spacing: 8) {
+                            WikiIconView(icon: page.icon, controller: controller, kind: page.kind)
+                            Text(page.displayTitle).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(minHeight: 40)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("ページを開きます")
+                    .contextMenu {
+                        let on = hub.isFavorite(page.id)
+                        Button(on ? "お気に入りから外す" : "お気に入りに追加", systemImage: on ? "star.slash" : "star") {
+                            Task {
+                                do { try await hub.setFavorite(page.id, !on) } catch { controller.error = controller.describe(error) }
+                            }
+                        }
+                        Button("リンクをコピー", systemImage: "link") { controller.copyPageLink(page.id) }
+                    }
+                }
+                if pages.count > Self.recentShown {
+                    Button(recentExpanded ? tr("表示を減らす") : tr("もっと見る")) {
+                        withAnimation { recentExpanded.toggle() }
+                    }
+                    .font(.subheadline)
                 }
             }
         }
