@@ -115,14 +115,24 @@ fun CalloutBox(block: BodyBlock.Callout, inline: BodyInline, content: @Composabl
 @Composable
 fun ToggleBox(block: BodyBlock.Toggle, inline: BodyInline, content: @Composable (BodyBlock) -> Unit) {
     var open by rememberSaveable(block.line) { mutableStateOf(false) }
+    // M156: `[[toc]]` and the outline open the toggles a heading is in (BodyNavigator).
+    val navigator = LocalBodyNavigator.current
+    val asked = navigator?.openRequests?.get(block.line)
+    LaunchedEffect(asked) { if (asked != null) open = true }
     val turn by animateFloatAsState(if (open) 90f else 0f, label = "toggle")
     val expanded = stringResource(R.string.home_screen_expanded)
     val collapsed = stringResource(R.string.home_screen_collapsed)
-    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+    // M156: a toggle heading's title is a heading of its level (as the reader's headings), the chevron beside it.
+    val level = block.heading
+    Column(Modifier.fillMaxWidth().padding(top = if (level != null) (if (level == 1) 8.dp else 4.dp) else 2.dp, bottom = 2.dp)) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
-                .clickable(role = Role.Button, onClickLabel = if (open) collapsed else expanded) { open = !open }
-                .semantics { stateDescription = if (open) expanded else collapsed }
+                .clickable(role = Role.Button, onClickLabel = if (open) collapsed else expanded) {
+                    open = !open
+                    if (!open) navigator?.openRequests?.remove(block.line) // closed by hand: it stays closed
+                }
+                .semantics { stateDescription = if (open) expanded else collapsed; if (level != null) heading() }
+                .headingTarget(if (level != null) block.line else null)
                 .heightIn(min = 40.dp).padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -134,7 +144,13 @@ fun ToggleBox(block: BodyBlock.Toggle, inline: BodyInline, content: @Composable 
             Text(
                 if (block.title.isEmpty()) inline.build(listOf(BodyToken.Text(stringResource(R.string.docs_block_toggle)))) else inline.build(block.title),
                 inlineContent = inline.inlineContent,
-                style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                style = when (level) {
+                    1 -> MaterialTheme.typography.headlineSmall
+                    2 -> MaterialTheme.typography.titleLarge
+                    3 -> MaterialTheme.typography.titleMedium
+                    else -> MaterialTheme.typography.bodyLarge
+                },
+                fontWeight = if (level != null) FontWeight.Bold else FontWeight.Medium,
                 color = if (block.title.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )

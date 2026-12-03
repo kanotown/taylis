@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.FormatQuote
@@ -271,6 +272,8 @@ private fun CanvasView(
     val headings = remember(text) { CanvasText.outline(text) }
     val title = meta?.title ?: stringResource(R.string.common_canvas)
     val listState = rememberLazyListState()
+    // M156: the outline's and `[[toc]]`'s way to a heading (opening the toggles it is in).
+    val navigator = rememberBodyNavigator(listState, text, headings)
     val scope = rememberCoroutineScope()
     // M58 (§4.13): the comments are the shared message's thread; a canvas never shared is shared first (a message is
     // posted), so 「コメント」 shows to whoever may share it, and to everyone once it is shared.
@@ -320,7 +323,7 @@ private fun CanvasView(
                 }
                 if (oneRow) {
                     SaveState(saver, onOpenConflict = { conflictOpen = true })
-                    if (!wide && !editing && headings.size >= 3) OutlineMenu(headings) { entry -> scope.launch { scrollToHeading(listState, text, entry.line) } }
+                    if (!wide && !editing && headings.size >= 3) OutlineMenu(headings) { entry -> navigator.jump(entry.line) }
                     if (rights.edit && status != CanvasSaveStatus.GONE && loadError == null) ModeSwitch(mode) { mode = it }
                 }
                 if (showComments) {
@@ -337,7 +340,7 @@ private fun CanvasView(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     SaveState(saver, onOpenConflict = { conflictOpen = true })
                     Spacer(Modifier.weight(1f))
-                    if (!editing && headings.size >= 3) OutlineMenu(headings) { entry -> scope.launch { scrollToHeading(listState, text, entry.line) } }
+                    if (!editing && headings.size >= 3) OutlineMenu(headings) { entry -> navigator.jump(entry.line) }
                     if (rights.edit && status != CanvasSaveStatus.GONE && loadError == null) ModeSwitch(mode) { mode = it }
                 }
             }
@@ -361,7 +364,7 @@ private fun CanvasView(
                     CanvasReader(
                         controller, saver, meta, title, rights, onToggle, null, previewState,
                         Modifier.weight(1f).fillMaxHeight().drivesScroll(sync, ScrollDriver.PREVIEW), preview = true, onStartWriting = {},
-                        onMakeTask = onMakeTask, spans = spans,
+                        onMakeTask = onMakeTask, spans = spans, navigator = rememberBodyNavigator(previewState, text, headings),
                     )
                 }
                 editing -> CanvasEditorField(controller, saver, null, Modifier.fillMaxSize())
@@ -370,11 +373,11 @@ private fun CanvasView(
                         controller, saver, meta, title, rights, onToggle,
                         onEditSection = if (rights.edit && usable) ({ line -> section = CanvasSections.keyAt(saver.text, line) }) else null,
                         listState = listState, modifier = Modifier.weight(1f).fillMaxHeight(), preview = false,
-                        onStartWriting = { mode = CanvasMode.EDIT }, onMakeTask = onMakeTask,
+                        onStartWriting = { mode = CanvasMode.EDIT }, onMakeTask = onMakeTask, navigator = navigator,
                     )
                     if (wide && headings.size >= 3) {
                         VerticalDivider()
-                        OutlineColumn(headings, Modifier.width(220.dp).fillMaxHeight()) { entry -> scope.launch { scrollToHeading(listState, text, entry.line) } }
+                        OutlineColumn(headings, Modifier.width(220.dp).fillMaxHeight()) { entry -> navigator.jump(entry.line) }
                     }
                 }
             }
@@ -455,18 +458,20 @@ private fun CanvasEditing(controller: AppController, canvasId: String, modifier:
     }
 }
 
-/** The list item of the heading on `line` (the title row comes first). */
-internal suspend fun scrollToHeading(state: LazyListState, text: String, line: Int) {
-    val index = parseBlocks(text, canvas = true).indexOfFirst { holdsHeading(it, line) }
-    if (index >= 0) state.animateScrollToItem(index + 1)
-}
-
-/** The heading on `line`, or (M149) a callout or toggle with it inside: the outline scrolls to the container. */
-private fun holdsHeading(block: BodyBlock, line: Int): Boolean = when (block) {
-    is BodyBlock.Heading -> block.line == line
-    is BodyBlock.Callout -> block.blocks.any { holdsHeading(it, line) }
-    is BodyBlock.Toggle -> block.blocks.any { holdsHeading(it, line) }
-    else -> false
+/**
+ * The list item of the heading on `line` (the title row comes first). M149: a heading in a callout or toggle scrolls to
+ * the container; M156: with the reader's [navigator], the closed toggles around it open first and the heading itself is
+ * brought to the top (toggle headings count as headings).
+ */
+internal suspend fun scrollToHeading(state: LazyListState, text: String, line: Int, navigator: BodyNavigator? = null) {
+    val blocks = parseBlocks(text, canvas = true)
+    val index = blocks.indexOfFirst { CanvasText.holds(listOf(it), line) }
+    if (index < 0) return
+    navigator?.open(CanvasText.togglesAround(blocks, line))
+    state.animateScrollToItem(index + 1)
+    val top = blocks[index]
+    val atTop = (top is BodyBlock.Heading && top.line == line) || (top is BodyBlock.Toggle && top.line == line)
+    if (!atTop) navigator?.reveal(line)
 }
 
 @Composable
@@ -584,6 +589,8 @@ private fun CanvasReader(
     controller: AppController, saver: CanvasSaver, meta: CanvasMeta?, title: String, rights: CanvasRights,
     onToggle: ((Int, Boolean) -> Unit)?, onEditSection: ((Int) -> Unit)?, listState: LazyListState, modifier: Modifier,
     preview: Boolean, onStartWriting: () -> Unit, onMakeTask: ((Int) -> Unit)? = null, spans: List<BlockSpan>? = null,
+    /** M156: this list's way to a heading (`[[toc]]`); null: none. */
+    navigator: BodyNavigator? = null,
 ) {
     val revision by saver.revision.collectAsState()
     val text = remember(saver, revision) { saver.text }
@@ -598,6 +605,7 @@ private fun CanvasReader(
         customEmoji = store.customEmoji, emojiImages = store.emojiImages, emojiAnimations = store.emojiAnimations,
         onNeedEmojiImage = { controller.loadEmojiImage(it) }, groups = store.groups, version = version,
     )
+    androidx.compose.runtime.CompositionLocalProvider(LocalBodyNavigator provides navigator) {
     LazyColumn(modifier.semantics { contentDescription = if (preview) L10n.str(R.string.canvas_pane_canvas_preview) else L10n.str(R.string.canvas_pane_canvas_content) }, state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         item(key = "title") {
             Column(Modifier.canvasColumn()) {
@@ -621,6 +629,7 @@ private fun CanvasReader(
             }
         }
         item(key = "end") { Spacer(Modifier.height(48.dp)) }
+    }
     }
 }
 
@@ -1113,6 +1122,8 @@ private fun EditorToolbar(apply: ((CanvasText.Edit) -> CanvasText.Edit) -> Unit,
             }
         }
         IconButton(onClick = { apply { CanvasText.toggleWrap(it, "**") } }) { Icon(Icons.Outlined.FormatBold, contentDescription = stringResource(R.string.common_bold)) }
+        // M156 (WIKI.md §32.3): the marker, `==` around the selection (the desktop's Markdown editor's ⌘⇧H).
+        IconButton(onClick = { apply { CanvasText.toggleWrap(it, "==") } }) { Icon(Icons.Outlined.BorderColor, contentDescription = stringResource(R.string.docs_highlight)) }
         IconButton(onClick = { apply { CanvasText.toggleLinePrefix(it, "- ") } }) { Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, contentDescription = stringResource(R.string.common_bulleted_list)) }
         IconButton(onClick = { apply { CanvasText.toggleTasks(it) } }) { Icon(Icons.Outlined.Checklist, contentDescription = stringResource(R.string.canvas_pane_checklist)) }
         // M149 (WIKI.md §22.7): a callout and a toggle around the selected lines (or empty, the caret inside).

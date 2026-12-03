@@ -43,7 +43,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import jp.chikuwachat.android.platform.BoundedImage
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -116,8 +118,15 @@ fun CanvasBlockView(
                 }
             }
         }
-        is BodyBlock.Image -> CanvasImage(block.attachmentId, block.alt, controller)
-        is BodyBlock.Heading -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = if (block.level == 1) 10.dp else 6.dp)) {
+        is BodyBlock.Image -> CanvasImage(block.attachmentId, block.alt, controller, width = block.width, align = block.align, caption = true)
+        // M156 (WIKI.md §32): a bookmark's card, `[[toc]]`, and code with its language and 「コピー」.
+        is BodyBlock.Bookmark -> BookmarkBlock(block.url, inline, controller)
+        is BodyBlock.Toc -> TocBlock()
+        is BodyBlock.CodeBlock -> CanvasCodeBlock(block, controller)
+        is BodyBlock.Heading -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = if (block.level == 1) 10.dp else 6.dp).headingTarget(block.line),
+        ) {
             Text(
                 inline.build(block.tokens),
                 inlineContent = inline.inlineContent,
@@ -150,7 +159,15 @@ fun CanvasBlockView(
  * was opened again.
  */
 @Composable
-fun CanvasImage(attachmentId: String, alt: String, controller: AppController) {
+fun CanvasImage(
+    attachmentId: String, alt: String, controller: AppController,
+    /** M156 (WIKI.md §32.1): percent of the text column (null: as wide as the column allows, up to 480 dp). */
+    width: Int? = null,
+    /** M156: where a narrower image sits (null: left, the default). */
+    align: ImageAlign? = null,
+    /** M156: the alt text drawn under the image as its caption (a canvas's and a page's images). */
+    caption: Boolean = false,
+) {
     var attachment by remember(attachmentId) { mutableStateOf<AttachmentOut?>(null) }
     var bitmap by remember(attachmentId) { mutableStateOf<ImageBitmap?>(null) }
     var failed by remember(attachmentId) { mutableStateOf(false) }
@@ -175,17 +192,34 @@ fun CanvasImage(attachmentId: String, alt: String, controller: AppController) {
     val shape = RoundedCornerShape(8.dp)
     val image = bitmap
     val shown = attachment
-    Box(Modifier.padding(vertical = 4.dp)) {
+    // M156: a narrower image sits left, in the middle or right of the column; its caption under it.
+    val place = when (align) {
+        ImageAlign.CENTER -> Alignment.Center
+        ImageAlign.RIGHT -> Alignment.CenterEnd
+        else -> Alignment.CenterStart
+    }
+    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = place) {
         when {
-            image != null && shown != null -> {
-                // As wide as the column allows (up to 480 dp) in the image's own proportions; a thumbnail is scaled up.
+            image != null && shown != null -> Column(
+                // As wide as the column allows (up to 480 dp), or the share written (`#w=`), in the image's own
+                // proportions; a thumbnail is scaled up.
+                if (width != null) Modifier.fillMaxWidth(width / 100f) else Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+                horizontalAlignment = if (align == ImageAlign.CENTER) Alignment.CenterHorizontally else Alignment.Start,
+            ) {
                 val w = shown.width ?: image.width
                 val h = shown.height ?: image.height
                 Image(
                     image, contentDescription = alt.ifEmpty { shown.filename }, contentScale = ContentScale.Fit,
-                    modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().aspectRatio(if (w > 0 && h > 0) w.toFloat() / h else 1.5f)
+                    modifier = Modifier.fillMaxWidth().aspectRatio(if (w > 0 && h > 0) w.toFloat() / h else 1.5f)
                         .clip(shape).clickable { viewing = true },
                 )
+                if (caption && alt.isNotBlank()) {
+                    Text(
+                        alt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = if (align == ImageAlign.CENTER) androidx.compose.ui.text.style.TextAlign.Center else null,
+                        modifier = Modifier.padding(top = 4.dp).clearAndSetSemantics {},
+                    )
+                }
             }
             else -> Row(
                 Modifier.background(MaterialTheme.colorScheme.surfaceVariant, shape)

@@ -384,7 +384,7 @@ val CodeFont = FontFamily(
     Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
 )
 
-private val CodeBlockStyle = TextStyle(fontFamily = CodeFont, fontSize = 13.5.sp, lineHeight = 20.sp)
+internal val CodeBlockTextStyle = TextStyle(fontFamily = CodeFont, fontSize = 13.5.sp, lineHeight = 20.sp)
 
 /**
  * 2026-10-05: blank lines are this gap (about 0.4 of a bodyLarge line), not empty lines — between the runs of a
@@ -469,7 +469,7 @@ fun BodyBlockView(block: BodyBlock, inline: BodyInline) {
             horizontalAlignment = Alignment.End,
         ) {
             block.lang?.let { Text(it.uppercase(), style = MaterialTheme.typography.labelSmall, color = muted) }
-            Text(block.text, style = CodeBlockStyle, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth())
+            Text(block.text, style = CodeBlockTextStyle, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth())
         }
         // The canvas dialect only (parseBlocks(canvas = true)); CanvasBody draws these with boxes that tick and images.
         is BodyBlock.Tasks -> Column(Modifier.padding(vertical = 1.dp)) {

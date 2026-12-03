@@ -104,6 +104,18 @@ fun LinkPreviewCard(controller: AppController, url: String, messageId: String, a
 }
 
 /**
+ * M156 (WIKI.md §32.1): a bookmark of a page or a canvas (a URL alone in its paragraph) — the same Open Graph card,
+ * asked for when the block comes near the screen (the list composes only those); [fallback] (the link itself) while
+ * there is no card and for a page without a preview. Written by a person, so it loads by itself.
+ */
+@Composable
+fun BookmarkPreviewCard(controller: AppController, url: String, fallback: @Composable () -> Unit) {
+    LaunchedEffect(url) { controller.loadLinkPreview(url) }
+    val preview = controller.linkPreviews[url]
+    if (preview == null) fallback() else PreviewCard(url, preview, onLongPress = null, onRemove = null)
+}
+
+/**
  * Review v0.1.18 #5: a link under a message whose preview is not loaded by itself — the link (opens on tap) and
  * 「プレビューを表示」, else `status`. One fixed height whatever it shows, so the row does not jump.
  */

@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -288,6 +289,8 @@ private fun DocPageView(
         }
     }) else null
     val listState = rememberLazyListState()
+    // M156: the outline's and `[[toc]]`'s way to a heading (opening the toggles it is in).
+    val navigator = rememberBodyNavigator(listState, text, headings)
     var backlinks by remember(pageId) { mutableStateOf<List<PageItem>?>(null) }
     LaunchedEffect(pageId, page?.version, controller.engineStatus) { controller.wikiBacklinks(pageId)?.let { backlinks = it } }
     val children = remember(wikiVersion, page, pageId) { DocPageText.children(hub.pages, page, pageId) }
@@ -302,7 +305,7 @@ private fun DocPageView(
                 Breadcrumbs(crumbs, Modifier.weight(1f), onOpenCrumb)
                 if (oneRow) {
                     if (rights.edit || status != CanvasSaveStatus.SAVED) SaveState(saver, onOpenConflict = { conflictOpen = true })
-                    if (!wide && !editing && headings.size >= 3) OutlineMenu(headings) { entry -> scope.launch { scrollToHeading(listState, text, entry.line) } }
+                    if (!wide && !editing && headings.size >= 3) OutlineMenu(headings) { entry -> navigator.jump(entry.line) }
                     if (rights.edit && !gone && loadError == null) ModeSwitch(mode, ::changeMode)
                     if (editing && wysiwygEnabled && host != null && host.failed == null) EditorChoiceSwitch(wysiwyg, ::switchEditor)
                 }
@@ -324,7 +327,7 @@ private fun DocPageView(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (rights.edit || status != CanvasSaveStatus.SAVED) SaveState(saver, onOpenConflict = { conflictOpen = true })
                     Spacer(Modifier.weight(1f))
-                    if (!editing && headings.size >= 3) OutlineMenu(headings) { entry -> scope.launch { scrollToHeading(listState, text, entry.line) } }
+                    if (!editing && headings.size >= 3) OutlineMenu(headings) { entry -> navigator.jump(entry.line) }
                     if (rights.edit && !gone && loadError == null) ModeSwitch(mode, ::changeMode)
                     if (editing && wysiwygEnabled && host != null && host.failed == null) EditorChoiceSwitch(wysiwyg, ::switchEditor)
                 }
@@ -370,6 +373,7 @@ private fun DocPageView(
                         controller, saver, version, icon, title, page, rights, onToggle, null, previewState,
                         Modifier.weight(1f).fillMaxHeight().drivesScroll(sync, ScrollDriver.PREVIEW), preview = true,
                         children = emptyList(), backlinks = null, onOpenPage = onOpenPage, onStartWriting = {}, spans = spans,
+                        navigator = rememberBodyNavigator(previewState, text, headings),
                     )
                 }
                 editing -> CanvasEditorField(controller, saver, null, Modifier.fillMaxSize(), autoFocus = keyboardOnSwitch, presence = false, caret = markdownCaret)
@@ -388,7 +392,7 @@ private fun DocPageView(
                         extra = dbSession?.let { session ->
                             { databaseItems(controller, session, dbVersion, version, selectedRow.takeIf { sideBySide }, openRow) { addingRow = true } }
                         },
-                        onRefresh = onRefresh, refreshing = refreshing,
+                        onRefresh = onRefresh, refreshing = refreshing, navigator = navigator,
                     )
                     if (addingRow && dbSession != null) {
                         NewRowDialog(
@@ -412,7 +416,7 @@ private fun DocPageView(
                         }
                     } else if (wide && headings.size >= 3) {
                         VerticalDivider()
-                        OutlineColumn(headings, Modifier.width(220.dp).fillMaxHeight()) { entry -> scope.launch { scrollToHeading(listState, text, entry.line) } }
+                        OutlineColumn(headings, Modifier.width(220.dp).fillMaxHeight()) { entry -> navigator.jump(entry.line) }
                     }
                 }
             }
@@ -545,6 +549,8 @@ private fun PageReader(
     extra: (LazyListScope.() -> Unit)? = null,
     onRefresh: (() -> Unit)? = null,
     refreshing: Boolean = false,
+    /** M156: this list's way to a heading (`[[toc]]`); null: none. */
+    navigator: BodyNavigator? = null,
 ) {
     val revision by saver.revision.collectAsState()
     val text = remember(revision) { saver.text }
@@ -610,9 +616,11 @@ private fun PageReader(
         if (!preview) extra?.invoke(this)
         item(key = "end") { Spacer(Modifier.height(48.dp)) }
     } }
-    if (onRefresh != null && !preview) {
-        PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier) { list(Modifier.fillMaxSize()) }
-    } else list(modifier)
+    CompositionLocalProvider(LocalBodyNavigator provides navigator) {
+        if (onRefresh != null && !preview) {
+            PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier) { list(Modifier.fillMaxSize()) }
+        } else list(modifier)
+    }
 }
 
 /** サブページ / このページへのリンク: a heading and the pages, each opening on a tap. */
