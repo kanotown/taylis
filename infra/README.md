@@ -100,6 +100,33 @@ MPL-2.0)。PDF の 1 ページ目とページ数は app が pypdfium2 で作る�
   `attachments/{id}.preview.*` に入り、いつものバックアップに含まれる (`verify-attachments` も見る)。失ったときは、その行の
   `preview_status` を `none` に戻してから `generate-previews` で作り直せる。
 
+## 意味検索（M204）
+
+語が一致しなくても意味の近いメッセージを探す（[docs/SEMANTIC_SEARCH.md](../docs/SEMANTIC_SEARCH.md)）。文をベクトルにする小さな
+モデル（`cl-nagoya/ruri-v3-30m`、Apache-2.0）を app の中で CPU で動かし、外の API は使わない。**既定はオフ**。
+
+- **設定**（`infra/.env`）：
+
+  | 変数 | 内容 | 既定 |
+  | --- | --- | --- |
+  | `SEMANTIC_SEARCH_ENABLED` | `true` でオン。オフのサーバはモデルを取らず、読み込まない | `false` |
+  | `SEMANTIC_MODEL` | モデル（`server/app/modules/semantic/catalog.py` の id。ほかに `intfloat/multilingual-e5-small`）。替えると全部のメッセージを埋め込み直す | `cl-nagoya/ruri-v3-30m` |
+  | `SEMANTIC_MODEL_DIR` | モデルのファイルの置き場所（compose ではボリューム `models-data`） | `/data/models` |
+  | `SEMANTIC_THREADS` | モデルが使う CPU のスレッドの数（1〜64） | `2` |
+
+- **オンにする**：`infra/.env` に `SEMANTIC_SEARCH_ENABLED=true` を足して app を作り直す（`docker compose ... up -d app`）。最初の
+  起動で、決めた版のモデル（ONNX 147 MB と tokenizer 7 MB）を Hugging Face から 1 回だけ取り、大きさと SHA-256 を確かめて
+  `/data/models/cl-nagoya--ruri-v3-30m/` に置く。そのあと、新しいメッセージを先に、既存のメッセージを新しい順に埋め込む（ログに
+  `semantic search ready` と、終わると `the backlog is done`）。進み具合は `GET /api/v1/search/semantic/status`（管理者には
+  `indexed` / `total`）。
+- **ネットに出られないサーバ**：ほかの機械で `python -m app.cli semantic-fetch-model --dir <フォルダ>` を流し、できた
+  `cl-nagoya--ruri-v3-30m/` をサーバのボリュームに写す（`docker compose cp`）。起動時に同じ確かめをする。取れないあいだは
+  10 分ごとにやり直し、意味検索だけが「準備中」（`503 semantic_search_not_ready`）になる。
+- **資源**：app のメモリが 0.6〜0.8 GB 増える（モデル 0.4 GB、tokenizer 0.16 GB、ベクトルは 10 万件で 30 MB ほど）。CPU は
+  `SEMANTIC_THREADS` まで。1 件の埋め込みは手元の Mac（2 スレッド）で約 1.2 ms。メモリに余裕の無いサーバではオンにしない。
+- **状態の場所**：ベクトルは PostgreSQL の `message_embeddings`（いつものバックアップに入る）。モデルのボリュームはバックアップ
+  不要（消えたら次の起動で取り直す）。オフに戻すと、表は残ったまま使われない（オンに戻せば続きから）。
+
 ## アプリ内通話 (LiveKit、M130)
 
 音声・ビデオ通話の SFU ([LiveKit](https://livekit.io/)、Apache-2.0)。設計・ポート・本番の準備は
@@ -291,6 +318,7 @@ Android のプッシュは Firebase Cloud Messaging を使う (CLAUDE.md)。サ�
    | `import-nextcloud …` | Nextcloud のファイルをドライブへ移す (M164、下の「Nextcloud からの移行」)。`--list-shares`・`--dry-run`・`--limit-bytes` |
    | `drive-usage --verify / --rebuild` | ドライブの場所ごとの使用量と件数を版と項目から数え直して比べる (M162) |
    | `drive-index [--limit 500] [--retry-failed] [--chat-wait-seconds 600]` | ドライブのファイル (今の版) の中の文字を検索の索引に入れる (docs/DRIVE.md §29)。サーバの media loop も空いた時に同じことをするので、前からあるファイルを一晩で済ませたい・進み具合を見たいときに使う。1 件ずつ確定し、何度流しても読んでいないものだけを読む。「more files are left」ならもう一度。Word / Excel / PowerPoint (OOXML) と OpenDocument はファイルから直に読む (§29.6、プレビューを待たない・大きさの上限なし)。古い形式 (doc / xls / ppt / rtf) はプレビューの PDF から読むので、プレビューの無いもの (Nextcloud から移したもの) は先に `generate-previews --drive` (converter の上限を超えるものは待たずに飛ばす)。`--retry-failed` は失敗したものと、プレビューの失敗・大きさで飛ばしたものを読み直す。2026-10-25 の版に上げた後は一度流すと、それまでプレビューを待っていた Office のファイルが読まれる |
+   | `semantic-fetch-model [--model <id>] [--dir <folder>]` | 意味検索のモデルを Hugging Face から取り、大きさと SHA-256 を確かめる（M204、上の「意味検索」）。オフのサーバでも使える（オンにする前の準備、ネットに出られないサーバへ写すフォルダ作り）。置いてあって正しいファイルは取り直さない |
    | `anonymize-user --username <name>` | 退会: 氏名・メール・資格情報・端末を消し、履歴は「退会したユーザー」名義で残す |
    | `export-channel --channel <name|id> --out <file.jsonl>` | チャンネルの履歴を JSONL で書き出す (添付はメタデータのみ) |
 

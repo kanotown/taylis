@@ -74,6 +74,7 @@ CLAUDE.md を優先し、本書を更新する。
 | パスワードハッシュ | argon2id (`argon2-cffi`) | |
 | トークン | PyJWT (HS256) | access token 用 |
 | プッシュ | `httpx[http2]` (APNs、.p8 トークン認証)、FCM HTTP v1 (`google-auth`) | 詳細は PUSH_NOTIFICATIONS.md |
+| 意味検索（M204、既定はオフ） | onnxruntime（CPU）+ tokenizers + numpy、モデル `cl-nagoya/ruri-v3-30m` | オンのサーバだけが読み込む。モデルは起動時に 1 回だけ取る（D33、docs/SEMANTIC_SEARCH.md） |
 
 ### 導入しないもの
 
@@ -187,6 +188,7 @@ server/
       ai/                # AI のボット (メンションへの返事) と要約、LlmProvider (Anthropic / テスト用の Fake)、worker (M65、docs/AI.md)。定期のしごと (tasks.py、論文の情報源 papers.py、選び方と投稿 digest.py。M196、AI.md §15)
       provider_keys/     # 外のサービスの API キー (AI の事業者と論文の情報源): 管理画面で入れて DB に暗号化 (crypto.py、AES-256-GCM、鍵は SECRET_KEY から)、秘密ファイルと合わせた 1 つの解決 ProviderKeys (service.py)、確かめ (checks.py) (M197、docs/AI.md §16、D32)
       mcp/               # MCP サーバ: 入口 /mcp (endpoint.py、JSON-RPC、2 つの版)、本人のトークン (tokens.py、mcp_tokens)、道具 (tools.py。ほかのモジュールの service を呼ぶだけ)、返す形 (views.py)、OAuth の認可サーバ (oauth.py、入口は oauth_routes.py、CIMD の取得は cimd.py。M195-2) (M195、docs/MCP.md)
+      semantic/          # 意味検索：使えるモデルの一覧（catalog.py、版と SHA-256 を固定）、モデルの取得（fetch.py）、文 → ベクトル（embedder.py の Embedder、サーバは ONNX）、メモリの索引（index.py の VectorIndex）、索引のループ（indexer.py）、状態（runtime.py、app.state.semantic）、GET /search/semantic（service.py）（M204、docs/SEMANTIC_SEARCH.md、D33）
   migrations/            # Alembic
   tests/
 ```
@@ -204,6 +206,10 @@ server/
    対象ユーザー解決のため `users` を読み取り専用でクエリしてよい (`load_users`)。
    `reads` は未読数・メンション数の集計のため `messages` を読み取り専用でクエリしてよい (DATA_MODEL.md の COUNT)。
    `ai` は送る会話を組み立てるため `messages` を読み取り専用でクエリしてよい (M65、`search` と同じ考え)。
+   `semantic` は索引のループのため `messages` と `channels`（`last_seq`）を読み取り専用でクエリしてよい（M204、`search` と
+   同じ考え。書くのは自分の `message_embeddings` だけ）。`semantic → search`（範囲の決め方 `resolve` と候補の確かめ
+   `repository.in_scope`）、`semantic → messages`（`messages_out`、メンションの正規表現）、`semantic → users, groups`（メンションの
+   名前）。ほかのモジュールは semantic に依存しない（M205 で `ai → semantic` を足す予定。逆向きは作らない）。
    （M197、AI.md §16）`ai → provider_keys`（`AiRuntime` と論文の `PaperHttp` がキーを `ProviderKeys` で解決する）。
    `provider_keys → audit, users.models`。`provider_keys` は ai に依存しない。
    （M196、AI.md §15）`ai → feeds.parser`（安全な XML の読み取り `parse_xml` と文字の整形）、`ai → link_previews.fetcher`
@@ -417,10 +423,11 @@ AI のループが publish する。失っても次の 3 秒で送り直すだ�
   アプリ層での暗号化はしない。
 - **増分インデックスの入口がすでにある**: outbox の永続ハンドラを 1 つ追加すれば `message.*` を購読できる。
   バッチ処理なら `(channel_id, updated_seq)` の高水位を保持して差分を取れる。変更フィードを新設しなくてよい。
-- **ベクトルは同じ PostgreSQL に置く**: `pgvector` 拡張と `message_embeddings (message_id, model, chunk_index,
-  embedding, updated_seq)` テーブル (DATA_MODEL.md §6)。PGroonga (語彙) と pgvector (意味) を同じ SQL で
-  組み合わせ、**メンバーシップによる権限フィルタを 1 か所 (`search` モジュール) に保つ**。
-  Docker イメージは PGroonga と pgvector の両方を含む形にビルドし直す必要がある (M9 で確認)。
+- **ベクトルは同じ PostgreSQL に置く**：M204（D33、docs/SEMANTIC_SEARCH.md）で `message_embeddings`（int8 の bytea）として
+  実装した。当初の案の pgvector は入れず（データベースのイメージを替えない）、比べるのはアプリの中のメモリの索引
+  （`VectorIndex`。数百万件になったら同じ境界で pgvector に替える）。**メンバーシップによる権限フィルタは 1 か所
+  （`search` モジュールの `resolve`）に保つ**：意味検索も同じ範囲の決め方を使い、候補を DB で確かめ直す。
+  変更の検出は下の「増分インデックスの入口」の `(channel_id, updated_seq)` の高水位そのもの。
 - **一括エクスポート**: チャンネル単位の JSONL エクスポート CLI を M10 で用意する。バックアップ検証と
   オフラインの AI 処理の両方に使える。
 - LLM 呼び出しは `ai` モジュールとして追加し、既存モジュールの読み取り専用 service だけを使う。
@@ -492,3 +499,4 @@ AI のループが publish する。失っても次の 3 秒で送り直すだ�
 | D30 | MCP の OAuth（M195-2）は Taylis 自身が認可サーバになる（同じアプリ・同じオリジン、issuer = `PUBLIC_BASE_URL`）。認可コード + PKCE S256、公開クライアントだけ（CIMD と DCR）、`resource` は `/mcp` に固定。トークンは不透明な乱数で SHA-256 だけを保存（アクセス 1 時間、リフレッシュは交換と再利用の検知）。接続は `mcp_tokens` の `kind = 'oauth'` の行にして、一覧と失効の規則を個人のトークンと共有する。同意の画面はサーバの HTML でなく Web クライアントのページ（`/connect/<id>`）で、いつものサインインの後に REST の API で答える（docs/MCP.md §11、2026-11-29） | claude.ai の個人のプランはサインイン（OAuth）でしかつなげず、各人が自分としてつなぐには OAuth が要る。外の ID プロバイダを足すと運用するものが増え、MCP の仕様（CIMD・`resource`・`iss`）に合わせる設定も要る。同意の前のサインイン（パスワード・2 要素・Google の SSO・パスワード変更の強制）は Web クライアントにすべてあるので、ページにすると作り直さずに済む。JWT にしても失効を即時に効かせるには結局 DB を引き、署名鍵の管理が増える。`mcp_tokens` に載せると、パスワード変更・管理者の失効・匿名化での取り消しと設定の一覧がそのまま効く | 外の ID プロバイダ（Keycloak、Google）を認可サーバにする、署名つきの JWT、サーバが描く同意のフォーム、OAuth の接続を別の一覧・別の失効規則にする、管理者が作る事前登録のクライアントだけ |
 | D31 | AI のボットの「定期のしごと」（M196、論文のピックアップ）は、予定を scheduled ループで立て（タスクの行のロックと `(task_id, slot)` の一意の索引で 1 つの予定に 1 回、止まっていた間は 1 回）、実行は専用のループ `ai-tasks` が 1 件ずつリース付きで行う。候補はサーバが公開の書誌の API（arXiv・OpenAlex・Crossref・PubMed・J-STAGE、決まったホストだけ）と管理者が挙げた雑誌のフィード（リンクプレビューと同じ SSRF の検査）から取り、モデルは番号で選んで要約を書くだけ。投稿の題名・リンク・書誌はサーバが書誌から作る。費用は `ai_runs`（`kind = paper_digest`）で今の月の予算に数える（docs/AI.md §15、2026-11-29） | 取得とモデルで 1 分ほどかかるので、scheduled ループ（リマインダー・定期投稿）や AI の worker（メンションの返事）を止めない。予定を立てるのは短いトランザクションなので、落ちても二重にも抜けにもならない。モデルに番号だけを選ばせれば、存在しない論文や DOI を作れない。書誌の API は鍵が要らず、決まったホストなので SSRF の心配が無い（外の URL は管理者のフィードだけ） | scheduled ループの中で実行する、AI の worker の run に混ぜる（取得の段がなく、JSON の確かめとやり直しを足す必要がある）、モデルのネット検索だけで探す、Semantic Scholar（鍵なしの利用は全員で分け合う上限で混むと断られる） |
 | D32 | 外のサービスの API キー（AI の事業者・論文の情報源）は、サーバの秘密ファイルに加えて管理画面でも入れられ、DB（`provider_keys`）に AES-256-GCM で暗号化して置く。鍵は `SECRET_KEY` から HKDF-SHA256 で作る。空でない秘密ファイルが優先し、使う側はすべて 1 つの解決（`ProviderKeys`、60 秒の覚えを変更で消す）を通る。API は書き込み専用で、見せるのは最後の 4 文字だけ（M197、docs/AI.md §16、2026-11-29 利用者の要望で AI.md §1 の「ファイルだけ」を変更） | シェルに入れない研究室でも、Mattermost の System Console のように管理者が画面で入れられる。新しい秘密（マスター鍵のファイル）を足さずに、すでに必須の `SECRET_KEY` で守れる。DB の漏えいだけではキーが読めず、ファイルを優先すれば運用で鍵を管理するサーバの固定は崩れない。1 つの解決にまとめると、キーの変更がボット・要約・論文の取得にすぐ一様に効く | 秘密ファイルだけ（2026-10-02 の決定。シェルの無い研究室で使えない）、DB に平文、別のマスター鍵ファイル（運用するものが増え、無くすと同じく読めない）、画面で入れたキーをファイルより優先（運用の固定が崩れる）、キーを伏せ字で返す |
+| D33 | 意味検索（M204、docs/SEMANTIC_SEARCH.md）は、サーバの CPU で小さな文埋め込みモデル（`cl-nagoya/ruri-v3-30m`、ONNX を onnxruntime と tokenizers で。PyTorch は入れない）を動かし、ベクトルは PostgreSQL の `message_embeddings`（長さ 1 のベクトルを int8 にした bytea）に置き、比べるのはアプリの中のメモリの索引（`VectorIndex`、numpy。読めるチャンネルの印で絞ってから全件と内積）。既定はオフ（`SEMANTIC_SEARCH_ENABLED`）。モデルはイメージにもリポジトリにも入れず、オンのサーバが固定した版を Hugging Face から 1 回だけ取り、大きさと SHA-256 を確かめる。索引のループは同期の seq（`channels.last_seq` と `messages.updated_seq`）で変更を見つけ、残りを新しい順に埋め込む。検索の範囲はメッセージの検索の `resolve` をそのまま使い、候補を DB で確かめ直す（D18・§10 の pgvector の案をこれに替えた。2026-12-03） | 検索のたびに外の API を使わない（利用者の条件）。数十人・数十万件なら全件の内積で 10 ms 以下で、アプリは 1 プロセス（`--workers 1`）なので索引も 1 つ。pgvector を入れなければデータベースのイメージ（PGroonga）を替えずに済み、バックアップは今の pg_dump のまま。`Embedder` と `VectorIndex` を境界にしたので、モデルの差し替え（設定 1 つと全件の埋め込み直し）や数百万件での pgvector への移行がそこで閉じる。変更の検出に同期の seq を使うと、作成・編集・削除がチャンネルごとの索引 1 つで見つかり、表全体を見回さない。オフのサーバは何も取らず、onnxruntime も import しない | 外の埋め込み API（OpenAI など。利用者の条件に反する）、pgvector（独自のデータベースのイメージが要る）、PyTorch（イメージが 1 GB 以上大きくなる）、FAISS などの近似の索引（今の件数では全件で足り、依存が増える）、別のプロセス・コンテナ（運用するものが増える）、投稿と同じトランザクションで埋め込む（投稿が遅くなり、モデルの都合で投稿が失敗しうる）、outbox のハンドラで埋め込む（モデルの遅さで relay が詰まる） |

@@ -32,6 +32,7 @@ users 1---* mcp_tokens   (M195-1。MCP の入口 /mcp でだけ使うアクセ�
 mcp_oauth_clients 1---* mcp_tokens (kind 'oauth') 1---* mcp_oauth_tokens   (M195-2。OAuth のクライアントと発行したトークン)
 mcp_oauth_clients 1---* mcp_oauth_requests *---0..1 users   (M195-2。同意を待つ要求と使い捨てのコード)
 provider_keys *---0..1 users (set_by)   (M197。管理画面で入れた外のサービスの API キー。暗号化して事業者ごとに 1 行)
+messages 1---0..1 message_embeddings   （M204。意味検索のベクトル。オンのサーバだけ）
 ```
 
 ## 2. ID とシーケンスの役割
@@ -2118,6 +2119,27 @@ CREATE INDEX message_revisions_message_idx ON message_revisions (message_id, rep
 - メッセージの削除で履歴も消す。検索・エクスポート・プッシュは現在の本文だけを扱う。
 - 編集で外したファイル (M186、CHANNEL_FILES.md §7.6) は履歴に残さない (本文だけの履歴。外したファイルはすぐ 404)。
 
+### message_embeddings（意味検索のベクトル、M204、docs/SEMANTIC_SEARCH.md §4.5、移行 0139）
+
+メッセージ 1 件につき 0 か 1 行。書くのは索引のループ（`semantic/indexer.py`）だけで、`SEMANTIC_SEARCH_ENABLED` のサーバだけに行がある。
+
+```sql
+CREATE TABLE message_embeddings (
+  message_id  uuid PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+  model       text NOT NULL,          -- モデルの id（SEMANTIC_MODEL、例 'cl-nagoya/ruri-v3-30m'）
+  vec         bytea,                  -- 長さ 1 のベクトル × 127 を丸めた int8（次元の数のバイト、ruri は 256）。
+                                      -- NULL = 見たが短すぎて埋め込まない（メンションを名前にして 6 字未満）
+  updated_at  timestamptz NOT NULL    -- 埋め込んだ本文の版：メッセージの edited_at（無ければ created_at）。書いた時刻ではない
+);
+```
+
+- 「今の行」= `model` が今のモデル、かつ `updated_at >= coalesce(messages.edited_at, messages.created_at)`。それ以外（行が無い・別の
+  モデル・古い版）をループが埋め込み直す。削除したメッセージ（`deleted_at`）の行はループが消し、起動時にも消す（止めていた間の
+  削除）。完全に消えたメッセージは CASCADE。
+- 人のメッセージ（`type = 'user'`）だけ。ベクトルから本文は戻せないが、本文と同じ扱い（サーバの外に出さない、SECURITY.md §20）。
+- 探すのは表ではなくアプリのメモリの索引（起動時に今のモデルの行を読む）。索引は主キーだけ。
+- 移行 0139 の downgrade は表を消す（次の upgrade で全部を埋め込み直すだけ）。
+
 ### 投票 (polls、M14b)
 
 `messages.poll jsonb` に `{ "question", "options": [..], "multiple", "anonymous", "closed_at" }` を持ち、票は別テーブルに置く
@@ -2977,6 +2999,7 @@ LIMIT $limit OFFSET $offset;
 | user_activity_hours (M116) | 1 人 1 日最大 24 行 (50 人 × 120 日で最大 14 万行、実際はずっと少ない) | 120 日で削除 |
 | ai_runs | 1 回ごとに 1 行 (入力は最大 6 万字) | 行は無期限 (費用の記録)。入力の本文は 90 日で消す (M65) |
 | provider_keys（M197） | 事業者ごとに 1 行（今は 4 行まで） | 管理者が消すまで |
+| message_embeddings（M204、意味検索をオンにしたサーバだけ） | 1 行 ≈ 256 B（ruri の int8）+ 約 60 B。10 万件で 30 MB ほど | メッセージと同じ（削除で消える） |
 | ai_task_runs / ai_task_items (M196) | タスクの 1 回ごとに 1 行 / 投稿した論文ごとに 1 行 (週 1 回 5 件で年 260 行) | 行は無期限。run の候補は終わったら、本文と覚える論文は 1 日で消す |
 | canvases / canvas_revisions | 版 1 つ ≈ 本文の圧縮後 (約 1 万字で 9.6 KB)。1 時間の自動保存で約 700 版 | キャンバスは無期限 (ゴミ箱は 30 日で完全削除)。版は 24 時間後に整理 (M42) |
 
@@ -2984,8 +3007,7 @@ LIMIT $limit OFFSET $offset;
 
 - (実装済み M11c) ピン留めは `messages.pinned_at / pinned_by`、ブックマークは `bookmarks` 表。
 - カスタム絵文字: `custom_emoji (name, attachment_id)`。
-- 意味検索 / RAG: `pgvector` 拡張と
-  `message_embeddings (message_id, model, chunk_index, embedding vector(N), updated_seq, PRIMARY KEY (message_id, model, chunk_index))`。
-  `updated_seq` を持たせて再埋め込みの要否を判定する。要約や抽出結果は `channel_summaries` などの
-  派生テーブルに置き、`messages` は変更しない。
+- 意味検索 / RAG：（実装済み M204）`message_embeddings`（上の節。pgvector ではなく int8 の bytea とアプリのメモリの索引、
+  ARCHITECTURE.md D33）。ページとドライブの文字の塊は M207 で `doc_embeddings` として足す。要約や抽出結果は
+  `channel_summaries` などの派生テーブルに置き、`messages` は変更しない。
 - 既読カーソルを端末別にしたくなった場合: `read_states` に `device_id` を加えた別表にする。現時点では不要。

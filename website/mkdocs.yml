@@ -164,6 +164,7 @@ nav:
       - 既存のリバースプロキシの後ろで: self-hosting/reverse-proxy.md
       - プッシュ通知 (APNs / FCM): self-hosting/push.md
       - 文書のプレビュー: self-hosting/previews.md
+      - 意味検索: self-hosting/semantic-search.md
       - バックアップと復元: self-hosting/backup.md
       - 更新と自動デプロイ: self-hosting/updates.md
       - Slack / Mattermost / Notion からの移行: self-hosting/import.md
