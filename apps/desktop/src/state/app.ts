@@ -2892,9 +2892,11 @@ export class AppController {
         if (this.quiet(session) || store.isBlocked(notice.data.by_user_id)) return;
         const who = store.users.get(notice.data.by_user_id)?.display_name ?? t("common.member");
         const title = notice.data.title || t("docs.untitled");
-        const text = notice.kind === "mentioned" ? t("notification.pageMention", { who, title }) : t("notification.pageShared", { who, title });
+        const text = notice.kind === "mentioned" ? t("notification.pageMention", { who, title }) : notice.kind === "commented" ? t("notification.pageComment", { who, title }) : t("notification.pageShared", { who, title });
+        // M226: a comment opens the page at its thread (the comments panel).
+        const threadId = notice.kind === "commented" ? notice.data.thread_id : null;
         void notify(this.notificationTitle(session, t("nav.docs")), text, () => {
-          void this.openFromNotification(session.serverUrl, () => this.requestOpenPage(notice.data.page_id));
+          void this.openFromNotification(session.serverUrl, () => this.requestOpenPage(notice.data.page_id, threadId));
         });
       },
       // M112: a reservation notice (a to-do as an operator, or news of my own booking); a click opens 「予約」.
@@ -3097,9 +3099,12 @@ export class AppController {
 
   /** M121: the Docs page the main screen should open (a `page:` link, a /p/ permalink, a notification, an activity item). */
   openPageRequest: { pageId: string } | null = null;
+  /** M226: the comment thread the page opened by a notification or an activity item shows (its panel takes it). */
+  openCommentRequest: { pageId: string; threadId: string } | null = null;
 
-  requestOpenPage(pageId: string): void {
+  requestOpenPage(pageId: string, threadId: string | null = null): void {
     this.openPageRequest = { pageId: pageId.toLowerCase() };
+    if (threadId) this.openCommentRequest = { pageId: pageId.toLowerCase(), threadId };
     this.emit();
   }
 

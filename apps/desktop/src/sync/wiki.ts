@@ -14,7 +14,7 @@
  *   page): the server writes a visit at most once every 10 minutes, so a page opened again goes to the top here at once.
  */
 import { ApiError, isRetryable } from "../api/errors";
-import type { PageContent, PageItem, PageMeta, PageOut, PageRef, PageSaveIn, PageSaveOut, RecentPage, WikiChangesOut, WikiChanged, WikiFavoritesOut, WikiMentioned, WikiPageUpdated, WikiRecentOut, WikiRowsChanged, WikiShared, WikiTemplatesOut, WikiTreeOut } from "../api/types";
+import type { PageContent, PageItem, PageMeta, PageOut, PageRef, PageSaveIn, PageSaveOut, RecentPage, WikiChangesOut, WikiChanged, WikiCommented, WikiCommentsChanged, WikiFavoritesOut, WikiMentioned, WikiPageUpdated, WikiRecentOut, WikiRowsChanged, WikiShared, WikiTemplatesOut, WikiTreeOut } from "../api/types";
 import { CanvasSaver, type CanvasSaverOptions } from "./canvasSave";
 import type { Store } from "./store";
 import { applyChanges, buildTree, type WikiTree } from "./wikiTree";
@@ -38,7 +38,7 @@ export type WikiTreeState = "idle" | "loading" | "ready" | "failed" | "unsupport
 
 export type PageSaver = CanvasSaver<PageContent>;
 
-export type WikiNotice = { kind: "mentioned"; data: WikiMentioned } | { kind: "shared"; data: WikiShared };
+export type WikiNotice = { kind: "mentioned"; data: WikiMentioned } | { kind: "shared"; data: WikiShared } | { kind: "commented"; data: WikiCommented };
 
 /** How many opened pages this device keeps to read offline (as the phones' 20 recent canvases, M74). */
 export const RECENT_PAGES = 20;
@@ -70,6 +70,8 @@ export class WikiHub {
   private readonly listeners = new Set<() => void>();
   /** M123: the open tables / calendars, by database id (wiki.rows.changed, and a reconnect, read them again). */
   private readonly rowListeners = new Map<string, Set<(event: WikiRowsChanged | null) => void>>();
+  /** M226: the pages showing their comments, by page id (wiki.comments.changed, and a reconnect, read them again). */
+  private readonly commentListeners = new Map<string, Set<(event: WikiCommentsChanged | null) => void>>();
   private stopped = false;
   /** M145 (WIKI.md §22.3): GET /wiki/templates as last read (null: not read yet). Templates are not in the tree; once
    * read, the list is read again after each wiki.changed (a template made, renamed, shared or put in the trash). */
@@ -490,8 +492,28 @@ export class WikiHub {
     };
   }
 
+  /** M226: called on wiki.comments.changed for this page, and with null after a reconnect (events may be lost). */
+  onComments(pageId: string, listener: (event: WikiCommentsChanged | null) => void): () => void {
+    let set = this.commentListeners.get(pageId);
+    if (!set) this.commentListeners.set(pageId, (set = new Set()));
+    set.add(listener);
+    return () => {
+      set.delete(listener);
+      if (set.size === 0) this.commentListeners.delete(pageId);
+    };
+  }
+
   applyEvent(event: string, data: unknown): void {
     if (!this.deps.api) return;
+    if (event === "wiki.comments.changed") {
+      const changed = data as WikiCommentsChanged;
+      for (const listener of this.commentListeners.get(changed.page_id) ?? []) listener(changed);
+      return;
+    }
+    if (event === "wiki.commented") {
+      this.deps.onNotice?.({ kind: "commented", data: data as WikiCommented });
+      return;
+    }
     if (event === "wiki.rows.changed") {
       const changed = data as WikiRowsChanged;
       for (const listener of this.rowListeners.get(changed.database_id) ?? []) listener(changed);
@@ -742,6 +764,7 @@ export class WikiHub {
     if (!this.deps.api) return;
     for (const saver of this.savers.values()) saver.online();
     for (const set of this.rowListeners.values()) for (const listener of set) listener(null);
+    for (const set of this.commentListeners.values()) for (const listener of set) listener(null); // M226
     this.scheduleFavorites(0); // M157: changed elsewhere while away
     this.scheduleRecent(0); // M224: opened elsewhere, or unshared, while away
     for (const [pageId] of this.deps.store.pendingPages()) {

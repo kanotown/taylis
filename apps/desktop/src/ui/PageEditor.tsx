@@ -32,6 +32,10 @@
  * the phones' WebView (src/mobileEditor/) without the controller, the store or the API client. The handle gained
  * `focus`, `blur`, `insertImage` and `command` for the native bridge; the formatting row can sit at the bottom of the
  * screen, above the keyboard (`env.toolbar`).
+ *
+ * M226 (WIKI.md §34.11): page comments (`comments`, Desktop / Web only): the open threads' words marked as decorations
+ * (ui/pageEditorComments.ts: never in the document, so never in the body), a click on one opens its thread; 「コメント」
+ * on the floating toolbar and ⌘⇧M hand the selection (or the caret's block) to the page as a new thread's anchor.
  */
 import { Editor, type JSONContent } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -61,6 +65,8 @@ import { applyMerge, caretLine, createPageDocument, placeCaretAtLine } from "./p
 import { EditorToc, ImageBlock } from "./pageEditorAtoms";
 import { editorMarkdown, type ImageAttrs, markdownSlice, pageExtensions, type PageEditorHost, PortalRegistry, sliceMarkdown, SourceMap, untied } from "./pageEditorSchema";
 import { BlockSelection, clearedSelection, extendTo, pasteAfterBlocks } from "./pageEditorSelection";
+import type { CommentMark, NewAnchor } from "./commentAnchors";
+import { commentsPlugin, type LeafText, selectionAnchor, setCommentMarks } from "./pageEditorComments";
 import { containerDepthAt, kindOf, mathSelectable, SelectionToolbar, setKind, slashIcon, stepMenuFocus, toolbarState, type ToolbarPlace, turnBlocks, TurnIntoList, type TurnKey, turnOptions, turnRange, wrapMath } from "./pageEditorToolbar";
 import { pageHtmlFromPaste } from "./pagePaste";
 import { cn, modKey } from "./primitives";
@@ -68,6 +74,18 @@ import { type MessageKey, t } from "../i18n";
 
 /** How long typing pauses before the document is written to Markdown (the save loop then waits its own 2 s). */
 export const WRITE_DELAY_MS = 300;
+
+/** M226: the page's comments in the editor (absent: none, as in the phones' bundle). */
+export interface PageEditorComments {
+  /** The open threads' words to mark (the server's lines of the body). */
+  marks: readonly CommentMark[];
+  /** The thread shown in the panel (its mark stronger). */
+  active: string | null;
+  /** 「コメント」 / ⌘⇧M: the selection (or the caret's block) as a new thread's anchor. */
+  onComment(anchor: NewAnchor): void;
+  /** A click on a mark. */
+  onOpen(threadId: string): void;
+}
 
 /** What the page asks of the editor (switching to Markdown: the text written now, the caret's line; Enter in the title). */
 export interface PageEditorHandle {
@@ -106,7 +124,7 @@ interface TurnMenu {
 const SLASH_AT = /(?:^|\s)\/([^\s/]{0,20})$/u;
 const LINK_AT = /(!?)\[\[([^[\]\n]{0,80})$/;
 
-export default function PageEditor({ env, saver, links, initialLine = null, handle, onTitle, className }: {
+export default function PageEditor({ env, saver, links, initialLine = null, handle, onTitle, comments, className }: {
   env: PageEditorEnv;
   saver: PageEditorSink;
   links: DocEditorLinks;
@@ -115,6 +133,8 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   handle?: MutableRefObject<PageEditorHandle | null>;
   /** M154: ↑ on the body's first line (← at its very start): the page puts the caret at the end of its title. */
   onTitle?: () => void;
+  /** M226: the page's comments (marks, 「コメント」); absent: none. */
+  comments?: PageEditorComments;
   className?: string;
 }) {
   const hostElement = useRef<HTMLDivElement>(null);
@@ -181,8 +201,8 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   /** The editor (M156: what `[[toc]]` reads its headings from). */
   const currentEditor = useRef(() => editorRef.current).current;
   // The page around the nodes (portals, dialogs); read through a ref so the editor is built once.
-  const live = useRef({ env, links, onTitle });
-  live.current = { env, links, onTitle };
+  const live = useRef({ env, links, onTitle, comments });
+  live.current = { env, links, onTitle, comments };
   const host = useMemo<PageEditorHost>(() => ({
     portals,
     sources,
@@ -241,6 +261,8 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     // Built once; the latest page is read through `live`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), []);
+  /** M226: what an inline atom reads as in a comment's quote (a mention as its @name, a page link as its title). */
+  const leafText = useRef<LeafText>((node) => (node.type.name === "mention" ? host.mentionLabel(String(node.attrs.md ?? "")) : node.type.name === "pageLink" ? String(node.attrs.label ?? "") : "")).current;
 
   useLayoutEffect(() => {
     const element = hostElement.current;
@@ -341,6 +363,8 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     });
     sources.add(editor.state.doc);
     editorRef.current = editor;
+    // M226: comment marks (decorations only; empty until the page gives some).
+    editor.registerPlugin(commentsPlugin((threadId) => live.current.comments?.onOpen(threadId)));
     if (initialLine !== null && initialLine > 0) placeCaretAtLine(editor, sources, initialLine);
     // M153a: a phone's keyboard comes when native asks (`focus`), not with the page.
     if (env.autoFocus !== false) editor.commands.focus(initialLine !== null && initialLine > 0 ? undefined : "start");
@@ -408,6 +432,14 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     // Built once per page (DocPage keys it by the page); the body is followed below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // M226: the marks follow the page's threads (and which one is open); typing maps them in between.
+  const commentMarks = comments?.marks;
+  const activeThread = comments?.active ?? null;
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (editor) setCommentMarks(editor, sources, commentMarks ?? [], activeThread, leafText);
+  }, [commentMarks, activeThread, sources, leafText]);
 
   // The loop replaced the body (a merge, someone else's version, a tick elsewhere): only the blocks it changed.
   useEffect(() => {
@@ -492,8 +524,24 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   }, [active, menuKey]);
 
   /** A key before the editor's own handling; true when a menu took it. Never during an IME composition. */
+  /** M226: 「コメント」 (the toolbar, ⌘⇧M): the selection, or the caret's block, to the page as a new thread. */
+  function commentOnSelection(): boolean {
+    const editor = editorRef.current;
+    const target = live.current.comments;
+    if (!editor || !target) return false;
+    const anchor = selectionAnchor(editor, sources, leafText);
+    if (!anchor) return false;
+    setBubble(null);
+    target.onComment(anchor);
+    return true;
+  }
+
   function keyDown(event: KeyboardEvent, composing: boolean): boolean {
     if (composing || isImeKeyEvent(event)) return false;
+    if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === "m" && live.current.comments) {
+      event.stopPropagation();
+      return commentOnSelection();
+    }
     // M151: ⌘K in the editor is its link box (pages too); the app's own ⌘K (the switcher) is for outside it.
     // M155: ⌘/ is the 「変換」 list here, not the app's shortcuts dialog.
     if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && (event.key.toLowerCase() === "k" || event.key === "/")) event.stopPropagation();
@@ -1202,6 +1250,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
             onLink={openLink}
             onTurn={(anchor) => openTurnMenu(anchor)}
             onCopy={copySelection}
+            onComment={comments ? () => void commentOnSelection() : undefined}
           />
         )}
       </div>

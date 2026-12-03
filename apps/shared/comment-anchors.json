@@ -48,6 +48,7 @@
     { "text": "締切は 10:30 です", "quote": "10:30", "prefix": "", "suffix": "", "found": "10:30" },
     { "text": "まったく違う文", "quote": "来週", "prefix": "", "suffix": "", "found": null },
     { "text": "記号だけ", "quote": "—", "prefix": "", "suffix": "", "found": null },
-    { "text": "@Alice さん、確認をお願いします", "quote": "Alice さん、確認", "prefix": "@", "suffix": "", "found": "Alice さん、確認" }
+    { "text": "@Alice さん、確認をお願いします", "quote": "Alice さん、確認", "prefix": "@", "suffix": "", "found": "Alice さん、確認" },
+    { "text": "𠮷野家で🎉会議", "quote": "𠮷野家", "prefix": "", "suffix": "", "found": "𠮷野家" }
   ]
 }

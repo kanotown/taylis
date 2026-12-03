@@ -23,7 +23,7 @@ export function isShownActivity(item: ActivityItem): boolean {
   if (item.kind === "canvas_mention") return !!item.canvas;
   if (item.kind === "reservation") return !!item.reservation; // M112
   if (item.kind === "lending") return !!item.lending; // M170
-  if (item.kind === "page_mention" || item.kind === "page_shared") return !!item.page; // M121: only while I can read it
+  if (item.kind === "page_mention" || item.kind === "page_shared" || item.kind === "page_comment") return !!item.page; // M121, M226: only while I can read it
   return !!item.message;
 }
 
@@ -105,6 +105,8 @@ export function activityHeadline(item: Pick<ActivityItem, "kind" | "actor_ids" |
   // M121 (WIKI.md §9.3): a Docs page mentions me / was shared with me by name.
   if (item.kind === "page_mention") return { who: name, what: t("activity.pageMentioned", { title: item.page?.title || t("docs.untitled") }) };
   if (item.kind === "page_shared") return { who: name, what: t("activity.pageShared", { title: item.page?.title || t("docs.untitled") }) };
+  // M226 (WIKI.md §34.11): a comment on a page mentions me or answers a thread I wrote in.
+  if (item.kind === "page_comment") return { who: name, what: t("activity.pageCommented", { title: item.page?.title || t("docs.untitled") }) };
   if (item.kind === "thread_reply") return { who: name, what: t("activity.repliedInThread") };
   const others = Math.max(0, item.actor_ids.length - 1);
   return others > 0 ? { who: t("activity.andOthers", { name, count: others }), what: t("activity.reactedMany") } : { who: name, what: t("activity.reacted") };

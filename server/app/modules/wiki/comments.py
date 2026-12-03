@@ -588,8 +588,9 @@ async def _notify(
 
 
 async def _refresh_excerpts(db: AsyncSession, comment: WikiComment) -> None:
-    """The activity items that quote this comment follow it: its new text, or none once deleted
-    (their owners' devices read them again: activity.updated)."""
+    """The activity items that quote this comment follow it: its new text (read with the list),
+    or none once deleted (their owners' devices drop the excerpt now: activity.updated, which the
+    clients read as 「the excerpt is gone」, so an edit does not send it)."""
     rows = (
         await db.execute(
             select(WikiNotice.id, WikiNotice.user_id).where(WikiNotice.comment_id == comment.id)
@@ -616,6 +617,8 @@ async def _refresh_excerpts(db: AsyncSession, comment: WikiComment) -> None:
             .execution_options(synchronize_session=False)
         )
         per_user.setdefault(user_id, []).append(item_id)
+    if comment.deleted_at is None:
+        return
     for user_id, item_ids in per_user.items():
         await write_outbox(
             db,

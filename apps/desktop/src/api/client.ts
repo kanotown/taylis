@@ -6,7 +6,7 @@ import type { AttendanceAdminSettingsOut, AttendanceBoardOut, AttendanceDelivery
 import type { ActivityFilter, ActivityListOut, ActivitySummaryOut, AckPendingOut, AckRemindOut, AdminUserCreate, AdminUserCreated, AdminUserOut, AdminUserUpdate, AttachmentOut, AuthMethodsOut, BookmarkListOut, BookmarkStateOut, BootstrapOut, LegacyCallOut, CalendarEventCreate, CalendarEventOut, CalendarEventUpdate, CalendarFeedCreated, CalendarFeedOut, CalendarFeedScope, CalendarOccurrenceUpdate, CanvasCreate, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasSaveIn, CanvasSaveOut, CanvasSearchOut, CanvasTemplateCreate, CanvasTemplateOut, CanvasTemplateUpdate, CanvasUpdate, ChannelLinkOut, ChannelOut, ChannelReadStateOut, ChannelUpdate, CustomEmojiOut, CustomEmojiUpdate, DeltaOut, DmCloseStateOut, DmPinStateOut, EmojiPackImportOut, EmojiPackOut, TextEmojiCreate, DraftOut, FavoriteStateOut, FeedBotOut, FeedBotUpdate, FeedCreate, FeedOut, FeedUpdate, FileListOut, GroupCreate, GroupOut, GroupUpdate, HistoryOut, InviteAccept, InviteCreate, InviteCreated, InviteOut, InvitePreviewOut, InviteRecover, ReauthOut, ReauthRequest, SignInMethodsOut, SignInReminderOut, SsoClaim, TicketInfoOut, LabProfileOut, LabProfilePut, LinkPreviewOut, MemberOut, MemberRole, MentionListOut, MessageOut, MessagePreviewsOut, MessageRevisionOut, MyLabProfileUpdate, NotificationLevel, NotificationPreferenceOut, OccurrenceScope, PollAnswersIn, PollCreate, PoolCreate, PoolOut, PoolUpdate, ReadAllScope, ReadStateOut, RecurringPostCreate, RecurringPostOut, RecurringPostUpdate, RecurringRunOut, ReminderCreate, ReminderOut, RolloverApply, RolloverOut, RolloverPreviewOut, ScheduledCreate, ScheduledOut, SearchOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarDefaultOut, SidebarSort, SidebarSectionOut, TemplateCreate, TemplateOut, SubtaskUpdate, TaskColumnCreate, TaskColumnOut, TaskColumnUpdate, TaskCreate, TaskMove, TaskOut, TaskUpdate, TemplateUpdate, TemporaryPasswordOut, ThreadFilter, ThreadListOut, ThreadState, ThreadsReadAllOut, TimesFeedOut, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UnreadSummaryOut, UserMe, UserPublic, UserUpdate, WebhookCreate, WebhookCreated, WebhookOut, WebhookUpdate, AdminWorkspaceSettingsOut, WorkspaceSettingsUpdate, DefaultChannelsApplyOut, WorkflowCreate, WorkflowOut, WorkflowSubmit, WorkflowTemplateOut, WorkflowUpdate, AdminPageOut, PageCreate, PageItem, PageMeta, PageMove, PageOut, PageRef, PageRevisionMeta, PageRevisionOut, PageRevisionPage, PageSaveIn, PageSaveOut, PageSearchOut, PageUpdate, WikiAccessOut, WikiAccessUpdate, WikiChangesOut, WikiMoveOut, WikiTreeOut, DatabaseOut, DbSchemaChange, DbViewIn, DbRowQuery, DbCsvExport, DbRowQueryOut, DbRowCreate, DbRowWithRefs, DbRowMove, DbRowDetail, DbRowRef, WikiTemplatesOut, PageDuplicate, PageDuplicateOut, PageTemplateApply } from "./types";
 import type { AiAgentCreate, AiAgentOut, AiAgentUpdate, AiAskCreate, AiAskTargetOut, AiProviderOut, AiRunOut, AiStatusOut, AiSummaryCreate, AiSummaryTargetOut, AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskUpdate, AiUsageOut, AiVenueOut, KeyProvider, ProviderKeyOut, ProviderKeysOut } from "./ai";
 import type { NotionSyncIn, NotionSyncItemOut, NotionSyncOut, NotionSyncRunOut } from "./types";
-import type { PageActivityPage, PageInfoOut, WikiFavoritesOut, WikiRecentOut } from "./types";
+import type { PageActivityPage, PageInfoOut, WikiCommentCreate, WikiCommentsOut, WikiCommentThread, WikiFavoritesOut, WikiRecentOut } from "./types";
 import type { McpOAuthRedirectOut, McpOAuthRequestOut, McpScope, McpStatusOut, McpTokenCreate, McpTokenCreated, McpTokenOut } from "./types";
 import type { SendOptions } from "../sync/types";
 import type { PresenceUpdate, TestNotificationOut } from "./types";
@@ -22,7 +22,7 @@ import type { DriveItemLinksOut, DriveShareEventListOut,DriveShareLinkCreate, Dr
  * M76 (CANVAS.md §20): the activity kinds this client shows beyond M39's (the server sends canvas_mention items, and
  * counts them in the badge, only to clients that name them; an older server ignores the parameter).
  */
-export const ACTIVITY_INCLUDE = ["canvas_mention", "reservation", "page_mention", "page_shared", "lending"] as const;
+export const ACTIVITY_INCLUDE = ["canvas_mention", "reservation", "page_mention", "page_shared", "lending", "page_comment"] as const;
 /** M112: ACTIVITY_INCLUDE as repeated query parameters (`include=canvas_mention&include=reservation`). */
 const includeQuery = (name: string): string => ACTIVITY_INCLUDE.map((kind) => `${name}=${kind}`).join("&");
 
@@ -943,6 +943,34 @@ export class ApiClient {
 
   wikiBacklinks(pageId: string): Promise<PageItem[]> {
     return this.request("GET", `/api/v1/wiki/pages/${pageId}/backlinks`);
+  }
+
+  /** M226 (WIKI.md §34.11): the page's comment threads (open, then the latest resolved), my read position. */
+  wikiComments(pageId: string, resolved?: boolean): Promise<WikiCommentsOut> {
+    const query = resolved === undefined ? "" : `?resolved=${resolved}`;
+    return this.request("GET", `/api/v1/wiki/pages/${pageId}/comments${query}`);
+  }
+
+  /** M226: a new thread (`anchor`: on a range; none: the whole page) or a reply (`thread_id`); answers the thread. */
+  createWikiComment(pageId: string, body: WikiCommentCreate): Promise<WikiCommentThread> {
+    return this.request("POST", `/api/v1/wiki/pages/${pageId}/comments`, body);
+  }
+
+  editWikiComment(commentId: string, body: string): Promise<WikiCommentThread> {
+    return this.request("PATCH", `/api/v1/wiki/comments/${commentId}`, { body });
+  }
+
+  deleteWikiComment(commentId: string): Promise<void> {
+    return this.request("DELETE", `/api/v1/wiki/comments/${commentId}`);
+  }
+
+  resolveWikiThread(threadId: string, resolved: boolean): Promise<WikiCommentThread> {
+    return this.request("POST", `/api/v1/wiki/comments/${threadId}/${resolved ? "resolve" : "reopen"}`);
+  }
+
+  /** M226: I read the page's comments up to `readAt` (forward only): the unread dot on every device. */
+  readWikiComments(pageId: string, readAt: string): Promise<{ read_at: string }> {
+    return this.request("PUT", `/api/v1/wiki/pages/${pageId}/comments/read`, { read_at: readAt });
   }
 
   /** The titles of the pages I can read among `ids` (the others are left out). */

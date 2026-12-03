@@ -1024,8 +1024,9 @@ export function MainScreen({ controller }: { controller: AppController }) {
       controller.requestOpenLending({ itemId: item.lending.lending_item_id, loanId: item.lending.loan_id });
       return;
     }
-    // M121: a page mention or a page shared with me opens the page.
+    // M121: a page mention or a page shared with me opens the page; M226: a comment, at its thread.
     if (item.page) {
+      if (item.kind === "page_comment" && item.page.thread_id) controller.openCommentRequest = { pageId: item.page.page_id.toLowerCase(), threadId: item.page.thread_id };
       openDocsPage(item.page.page_id);
       return;
     }

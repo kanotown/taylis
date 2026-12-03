@@ -263,6 +263,10 @@
   /* WIKI.md §29.3: a Docs page's find (findInPage.ts), painted without touching the page's DOM. */
   ::highlight(doc-find) { background-color: color-mix(in srgb, var(--warning) 35%, transparent); color: inherit; }
   ::highlight(doc-find-current) { background-color: var(--warning); color: #000; }
+  /* M226 (WIKI.md §34.11): the words a page comment is about, in the reading view (ui/commentMarks.ts): painted over
+     the text, never part of the page. The thread shown in the panel is stronger. */
+  ::highlight(taylis-comment) { background-color: color-mix(in srgb, var(--mark) 60%, transparent); color: inherit; }
+  ::highlight(taylis-comment-active) { background-color: var(--mark); color: inherit; }
   /* Tailwind v4's preflight leaves buttons with the platform's default arrow; a chat UI wants the hand. */
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="menuitem"], [role="menuitemradio"], [role="option"], [cmdk-item], a[href], label:has(input[type="checkbox"]), summary { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
@@ -604,3 +608,13 @@ mark.hl, .page-editor mark.pe-highlight { background: var(--mark); color: inheri
 [data-page-small] :is(.canvas-body .text-xl, [data-page-editor] [role="textbox"] h2) { font-size: 1.125rem; line-height: 1.6rem; }
 [data-page-small] :is(.canvas-body .text-lg, [data-page-editor] [role="textbox"] h3) { font-size: 1rem; line-height: 1.5rem; }
 [data-page-small] :is(.canvas-body .text-base, [data-page-editor] [role="textbox"] h4) { font-size: 0.875rem; line-height: 1.35rem; }
+
+/* M226 (WIKI.md §34.11): page comments in the 見たまま editor (ProseMirror decorations: never in the document) — the
+   words a thread is about with a soft marker tint and an underline, the whole block when the words are gone from it;
+   the thread shown in the panel stronger. A WebView without CSS highlights tints the reading view's block instead
+   (data-comment-block, ui/commentMarks.ts). */
+.page-editor .pe-comment { background-color: color-mix(in srgb, var(--mark) 60%, transparent); border-bottom: 2px solid color-mix(in srgb, var(--warning) 70%, transparent); cursor: pointer; }
+.page-editor .pe-comment.pe-comment-active { background-color: var(--mark); }
+.page-editor .pe-comment.pe-comment-block { border-bottom: 0; border-radius: 4px; background-color: color-mix(in srgb, var(--mark) 35%, transparent); }
+[data-comment-block] { background-color: color-mix(in srgb, var(--mark) 45%, transparent); border-radius: 4px; }
+[data-comment-block="active"] { background-color: var(--mark); }

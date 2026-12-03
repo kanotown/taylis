@@ -13,7 +13,7 @@
 import type { ChainedCommands, Editor } from "@tiptap/core";
 import { Fragment, type Node as PMNode } from "@tiptap/pm/model";
 import { type EditorState, NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
-import { Bold, Check, ChevronDown, ChevronRight, Code, Copy, Database, FilePlus, Heading1, Heading2, Heading3, Heading4, Highlighter, Image as ImageIcon, Italic, LayoutGrid, Lightbulb, Link as LinkIcon, List, ListChecks, ListOrdered, Minus, Sigma, SquareCode, Strikethrough, Table as TableIcon, TableOfContents, TextQuote, Type } from "lucide-react";
+import { Bold, Check, ChevronDown, ChevronRight, Code, Copy, Database, FilePlus, Heading1, Heading2, Heading3, Heading4, Highlighter, Image as ImageIcon, Italic, LayoutGrid, Lightbulb, Link as LinkIcon, List, ListChecks, ListOrdered, MessageSquarePlus, Minus, Sigma, SquareCode, Strikethrough, Table as TableIcon, TableOfContents, TextQuote, Type } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
 import type { SlashKey } from "./docEditor";
@@ -337,7 +337,7 @@ function placeToolbar(editor: Editor, wrapper: HTMLElement, place: ToolbarPlace)
   }
 }
 
-export function SelectionToolbar({ editor, wrapper, place, marks, mathEnabled, turnOpen, onToggle, onMath, onLink, onTurn, onCopy }: {
+export function SelectionToolbar({ editor, wrapper, place, marks, mathEnabled, turnOpen, onToggle, onMath, onLink, onTurn, onCopy, onComment }: {
   editor: Editor;
   wrapper: HTMLElement;
   place: ToolbarPlace;
@@ -351,6 +351,8 @@ export function SelectionToolbar({ editor, wrapper, place, marks, mathEnabled, t
   /** 「変換 ▾」 pressed: its list under the button. */
   onTurn: (anchor: DOMRect) => void;
   onCopy: () => void;
+  /** M226 (WIKI.md §34.11): 「コメント」 on the selection (absent: the page takes no comments here). */
+  onComment?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const at = placeToolbar(editor, wrapper, place);
@@ -410,6 +412,23 @@ export function SelectionToolbar({ editor, wrapper, place, marks, mathEnabled, t
           {button("math", t("docs.wysiwyg.inlineMath"), <Sigma size={15} />, onMath, undefined, !mathEnabled)}
           {divider}
           {button("link", t("composer.format.linkKey", { key: `${mod}+K` }), <LinkIcon size={15} />, onLink, editor.isActive("link"))}
+        </>
+      )}
+      {onComment && (
+        <>
+          {divider}
+          <button
+            type="button"
+            tabIndex={-1}
+            title={t("docs.comments.addKey", { key: `${mod}+Shift+M` })}
+            className="flex h-7 items-center gap-1 rounded-md px-1.5 text-sm text-ink hover:bg-panel"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onComment}
+            data-comment-button=""
+          >
+            <MessageSquarePlus size={15} className="text-muted" aria-hidden="true" />
+            {t("docs.comments.add")}
+          </button>
         </>
       )}
     </div>

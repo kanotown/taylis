@@ -1124,6 +1124,7 @@ export class SyncEngine {
       case "wiki.page.updated":
       case "wiki.rows.changed":
       case "wiki.favorites.updated":
+      case "wiki.comments.changed":
         this.wiki.applyEvent(frame.event, frame.data);
         return;
       case "drive.changed":
@@ -1133,7 +1134,8 @@ export class SyncEngine {
         return;
       case "wiki.mentioned":
       case "wiki.shared":
-        // M121: an activity item too (page_mention / page_shared), and a banner while the app is open.
+      case "wiki.commented":
+        // M121: an activity item too (page_mention / page_shared; M226 page_comment), and a banner while the app is open.
         this.scheduleActivityRefresh();
         this.wiki.applyEvent(frame.event, frame.data);
         return;

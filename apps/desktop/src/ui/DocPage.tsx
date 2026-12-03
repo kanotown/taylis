@@ -13,6 +13,10 @@
  * everyone (⋯ → フォント・小さな文字・全幅), the lock (🔒 in the bar, a banner with 「ロックを解除」 for full access; a
  * locked page never opens its editor), ☆ 「お気に入り」, 「移動先…」, who else is on the page (PagePresence.tsx) and
  * 「最終更新」 in the bar while editing.
+ * M226 (WIKI.md §34.11): comments (ui/PageComments.tsx): 💬 in the bar (the open threads, a dot while one is unread)
+ * opens the panel on the right; a selection's 「コメント」 (floating over it in the reading view, on the editor's toolbar;
+ * ⌘⇧M) starts a thread on those words, 「コメントを追加」 over the title one on the whole page. The open threads' words are
+ * marked (CSS highlights in the reading view, decorations in the 見たまま editor; never in the body; none in Markdown).
  */
 import { ChevronRight, CloudOff, Copy, CopyPlus, Download, FilePlus2, History, ImagePlus, Info, LayoutTemplate, Link2, ListTree, Loader2, Lock, LockOpen, MoreHorizontal, MoveRight, Share2, SmilePlus, Star, Table2, Trash2 } from "lucide-react";
 import { lazy, type MutableRefObject, type ReactNode, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -43,6 +47,8 @@ import { PageIcon } from "./PageIcon";
 import { CoverPicker, PageCover } from "./PageCover";
 import type { PageEditorHandle } from "./PageEditor";
 import { PagePeople, usePagePresence } from "./PagePresence";
+import { AddPageComment, clickedThread, type CommentDraft, CommentsButton, CommentsPanel, SelectionCommentButton, usePageComments, useReadingMarks, useReadingSelection } from "./PageComments";
+import { commentMarks, type NewAnchor } from "./commentAnchors";
 import { desktopPageEditorEnv } from "./pageEditorDesktopEnv";
 import { PageFindBar, type PageFindHandle, usePageFindKeys } from "./PageFind";
 import { CANVAS_SPLIT_DEFAULT, CANVAS_SPLIT_MAX, CANVAS_SPLIT_MIN, clampCanvasSplit, type DocsEditorMode, docsEditorModeOf, readCanvasSplit, writeCanvasSplit } from "./prefs";
@@ -152,6 +158,22 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   // M224 (WIKI.md §34.3-6): ⋯ 「ページの情報」.
   const [infoOpen, setInfoOpen] = useState(false);
   const [conflictOpen, setConflictOpen] = useState(true);
+  // M226 (WIKI.md §34.11): the page's comments, their panel, the thread shown and a new thread being written.
+  const comments = usePageComments(controller, pageId, !!loaded);
+  const commentsOn = comments.supported && !!loaded && !!controller.api;
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [activeThread, setActiveThread] = useState<string | null>(null);
+  const [commentDraft, setCommentDraft] = useState<CommentDraft | null>(null);
+  const marks = useMemo(() => commentMarks(comments.data?.threads ?? []), [comments.data]);
+  const openRequest = controller.openCommentRequest;
+  const [jumpPending, setJumpPending] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openRequest || openRequest.pageId !== pageId.toLowerCase()) return;
+    controller.openCommentRequest = null;
+    setCommentsOpen(true);
+    setActiveThread(openRequest.threadId);
+    setJumpPending(openRequest.threadId);
+  }, [openRequest, controller, pageId]);
   // M150: 見たまま or Markdown (mine, users.docs_editor_mode); switching keeps the caret's line.
   const me = useSyncExternalStore((listener) => controller.store.subscribe(listener), () => controller.store.me);
   const editorMode = docsEditorModeOf(me);
@@ -203,8 +225,60 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   const [editorArea, setEditorArea] = useState<HTMLTextAreaElement | null>(null);
   const [previewBox, setPreviewBox] = useState<HTMLDivElement | null>(null);
   const markdownEditing = editing && editorMode === "markdown";
+  const wysiwygEditing = editing && editorMode === "wysiwyg";
+  // M226: the reading view's marks and selection; the editor gets its marks through `comments` below.
+  const [readingBox, setReadingBox] = useState<HTMLDivElement | null>(null);
+  const drawnMarks = useReadingMarks(readingBox, text, marks, activeThread, commentsOn && !editing);
+  const readingSelection = useReadingSelection(readingBox, text, commentsOn && !editing);
+  const startRangeComment = (anchor: NewAnchor) => {
+    setCommentDraft({ kind: "range", anchor, revId: saver.canvas?.head_rev_id ?? meta?.head_rev_id ?? null });
+    setActiveThread(null);
+    setCommentsOpen(true);
+    readingSelection.clear();
+  };
+  const openThread = (threadId: string) => {
+    setCommentsOpen(true);
+    setActiveThread(threadId);
+  };
+  const jumpToThread = (threadId: string) => {
+    if (wysiwygEditing) {
+      sectionRef.current?.querySelector(`[data-wysiwyg-page] [data-comment-thread="${threadId}"]`)?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      return;
+    }
+    const mark = drawnMarks.current.find((drawn) => drawn.threadId === threadId);
+    const at = mark?.range.startContainer;
+    (at instanceof Element ? at : at?.parentElement)?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+  };
+  useEffect(() => {
+    if (!jumpPending || !comments.data) return;
+    setJumpPending(null);
+    requestAnimationFrame(() => jumpToThread(jumpPending));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpPending, comments.data]);
+  // ⌘⇧M in the reading view: a thread on the selection (the editor takes it itself).
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section || !commentsOn || editing) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey || event.key.toLowerCase() !== "m" || event.isComposing) return;
+      if (!readingSelection.anchor) return;
+      event.preventDefault();
+      startRangeComment(readingSelection.anchor);
+    };
+    section.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      section.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commentsOn, editing, readingSelection.anchor]);
+  const editorComments = useMemo(() => (commentsOn ? { marks, active: activeThread, onComment: (anchor: NewAnchor) => startRangeComment(anchor), onOpen: openThread } : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [commentsOn, marks, activeThread]);
+  const commentRights = { me: controller.store.me?.id ?? null, edit: rights.edit, manage: rights.manage };
   useCanvasScrollSync(markdownEditing && !compact ? editorArea : null, markdownEditing && !compact ? previewBox : null, saver.text);
-  const showOutline = !compact && !editing && headings.length >= 3 && meta?.kind !== "database";
+  const showOutline = !compact && !editing && headings.length >= 3 && meta?.kind !== "database" && !(commentsOpen && commentsOn);
 
   const children = hub.tree().children.get(pageId) ?? (hub.hasTree ? [] : cached?.children ?? []);
   const crumbs = cached?.breadcrumbs ?? [];
@@ -237,6 +311,12 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
       </button>
     )} />
   ) : null;
+  // M226: 「コメントを追加」 over the title (a comment on the whole page).
+  const addComment = commentsOn && saver.status !== "gone" ? <AddPageComment onClick={() => {
+    setCommentDraft({ kind: "page" });
+    setActiveThread(null);
+    setCommentsOpen(true);
+  }} /> : null;
   const cover = coverId ? <PageCover controller={controller} pageId={pageId} coverId={coverId} offset={meta?.cover_offset ?? 50} body={text} canEdit={canWrite && !!loaded} compact={compact} /> : null;
   // A template is not in the tree: the page as read is what the trash and the dialogs take.
   const item: PageItem | null = listed ?? (meta && "my_level" in meta ? meta : null);
@@ -334,6 +414,9 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
         {editing && !compact && meta && <LastEdited controller={controller} page={meta} />}
         <PagePeople controller={controller} pageId={pageId} />
         {loaded && <SaveState saver={saver} onOpenConflict={() => setConflictOpen(true)} />}
+        {commentsOn && meta && saver.status !== "gone" && (
+          <CommentsButton count={comments.data?.open_count ?? 0} unread={(comments.data?.unread_count ?? 0) > 0} open={commentsOpen} onClick={() => setCommentsOpen((open) => !open)} />
+        )}
         {meta && (
           <button type="button" title={t("canvas.history")} aria-label={t("canvas.history")} onClick={() => setHistoryOpen(true)} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink transition-colors hover:bg-ink/6 max-md:hidden">
             <History size={16} />
@@ -456,11 +539,13 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
       {isTemplate && kind === "page" && (
         <TemplateBanner kind="page" canEdit={rights.edit} isDefault={null} onUse={() => void useTemplate()} onUnset={() => void setTemplate(false)} onDefault={null} />
       )}
+      <div className="relative flex min-h-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {editing && editorMode === "wysiwyg" ? (
         <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("docs.content")} data-wysiwyg-page="" data-find-root="" {...lookAttrs(font, !!meta?.small_text)}>
           {cover}
           <article className={cn("mx-auto px-6 pb-16 pt-6 max-md:px-4 max-md:pt-4", fullWidth ? "max-w-none px-12" : "max-w-3xl", embedded && "px-4 pt-4")}>
-            <TitleRow controller={controller} pageId={pageId} title={meta?.title ?? ""} icon={meta?.icon ?? null} editable onEnter={enterBody} handle={titleRow} addCover={coverPicker} />
+            <TitleRow controller={controller} pageId={pageId} title={meta?.title ?? ""} icon={meta?.icon ?? null} editable onEnter={enterBody} handle={titleRow} addCover={coverPicker} addComment={addComment} />
             {kind === "row" && <RowProperties controller={controller} rowId={pageId} version={meta?.version ?? 0} onOpenPage={onOpenPage} template={isTemplate} />}
             <Suspense fallback={(
               <div className="mt-4" role="status" aria-label={t("docs.wysiwyg.loading")}>
@@ -468,7 +553,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
               </div>
             )}>
               {/* M155: the formatting row takes the byline's place, so the body starts where the reading view's does. */}
-              <LazyPageEditor key={pageId} env={editorEnv} saver={saver} links={docLinks} initialLine={caretLine} handle={pageEditor} onTitle={focusTitle} className="mt-[3px]" />
+              <LazyPageEditor key={pageId} env={editorEnv} saver={saver} links={docLinks} initialLine={caretLine} handle={pageEditor} onTitle={focusTitle} comments={editorComments} className="mt-[3px]" />
             </Suspense>
           </article>
         </div>
@@ -489,7 +574,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
           <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("docs.content")} data-find-root="" {...lookAttrs(font, !!meta?.small_text)}>
             {cover}
             <article className={cn("mx-auto px-6 py-6 max-md:px-4 max-md:py-4", kind === "database" || fullWidth ? "max-w-none" : "max-w-3xl", fullWidth && kind !== "database" && "px-12", embedded && "px-4 py-4")}>
-              <TitleRow controller={controller} pageId={pageId} title={meta?.title ?? ""} icon={meta?.icon ?? null} editable={canWrite && !!loaded} onEnter={enterBody} handle={titleRow} addCover={coverPicker} />
+              <TitleRow controller={controller} pageId={pageId} title={meta?.title ?? ""} icon={meta?.icon ?? null} editable={canWrite && !!loaded} onEnter={enterBody} handle={titleRow} addCover={coverPicker} addComment={addComment} />
               {meta && <Byline controller={controller} page={meta} />}
               {kind === "row" && <RowProperties controller={controller} rowId={pageId} version={meta?.version ?? 0} onOpenPage={onOpenPage} template={isTemplate} />}
               {text.trim() === "" ? (kind === "database" ? null : (
@@ -500,7 +585,12 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
                   )}
                 </div>
               )) : (
-                <CanvasBody body={text} controller={controller} onToggleTask={offlineCopy ? null : onToggleTask} className="mt-5" />
+                <div ref={setReadingBox} onClick={(event) => {
+                  const threadId = commentsOn ? clickedThread(drawnMarks.current, event) : null;
+                  if (threadId) openThread(threadId);
+                }}>
+                  <CanvasBody body={text} controller={controller} onToggleTask={offlineCopy ? null : onToggleTask} className="mt-5" />
+                </div>
               )}
               {kind === "database" && (
                 <DatabaseView controller={controller} databaseId={pageId} compact={compact} onOpenRowPage={onOpenPage}
@@ -529,6 +619,36 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
             </nav>
           )}
         </div>
+      )}
+      </div>
+      {commentsOn && commentsOpen && (
+        <CommentsPanel
+          controller={controller}
+          pageId={pageId}
+          comments={comments}
+          rights={commentRights}
+          draft={commentDraft}
+          active={activeThread}
+          compact={compact}
+          markdownMode={markdownEditing}
+          onDraftDone={() => setCommentDraft(null)}
+          onActive={setActiveThread}
+          onJump={jumpToThread}
+          onClose={() => {
+            setCommentsOpen(false);
+            setCommentDraft(null);
+            setActiveThread(null);
+          }}
+          beforeSend={wysiwygEditing ? async () => {
+            pageEditor.current?.commit();
+            await saver.flush();
+            return saver.canvas?.head_rev_id ?? null;
+          } : undefined}
+        />
+      )}
+      </div>
+      {readingSelection.rect && readingSelection.anchor && !editing && (
+        <SelectionCommentButton rect={readingSelection.rect} onClick={() => startRangeComment(readingSelection.anchor!)} />
       )}
       {duplicating && item && (
         <DuplicateDialog controller={controller} page={item} mode={duplicating} onClose={() => setDuplicating(null)} onDone={(copy) => onOpenPage(copy.id)} />
@@ -593,7 +713,7 @@ function lookAttrs(font: PageFont, small: boolean): Record<string, string> {
  * The icon (a picker for an editor) and the title (edited in place: saved on Enter or when leaving it; M154: Enter then
  * goes to the body). M157: above the title, on hover, 「アイコンを追加」 (when it has none) and 「カバーを追加」 (`addCover`).
  */
-function TitleRow({ controller, pageId, title, icon, editable, compact = false, onEnter, handle, addCover = null }: { controller: AppController; pageId: string; title: string; icon: string | null; editable: boolean; compact?: boolean; onEnter?: () => void; handle?: MutableRefObject<TitleHandle | null>; addCover?: ReactNode }) {
+function TitleRow({ controller, pageId, title, icon, editable, compact = false, onEnter, handle, addCover = null, addComment = null }: { controller: AppController; pageId: string; title: string; icon: string | null; editable: boolean; compact?: boolean; onEnter?: () => void; handle?: MutableRefObject<TitleHandle | null>; addCover?: ReactNode; addComment?: ReactNode }) {
   const [value, setValue] = useState(title);
   const focused = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -644,14 +764,16 @@ function TitleRow({ controller, pageId, title, icon, editable, compact = false, 
       </PopoverContent>
     </PopoverRoot>
   );
-  const hoverRow = !compact && editable && (hoverIcon || addCover) ? (
+  // M226: 「コメントを追加」 there too, for anyone who reads the page (not only editors).
+  const hoverRow = !compact && ((editable && (hoverIcon || addCover)) || addComment) ? (
     <div className="flex h-7 items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/title:opacity-100 pointer-coarse:opacity-100" data-title-hover="">
-      {hoverIcon && iconPicker(
+      {editable && hoverIcon && iconPicker(
         <button type="button" className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs text-muted hover:bg-ink/6 hover:text-ink" data-add-icon="">
           <SmilePlus size={14} /> {t("docs.addIcon")}
         </button>,
       )}
-      {addCover}
+      {editable && addCover}
+      {addComment}
     </div>
   ) : null;
   const row = (

@@ -591,6 +591,29 @@ export interface WikiShared {
   level: WikiLevel;
   by_user_id: string;
 }
+// M226 (WIKI.md §34.11): page comments — threads on a range (an anchor kept outside the body) or on the whole page.
+export type WikiCommentsOut = components["schemas"]["CommentsOut"];
+export type WikiCommentThread = components["schemas"]["CommentThreadOut"];
+export type WikiComment = components["schemas"]["CommentOut"];
+export type WikiCommentAnchor = components["schemas"]["CommentAnchorOut"];
+export type WikiCommentAnchorIn = components["schemas"]["CommentAnchorIn"];
+export type WikiCommentCreate = components["schemas"]["CommentCreate"];
+/** wiki.comments.changed (who can read the page): a comment was written, edited, deleted, resolved or reopened
+ * (`thread_id`), or a new head moved the threads' lines (`thread_id` null). */
+export interface WikiCommentsChanged {
+  page_id: string;
+  thread_id: string | null;
+  open_count: number;
+}
+/** wiki.commented (to me, while I can read the page): a comment mentions me or answers a thread I wrote in. */
+export interface WikiCommented {
+  page_id: string;
+  thread_id: string;
+  comment_id: string;
+  title: string;
+  by_user_id: string;
+  reason: "mention" | "thread";
+}
 /** POST /users/me/test-notification (PUSH_NOTIFICATIONS.md §15): what happened on each device of mine. */
 export type TestNotificationOut = components["schemas"]["TestNotificationOut"];
 export type TestNotificationDevice = components["schemas"]["TestNotificationDevice"];

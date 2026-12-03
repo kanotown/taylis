@@ -7536,6 +7536,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wiki/comments/{comment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Page Comment
+         * @description Its author, or someone with full access to the page (audited). A thread whose comments are
+         *     all deleted is gone. Deleting a deleted comment is 204 again.
+         */
+        delete: operations["delete_page_comment_api_v1_wiki_comments__comment_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit Page Comment
+         * @description Its author changes its text (403 wiki_comment_edit_restricted for anyone else).
+         */
+        patch: operations["edit_page_comment_api_v1_wiki_comments__comment_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/wiki/comments/{thread_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen Comment Thread
+         * @description As resolve; its anchor is moved to the head again (orphaned when its words are gone).
+         */
+        post: operations["reopen_comment_thread_api_v1_wiki_comments__thread_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/comments/{thread_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Comment Thread
+         * @description Someone who can edit the page, or who started the thread (403
+         *     wiki_comment_resolve_restricted). Resolving a resolved thread changes nothing.
+         */
+        post: operations["resolve_comment_thread_api_v1_wiki_comments__thread_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wiki/databases/{database_id}": {
         parameters: {
             query?: never;
@@ -7914,6 +7980,54 @@ export interface paths {
          */
         get: operations["page_backlinks_api_v1_wiki_pages__page_id__backlinks_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/{page_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Page Comments
+         * @description The page's comment threads (view): the open ones, then the latest 100 resolved, with my
+         *     read position and unread counts.
+         */
+        get: operations["list_page_comments_api_v1_wiki_pages__page_id__comments_get"];
+        put?: never;
+        /**
+         * Create Page Comment
+         * @description A new thread (on a range: `anchor`; on the whole page: none) or a reply (`thread_id`), by
+         *     anyone who can read the page. Answers the thread. 409 wiki_comment_resolved for a reply to a
+         *     resolved thread, wiki_comment_limit past 200 open threads (500 comments in one).
+         */
+        post: operations["create_page_comment_api_v1_wiki_pages__page_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/{page_id}/comments/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Read Page Comments
+         * @description I read the page's comments up to `read_at` (forward only, never past now): the unread dot
+         *     of every device.
+         */
+        put: operations["read_page_comments_api_v1_wiki_pages__page_id__comments_read_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -8900,7 +9014,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "mention" | "reaction" | "thread_reply" | "canvas_mention" | "reservation" | "page_mention" | "page_shared" | "lending";
+            kind: "mention" | "reaction" | "thread_reply" | "canvas_mention" | "reservation" | "page_mention" | "page_shared" | "lending" | "page_comment";
             lending?: components["schemas"]["ActivityLending"] | null;
             message?: components["schemas"]["MessageOut"] | null;
             page?: components["schemas"]["ActivityPage"] | null;
@@ -8959,10 +9073,12 @@ export interface components {
         };
         /**
          * ActivityPage
-         * @description A page_mention / page_shared item's page (M120): it opens the page. Listed only while I can
-         *     read the page.
+         * @description A page_mention / page_shared / page_comment (M226) item's page (M120): it opens the page
+         *     (page_comment: at its thread). Listed only while I can read the page.
          */
         ActivityPage: {
+            /** Comment Id */
+            comment_id?: string | null;
             /** Excerpt */
             excerpt: string;
             /** Icon */
@@ -8981,6 +9097,8 @@ export interface components {
             page_id: string;
             /** Rev Id */
             rev_id: string | null;
+            /** Thread Id */
+            thread_id?: string | null;
             /** Title */
             title: string;
         };
@@ -11922,6 +12040,188 @@ export interface components {
             target_count: number;
             /** Target User Ids */
             target_user_ids: string[];
+        };
+        /**
+         * CommentAnchorIn
+         * @description What a new thread is about: lines of the body as the client shows it (0-based, inclusive,
+         *     split at every line break) and the words selected as a reader sees them (mentions as @names;
+         *     white space is squashed and the first 500 characters kept). `prefix` / `suffix`: up to 64
+         *     characters just before / after them in the same block (they tell apart a quote written twice).
+         *     `rev_id`: the version the lines are of (the page's `head_rev_id` the client shows); an older
+         *     one is moved to the current head, a missing one means the head.
+         */
+        CommentAnchorIn: {
+            /** Line End */
+            line_end: number;
+            /** Line Start */
+            line_start: number;
+            /**
+             * Prefix
+             * @default
+             */
+            prefix: string;
+            /** Quote */
+            quote: string;
+            /** Rev Id */
+            rev_id?: string | null;
+            /**
+             * Suffix
+             * @default
+             */
+            suffix: string;
+        };
+        /**
+         * CommentAnchorOut
+         * @description Where a thread points (kept outside the body; the server moves it on every new head).
+         *     `state` ok: the lines hold the quote (or what replaced them, for a quote the server could
+         *     not read); orphaned: the words are gone (the thread stays; show the quote as 「元の文は変わり
+         *     ました」, no mark in the text). `rev_id`: the version the lines are of: the head for an open
+         *     thread, the head when it was resolved for a resolved one.
+         */
+        CommentAnchorOut: {
+            /** Line End */
+            line_end: number;
+            /** Line Start */
+            line_start: number;
+            /** Prefix */
+            prefix: string;
+            /** Quote */
+            quote: string;
+            /**
+             * Rev Id
+             * Format: uuid
+             */
+            rev_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "orphaned";
+            /** Suffix */
+            suffix: string;
+        };
+        /**
+         * CommentCreate
+         * @description A new thread (no `thread_id`: `anchor` for a range, none for the whole page) or a reply
+         *     (`thread_id`, no anchor). `client_id`: a retry with the same one answers the comment made
+         *     before (200).
+         */
+        CommentCreate: {
+            anchor?: components["schemas"]["CommentAnchorIn"] | null;
+            /** Body */
+            body: string;
+            /**
+             * Client Id
+             * Format: uuid
+             */
+            client_id: string;
+            /** Thread Id */
+            thread_id?: string | null;
+        };
+        /** CommentOut */
+        CommentOut: {
+            /**
+             * Author Id
+             * Format: uuid
+             */
+            author_id: string;
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deleted */
+            deleted: boolean;
+            /** Edited At */
+            edited_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Thread Id
+             * Format: uuid
+             */
+            thread_id: string;
+        };
+        /** CommentThreadOut */
+        CommentThreadOut: {
+            anchor: components["schemas"]["CommentAnchorOut"] | null;
+            /** Comments */
+            comments: components["schemas"]["CommentOut"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last At
+             * Format: date-time
+             */
+            last_at: string;
+            /**
+             * Page Id
+             * Format: uuid
+             */
+            page_id: string;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Resolved By */
+            resolved_by: string | null;
+            /** Unread Count */
+            unread_count: number;
+        };
+        /** CommentUpdate */
+        CommentUpdate: {
+            /** Body */
+            body: string;
+        };
+        /** CommentsOut */
+        CommentsOut: {
+            /**
+             * Head Rev Id
+             * Format: uuid
+             */
+            head_rev_id: string;
+            /** Open Count */
+            open_count: number;
+            /**
+             * Page Id
+             * Format: uuid
+             */
+            page_id: string;
+            /** Read At */
+            read_at: string | null;
+            /** Resolved Count */
+            resolved_count: number;
+            /** Threads */
+            threads: components["schemas"]["CommentThreadOut"][];
+            /** Unread Count */
+            unread_count: number;
+        };
+        /** CommentsReadIn */
+        CommentsReadIn: {
+            /**
+             * Read At
+             * Format: date-time
+             */
+            read_at: string;
+        };
+        /** CommentsReadOut */
+        CommentsReadOut: {
+            /**
+             * Read At
+             * Format: date-time
+             */
+            read_at: string;
         };
         /**
          * ConflictOut
@@ -20657,7 +20957,7 @@ export interface operations {
                 filter?: "all" | "mentions" | "reactions" | "threads";
                 cursor?: string | null;
                 limit?: number;
-                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored. */
+                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored. */
                 include?: string[];
             };
             header?: never;
@@ -20689,7 +20989,7 @@ export interface operations {
     mark_activity_items_read_api_v1_activity_items_read_put: {
         parameters: {
             query?: {
-                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored. */
+                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored. */
                 include?: string[];
             };
             header?: never;
@@ -20725,7 +21025,7 @@ export interface operations {
     mark_activity_read_api_v1_activity_read_put: {
         parameters: {
             query?: {
-                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored. */
+                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored. */
                 include?: string[];
             };
             header?: never;
@@ -20761,7 +21061,7 @@ export interface operations {
     activity_summary_api_v1_activity_summary_get: {
         parameters: {
             query?: {
-                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169). Unknown values are ignored. */
+                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored. */
                 include?: string[];
             };
             header?: never;
@@ -34846,6 +35146,132 @@ export interface operations {
             };
         };
     };
+    delete_page_comment_api_v1_wiki_comments__comment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_page_comment_api_v1_wiki_comments__comment_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                comment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThreadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_comment_thread_api_v1_wiki_comments__thread_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThreadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_comment_thread_api_v1_wiki_comments__thread_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThreadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_database_api_v1_wiki_databases__database_id__get: {
         parameters: {
             query?: never;
@@ -35582,6 +36008,119 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_page_comments_api_v1_wiki_pages__page_id__comments_get: {
+        parameters: {
+            query?: {
+                /** @description true: resolved threads only; false: open only; omitted: both */
+                resolved?: boolean | null;
+            };
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_page_comment_api_v1_wiki_pages__page_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentCreate"];
+            };
+        };
+        responses: {
+            /** @description A retry: the comment made before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThreadOut"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentThreadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_page_comments_api_v1_wiki_pages__page_id__comments_read_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentsReadIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentsReadOut"];
                 };
             };
             /** @description Validation Error */
