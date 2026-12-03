@@ -2257,3 +2257,33 @@ Desktop / Web のメッセージの中の編集欄も、`:` と `@` の候補と
   スクリプトからフォーカスしてから `startDictation:` を送り、音声入力の画面（この Mac は音声入力が切れていたので、上の有効にするか
   のプロンプト）が出ることを確かめた（2026-11-28）。**音声入力が有効な Mac で実際に文字が入るところと、Windows の動き（Win＋H で
   音声入力のバーが出て入力欄に入ること）は、次の配布版で確かめる。**
+
+## 32. スレッドの「#… にも送信」を ＋ の中へ（iOS / Android、2026-12-03）
+
+利用者の要望：スマホのスレッドの「チャンネルにも送信」は誤って押しやすいので、＋ の中にしまいたい。
+
+- **前**：スレッドの入力欄のすぐ上に「#general にも送信」のチェック（M38）。2026-10-06 にチェックと文字だけが押せるようにし、
+  入力欄との間も空けたが、入力欄を押すつもりの指でまだ入っていた。気づかずに送ると、返信がチャンネルの全員のタイムラインに出る。
+- **今**：
+  - 入力欄の ＋（iOS はメニュー、Android は下からのシート）に「#general にも送信」（DM・グループ DM は「会話にも送信」）。
+    チェック付きの項目で、押すと入れ外しが切り替わり、メニュー（シート）は閉じる。iOS はトップレベルの投稿で重要度と
+    「確認を求める」がある区切りの後の Toggle、Android は「後で送信…」の上のチェックボックスの行。キーボードが出ている間の
+    道具の列の ＋ からも同じ。
+  - 入れている間だけ、入力欄の上に「#general にも送信 ✕」の小さなチップ（アクセント色の薄い塗りのカプセル）。送る前に目に入り、
+    ✕ で外せる。外しているときは入力欄のまわりに何も出ないので、誤って入れる場所が無い。✕ を誤って押しても外れるだけで、
+    全員には出ない。
+  - アイコンはチャンネルも DM も会話の吹き出し（iOS `bubble.left.and.bubble.right`、Android `Forum`）。「#」のアイコンだと
+    「#general」と重なる。
+  - 読み上げ：iOS はメニューの Toggle が入れ外しの状態を読み、チップの文字は「選択済み」、✕ は「外す」。Android はシートの行が
+    チェックボックス（`Role.Checkbox`）、チップの文字は selected、✕ は「外す」（48 dp の `touchTarget`）。
+  - 変えないもの：出す条件（スレッドの返信で、そのチャンネルにトップレベルで投稿できる人。M15a）、送信と「後で送信」に付けて
+    送ったら外れること（Slack と同じ）、予約の一覧の「チャンネルにも送信」、Android で回転しても残ること（rememberSaveable）。
+    添付のアップロード中は ＋ が押せないので、その間は入れられない（チップの ✕ は押せる）。
+  - Desktop / Web は入力欄のチェックのまま（マウスとキーボードでは押し間違いが少ない）。
+- **実装**：iOS `UI/ChannelView.swift`（`AlsoSendChoice`、`ComposerView` の ＋ のメニューと `alsoSendChip`。入力欄の上に行を
+  差し込む `accessory` は使い道が無くなったので消した）・`UI/ThreadView.swift`（`AlsoSendRow` を消した）。Android
+  `ui/ComposerFormat.kt`（`ComposerText.alsoSendLabel`）・`ui/Composer.kt`（`PlusSheet` の行と `AlsoSendChip`）。文字列は
+  前からあるものだけ（新しい文字列は無い）。
+- **試験**：iOS `ChannelRulesTests.testAlsoSendIsOfferedToThreadRepliesThatMayGoToTheConversation`（スレッドの入力欄だけ、
+  チャンネル・DM・グループ DM の言葉、投稿の制限、英語）と `ComposerSnapshotTests.testThreadComposerShowsAlsoSendOnlyWhileOn`
+  （入れている間だけチップが出る。画像で確かめた）。Android `PolishBTest.alsoSendIsOfferedToThreadRepliesThatMayGoToTheConversation`。
