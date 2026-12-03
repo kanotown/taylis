@@ -221,7 +221,7 @@ struct WikiMoveToSheet: View {
 /// Who would see the page and who would not after the move, and how to move it: taking the new parent's sharing (the
 /// usual), or keeping today's (its effective entries become its own; it stops taking its parent's). When nobody with
 /// full access would be left, only the second.
-private struct WikiMoveConfirmView: View {
+struct WikiMoveConfirmView: View {
     @Bindable var controller: AppController
     let hub: WikiHub
     let item: WikiPageItem
@@ -428,7 +428,7 @@ struct WikiTrashSheet: View {
                     }
                     ForEach(rows) { page in
                         HStack(spacing: 10) {
-                            WikiIconView(icon: page.icon, controller: controller, kind: page.kind)
+                            WikiIconView(icon: page.icon, controller: controller, kind: page.kind).frame(width: 24)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: page.displayTitle).lineLimit(1)
                                 Text(tr("削除：") + (DMList.timeLabel(page.deletedAt) ?? "")).font(.caption).foregroundStyle(.secondary)

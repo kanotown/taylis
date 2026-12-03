@@ -892,6 +892,7 @@ struct WikiPageDocument: View {
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                     .focused($findFocused)
+                    .onAppear { DispatchQueue.main.async { findFocused = true } } // the keyboard as the bar opens
                     .onSubmit {
                         reveal(WikiPageText.step(findIndex, by: 1, count: findMatches.count), proxy: proxy)
                         findFocused = true

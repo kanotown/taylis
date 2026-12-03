@@ -66,7 +66,8 @@ extension EnvironmentValues {
     }
 }
 
-/// M225: a top-level block while 「ページ内を検索」 is on — its anchor, and a tint when the current match is in it.
+/// M225: a top-level block while 「ページ内を検索」 is on — its anchor, and a thin outline when the current match is in it
+/// (over the block: a callout's own tint does not hide it).
 private struct CanvasFindMark: ViewModifier {
     let line: Int
     let find: CanvasFind?
@@ -74,9 +75,10 @@ private struct CanvasFindMark: ViewModifier {
     func body(content: Content) -> some View {
         if let find {
             content
-                .background {
+                .overlay {
                     if find.current == line {
-                        RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.10)).padding(-4)
+                        RoundedRectangle(cornerRadius: 8).stroke(Color.accentColor.opacity(0.7), lineWidth: 1.5).padding(-5)
+                            .allowsHitTesting(false)
                     }
                 }
                 .id(CanvasBodyView.findAnchor(line))

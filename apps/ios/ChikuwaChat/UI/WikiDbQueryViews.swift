@@ -59,7 +59,7 @@ struct WikiDbAggregatesView: View {
 
     var body: some View {
         if !lines.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .center, spacing: 2) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     Text(verbatim: line).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -422,10 +422,14 @@ private struct DbDateChoiceEditor: View {
         }
         switch choice {
         case .exact(let day):
-            DatePicker(selection: Binding(get: { WikiDb.dayDate(day, zone: .current) ?? Date() },
-                                          set: { value = DbQueryRules.json(.exact(WikiDb.iso($0, zone: .current))) }),
-                       displayedComponents: .date) {
-                Text(verbatim: label)
+            HStack {
+                Spacer(minLength: 0)
+                DatePicker(selection: Binding(get: { WikiDb.dayDate(day, zone: .current) ?? Date() },
+                                              set: { value = DbQueryRules.json(.exact(WikiDb.iso($0, zone: .current))) }),
+                           displayedComponents: .date) {
+                    Text(verbatim: label)
+                }
+                .labelsHidden()
             }
         case .relative(let kind, let days) where DbQueryRules.takesDays(kind):
             Stepper(value: Binding(get: { days ?? 7 }, set: { value = DbQueryRules.json(.relative(kind, days: min(365, max(1, $0)))) }),
