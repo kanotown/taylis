@@ -236,7 +236,7 @@ Google が有効ならボタンを出す。`verifier` を作り、開始 URL を
 [docs/SIGN_IN.md](SIGN_IN.md) に書き、同じ日にサーバ（M214）と Apple の取り消しの中継（M218）を実装した。下の 1 つめ
 （Sign in with Apple）、§4 の最後の「ログイン中に「Google と連携」は今は作らない」、許可ドメインの外のアカウントを断ること
 （`SSO_GOOGLE_PERSONAL_ACCOUNTS=invite` のサーバは、個人のアカウントを招待・連携したものだけ受ける）は、もう当てはまらない。
-クライアント（M215〜M217）はこれから。
+iOS（M216）は同じ日に実装した（SIGN_IN.md §15）。Desktop / Web（M215）と Android（M217）はこれから。
 
 - Sign in with Apple。App Store の審査ガイドライン 4.8 は、Google などのログインを使うアプリにプライバシーに配慮した別のログインも求めるが、「既存の教育機関・企業のアカウントでのログインを必須とする教育・企業向けアプリ」は例外。大学のドメインに限るサーバはこれに当たる見込み (最終的な判断は Apple の審査、2026-09-30 時点の文面)。
 - Google 以外の IdP、SAML、グループの同期、Google 側での無効化の自動反映 (無効化は管理者が ChikuwaChat で行う)。

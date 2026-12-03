@@ -1268,5 +1268,8 @@ DRIVE.md §23.3 の表の各項目に試験がある（`server/tests/test_drive_
 - [x] 本人への DM はアプリの端末名を使わない。アドレスはコードの書式
 - [x] 中継の取り消し：鍵が無ければ Apple に何も送らない、許可の無い `client_id` は 400、ログに code・トークン・client secret を出さない、
   IP ごとの上限
+- [x] iOS（M216）：nonce の `iss` を接続中のサーバと比べてから Apple のシートを開く（違えば開かない）。Apple に渡すのは
+  `iss`・nonce に結んだ SHA-256 だけ。verifier は ticket を使うまでメモリだけ。削除の取り消しは結び付いた `subject` と端末の
+  Apple ID が同じときだけ中継へ（違えば code を送らない）。中継の URL は https だけ（SIGN_IN.md §15）
 - [ ] 本物の Google（個人のアカウント、同意画面「外部」「本番環境」）と本物の Apple（M216 の iOS、App ID の Capability、
-  中継の Sign in with Apple の鍵）での確かめ（M214・M218 の時点で未実施）
+  中継の Sign in with Apple の鍵）での確かめ（M214・M218・M216 の時点で未実施。実機の手順は SIGN_IN.md §15.5）

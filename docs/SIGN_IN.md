@@ -2,7 +2,8 @@
 
 **状態（2026-12-03）**：M48（docs/SSO.md）の「Google でログイン」を、招待した人の個人の Google アカウントと
 iPhone / iPad の Sign in with Apple に広げ、パスワードと並べて使えるようにする。§12 の 11 項目は利用者がすべて推奨どおりに決定
-（2026-12-03）。**M214（サーバ、移行 0144）と M218（中継の取り消し）は実装済み**（§14）。M215〜M217（クライアント）と M219 はこれから。
+（2026-12-03）。**M214（サーバ、移行 0144）と M218（中継の取り消し）は実装済み**（§14）。**M216（iOS / iPadOS）も実装済み**
+（§15。実機での Apple の確かめと開発者ポータルの Capability はまだ）。M215・M217（Desktop / Web・Android）と M219 はこれから。
 
 ## 0. 利用者の決定（2026-12-03）と要点
 
@@ -370,7 +371,9 @@ sequenceDiagram
 
 「Apple でのサインインの連携は、iPhone・iPad の 設定 → 自分の名前 → サインインとセキュリティ → Apple でサインイン → Taylis →
 『Apple でサインインの使用を停止』、または account.apple.com の『サインインとセキュリティ』から止められます」（実装のとき今の iOS の
-表記を確かめる）。
+表記を確かめる）。M216 のアプリの文は「iPhone・iPad の「設定」→ 自分の名前 →「サインインとセキュリティ」→「Appleでサインイン」→
+Taylis →「Appleでサインインの使用を停止」、または account.apple.com の「サインインとセキュリティ」から止められます。」（Apple の
+表記に合わせて「Appleで」と続ける。`AppleSignIn.manualStopSteps`。iOS 26 の実機の表記はまだ確かめていない、§15.5）。
 
 ### 6.5 端末での失効
 
@@ -435,7 +438,9 @@ sequenceDiagram
   ユーザに関連付け・App の機能」の範囲。削除のときの中継（§6.2）を説明に足す。
 - **審査メモ**（M216 の提出のとき、REVIEW_NOTES.md §1 の「Organization sign-in」の段落と `docs/store/appstore.json` の `review.notes` を
   差し替える）。審査のサーバは `SSO_GOOGLE_PERSONAL_ACCOUNTS=invite`（Apple も有効）にし、提出ごとに招待リンク（3 回・30 日）を作って
-  `~/.config/taylis/asc-review.env` の `REVIEW_INVITE_URL` に置く（`{invite_url}` に埋める）：
+  `~/.config/taylis/asc-review.env` の `ASC_REVIEW_INVITE_URL` に置く（`asc-metadata.py` が `{invite_url}` に埋める。M216 で
+  ほかの変数とそろえた名前にした）。M216 の画面に合わせた文は docs/store/REVIEW_NOTES.md §1（下の草案から、招待の入り口
+  「招待リンクをお持ちの方はこちら」・「リンクを確認」・「参加のしかた」と、削除の後の §6.4 の案内を直した）：
 
 ```text
 Sign-in options. Each organization runs its own Taylis server and there is no public sign-up.
@@ -585,7 +590,7 @@ iOS・Android は「自分」→「アカウント」、Desktop / Web は 設定
 |---|---|---|---|---|
 | M214（**実装 2026-12-03**、§14） | サーバ：種類の見分け、claim チケット、`GET /auth/methods`、Google の `purpose`・`apple_shown`、Apple の nonce・verify（JWKS、発行元に結ぶ nonce）、招待の `sso` での参加、復帰リンク、ログイン方法の API（一覧・連携・解除・パスワードの設定と削除・再確認の窓）、管理者の一覧・解除、年度更新の `graduates_org_only`、監査、本人への DM、古い iOS の制限、設定の不変条件、errors.json、OpenAPI、SSO.md・SECURITY.md・DATA_MODEL.md・サイトの管理者向けの説明 | あり（0144） | L | なし |
 | M215 | Desktop / Web：ログイン画面の文言、招待の「Google で参加」「パスワードを決めて参加」と復帰リンク、設定「ログイン方法」（Apple は表示と解除だけ）、再確認、管理のユーザーの「ログイン方法」・外す・復帰リンク、年度更新の案内のボタン | なし | M | M214 |
-| M216 | iOS / iPadOS：Sign in with Apple（Capability・entitlement・ボタン）、ログイン・招待・設定での Apple と個人の Google、`apple_shown`、再確認、`getCredentialState` の失効、削除のときの再認可と取り消し、審査メモ・App のプライバシー・プライバシーポリシー | なし | L | M214、M218（提出より前に本番の中継で動いていること） |
+| M216（**実装 2026-12-03**、§15） | iOS / iPadOS：Sign in with Apple（Capability・entitlement・ボタン）、ログイン・招待・設定での Apple と個人の Google、`apple_shown`、再確認、`getCredentialState` の失効、削除のときの再認可と取り消し、審査メモ・App のプライバシー・プライバシーポリシー | なし | L | M214、M218（提出より前に本番の中継で動いていること） |
 | M217 | Android：ログイン（個人の Google）、招待の「Google で参加」と復帰リンク、設定「ログイン方法」（Apple は表示と解除だけ）、再確認、削除の後の案内 | なし | M | M214 |
 | M218（**実装 2026-12-03**、§14、PUSH_RELAY.md §6） | 中継：`POST /api/v1/apple/revoke`（Sign in with Apple の鍵、client secret、code の交換と取り消し、何も保存しない、上限）、PUSH_RELAY.md に節を足す。偽の Apple でテスト | なし | S | なし |
 | M219 | ほかの端末で承認してログイン：サーバ（`device_login_requests`、5 つの API）と 4 クライアント（コード・QR の表示、承認の画面、`chikuwachat://approve`） | あり（0144 の次） | M | M214、M215〜M217 |
@@ -790,3 +795,100 @@ infra/.env.example に説明、infra/docker-compose.yml に `infra/secrets/apple
   `kind = recover` は「復帰：@<target_user_id の名前>」。年度更新の画面は `org_google_only`（管理者の選択で卒業の人）の人数・名前と
   `POST /lab/rollover/sign-in-reminder`。
 - **エラーの文言**：新しいコードは apps/shared/errors.json から生成済み（クライアントの表は作り直した）。
+
+## 15. 実装（M216 iOS / iPadOS、2026-12-03）
+
+### 15.1 作ったもの
+
+| ファイル（apps/ios/） | 中身 |
+|---|---|
+| `project.yml` | アプリのターゲットだけに `com.apple.developer.applesignin: [Default]`（拡張機能には付けない）。Info.plist に `TaylisAppleRevokeURL`（`https://taylis.kano-lab.com/api/v1/apple/revoke`：プッシュの中継と同じサーバ）。`xcodegen generate` で作り直した |
+| `ChikuwaChat/UI/AppleSignIn.swift` | `AppleSignIn`（nonce の計算、用途ごとの purpose と scope、nonce → Apple → verify の流れ、§6.4 の文）、`AppleAuthorizer`（`ASAuthorizationController`。テストは偽物）、`AppleCredentialChecker`（`credentialState(forUserID:)`）、`AppleSessions`（Apple が開いたセッションの Apple の user ID を Keychain に）、`AppleRevocation`・`RelayAppleRevoker`（中継）、`AppleSignInButton`（`ASAuthorizationAppleIDButton`）、`GoogleSignInButton`・`GoogleMark`（Google の G、SVG のアセット `GoogleMark`） |
+| `ChikuwaChat/UI/SignInMethods.swift` | `SignInRules`（表示、最後の 1 つ、組織だけ、再確認の方法と窓、連携できるもの）、設定「ログイン方法」（`SignInMethodsView`）、再確認（`ReauthView`）、パスワードの設定・削除 |
+| `ChikuwaChat/App/AppController.swift` | `signInWithApple`、Google の `apple_shown`、ticket の交換の共通化、招待の `sso` と復帰（`recoverWithInvite`）、claim（`claim`）、削除の §6.2（`appleDeletionStep`）、§6.5（`checkAppleCredentials`・`credentialRevokedNotification`）、画面が変わった後の知らせ（`signInNotice`） |
+| `ChikuwaChat/App/AppController+SignIn.swift` | ログイン方法の API（一覧・再確認・連携・解除・パスワードの設定と削除） |
+| `ChikuwaChat/UI/LoginView.swift`・`InviteView.swift`・`YouView.swift`・`ModerationViews.swift`・`App/ChikuwaChatApp.swift` | ログイン画面、招待（参加のしかた・復帰リンク）、「自分」→「アカウント」→「ログイン方法」、削除の文、RootView の知らせのアラート |
+| `ChikuwaChat/Api/ApiClient.swift`・`Models.swift` | §14.2 の API（`appleNonce`・`appleVerify`・`ticketInfo`・`signInMethods`・`reauth`・`linkIdentity`・`unlinkIdentity`・`setPassword`・`removePassword`・`acceptInvite(sso:)`・`recoverInvite`）、`403 reauth_required` の `details.methods`（`ReauthRequired`）、`GET /auth/methods` の `personal`・`apple`、招待の `kind`・`account`・`methods` |
+| `Resources/Localizable.xcstrings` | 新しい文言 65（en・zh-Hans）。Python で足しただけ（`xcstringstool sync` は使っていない）。「Google でログイン」の訳を §9.6 の「Sign in with Google」「使用 Google 账号登录」に直した |
+| `scripts/asc-metadata.py` | 審査メモの `{invite_url}` を `ASC_REVIEW_INVITE_URL` で埋める（§8） |
+
+### 15.2 それぞれの流れ
+
+- **ログイン画面**（§9.1）：`GET /auth/methods` の `apple.enabled` のサーバでは、サーバの欄の下に「Appleでサインイン」と Google のボタン
+  （個人を受けるなら「Google でログイン」と G、組織のドメインがあれば下に「組織のアカウント、または連携した Google アカウント」）を
+  同じ大きさで並べ、「または」の後にユーザー名・パスワード。組織の Google だけのサーバは今までどおりパスワードの下に建物のボタン。
+  Google の開始 URL には、画面に Apple のボタンがあるとき `apple_shown=1` を付ける。
+- **Apple**（§5.3）：`POST /auth/sso/apple/nonce {platform: ios, challenge, purpose}` → 答えの `iss` を接続中のサーバ URL と正規化して
+  比べる（違えば「別のサーバからの応答なので、ログインを中止しました」で Apple のシートを開かない）→ `request.nonce =
+  hex(SHA-256("taylis-apple-v1|" + iss（サーバが送ったまま）+ "|" + nonce))`、scope はログインと再確認で `[]`、参加・復帰・連携で
+  `[.fullName, .email]` → `POST /auth/sso/apple/verify {request_id, identity_token, full_name?}`（`full_name` は claim のときだけ、
+  `PersonNameComponentsFormatter`、80 字）→ ログインは `POST /auth/sso/exchange`（verifier はそこまでメモリだけ）。Apple が開いた
+  セッションは、そのワークスペースのアカウント（`server|username`）に Apple の user ID を Keychain に覚える（ほかの方法で開いたら消す）。
+- **招待**（§9.2）：リンクを確かめると `GET /invites/{token}` と（Google があれば）`GET /auth/methods`。`methods` に Google か Apple が
+  あれば「参加のしかた」：［Appleで続ける］（`.continue`）、［Google で続ける］（組織だけのサーバは「<組織> のアカウントで参加」と建物）、
+  ［パスワードを決めて参加］。Google・Apple は claim → `POST /auth/sso/ticket-info` →「Google（taro@gmail.com）で参加します ［変更］」と
+  ユーザー名・表示名（初期値は Apple・Google の名前）→ `POST /invites/{token}/accept {…, sso}`。古いサーバ（`methods` が無い）は今の
+  パスワードの画面のまま。**復帰リンク**（`kind = recover`）は「@taro（山田 太郎）のログイン方法を設定します」と同じ 3 つ（パスワードは
+  「新しいパスワードを決める」）、Google・Apple は「Apple（非公開のアドレス）でログインできるようにします」で確かめてから
+  `POST /invites/{token}/recover`。claim は失敗しても使用済みになるので、受諾・復帰が失敗したら「参加のしかた」に戻す（入れた名前は残す）。
+- **ログイン方法**（§9.3）：「自分」→「アカウント」→「ログイン方法」。パスワード（設定済み：変更・削除 / 未設定：「パスワードを設定」）、
+  2 要素認証（パスワードがあるときだけ、§12 の 3 の注記）、Google・Apple の一覧（種類・アドレス（非公開なら「非公開のアドレス」）・
+  最後に使った日・`usable: false` の注意・「連携を解除」）、「Apple・Google を連携」（Apple は `.continue` のボタン）。最後の 1 つの解除・
+  削除は灰色にして「ほかのログイン方法を追加してから外せます」。組織の Google だけの人には卒業の注意。連携・解除・パスワードの設定は
+  `reauth_until` が無いか過ぎていれば先に「本人の確認」（パスワードとコード、自分の Google、Apple のシート）、操作が `403
+  reauth_required` を返したら `details.methods` で同じ画面を出してやり直す。Apple を外した後は §6.3 の道筋（§6.4 の文）を出す。
+  `GET /users/me/sign-in-methods` が 404 のサーバ（M214 より前）は今のパスワードの変更と 2 要素認証だけ。
+- **削除**（§6.2・§9.4）：①今の確かめ（パスワード / ユーザー名）→ `GET /users/me/sign-in-methods` に Apple があれば ② Apple のシート
+  （scope なし）で `credential.user` と `subject` を比べる → ③ `POST /users/me/delete-account` → ④ 同じ Apple ID で code があれば
+  中継へ `{client_id: <bundle ID>, authorization_code}`。②を閉じた・別の Apple ID・code が無い・中継が無い（`TaylisAppleRevokeURL` が
+  空か https でない）・`revoked` 以外の答え（`invalid_code`・`failed`・429・404・届かない）は、削除は終えて §6.4 の案内（アラート）を
+  出す。③が失敗したら中継に何も送らない。削除の画面には Apple が結び付いているとき §9.4 の文を出す。
+- **端末での失効**（§6.5）：起動・前面に来たとき・`credentialRevokedNotification` で、Apple の user ID を覚えているワークスペースの
+  `credentialState(forUserID:)` を見て、`.revoked` なら `POST /auth/logout` と端末の資格情報の削除（一覧にはサインアウトの状態で残す）、
+  「Apple でのサインインが取り消されました」。`.notFound`・`.authorized`・分からないときは何もしない。
+
+### 15.3 設計からの違いと理由
+
+1. **Apple のボタンは `ASAuthorizationAppleIDButton` を包んだもの**：SwiftUI の `SignInWithAppleButton` は押した時点で要求を同期で
+   作るので、サーバの nonce を取ってから Apple のシートを開けない。見た目と文言（OS が各言語で出す）は同じ。角は隣のボタンに
+   合わせて iOS 26 はカプセル、それより前は 12pt。文言の言語はアプリ内の言語ではなく端末（アプリ）の言語になる。
+2. **ログイン画面の位置**：Apple を出すサーバでだけ外部のボタンをパスワードの上に置く（§9.1 の並び）。組織の Google だけのサーバは
+   今の画面を変えない。
+3. **招待の Google のボタン**：文言を決めるため招待のサーバの `GET /auth/methods` も読む（`methods.google` だけでは個人か組織か
+   分からない）。
+4. **復帰リンクの Google・Apple**：結び付ける前に、どのアカウントかを見せる確かめの画面を挟む（違うアカウントを結ばないため）。
+5. **知らせのアラート**：削除の後の §6.4 と §6.5 の失効は画面（シート・ワークスペース）が変わった後なので、RootView のアラートで
+   0.7 秒待って出す（閉じかけのシートと重なると出ないため）。
+6. **Google のボタンの色**：G のボタン（個人のアカウント・招待・連携）は Google の決まりに近い灰色（`tint(.primary)`）、組織のボタンは
+   今までどおりアプリの色。
+7. **`ASC_REVIEW_INVITE_URL`**：§8 の `REVIEW_INVITE_URL` を、asc-review.env のほかの変数（`ASC_REVIEW_*`）とそろえた名前にした。
+8. **中継の URL**：プッシュの中継と同じ `taylis.kano-lab.com`（PUSH_RELAY.md）。中継で `APPLE_REVOKE_SERVE` がまだ無効なら 404 →
+   §6.4 の案内になる（削除は止まらない）。
+9. **削除の画面の文**：§6.2 ② の「Apple で確認します」は Apple のシートに文を足せないので、削除の画面の §9.4 の文に「そのため削除の
+   前に Apple でもう一度確認します」を足した（Apple が結び付いているときだけ出す）。
+
+### 15.4 テスト
+
+`ChikuwaChatTests/SignInAppleTests.swift`（30）：nonce（サーバの `nonce_for_apple` と同じ値）、用途ごとの scope、名前の整形、流れ
+（nonce・Apple・verify の中身、verifier は残る）、別のサーバの `iss` は Apple を開かずに断る、閉じた・トークンが無い・
+`identity_not_linked`・`apple_sign_in_disabled`、コントローラの Apple のログイン（同じサーバで交換）、Google の `purpose`・
+`apple_shown`、claim（Google・Apple）、`/auth/methods` からのボタン、招待の `kind`・`methods` とボタンの文言、受諾・復帰の本文
+（`password` と `sso` のどちらか 1 つ、`device.platform`）、`ticket-info`、再確認の本文と `reauth_required` の `details.methods`、
+最後の 1 つと `last_sign_in_method`、組織だけ・再確認の方法・窓、削除（取り消した / 中継の失敗 4 種 / 別の Apple ID・閉じた・code が
+無い / Apple が無い・古いサーバ / 削除の失敗）、中継の呼び出しと答え、中継の URL は https だけ、`.revoked` のワークスペースだけ
+ログアウト、Keychain の Apple の user ID、画面（ログイン・招待 3 つ・ログイン方法。`SNAPSHOT_DIR` で書き出す）。
+既存の SsoTests・InviteTests・LocalizationTests はそのまま通る。iOS 全体：1740（6 は省略、失敗 0）。`i18n_check.py missing` は 0、`leftovers` に M216 の文は無い。
+
+### 15.5 まだのこと（利用者の作業と実機）
+
+- **開発者ポータル**：Certificates, Identifiers & Profiles → Identifiers → `jp.chikuwachat.ios` → Capabilities で **Sign In with
+  Apple** を有効にする（「Enable as a primary App ID」）。`release-ios.sh` の自動署名（`-allowProvisioningUpdates` と ASC の API キー）が
+  entitlements から足すこともあるが、確かではないので先に手で足す（足すと今のプロビジョニングプロファイルは作り直しになる。自動署名が
+  作り直す）。開発ビルドを実機に入れるときも同じ。
+- **中継**：PUSH_RELAY.md §6 の手順（Sign in with Apple の鍵、`APPLE_REVOKE_SERVE=true`、`curl` で `invalid_code`）。M216 の提出より前。
+- **プライバシーポリシー**（kano.ac）に 1 行（docs/store/PRIVACY_AND_RATINGS.md §1）。審査メモの差し替え（docs/store/REVIEW_NOTES.md §1）。
+- **実機で確かめること**（シミュレータでは Apple ID でのサインインを通していない）：Apple でのログイン（1 回目は同意と名前、2 回目は
+  名前なし）、招待で Apple・Google の参加（「メールを非公開」、表示名の初期値）、復帰リンク、設定での連携・解除と再確認（Apple の
+  シート）、削除で中継が `revoked` を返し、iPhone の 設定 →「Appleでサインイン」から Taylis が消えること、設定で「使用を停止」した後に
+  アプリを前面に戻すとログアウトと知らせが出ること、§6.4 の文の iOS 26 の表記、個人の Google が `apple_shown=1` で通り、古い版
+  （build 153 まで）が `app_update_required` になること。

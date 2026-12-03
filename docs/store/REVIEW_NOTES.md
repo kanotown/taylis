@@ -28,15 +28,27 @@ How to sign in for review:
 The demo workspace contains fictional channels (#お知らせ, #研究ミーティング, ...), a thread, a poll
 and direct messages.
 
-Organization sign-in: the button appears only when a server enables it, and it accepts only accounts
-of the organization's own Google Workspace domain configured on that server (an existing
-education/enterprise account). On such a server the button reads "<domain> のアカウントでログイン"
-("Log in with your <domain> account", e.g. "example.ac.jp のアカウントでログイン", or the
-organization's name when the administrator sets one) over the line "組織の Google Workspace アカウント"
-("your organization's Google Workspace account"), with a building icon rather than a social-login
-logo; Google's account chooser is limited to that domain. The app has no other third-party or social login, so we
-believe Sign in with Apple is not required (Guideline 4.8, education/enterprise account exception).
-The review server uses a username and password.
+Sign-in options. Each organization runs its own Taylis server and there is no public sign-up.
+Depending on the server, the sign-in screen offers:
+- Username and password: the organization's own accounts (the review account uses this).
+- "<organization> のアカウントでログイン" ("Log in with your <organization> account", with a building
+  icon): the organization's Google Workspace accounts only (an existing education/enterprise account).
+- On servers that also let invited people (for example alumni) use a personal Google account:
+  "Appleでサインイン" (Sign in with Apple) above "Google でログイン" (Sign in with Google), the same
+  size, offered as an equivalent option (Guideline 4.8). The same two choices appear when joining
+  with an invitation ("Appleで続ける" / "Google で続ける", Continue with Apple / Google) and in
+  自分 (You) > アカウント (Account) > ログイン方法 (Sign-in methods).
+Personal Google and Apple accounts cannot create an account by themselves: they join through an
+invitation link from the organization, or a signed-in user links them in Sign-in methods.
+
+To try Sign in with Apple on the review server:
+1. On the first screen tap "招待リンクをお持ちの方はこちら" (Have an invite link?), paste:
+   {invite_url} and tap "リンクを確認" (Check link).
+2. Under "参加のしかた" (How to join) tap "Appleで続ける" (Continue with Apple) and continue with
+   your Apple Account.
+3. Choose a username and a display name and tap "参加する" (Join).
+After this, "Appleでサインイン" on the sign-in screen (server URL: {server_url}) signs in to the same
+account.
 
 User-generated content safeguards (Guideline 1.2):
 - Report a problem or send feedback: 自分 (You) tab > "問題を報告・ご意見" (Report a problem /
@@ -51,9 +63,12 @@ User-generated content safeguards (Guideline 1.2):
 - Only members created or invited by the organization's administrator can post.
 - Contact: kanotown@gmail.com
 
-Account deletion (Guideline 5.1.1(v)): 設定 (Settings) > アカウント (Account) > アカウントを削除
+Account deletion (Guideline 5.1.1(v)): 自分 (You) > アカウント (Account) > アカウントを削除
 (Delete account). The profile and sign-in data are erased and the user's messages remain as
-"退会したユーザー" (deleted user).
+"退会したユーザー" (deleted user). For an account that uses Sign in with Apple, the app asks the
+user to confirm with Apple once more and revokes the user's tokens with the Sign in with Apple REST
+API (through the developer's server, which stores nothing). If that cannot be done, the account is
+still deleted and the app explains how to stop using Sign in with Apple in Settings.
 
 Push notifications: the app asks for permission after sign-in. To check delivery, open Settings
 and tap "テスト通知を送る" (Send test notification).
@@ -65,6 +80,19 @@ Optional AI features (summaries, a bot) are server-side and only appear when the
 administrator enables them; they are disabled on the review server.
 ```
 
+- **Sign in with Apple（M216、docs/SIGN_IN.md §8・§15）**：上の「Sign-in options」「To try Sign in with Apple」と
+  削除の段落は M216 の入ったビルドから。`docs/store/appstore.json` の `review.notes` は、M216 の最初の提出のときに
+  同じ文へ差し替える（それまでのビルドは今の「Organization sign-in」の段落のまま）。準備：
+  - 審査サーバ（demo）を M214 以降にし、`SSO_GOOGLE_PERSONAL_ACCOUNTS=invite`（Apple も有効になる）と Google の
+    クライアント（同意画面は「外部」「本番環境」）を設定する。`PUBLIC_BASE_URL` は審査のサーバ URL と同じに。
+  - 提出ごとに招待リンク（回数 3・期限 30 日、チャンネルは審査用のもの）を作り、`~/.config/taylis/asc-review.env` の
+    `ASC_REVIEW_INVITE_URL` に置く（`asc-metadata.py` が `{invite_url}` を埋める。無ければメモは書かない）。
+  - 中継（PUSH_RELAY.md §6）で `APPLE_REVOKE_SERVE=true` と Sign in with Apple の鍵を有効にし、`curl` で
+    `invalid_code` が返ることを確かめる（アプリの Info.plist `TaylisAppleRevokeURL` の先）。
+  - App のプライバシー：Apple・個人の Google のアドレスと名前は今の「メールアドレス」「名前」（ユーザに関連付け・
+    App の機能）の範囲（PRIVACY_AND_RATINGS.md §1）。削除のときに中継へ送る一時的なコードは保存しないので「収集」に
+    当たらない。プライバシーポリシー（kano.ac）に 1 行足す（PRIVACY_AND_RATINGS.md §1 の文）。Info.plist に足した
+    のは `TaylisAppleRevokeURL` だけ（権限の説明文は要らない）。entitlements に `com.apple.developer.applesignin`。
 - 審査サーバで AI 機能を切るか、メモの最後の文を消す。
 - 報告・ブロック・アカウント削除の場所は M104 の実装（iOS / Android）に合わせて確かめてから貼る。
 - 「問題を報告・ご意見」とプロフィールの「報告する」（M119）は iOS に入った。上の Report の行と
