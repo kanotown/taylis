@@ -1218,6 +1218,18 @@ AiRunOut        += {doc_sources: AiDocSourceOut[]}   // sources と同じく、d
   `page_number` のページから）、無いものは `openDriveLink`（フォルダで表示。読めなければ今の「このファイルは表示できません」）。
   帯の行は「質問と見つかったメッセージ・ドキュメント・ファイルは … に送られます」、注記は「非公開の N 件は、このボットに送れない
   ため除きました」（英語・中国語も）。iOS / Android の同じ文言は M203 で変える。
+- **iOS（M203、2026-12-03）**：`AiRunOut.docSources`（`AiDocSourceOut`。無いサーバでは []、知らない `kind` と開く id の
+  無いものは読み飛ばす）。`AskRules.sources` でメッセージ・ページ・ファイルを番号順に混ぜ（`AskSource`）、`linkCitations` は
+  ページを `<server>/p/<id>`、ファイルを `<server>/d/<id>` にする。MessageBodyView の `citations` はこの 2 つも「[n]」と描く
+  （ページの「📄 題名」・ドライブの名前にしない）。出典の行は、ページが `doc.text` のアイコン・題名・場所・「… 更新」・抜粋、
+  ファイルがドライブと同じ種類のアイコン（拡張子から）・名前・場所・「… 更新」・抜粋（Desktop と同じく、ファイルにも日付を出す）。場所の最初の部分は
+  UI の言語に（Desktop の `docSourcePath` と同じ）。行や [n] を押すとシートを閉じてから、ページは検索画面の中で開く（「ドキュメント」
+  の結果と同じ `WikiPageScreen`）。ファイルは `driveLinkOpening`（`openDriveLink` から取り出した）で今の項目を読み、ビューアのある
+  ものはビューア、無いものはリンクのシートを検索画面から出す（検索画面がシートのとき（iPad）にも、その上に出るように。メイン
+  画面の `driveViewer` は使わない）。PDF は `page_number` のページから開く（`StartPagePDFView`：大きさが決まった最初のレイアウトのあとで
+  `go(to:)`。ほかのビューアは今までどおり先頭から）。帯の行と注記の文言を変え、「%@ 更新」「ファイルを開きます」を足した
+  （英語・中国語は Desktop と同じ）。テスト：AiAskTests 5 増（読み方・番号順・リンク・行の場所と日付とアイコン・イベント）、
+  DocumentPreviewTests 1（本物の PDFView で 4 ページ目から）、スナップショット（出典にページとファイル）。
 - **テスト**：サーバ `tests/test_ai_ask_docs.py` 7 件（ページとファイルが番号の続きで送られる・見出しと切り出し・PDF の
   ページ・引用したものだけ番号順・非公開のページ / 二人だけのページ / マイドライブ / 非公開チャンネルのドライブは
   `allow_private` の無いボットに送らず数える（他人のページは数えない）・`allow_private` があれば送る・`private` の印・取り消し・
