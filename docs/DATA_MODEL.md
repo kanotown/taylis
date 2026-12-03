@@ -2158,6 +2158,12 @@ CREATE INDEX messages_mention_all_idx     ON messages (created_at) WHERE mention
   2 段まで（コールアウトの中のトグルは可、その中の開きと閉じは文字）。キーワードは小文字だけ（`::: Callout`・
   `::: note` は文字）。検索の索引・抜粋・メンションの抜粋からは開きの `::: callout` / `::: toggle` と閉じの行を外す
   （アイコンとトグルの見出しは残す。移行 0109）。ケースは `apps/shared/canvas_markdown.json` の `containers`。
+  M156（2026-12-03、WIKI.md §32、ケースは同じファイルの `m156` と `inline-format.json` の `highlight`）：コールアウトの開きの
+  末尾の `tone=<色>`（Notion の 9 色。知らない名前は無視してアイコンの色）、**トグル見出し** `::: toggle ## 見出し`（`#`〜`###`）、
+  画像の行の id の後の `#w=60&align=center`（幅 10〜100 % と揃え。古いアプリではその行が文字に見える）、**ブックマーク**（段落の
+  中で前後に文字の行の無い、素の URL だけの行）、**目次** `[[toc]]`（1 行だけ）、**ハイライト** `==文字==`（`\=` は `=`）。
+  検索の索引からは色の語・トグル見出しの `#`・`[[toc]]` の行・画像の `#…` を外す（移行 0142）。抜粋・AI の読む本文からは
+  それに加えて `==` も外す（`app/core/doctext/blocks.py` の `reading_text`）。
 プレーンテキスト保存は将来の全文検索・意味検索・要約の前提でもある (ARCHITECTURE.md §10)。
 
 ### 各操作と seq / updated_seq

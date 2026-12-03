@@ -109,6 +109,12 @@
 - 区切り線: `---` (前後が空行のとき)
 - メンションは `<@uuid>` / `<@group:uuid>` をそのまま使います。エディタ上では既存の encode / decode (mentions.ts ほか) で `@username` として見せます。`<!channel>` は描画だけで、通知はしません
 - コールアウト `::: callout 💡` 〜 `:::`、トグル `::: toggle 見出し` 〜 `:::`、データベースの埋め込み `![表示名](page:<id>#view=<ビュー>)`（M149、2026-10-08。規則は DATA_MODEL.md「本文の形式」と WIKI.md §26。キャンバスでも同じに描く）
+- M156（2026-12-03、WIKI.md §32。ケースは `apps/shared/canvas_markdown.json` の `m156` と `inline-format.json` の `highlight`）：
+  コールアウトの色 `::: callout 💡 tone=blue`（gray・brown・orange・yellow・green・blue・purple・pink・red。知らない色の名前は
+  無視してアイコンの色）、トグル見出し `::: toggle ## 見出し`（`#`〜`###`）、画像の幅と揃え `![説明](attachment:<id>#w=60&align=center)`
+  （`w` は 10〜100 の % 、`align` は left・center・right。知らない・壊れた値は無視して画像のまま。説明＝alt が画像の下の
+  キャプション）、ブックマーク（段落の中で前後に文字の行が無い、素の URL だけの行。リンクのカードで描く。本文は URL のまま）、
+  目次 `[[toc]]`（1 行だけ。ページの見出しの一覧）、ハイライト `==文字==`（1 色。`\=` は `=` の文字）
 
 3 端末の字句解析 (markdown.ts / MessageBodyView.swift / BodyTokenizer.kt) に `canvas: true` の設定を足し、共通のフィクスチャ `apps/shared/canvas_markdown.json` で揃えます。メッセージでは従来どおり、これらを文字のまま表示します。
 
