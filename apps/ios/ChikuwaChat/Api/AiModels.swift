@@ -89,10 +89,13 @@ struct AiRunOut: Decodable, Equatable {
     var question: String?
     /// M71: the messages a done question's answer cites as [n] (empty otherwise, and on an older server).
     var sources: [AiSourceOut]
+    /// M203 (docs/AI.md §17.2): the wiki pages and drive files it cites, numbered together with `sources` (empty
+    /// otherwise, and on a server before M202).
+    var docSources: [AiDocSourceOut]
 
     init(id: String, kind: String = "summary", status: String, channelId: String, threadId: String? = nil, scope: String? = nil,
          days: Int? = nil, output: String? = nil, error: String? = nil, omittedCount: Int = 0, createdAt: String = "", finishedAt: String? = nil,
-         provider: String? = nil, model: String? = nil, question: String? = nil, sources: [AiSourceOut] = []) {
+         provider: String? = nil, model: String? = nil, question: String? = nil, sources: [AiSourceOut] = [], docSources: [AiDocSourceOut] = []) {
         self.id = id
         self.kind = kind
         self.status = status
@@ -109,10 +112,12 @@ struct AiRunOut: Decodable, Equatable {
         self.model = model
         self.question = question
         self.sources = sources
+        self.docSources = docSources
     }
 
     enum CodingKeys: String, CodingKey {
         case id, kind, status, channelId, threadId, scope, days, output, error, omittedCount, createdAt, finishedAt, provider, model, question, sources
+        case docSources
     }
 
     init(from decoder: Decoder) throws {
@@ -134,6 +139,8 @@ struct AiRunOut: Decodable, Equatable {
         question = try? c.decodeIfPresent(String.self, forKey: .question)
         // One malformed source does not hide the others.
         sources = (try? c.decodeIfPresent([Lenient<AiSourceOut>].self, forKey: .sources))?.compactMap(\.value) ?? []
+        // M203: absent before M202; an unknown kind (or one without its id) is skipped, the others kept.
+        docSources = (try? c.decodeIfPresent([Lenient<AiDocSourceOut>].self, forKey: .docSources))?.compactMap(\.value) ?? []
     }
 
     var isFinished: Bool { status == "done" || status == "failed" }
@@ -205,6 +212,67 @@ struct AiSourceOut: Decodable, Equatable {
         createdAt = (try? c.decodeIfPresent(String.self, forKey: .createdAt)) ?? ""
         excerpt = (try? c.decodeIfPresent(String.self, forKey: .excerpt)) ?? ""
     }
+}
+
+/// M203 (docs/AI.md §17.2): a wiki page or a drive file a question's answer cites as [n], numbered together with the
+/// messages (`AiDocSourceOut`). Lenient: `n`, a known `kind` and the id it needs (`page_id` for a page, `file_id` for a
+/// file) are required; the rest take harmless defaults.
+struct AiDocSourceOut: Decodable, Equatable {
+    enum Kind: String, Decodable {
+        case page, file
+    }
+
+    var n: Int
+    var kind: Kind
+    /// The page's title or the file's name ("" for an untitled page).
+    var title: String
+    /// Where it is, in Japanese as the server writes it (「ドキュメント / 研究室の手引き」, 「ドライブ / 研究室ドライブ / 2025 年度」).
+    var path: String
+    var pageId: String?
+    var fileId: String?
+    var locationId: String?
+    /// The PDF page the words were found on (from 1); nil for a page, a slide or a sheet (DRIVE.md §29.6).
+    var pageNumber: Int?
+    var updatedAt: String
+    /// Plain text around the first matching word.
+    var excerpt: String
+
+    init(n: Int, kind: Kind, title: String = "", path: String = "", pageId: String? = nil, fileId: String? = nil, locationId: String? = nil,
+         pageNumber: Int? = nil, updatedAt: String = "", excerpt: String = "") {
+        self.n = n
+        self.kind = kind
+        self.title = title
+        self.path = path
+        self.pageId = pageId
+        self.fileId = fileId
+        self.locationId = locationId
+        self.pageNumber = pageNumber
+        self.updatedAt = updatedAt
+        self.excerpt = excerpt
+    }
+
+    enum CodingKeys: String, CodingKey { case n, kind, title, path, pageId, fileId, locationId, pageNumber, updatedAt, excerpt }
+
+    private struct MissingId: Error {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        n = try c.decode(Int.self, forKey: .n)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        path = (try? c.decodeIfPresent(String.self, forKey: .path)) ?? ""
+        pageId = try? c.decodeIfPresent(String.self, forKey: .pageId)
+        fileId = try? c.decodeIfPresent(String.self, forKey: .fileId)
+        locationId = try? c.decodeIfPresent(String.self, forKey: .locationId)
+        pageNumber = try? c.decodeIfPresent(Int.self, forKey: .pageNumber)
+        updatedAt = (try? c.decodeIfPresent(String.self, forKey: .updatedAt)) ?? ""
+        excerpt = (try? c.decodeIfPresent(String.self, forKey: .excerpt)) ?? ""
+        // Nothing to open without it: the [n] stays plain text, as for a number that is not a source.
+        guard (kind == .page ? pageId : fileId)?.isEmpty == false else { throw MissingId() }
+    }
+
+    /// The page's or the file's id (always there once decoded).
+    var itemId: String { (kind == .page ? pageId : fileId) ?? "" }
 }
 
 /// One tap on 「AI に聞く」 (POST /ai/ask): the question with its modifiers, and the conversation the search is narrowed

@@ -145,4 +145,50 @@ final class DocumentPreviewTests: XCTestCase {
         XCTAssertTrue(pull.isZoomed)
         XCTAssertFalse(pull.begins(motion: CGPoint(x: 0, y: 20)))
     }
+
+    /// M203 (docs/AI.md §17.5): a drive file an AI answer cites at a PDF page opens at that page (past the last page: the
+    /// last one); without one, at the top as before.
+    func testTheViewerStartsAtTheCitedPage() async throws {
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
+        let data = renderer.pdfData { context in
+            for i in 1...6 {
+                context.beginPage()
+                ("Page \(i)" as NSString).draw(at: CGPoint(x: 72, y: 72), withAttributes: [.font: UIFont.systemFont(ofSize: 48)])
+            }
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }
+        defer { previous?.makeKeyAndVisible() }
+        func find(_ root: UIView) -> PDFView? {
+            if let pdf = root as? PDFView { return pdf }
+            for child in root.subviews { if let found = find(child) { return found } }
+            return nil
+        }
+        /// The page the viewer shows once laid out and settled (nil: never laid out).
+        func shown(startPage: Int?) async throws -> Int? {
+            let document = try XCTUnwrap(PDFDocument(data: data))
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+            let host = UIHostingController(rootView: PDFKitView(document: document, startPage: startPage))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            var last: Int?
+            for _ in 0..<40 {
+                host.view.layoutIfNeeded()
+                try await Task.sleep(nanoseconds: 50_000_000)
+                guard let pdf = find(host.view), pdf.scaleFactorForSizeToFit > 0, let page = pdf.currentPage else { continue }
+                let index = document.index(for: page)
+                if index == last { return index + 1 }  // the same page twice: settled
+                last = index
+            }
+            return last.map { $0 + 1 }
+        }
+        let cited = try await shown(startPage: 4)
+        XCTAssertEqual(cited, 4)
+        let past = try await shown(startPage: 99)
+        XCTAssertEqual(past, 6)
+        let none = try await shown(startPage: nil)
+        XCTAssertEqual(none, 1)
+    }
 }

@@ -131,9 +131,12 @@ enum DriveRules {
 
     /// A PDF: by its type, or by its name when the server could not tell (bytes before the header, §27).
     static func isPdf(_ item: DriveItemOut) -> Bool {
-        guard !item.isFolder else { return false }
-        let type = (item.contentType ?? "").lowercased()
-        return type == "application/pdf" || (ext(item.name) == "pdf" && (type.isEmpty || type == "application/octet-stream"))
+        !item.isFolder && isPdf(name: item.name, contentType: item.contentType)
+    }
+
+    static func isPdf(name: String, contentType: String?) -> Bool {
+        let type = (contentType ?? "").lowercased()
+        return type == "application/pdf" || (ext(name) == "pdf" && (type.isEmpty || type == "application/octet-stream"))
     }
 
     /// An Office file the converter may turn into a PDF (the server's preview_kinds.source_kind).
@@ -177,12 +180,16 @@ enum DriveRules {
 
     /// The SF Symbol of an item without a thumbnail (and under one while it loads).
     static func icon(_ item: DriveItemOut) -> String {
-        if item.isFolder { return "folder" }
-        let type = item.contentType ?? "", name = item.name.lowercased()
+        item.isFolder ? "folder" : icon(name: item.name, contentType: item.contentType)
+    }
+
+    /// A file's SF Symbol by its type and name (M203: also a file an AI answer cites, known by its name).
+    static func icon(name: String, contentType: String?) -> String {
+        let type = contentType ?? "", name = name.lowercased()
         if type.hasPrefix("image/") { return "photo" }
         if type.hasPrefix("video/") { return "film" }
         if type.hasPrefix("audio/") { return "waveform" }
-        if isPdf(item) { return "doc.richtext" }
+        if isPdf(name: name, contentType: contentType) { return "doc.richtext" }
         if type == "application/zip" || name.hasSuffix(".zip") { return "doc.zipper" }
         if ["xls", "xlsx", "ods", "csv"].contains((name as NSString).pathExtension) { return "tablecells" }
         if ["ppt", "pptx", "odp", "key"].contains((name as NSString).pathExtension) { return "rectangle.on.rectangle" }

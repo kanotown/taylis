@@ -759,7 +759,8 @@ struct MessageBodyView: View {
     /// M45: blocks parsed already (a canvas draws its own blocks and hands the others over one by one); `text` is then
     /// only read for its custom emoji.
     var preparsed: [BodyBlock]? = nil
-    /// M71: a message link labelled with a number is an AI answer's citation, drawn as 「[n]」.
+    /// M71: a message link labelled with a number is an AI answer's citation, drawn as 「[n]」; M203 a page or drive link
+    /// too (not the page's 「📄 題名」 nor the drive's name).
     var citations = false
     /// M101 (docs/EMOJI.md §7): an emoji-only body is shown large (the timeline and threads only, not previews).
     var jumbo = false
@@ -1065,6 +1066,16 @@ struct MessageBodyView: View {
                          height: CustomEmoji.inlineHeight(textSize: textSize), textSize: textSize)
     }
 
+    /// M71 / M203: the in-app link of an AI answer's citation — a link of this server to a message, a page or a drive item
+    /// labelled with a number (`[4](<server>/p/<id>)`); nil for any other link.
+    static func citationLink(_ url: String, label: String, base: URL?) -> URL? {
+        guard !label.isEmpty, label.allSatisfy(\.isASCII), Int(label) != nil else { return nil }
+        if let id = Permalink.messageId(base: base, url: url) { return Permalink.internalLink(messageId: id) }
+        if let id = PageLink.pageId(base: base, url: url) { return PageLink.internalLink(pageId: id) }
+        if let id = DriveLink.itemId(base: base, url: url) { return DriveLink.internalLink(itemId: id) }
+        return nil
+    }
+
     /// M122: 「📄 題名」 (the page's own emoji when it has one), 「📄 表示できないページ」, or the link's label while the
     /// title is not known (「ページを開く」 for a bare permalink).
     static func pageLinkText(_ state: WikiHub.LinkState?, label: String?) -> String {
@@ -1095,6 +1106,12 @@ struct MessageBodyView: View {
         case .code(let text): return Self.inlineCode(text)
         case .codeBlock(let text, _): return Text(Self.untabbed(text)).font(Self.codeBlockFont)
         case .link(let url, let label):
+            if citations, let label, let link = Self.citationLink(url, label: label, base: internalBase) {
+                // M71 / M203: an AI answer's [n], a link to the cited message, page or file (AskRules.linkCitations).
+                var attributed = AttributedString("[\(label)]")
+                attributed.link = link
+                return Text(attributed).foregroundStyle(Color.accentColor)
+            }
             if let id = PageLink.pageId(base: internalBase, url: url) {
                 // M122: a wiki page opens in the app (its screen, or 「ページが見つかりません」).
                 var attributed = AttributedString(Self.pageLinkText(pageLabel?(id), label: label != url ? label : nil))
@@ -1132,12 +1149,6 @@ struct MessageBodyView: View {
                 return Text(attributed)
             }
             if let id = Permalink.messageId(base: internalBase, url: url) {
-                if citations, let label, !label.isEmpty, label.allSatisfy(\.isASCII), Int(label) != nil {
-                    // M71: an AI answer's [n], a link to the cited message (AskRules.linkCitations).
-                    var attributed = AttributedString("[\(label)]")
-                    attributed.link = Permalink.internalLink(messageId: id)
-                    return Text(attributed).foregroundStyle(Color.accentColor)
-                }
                 var attributed = AttributedString("💬 " + ((label != nil && label != url) ? label! : tr("メッセージを表示")))
                 attributed.link = Permalink.internalLink(messageId: id)
                 return Text(attributed)

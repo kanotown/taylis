@@ -2,6 +2,7 @@ import XCTest
 @testable import ChikuwaChat
 
 // M71 (docs/AI.md §13): 「AI に聞く」 on the phone — the types, the question, the [n] links, the words, the hub's states.
+// M203 (§17): the pages and drive files an answer cites too.
 
 private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
     try JSON.snakeDecoder.decode(T.self, from: Data(json.utf8))
@@ -9,13 +10,24 @@ private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
 
 private let m1 = "0199a0b0-0000-7000-8000-000000000001"
 private let m4 = "0199a0b0-0000-7000-8000-000000000004"
+private let pageId = "0193a000-0000-7000-8000-00000000aaaa"
+private let fileId = "0193a000-0000-7000-8000-00000000bbbb"
+private let locationId = "0193a000-0000-7000-8000-00000000dddd"
+
+/// M203: a cited page and a cited file as the server sends them (docs/AI.md §17.2).
+private let pageSource = AiDocSourceOut(n: 2, kind: .page, title: "GPU サーバの使い方", path: "ドキュメント / 研究室の手引き", pageId: pageId,
+                                        updatedAt: "2026-11-02T03:00:00Z", excerpt: "GPU サーバは予約制です")
+private let fileSource = AiDocSourceOut(n: 3, kind: .file, title: "運用メモ.pdf", path: "ドライブ / 研究室ドライブ / 2025 年度", fileId: fileId,
+                                        locationId: locationId, pageNumber: 2, updatedAt: "2025-12-01T03:00:00Z", excerpt: "電源は月曜に落とします")
 
 /// ai.run_updated for a question, with a field the phone does not know.
-private func askEvent(_ id: String, status: String, output: String? = nil, error: String? = nil, sources: [JSONValue] = []) -> JSONValue {
+private func askEvent(_ id: String, status: String, output: String? = nil, error: String? = nil, sources: [JSONValue] = [],
+                      docSources: [JSONValue]? = nil) -> JSONValue {
     var fields: [String: JSONValue] = [
         "id": .string(id), "kind": .string("ask"), "status": .string(status), "channel_id": .null, "omitted_count": .number(0),
         "created_at": .string("2026-10-02T00:00:00Z"), "question": .string("ゼミの日程は?"), "sources": .array(sources), "future": .bool(true),
     ]
+    if let docSources { fields["doc_sources"] = .array(docSources) }
     if let output { fields["output"] = .string(output) }
     if let error { fields["error"] = .string(error) }
     return .object(["run": .object(fields)])
@@ -48,9 +60,40 @@ final class AiAskDecodingTests: XCTestCase {
         let run = try decode(AiRunOut.self, #"{"id": "r1", "kind": "summary", "status": "done", "channel_id": "c1"}"#)
         XCTAssertNil(run.question)
         XCTAssertEqual(run.sources, [])
-        let odd = try decode(AiRunOut.self, #"{"id": "r2", "question": 3, "sources": "x"}"#)
+        XCTAssertEqual(run.docSources, [])  // before M202
+        let odd = try decode(AiRunOut.self, #"{"id": "r2", "question": 3, "sources": "x", "doc_sources": {"n": 1}}"#)
         XCTAssertNil(odd.question)
         XCTAssertEqual(odd.sources, [])
+        XCTAssertEqual(odd.docSources, [])
+    }
+
+    /// M203 (docs/AI.md §17.2): the pages and files beside the messages; one of a kind this app does not know, or without
+    /// the id it would open, is skipped and the others kept.
+    func testAskRunDecodesItsPagesAndFiles() throws {
+        let run = try decode(AiRunOut.self, """
+        {"id": "q1", "kind": "ask", "status": "done", "channel_id": null, "output": "[1] と [2] と [3]", "omitted_count": 1,
+         "sources": [{"n": 1, "message_id": "\(m1)", "channel_id": "c1", "parent_id": null, "sender_id": "u1",
+                      "created_at": "2026-10-01T03:00:00Z", "excerpt": "予約は田中さんに"}],
+         "doc_sources": [
+           {"n": 2, "kind": "page", "title": "GPU サーバの使い方", "path": "ドキュメント / 研究室の手引き", "page_id": "\(pageId)",
+            "file_id": null, "location_id": null, "page_number": null, "updated_at": "2026-11-02T03:00:00Z",
+            "excerpt": "GPU サーバは予約制です", "private": false},
+           {"n": 3, "kind": "file", "title": "運用メモ.pdf", "path": "ドライブ / 研究室ドライブ / 2025 年度", "page_id": null,
+            "file_id": "\(fileId)", "location_id": "\(locationId)", "page_number": 2, "updated_at": "2025-12-01T03:00:00Z",
+            "excerpt": "電源は月曜に落とします"},
+           {"n": 4, "kind": "calendar_event", "title": "ゼミ", "path": "カレンダー", "updated_at": "2026-11-02T03:00:00Z", "excerpt": ""},
+           {"n": 5, "kind": "page", "title": "消えたページ", "path": "ドキュメント", "page_id": null},
+           {"n": "x", "kind": "file"},
+           {"n": 6, "kind": "file", "file_id": "\(fileId)"}
+         ]}
+        """)
+        XCTAssertEqual(run.sources.map(\.n), [1])
+        XCTAssertEqual(run.docSources, [
+            pageSource,
+            fileSource,
+            AiDocSourceOut(n: 6, kind: .file, fileId: fileId),  // sparse: the defaults
+        ])
+        XCTAssertEqual(run.docSources.map(\.itemId), [pageId, fileId, fileId])
     }
 
     func testAskTargetAndRequestBody() throws {
@@ -71,7 +114,12 @@ final class AiAskDecodingTests: XCTestCase {
 
 final class AskRulesTests: XCTestCase {
     private let base = URL(string: "https://chat.example.jp/")!
-    private let sources = [AiSourceOut(n: 1, messageId: m1, channelId: "c1"), AiSourceOut(n: 4, messageId: m4, channelId: "c2", parentId: "p")]
+    private let messages = [AiSourceOut(n: 1, messageId: m1, channelId: "c1"), AiSourceOut(n: 4, messageId: m4, channelId: "c2", parentId: "p")]
+    private var sources: [AskSource] { messages.map(AskSource.message) }
+    /// M203: messages [1] and [4], a page [2] and a file [3].
+    private var mixed: [AskSource] {
+        AskRules.sources(AiRunOut(id: "q", kind: "ask", status: "done", channelId: "", sources: messages, docSources: [fileSource, pageSource]))
+    }
 
     /// Asked and not answered: the bar spins and 「AI に聞く」 waits (2026-10-06).
     func testAQuestionIsInProgressUntilItIsAnsweredOrFails() {
@@ -96,8 +144,82 @@ final class AskRulesTests: XCTestCase {
         let tokens = BodyTokenizer.tokenizeInline(AskRules.linkCitations("答え [4]", sources: sources, base: base))
         XCTAssertEqual(tokens, [.text("答え "), .link("https://chat.example.jp/m/\(m4)", label: "4")])
         XCTAssertEqual(Permalink.messageId(base: base, url: "https://chat.example.jp/m/\(m4)"), m4)
-        XCTAssertEqual(AskRules.source(messageId: m4.uppercased(), in: sources)?.n, 4)
-        XCTAssertNil(AskRules.source(messageId: "other", in: sources))
+        XCTAssertEqual(AskRules.target(Permalink.internalLink(messageId: m4.uppercased())!, in: sources), .message(messages[1]))
+        XCTAssertNil(AskRules.target(Permalink.internalLink(messageId: "other")!, in: sources))  // opened as any permalink
+        XCTAssertNil(AskRules.target(URL(string: "https://example.com/x")!, in: sources))
+    }
+
+    /// M203 (docs/AI.md §17.3): messages, pages and files in [n] order, whatever order the server sent them in.
+    func testSourcesMixInNumberOrder() {
+        XCTAssertEqual(mixed.map(\.n), [1, 2, 3, 4])
+        XCTAssertEqual(mixed, [.message(messages[0]), .doc(pageSource), .doc(fileSource), .message(messages[1])])
+        // An older server: the messages alone.
+        XCTAssertEqual(AskRules.sources(AiRunOut(id: "q", kind: "ask", status: "done", channelId: "", sources: messages)), sources)
+        // What a tap on each opens: the message, the page, the file at its cited PDF page.
+        XCTAssertEqual(mixed.map(\.target), [.message(messages[0]), .page(pageId), .file(fileId, page: 2), .message(messages[1])])
+        XCTAssertEqual(AskSource.doc(AiDocSourceOut(n: 9, kind: .file, fileId: fileId)).target, .file(fileId, page: nil))
+        // The session's answer carries them so.
+        let run = AiRunOut(id: "q", kind: "ask", status: "done", channelId: "", output: "x", omittedCount: 2, sources: messages,
+                           docSources: [fileSource, pageSource])
+        XCTAssertEqual(AiAskSession(request: AiAskRequest(question: "GPU"), run: run).phase, .done(output: "x", omittedCount: 2, sources: mixed))
+    }
+
+    /// M203: a page's [n] links to `<server>/p/<id>`, a file's to `<server>/d/<id>`, numbered with the messages; drawn as
+    /// 「[n]」 and opened in the app.
+    func testPageAndFileCitationsLinkToThem() {
+        let page = "[2](https://chat.example.jp/p/\(pageId))"
+        let file = "[3](https://chat.example.jp/d/\(fileId))"
+        let message = "[1](https://chat.example.jp/m/\(m1))"
+        XCTAssertEqual(AskRules.linkCitations("A [1]、B [2][3]、C [2, 3]、D [5] [1, 5]", sources: mixed, base: base),
+                       "A \(message)、B \(page)\(file)、C \(page) \(file)、D [5] [1, 5]")
+        let tokens = BodyTokenizer.tokenizeInline(AskRules.linkCitations("手引き [2]", sources: mixed, base: base))
+        XCTAssertEqual(tokens, [.text("手引き "), .link("https://chat.example.jp/p/\(pageId)", label: "2")])
+        // MessageBodyView's citations: this server's message, page and drive links labelled with a number.
+        XCTAssertEqual(MessageBodyView.citationLink("https://chat.example.jp/p/\(pageId)", label: "2", base: base),
+                       PageLink.internalLink(pageId: pageId))
+        XCTAssertEqual(MessageBodyView.citationLink("https://chat.example.jp/d/\(fileId)", label: "3", base: base),
+                       DriveLink.internalLink(itemId: fileId))
+        XCTAssertEqual(MessageBodyView.citationLink("https://chat.example.jp/m/\(m1)", label: "1", base: base),
+                       Permalink.internalLink(messageId: m1))
+        XCTAssertNil(MessageBodyView.citationLink("https://chat.example.jp/p/\(pageId)", label: "手引き", base: base))  // a page's own link
+        XCTAssertNil(MessageBodyView.citationLink("https://other.example.jp/p/\(pageId)", label: "2", base: base))
+        XCTAssertNil(MessageBodyView.citationLink("https://chat.example.jp/x/1", label: "2", base: base))
+        // Tapped: the page; the file at its cited PDF page; a page or drive link that is not a source opens too.
+        XCTAssertEqual(AskRules.target(PageLink.internalLink(pageId: pageId)!, in: mixed), .page(pageId))
+        XCTAssertEqual(AskRules.target(DriveLink.internalLink(itemId: fileId.uppercased())!, in: mixed), .file(fileId, page: 2))
+        let other = "0193a000-0000-7000-8000-00000000eeee"
+        XCTAssertEqual(AskRules.target(DriveLink.internalLink(itemId: other)!, in: mixed), .file(other, page: nil))
+        XCTAssertEqual(AskRules.target(PageLink.internalLink(pageId: other)!, in: sources), .page(other))
+    }
+
+    /// M203: a cited page's and file's place, date and icon.
+    func testPageAndFileRows() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 15))!
+        XCTAssertEqual(AskRules.docPath(pageSource), "ドキュメント / 研究室の手引き")
+        XCTAssertEqual(AskRules.docPath(fileSource), "ドライブ / 研究室ドライブ / 2025 年度")
+        var mine = fileSource
+        mine.path = "ドライブ / マイドライブ"
+        XCTAssertEqual(AskRules.docPath(mine), "ドライブ / マイドライブ")
+        mine.path = "ドライブ / #研究ミーティング / 資料"
+        XCTAssertEqual(AskRules.docPath(mine), "ドライブ / #研究ミーティング / 資料")
+        XCTAssertEqual(AskRules.updatedLabel(pageSource, now: now, calendar: calendar), "11月2日 (月) 更新")
+        XCTAssertEqual(AskRules.updatedLabel(fileSource, now: now, calendar: calendar), "2025年12月1日 (月) 更新")
+        var today = pageSource
+        today.updatedAt = "2026-12-03T01:00:00Z"
+        XCTAssertEqual(AskRules.updatedLabel(today, now: now, calendar: calendar), "今日 更新")
+        today.updatedAt = "?"
+        XCTAssertNil(AskRules.updatedLabel(today, now: now, calendar: calendar))
+        // A file's icon is the drive's for its kind, known by its name.
+        let icon = { (name: String) in AskRules.fileIcon(AiDocSourceOut(n: 1, kind: .file, title: name, fileId: fileId)) }
+        XCTAssertEqual(icon("運用メモ.pdf"), "doc.richtext")
+        XCTAssertEqual(icon("集合写真.JPG"), "photo")
+        XCTAssertEqual(icon("実験.mp4"), "film")
+        XCTAssertEqual(icon("予算.xlsx"), "tablecells")
+        XCTAssertEqual(icon("発表.pptx"), "rectangle.on.rectangle")
+        XCTAssertEqual(icon("議事録.docx"), "doc.text")
+        XCTAssertEqual(icon("README"), "doc")
     }
 
     func testTheQuestionCarriesTheChipsAsModifiers() {
@@ -123,9 +245,11 @@ final class AskRulesTests: XCTestCase {
     }
 
     func testTargetLine() {
+        // M203: the pages and files found go too.
         XCTAssertEqual(AskRules.targetLine(AiAskTargetOut(available: true, provider: "anthropic", model: "claude-opus-5-5", agentName: "ちくわ")),
-                       "質問と見つかったメッセージは ちくわ (Anthropic) に送られます")
-        XCTAssertEqual(AskRules.targetLine(AiAskTargetOut(available: true, provider: "openai")), "質問と見つかったメッセージは OpenAI に送られます")
+                       "質問と見つかったメッセージ・ドキュメント・ファイルは ちくわ (Anthropic) に送られます")
+        XCTAssertEqual(AskRules.targetLine(AiAskTargetOut(available: true, provider: "openai")),
+                       "質問と見つかったメッセージ・ドキュメント・ファイルは OpenAI に送られます")
         XCTAssertNil(AskRules.targetLine(AiAskTargetOut(available: true)))
         XCTAssertEqual(AskRules.targetLine(AiAskTargetOut(available: false, provider: "anthropic", reason: "ai_private_not_allowed")),
                        "この会話のボットは非公開の会話を読めないため、ここでは聞けません")
@@ -144,7 +268,7 @@ final class AskRulesTests: XCTestCase {
         XCTAssertEqual(AskRules.runFailureText(nil), "答えられませんでした")
         XCTAssertEqual(AskRules.runFailureText(" ボットが無効になりました "), "答えられませんでした：ボットが無効になりました")
         XCTAssertNil(AskRules.omittedNote(0))
-        XCTAssertEqual(AskRules.omittedNote(3), "非公開の会話の 3 件は、このボットに送れないため除きました")
+        XCTAssertEqual(AskRules.omittedNote(3), "非公開の 3 件は、このボットに送れないため除きました")  // M203: conversations, pages, files
         XCTAssertEqual(AskRules.progressText(running: false), "メッセージを探しています…")
         XCTAssertEqual(AskRules.progressText(running: true), "答えを書いています…")
     }
@@ -169,13 +293,33 @@ final class AiAskHubTests: XCTestCase {
         hub.applyEvent(askEvent("q1", status: "done", output: "10/9 です [1]", sources: [source]))
         guard case .done(let output, 0, let sources) = hub.ask?.phase else { return XCTFail("\(String(describing: hub.ask?.phase))") }
         XCTAssertEqual(output, "10/9 です [1]")
-        XCTAssertEqual(sources.map(\.messageId), [m1])
+        XCTAssertEqual(sources, [.message(AiSourceOut(n: 1, messageId: m1, channelId: "c1", senderId: "u1", createdAt: "2026-10-01T03:00:00Z",
+                                                      excerpt: "10/9"))])
         hub.applyEvent(askEvent("q1", status: "running"))  // late, out of order
         XCTAssertEqual(hub.ask?.run?.status, "done")
         // A summary's events do not touch the question, nor the question's the summary.
         XCTAssertNil(hub.summary)
         hub.closeAsk()
         XCTAssertNil(hub.ask)
+    }
+
+    /// M203: an answer citing a page and a file, from the event: its sources in [n] order.
+    func testAnAnswersPagesAndFilesComeWithIt() async {
+        let api = FakeAiApi()
+        let hub = AiHub(api: api)
+        await hub.startAsk(AiAskRequest(question: "GPU サーバ"))
+        let page: JSONValue = .object(["n": .number(2), "kind": .string("page"), "title": .string("GPU サーバの使い方"),
+                                       "path": .string("ドキュメント / 研究室の手引き"), "page_id": .string(pageId), "file_id": .null,
+                                       "location_id": .null, "page_number": .null, "updated_at": .string("2026-11-02T03:00:00Z"),
+                                       "excerpt": .string("GPU サーバは予約制です")])
+        let file: JSONValue = .object(["n": .number(3), "kind": .string("file"), "title": .string("運用メモ.pdf"),
+                                       "path": .string("ドライブ / 研究室ドライブ / 2025 年度"), "page_id": .null, "file_id": .string(fileId),
+                                       "location_id": .string(locationId), "page_number": .number(2), "updated_at": .string("2025-12-01T03:00:00Z"),
+                                       "excerpt": .string("電源は月曜に落とします")])
+        hub.applyEvent(askEvent("q1", status: "done", output: "予約制です [2][3]、予約は [1]", sources: [source], docSources: [file, page]))
+        guard case .done(_, _, let sources) = hub.ask?.phase else { return XCTFail("\(String(describing: hub.ask?.phase))") }
+        XCTAssertEqual(sources.map(\.n), [1, 2, 3])
+        XCTAssertEqual(sources.dropFirst().map(\.target), [.page(pageId), .file(fileId, page: 2)])
     }
 
     func testAnEventBeforeThePostAnswersIsKept() async {

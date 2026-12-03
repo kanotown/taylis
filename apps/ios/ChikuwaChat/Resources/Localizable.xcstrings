@@ -7453,6 +7453,22 @@
         }
       }
     },
+    "%@ 更新" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 更新"
+          }
+        }
+      }
+    },
     "%@ 終日" : {
       "localizations" : {
         "en" : {
@@ -17302,6 +17318,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加文件"
+          }
+        }
+      }
+    },
+    "ファイルを開きます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开文件"
           }
         }
       }
@@ -32724,18 +32756,18 @@
         }
       }
     },
-    "質問と見つかったメッセージは %@ に送られます" : {
+    "質問と見つかったメッセージ・ドキュメント・ファイルは %@ に送られます" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The question and the messages found are sent to %@"
+            "value" : "Your question and the messages, documents and files found are sent to %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "问题和找到的消息将发送到 %@"
+            "value" : "你的问题和找到的消息、文档和文件将发送给 %@"
           }
         }
       }
@@ -34548,7 +34580,7 @@
         }
       }
     },
-    "非公開の会話の %lld 件は、このボットに送れないため除きました" : {
+    "非公開の %lld 件は、このボットに送れないため除きました" : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -34556,13 +34588,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld message from private conversations was left out because it can't be sent to this bot"
+                  "value" : "%lld private item was left out because this bot can't receive them"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld messages from private conversations were left out because they can't be sent to this bot"
+                  "value" : "%lld private items were left out because this bot can't receive them"
                 }
               }
             }
@@ -34571,7 +34603,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "非公开对话中的 %lld 条消息无法发送给此机器人，已排除"
+            "value" : "%lld 条私有内容无法发送给此机器人，因此已排除"
           }
         }
       }

@@ -338,10 +338,13 @@ struct DriveViewing: Identifiable {
 
     let id = UUID()
     let kind: Kind
+    /// M203: a document's page to show first (from 1; an AI answer's cited PDF page).
+    var page: Int? = nil
 
-    /// What `item` opens in (nil: no viewer, its details instead); a photo pages through the photos of `siblings`.
+    /// What `item` opens in (nil: no viewer, its details instead); a photo pages through the photos of `siblings`; a
+    /// document at `page` when given.
     @MainActor
-    static func of(_ item: DriveItemOut, siblings: [DriveItemOut] = [], controller: AppController) async -> DriveViewing? {
+    static func of(_ item: DriveItemOut, siblings: [DriveItemOut] = [], page: Int? = nil, controller: AppController) async -> DriveViewing? {
         guard let kind = DriveRules.viewer(item), let attachment = DriveRules.attachment(item) else { return nil }
         switch kind {
         case .image:
@@ -364,7 +367,7 @@ struct DriveViewing: Identifiable {
                 return nil
             }
         case .document:
-            return DriveViewing(kind: .document(attachment, item))
+            return DriveViewing(kind: .document(attachment, item), page: page)
         }
     }
 }
@@ -384,7 +387,7 @@ struct DriveViewerView: View {
             // Streamed: the share button would hand out the ticket's URL, so the download is in the file's details.
             VideoViewer(attachment: attachment, url: url, poster: poster, shares: false)
         case .document(let attachment, let item):
-            DocumentPDFViewer(attachment: attachment, controller: controller, driveItem: item)
+            DocumentPDFViewer(attachment: attachment, controller: controller, driveItem: item, startPage: viewing.page)
         }
     }
 }

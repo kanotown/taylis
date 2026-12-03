@@ -93,13 +93,15 @@ struct AiAskBar: View {
 
 /// M71: the answer — the question, progress while the run looks for messages and writes, then the Markdown answer whose
 /// [n] open the cited messages, the omitted private hits' note, the sources (sender, conversation, date, excerpt), that
-/// only I see it, and the provider and model. 「履歴」 lists my past questions (GET /ai/runs?kind=ask).
+/// only I see it, and the provider and model. 「履歴」 lists my past questions (GET /ai/runs?kind=ask). M203 (docs/AI.md
+/// §17.3): the answer may cite wiki pages and drive files too, mixed with the messages in [n] order.
 struct AiAskSheet: View {
     @Bindable var controller: AppController
     let hub: AiHub
     var startInHistory = false
-    /// A cited message (an [n] or a source row): shown in its conversation (its thread for a reply).
-    let onOpen: (AiSourceOut) -> Void
+    /// What a cited source (an [n] or a source row) opens once the sheet has gone: a message in its conversation (its
+    /// thread for a reply), a page, a file in the drive's viewer.
+    let onOpen: (AskOpenTarget) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var showingHistory: Bool?
     @State private var history: [AiRunOut]?
@@ -181,8 +183,12 @@ struct AiAskSheet: View {
                 MessageBodyView(text: AskRules.linkCitations(output, sources: sources, base: base), users: store.users, groups: store.groups,
                                 internalBase: base, customEmoji: store.customEmoji, citations: true)
                     .environment(\.openURL, OpenURLAction { url in
+                        if let target = AskRules.target(url, in: sources) {
+                            onOpen(target)
+                            return .handled
+                        }
                         guard url.scheme == Permalink.scheme, let id = url.host else { return .systemAction } // outside links: no preview
-                        if let source = AskRules.source(messageId: id, in: sources) { onOpen(source) } else { Task { await controller.openPermalink(id) } }
+                        Task { await controller.openPermalink(id) }
                         return .handled
                     })
             }
@@ -201,12 +207,17 @@ struct AiAskSheet: View {
         }
     }
 
-    private func sourceList(_ sources: [AiSourceOut]) -> some View {
+    private func sourceList(_ sources: [AskSource]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("出典").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            ForEach(sources, id: \.n) { source in
-                Button { onOpen(source) } label: { sourceRow(source) }
-                    .buttonStyle(.plain)
+            ForEach(sources) { source in
+                Button { onOpen(source.target) } label: {
+                    switch source {
+                    case .message(let message): sourceRow(message)
+                    case .doc(let doc): docRow(doc)
+                    }
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -220,12 +231,38 @@ struct AiAskSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .sourceRowStyle()
         .accessibilityHint("このメッセージを開きます")
+    }
+
+    /// M203: a cited page (its title, where it is, when it changed) or file (the drive's icon for its kind, its name and
+    /// where it is), with the words around the match.
+    private func docRow(_ doc: AiDocSourceOut) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("[\(doc.n)]").font(.footnote.weight(.semibold)).foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 2) {
+                Label {
+                    Text(doc.title.isEmpty ? tr("無題") : doc.title).font(.footnote.weight(.semibold)).lineLimit(1)
+                } icon: {
+                    Image(systemName: doc.kind == .page ? "doc.text" : AskRules.fileIcon(doc))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .labelStyle(SourceLabelStyle())
+                Text(docMeta(doc)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if !doc.excerpt.isEmpty {
+                    Text(doc.excerpt).font(.footnote).foregroundStyle(.primary).lineLimit(2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .sourceRowStyle()
+        .accessibilityHint(doc.kind == .page ? tr("ページを開きます") : tr("ファイルを開きます"))
+    }
+
+    /// 「ドキュメント / 研究室の手引き · 11月2日 (月) 更新」; a file's place alone.
+    private func docMeta(_ doc: AiDocSourceOut) -> String {
+        let updated = doc.kind == .page ? AskRules.updatedLabel(doc) : nil
+        return [AskRules.docPath(doc), updated ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func sourceMeta(_ source: AiSourceOut) -> String {
@@ -278,5 +315,26 @@ struct AiAskSheet: View {
             }
         }
         .listStyle(.insetGrouped)
+    }
+}
+
+/// A source row's tinted box, read as one element.
+private extension View {
+    func sourceRowStyle() -> some View {
+        padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+            .accessibilityElement(children: .combine)
+    }
+}
+
+/// A page's or file's icon close before its title, on the title's first line.
+private struct SourceLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            configuration.icon
+            configuration.title
+        }
     }
 }

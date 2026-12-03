@@ -80,19 +80,28 @@ final class AiSummarySnapshotTests: XCTestCase {
     }
 
     /// M71: the 「AI に聞く」 sheet — the answer with [n] links, the omitted note, the sources and the caption; working;
-    /// refused; the past questions. And the row above the search results.
+    /// refused; the past questions. And the row above the search results. M203: a cited page and file among the sources.
     func testAskSheet() async throws {
         let m1 = "0199a0b0-0000-7000-8000-000000000001"
         let m2 = "0199a0b0-0000-7000-8000-000000000002"
         let answer = """
-        ゼミは **10/9 (木) 13:00** に決まりました [1]。場所は 3 階のセミナー室です [1][2]。
+        ゼミは **10/9 (木) 13:00** に決まりました [1]。場所は 3 階のセミナー室です [1][3]。
         - 発表は加納さんと海老原さん [2]
+        - 発表の決まりは手引きにあります [4]
         """
         let sources = [
             AiSourceOut(n: 1, messageId: m1, channelId: channelId, senderId: "u1", createdAt: "2026-09-30T04:12:00Z",
                         excerpt: "来週のゼミは 10/9 (木) 13:00 から、3 階のセミナー室で行います"),
             AiSourceOut(n: 2, messageId: m2, channelId: channelId, parentId: m1, senderId: "u2", createdAt: "2026-09-30T05:40:00Z",
                         excerpt: "発表は加納さんと海老原さんでお願いします。資料は前日までに共有してください"),
+        ]
+        let docSources = [
+            AiDocSourceOut(n: 4, kind: .page, title: "ゼミの進め方", path: "ドキュメント / 研究室の手引き",
+                           pageId: "0193a000-0000-7000-8000-00000000aaaa", updatedAt: "2026-09-02T03:00:00Z",
+                           excerpt: "発表は 1 人 20 分、質疑 10 分です。資料は前日の 17 時までにドライブへ"),
+            AiDocSourceOut(n: 3, kind: .file, title: "セミナー室の使い方.pdf", path: "ドライブ / 研究室ドライブ / 2026 年度",
+                           fileId: "0193a000-0000-7000-8000-00000000bbbb", pageNumber: 2, updatedAt: "2026-04-01T03:00:00Z",
+                           excerpt: "3 階のセミナー室はプロジェクタと HDMI ケーブルがあります"),
         ]
         func controller() -> AppController {
             let controller = world()
@@ -111,14 +120,14 @@ final class AiSummarySnapshotTests: XCTestCase {
             return hub
         }
         let done = AiRunOut(id: "q1", kind: "ask", status: "done", channelId: channelId, output: answer, omittedCount: 3, provider: "anthropic",
-                            model: "claude-opus-5-5", question: "ゼミの日程は? from:@tanaka", sources: sources)
+                            model: "claude-opus-5-5", question: "ゼミの日程は? from:@tanaka", sources: sources, docSources: docSources)
         let target = AiAskTargetOut(available: true, provider: "anthropic", model: "claude-opus-5-5", agentName: "ちくわ")
         for style in [UIUserInterfaceStyle.light, .dark] {
             let suffix = style == .dark ? "dark" : "light"
             let doneHub = await hub(.success(done))
             guard case .done(let output, 3, let shown) = doneHub.ask?.phase else { return XCTFail("not done") }
             XCTAssertEqual(output, answer)
-            XCTAssertEqual(shown, sources)
+            XCTAssertEqual(shown, [.message(sources[0]), .message(sources[1]), .doc(docSources[1]), .doc(docSources[0])])
             _ = try render(AiAskSheet(controller: controller(), hub: doneHub) { _ in }, style: style, name: "ai-ask-done-\(suffix).png")
             let working = await hub(.success(AiRunOut(id: "q1", kind: "ask", status: "running", channelId: "")))
             _ = try render(AiAskSheet(controller: controller(), hub: working) { _ in }, style: style, name: "ai-ask-working-\(suffix).png")

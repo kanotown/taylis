@@ -352,9 +352,13 @@ struct SearchView: View {
     @State private var picker: SearchPicker?
     /// Messages revealed from here: their focus goes when the screen closes.
     @State private var revealed: Set<String> = []
-    /// M71: the 「AI に聞く」 sheet, and a cited message to open once it has gone.
+    /// M71: the 「AI に聞く」 sheet, and a cited message (M203: page, file) to open once it has gone.
     @State private var askSheet: AskSheetMode?
-    @State private var askOpen: AiSourceOut?
+    @State private var askOpen: AskOpenTarget?
+    /// M203: a cited drive file, in its viewer or the link's sheet, shown from here (this screen may be a sheet itself,
+    /// over the main screen's covers).
+    @State private var askViewer: DriveViewing?
+    @State private var askDriveLink: DriveLinkTarget?
     /// Where the words being typed would go as a question (GET /ai/ask/target), for the 「AI に聞く」 suggestion. Kept while
     /// the next words are read, so the row does not blink at each key.
     @State private var typedAskTarget: AiAskTargetOut?
@@ -431,17 +435,20 @@ struct SearchView: View {
                     stackScreen(route)
                 }
                 // M71: the answer stays with the hub when the sheet goes (the row above the results brings it back); a
-                // cited message opens here like a result, once the sheet is gone.
+                // cited message opens here like a result, once the sheet is gone. M203: a cited page too (as the
+                // ドキュメント results do), a file in the drive's viewer (at the cited PDF page).
                 .sheet(item: $askSheet, onDismiss: {
-                    guard let source = askOpen else { return }
+                    guard let target = askOpen else { return }
                     askOpen = nil
-                    open(messageId: source.messageId, channelId: source.channelId, parentId: source.parentId)
+                    openAsked(target)
                 }) { mode in
-                    AiAskSheet(controller: controller, hub: controller.aiHub ?? AiHub(api: nil), startInHistory: mode == .history) { source in
-                        askOpen = source
+                    AiAskSheet(controller: controller, hub: controller.aiHub ?? AiHub(api: nil), startInHistory: mode == .history) { target in
+                        askOpen = target
                         askSheet = nil
                     }
                 }
+                .fullScreenCover(item: $askViewer) { DriveViewerView(viewing: $0, controller: controller) }
+                .sheet(item: $askDriveLink) { DriveLinkSheet(controller: controller, itemId: $0.id) }
         }
         // The sheet covers MainView's toast; the tab has it already.
         .overlay(alignment: .bottom) { if !inTab { ErrorToast(controller: controller) } }
@@ -744,6 +751,24 @@ struct SearchView: View {
             text = ""
         }
         if !tokens.isEmpty { tokens = [] }
+    }
+
+    /// M203: what a tap in the 「AI に聞く」 answer opened, once its sheet has gone.
+    private func openAsked(_ target: AskOpenTarget) {
+        switch target {
+        case .message(let source):
+            open(messageId: source.messageId, channelId: source.channelId, parentId: source.parentId)
+        case .page(let id):
+            path.append(.page(SearchPageRoute(pageId: id)))
+        case .file(let id, let page):
+            Task {
+                switch await controller.driveLinkOpening(id, page: page) {
+                case .viewer(let viewing)?: askViewer = viewing
+                case .sheet(let target)?: askDriveLink = target
+                case nil: break
+                }
+            }
+        }
     }
 
     /// A result: its conversation around the message (or the thread for a reply), pushed on this screen. A channel I am

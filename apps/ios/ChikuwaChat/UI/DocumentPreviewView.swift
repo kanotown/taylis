@@ -261,6 +261,8 @@ struct DocumentPDFViewer: View {
     @Bindable var controller: AppController
     /// A drive file (§29): its pages from the preview or the PDF itself, or why they are not there (with 「ダウンロード」).
     var driveItem: DriveItemOut? = nil
+    /// M203: the page to show first (from 1; an AI answer's cited PDF page of a drive file).
+    var startPage: Int? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var loader = DocumentPDFLoader()
@@ -354,7 +356,7 @@ struct DocumentPDFViewer: View {
     private func pages(extent: CGFloat) -> some View {
         Group {
             if let document = loader.document {
-                PDFKitView(document: document, onPull: pulled,
+                PDFKitView(document: document, startPage: startPage, onPull: pulled,
                            onRelease: { released($0, velocity: $1, extent: extent) })
             } else {
                 switch loader.status {
@@ -435,28 +437,47 @@ struct DocumentPDFViewer: View {
 
 struct PDFKitView: UIViewRepresentable {
     let document: PDFDocument
+    /// M203: the page to show first (from 1).
+    var startPage: Int? = nil
     var onPull: (CGFloat) -> Void = { _ in }
     var onRelease: (CGFloat, CGFloat) -> Void = { _, _ in }
 
     func makeCoordinator() -> DocumentPullController { DocumentPullController() }
 
-    func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
+    func makeUIView(context: Context) -> StartPagePDFView {
+        let view = StartPagePDFView()
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.autoScales = true
         view.backgroundColor = .secondarySystemBackground
         view.document = document
+        view.startPage = startPage
         view.delegate = context.coordinator // a link in the document: http(s) and mailto only (PDFLinks)
         context.coordinator.attach(to: view)
         return view
     }
 
-    func updateUIView(_ view: PDFView, context: Context) {
+    func updateUIView(_ view: StartPagePDFView, context: Context) {
         if view.document !== document { view.document = document }
         context.coordinator.onPull = onPull
         context.coordinator.onRelease = onRelease
         context.coordinator.linkScrollView()
+    }
+}
+
+/// M203 (docs/AI.md §17.5): a PDFView that goes to `startPage` (from 1) once it has its size. Asked before its first
+/// layout, PDFKit has no scale for the pages yet and stays at the top.
+final class StartPagePDFView: PDFView {
+    var startPage: Int?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let number = startPage, bounds.width > 0, bounds.height > 0, let document, document.pageCount > 0 else { return }
+        startPage = nil
+        let index = min(max(number, 1), document.pageCount) - 1
+        guard index > 0, let page = document.page(at: index) else { return }
+        // After this layout pass, which sets the scale the offset depends on.
+        DispatchQueue.main.async { [weak self] in self?.go(to: page) }
     }
 }
 

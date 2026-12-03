@@ -102,24 +102,44 @@ struct DriveLinkCard: View {
     }
 }
 
+/// Where a drive link leads (`AppController.driveLinkOpening`).
+enum DriveLinkOpening {
+    /// A file with a viewer, straight in it.
+    case viewer(DriveViewing)
+    /// A folder, or a file without a viewer (its details), or one not read yet: the link's sheet.
+    case sheet(DriveLinkTarget)
+}
+
 extension AppController {
     var drive: DriveHub? { engine?.drive }
 
     /// A drive link tapped (its card, the link in the text): a file with a viewer opens in it at once; a folder, or a
     /// file without one, in the link's sheet; one I cannot read only says so (its name never shows).
     func openDriveLink(_ itemId: String) async {
-        guard let hub = drive else { return }
+        switch await driveLinkOpening(itemId) {
+        case .viewer(let viewing)?: driveViewer = viewing
+        case .sheet(let target)?: driveLink = target
+        case nil: break
+        }
+    }
+
+    /// Where a drive link leads (`openDriveLink`; M203 an AI answer's cited file, shown by the search screen itself,
+    /// which may be a sheet over the main screen): the file's viewer (a document at `page`), or the link's sheet. nil:
+    /// nothing to show (one I cannot read: said so).
+    func driveLinkOpening(_ itemId: String, page: Int? = nil) async -> DriveLinkOpening? {
+        guard let hub = drive else { return nil }
         switch await hub.resolveLink(itemId) {
         case .unreadable:
             notice = tr("このファイルは表示できません（見る権限が無いか、削除されました）")
+            return nil
         case .failed:
-            driveLink = DriveLinkTarget(id: itemId)
+            return .sheet(DriveLinkTarget(id: itemId))
         case .item(let detail):
-            if !detail.item.isFolder, DriveRules.viewer(detail.item) != nil, let viewing = await DriveViewing.of(detail.item, controller: self) {
-                driveViewer = viewing
-            } else {
-                driveLink = DriveLinkTarget(id: itemId)
+            if !detail.item.isFolder, DriveRules.viewer(detail.item) != nil,
+               let viewing = await DriveViewing.of(detail.item, page: page, controller: self) {
+                return .viewer(viewing)
             }
+            return .sheet(DriveLinkTarget(id: itemId))
         }
     }
 
