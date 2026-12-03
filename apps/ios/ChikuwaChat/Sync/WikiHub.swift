@@ -24,6 +24,18 @@ protocol WikiApi: AnyObject {
     func setFavorite(pageId: String, favorite: Bool, beforeId: String?, afterId: String?) async throws -> WikiFavoritesOut
     /// M224: GET /wiki/recent.
     func wikiRecent(limit: Int) async throws -> RecentPagesOut
+    /// M225 (§34.3-7): the history's restore, name and erase; the trash; a move; who has access; the page's information.
+    func restorePageRevision(id: String, revisionId: String, clientSaveId: String) async throws -> WikiPageOut
+    func labelPageRevision(id: String, revisionId: String, label: String?) async throws -> CanvasRevisionMeta
+    func erasePageRevision(id: String, revisionId: String) async throws -> CanvasRevisionMeta
+    func wikiTrash() async throws -> [WikiPageItem]
+    func trashPage(id: String) async throws
+    func restorePage(id: String) async throws -> WikiPageOut
+    func purgeWikiPage(id: String) async throws
+    func movePage(id: String, _ move: WikiMove) async throws -> WikiMoveOut
+    func pageAccess(id: String) async throws -> WikiAccessOut
+    func pageInfo(id: String) async throws -> WikiPageInfo
+    func pageActivity(id: String, cursor: String?) async throws -> WikiActivityPage
 }
 
 /// GET /wiki/tree's answer with its ETag (the next read sends it as If-None-Match).
@@ -138,7 +150,7 @@ struct WikiTree: Codable, Equatable {
 
 /// What a page lets me do on the phone (§4.1, §7.4, §13 Q11): view reads only — no edit controls, no ticks (unlike a
 /// canvas, viewers may not tick); edit and full change the body, tick, rename, set the icon and make child pages.
-/// Sharing, moving and the trash are the desktop's.
+/// Changing the sharing is the desktop's; moving and the trash are WikiManage's (M225, §34.6 U7).
 struct WikiRights: Equatable {
     let edit: Bool
 
@@ -806,6 +818,114 @@ final class WikiHub {
     func backlinks(_ id: String) async throws -> [WikiPageItem] {
         guard let api else { return [] }
         return try await api.pageBacklinks(id: id)
+    }
+
+    // MARK: M225 (§34.3-7): the history's restore, the trash, moving, who has access, the page's information
+
+    private func requireApi() throws -> WikiApi {
+        guard let api, !stopped else { throw ApiError.network(URLError(.notConnectedToInternet)) }
+        return api
+    }
+
+    /// 「このバージョンに戻す」: what is typed here is saved first; the version's body then becomes a new version (one key,
+    /// the same on a retry), and the open page reads it as after anyone's save.
+    func restoreRevision(_ id: String, revisionId: String, retryDelay: TimeInterval = 0.7) async throws -> WikiPageOut {
+        let api = try requireApi()
+        await savers[id]?.flush()
+        let key = UUID().uuidString.lowercased()
+        var attempt = 0
+        while true {
+            do {
+                let page = try await api.restorePageRevision(id: id, revisionId: revisionId, clientSaveId: key)
+                received(page)
+                savers[id]?.remoteVersion(page.item.version)
+                return page
+            } catch let error as ApiError where error.isRetryable && attempt < 2 {
+                attempt += 1
+                if retryDelay > 0 { try? await Task.sleep(nanoseconds: UInt64(Double(attempt) * retryDelay * 1_000_000_000)) }
+            }
+        }
+    }
+
+    func labelRevision(_ id: String, revisionId: String, label: String?) async throws -> CanvasRevisionMeta {
+        let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await requireApi().labelPageRevision(id: id, revisionId: revisionId,
+                                                         label: trimmed.flatMap { $0.isEmpty ? nil : String($0.prefix(80)) })
+    }
+
+    func eraseRevision(_ id: String, revisionId: String) async throws -> CanvasRevisionMeta {
+        try await requireApi().erasePageRevision(id: id, revisionId: revisionId)
+    }
+
+    /// 「ゴミ箱」: the pages there I may bring back (each the root of what went together), the newest first.
+    func trashed() async throws -> [WikiPageItem] { try await requireApi().wikiTrash() }
+
+    /// ⋯ 「ゴミ箱に移す」: the page and everything below it (what is typed is saved first). They leave the tree,
+    /// 「お気に入り」 and 「最近」 at once; a row's database reads its rows again; the feed follows.
+    func trash(_ id: String) async throws {
+        let api = try requireApi()
+        let known = item(id)
+        await savers[id]?.flush()
+        try await api.trashPage(id: id)
+        dropSubtree(id)
+        if known?.kind == "row", let databaseId = known?.parentId { rowsChanged(databaseId: databaseId, schemaVersion: nil) }
+        await fetchChanges()
+    }
+
+    /// 「戻す」: back from the trash with what went with it (under its parent when that is still there, else at the top
+    /// level keeping who sees it, §4.5); the tree takes it at once and the feed brings the pages below.
+    func restore(_ id: String) async throws -> WikiPageOut {
+        let page = try await requireApi().restorePage(id: id)
+        unreadable.remove(id)
+        received(page)
+        if page.item.kind == "row", let databaseId = page.item.parentId { rowsChanged(databaseId: databaseId, schemaVersion: nil) }
+        await fetchChanges()
+        return page
+    }
+
+    /// An administrator's 「完全に削除」 of a page in the trash (with what went with it; not undoable, audited).
+    func purge(_ id: String) async throws { try await requireApi().purgeWikiPage(id: id) }
+
+    /// Who would gain or lose access if the page moved to `target` (nothing moves).
+    func moveDryRun(_ id: String, to target: WikiMoveTarget) async throws -> WikiMoveOut {
+        try await requireApi().movePage(id: id, WikiMove(target: target, dryRun: true))
+    }
+
+    /// The move: the page takes its new place in the tree at once (its new parent opens), the feed brings the rest
+    /// (the siblings' places, the access below it), and an open page reads its breadcrumbs again.
+    func move(_ id: String, to target: WikiMoveTarget, keepAccess: Bool) async throws -> WikiMoveOut {
+        let out = try await requireApi().movePage(id: id, WikiMove(target: target, keepAccess: keepAccess))
+        if var next = tree {
+            if let page = out.page { next.upsert(page) } else { next.remove(id) }
+            if next != tree { setTree(next) }
+        }
+        if let parentId = target.parentId { expanded.insert(parentId) }
+        await fetchChanges()
+        if let saver = savers[id] { await saver.refresh() }
+        return out
+    }
+
+    /// Who has access (read only on the phone).
+    func access(_ id: String) async throws -> WikiAccessOut { try await requireApi().pageAccess(id: id) }
+
+    /// 「ページの情報」 and 「ページの記録」 (M224).
+    func info(_ id: String) async throws -> WikiPageInfo { try await requireApi().pageInfo(id: id) }
+
+    func activity(_ id: String, cursor: String? = nil) async throws -> WikiActivityPage {
+        try await requireApi().pageActivity(id: id, cursor: cursor)
+    }
+
+    /// A page gone to the trash from here: it and the pages below it here leave the tree and my lists at once.
+    private func dropSubtree(_ id: String) {
+        let ids = [id] + (tree?.descendants(of: id) ?? [])
+        let gone = Set(ids)
+        if var next = tree {
+            for page in ids { next.remove(page) }
+            if next != tree { setTree(next) }
+        }
+        if let favorites, favorites.contains(where: { gone.contains($0.id) }) { self.favorites = favorites.filter { !gone.contains($0.id) } }
+        if let recent, recent.contains(where: { gone.contains($0.id) }) { self.recent = recent.filter { !gone.contains($0.id) } }
+        for page in ids { forget(page) }
     }
 
     // MARK: links (§3.3)

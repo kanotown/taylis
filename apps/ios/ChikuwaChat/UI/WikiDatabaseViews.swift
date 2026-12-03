@@ -84,6 +84,12 @@ struct WikiDatabaseScreen: View {
     @State private var creating = false
     /// M148: the closed groups ("view id|group key"), this device only.
     @State private var collapsed: Set<String> = []
+    /// M225 (WIKI.md §34.3-7): ⋯ 「共有」 / 「ページの情報」 / 「移動先…」 / 「ゴミ箱に移す」, and the filter and sort sheet.
+    @State private var manageSheet: WikiManageSheet?
+    @State private var trashing: WikiPageItem?
+    @State private var querying = false
+    @State private var searchText = ""
+    @Environment(\.dismiss) private var dismiss
 
     private var item: WikiPageItem? { hub.item(databaseId) }
 
@@ -151,6 +157,18 @@ struct WikiDatabaseScreen: View {
                         }
                     }
                     Button("リンクをコピー", systemImage: "link") { controller.copyPageLink(databaseId) }
+                    // M225 (WIKI.md §34.3-7): who has access, its information, moving and the trash.
+                    if let item {
+                        Button("ページの情報", systemImage: "info.circle") { manageSheet = .info(item, body: "") }
+                        Button("共有", systemImage: "person.2") { manageSheet = .share(item) }
+                        if WikiManage.canMove(item, level: hub.level(of: databaseId)) {
+                            Button("移動先…", systemImage: "arrow.turn.down.right") { manageSheet = .moveTo(item) }
+                        }
+                        if WikiManage.canTrash(item, level: hub.level(of: databaseId)) {
+                            Divider()
+                            Button("ゴミ箱に移す", systemImage: "trash", role: .destructive) { trashing = item }
+                        }
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -177,6 +195,19 @@ struct WikiDatabaseScreen: View {
             model?.changed(schemaVersion: hub.rowsSchema[databaseId.lowercased()])
         }
         .onChange(of: hub.reconnects) { _, _ in model?.changed() }
+        .wikiManage(controller: controller, hub: hub, sheet: $manageSheet, trashing: $trashing, onOpenPage: onOpenPage) { _ in dismiss() }
+        // M225: the search goes once typing stops for 250 ms (as the desktop's 🔍); another view starts without it.
+        .task(id: searchText) {
+            if !searchText.isEmpty { try? await Task.sleep(nanoseconds: 250_000_000) }
+            guard !Task.isCancelled, let model else { return }
+            await model.setSearch(searchText)
+        }
+        .onChange(of: model?.viewId) { _, _ in if model?.search.isEmpty == true { searchText = "" } }
+        .sheet(isPresented: $querying) {
+            if let model, let database = model.database {
+                WikiDbQuerySheet(controller: controller, model: model, database: database)
+            }
+        }
     }
 
     /// A call whose failure is said in the app's alert.
@@ -226,6 +257,12 @@ struct WikiDatabaseScreen: View {
                 }
                 if database.views.count > 1 {
                     viewSwitcher(model, database: database)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
+                        .listRowSeparator(.hidden)
+                }
+                // M225 (WIKI.md §34.3-7): the search in the view and the filter and sort on the spot (not saved).
+                if model.offlineSince == nil {
+                    WikiDbQueryBar(model: model, searchText: $searchText) { querying = true }
                         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                         .listRowSeparator(.hidden)
                 }
@@ -324,6 +361,11 @@ struct WikiDatabaseScreen: View {
         }
         if model.total > 0 {
             Text("\(model.total) 行").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity).listRowSeparator(.hidden)
+        }
+        // M225: the view's calculations (set on a computer), over every row that matches.
+        if let database = model.database {
+            WikiDbAggregatesView(lines: DbQueryRules.aggregateLines(database, model.aggregates, locale: UILanguage.shared.locale))
+                .listRowSeparator(.hidden)
         }
     }
 

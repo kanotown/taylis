@@ -1647,6 +1647,54 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
                                  body: rev.body)
     }
 
+    // M225 (docs/WIKI.md §34.3-7): the phone's history, trash, move, sharing (read) and page information.
+
+    /// That version's body as a new version (edit; 409 wiki_page_locked on a locked page). One key per restore.
+    func restorePageRevision(id: String, revisionId: String, clientSaveId: String) async throws -> WikiPageOut {
+        try await request("POST", "/api/v1/wiki/pages/\(id)/revisions/\(revisionId)/restore", body: Self.restoreBody(clientSaveId: clientSaveId))
+    }
+
+    /// A version's name (edit); nil removes it.
+    func labelPageRevision(id: String, revisionId: String, label: String?) async throws -> CanvasRevisionMeta {
+        let meta: WikiRevisionMeta = try await request("PATCH", "/api/v1/wiki/pages/\(id)/revisions/\(revisionId)", body: Self.labelBody(label))
+        return meta.canvas
+    }
+
+    /// Erase a version's body (full; never the current one). Audited.
+    func erasePageRevision(id: String, revisionId: String) async throws -> CanvasRevisionMeta {
+        let meta: WikiRevisionMeta = try await request("DELETE", "/api/v1/wiki/pages/\(id)/revisions/\(revisionId)")
+        return meta.canvas
+    }
+
+    /// The pages in the trash (each the root of what went there together) where I have full access (rows: edit).
+    func wikiTrash() async throws -> [WikiPageItem] { try await request("GET", "/api/v1/wiki/trash") }
+
+    /// To the trash with everything below it (full; a row: edit; 409 wiki_page_locked on a locked page).
+    func trashPage(id: String) async throws { try await requestNoContent("DELETE", "/api/v1/wiki/pages/\(id)") }
+
+    /// Back from the trash with what went with it.
+    func restorePage(id: String) async throws -> WikiPageOut { try await request("POST", "/api/v1/wiki/pages/\(id)/restore") }
+
+    /// An administrator's delete for good (§4.3), audited.
+    func purgeWikiPage(id: String) async throws { try await requestNoContent("DELETE", "/api/v1/admin/wiki/pages/\(id)") }
+
+    /// Move (full here, edit there), or with `dryRun` only who would gain or lose access.
+    func movePage(id: String, _ move: WikiMove) async throws -> WikiMoveOut {
+        try await request("POST", "/api/v1/wiki/pages/\(id)/move", body: move.json)
+    }
+
+    /// Who has access (anyone who can read the page).
+    func pageAccess(id: String) async throws -> WikiAccessOut { try await request("GET", "/api/v1/wiki/pages/\(id)/access") }
+
+    /// M224: 「ページの情報」 and 「ページの記録」.
+    func pageInfo(id: String) async throws -> WikiPageInfo { try await request("GET", "/api/v1/wiki/pages/\(id)/info") }
+
+    func pageActivity(id: String, cursor: String?) async throws -> WikiActivityPage {
+        var items: [URLQueryItem] = []
+        if let cursor { items.append(URLQueryItem(name: "cursor", value: cursor)) }
+        return try await request("GET", Self.pathWithQuery("/api/v1/wiki/pages/\(id)/activity", items))
+    }
+
     /// §8.1: pages I can read whose title or body matches; typed modifiers stay in `q`.
     func searchPages(_ search: SearchRequest, limit: Int = 20, offset: Int = 0) async throws -> PageSearchOut {
         try await request("GET", Self.pathWithQuery("/api/v1/search/pages", search.pageQueryItems(limit: limit, offset: offset)))

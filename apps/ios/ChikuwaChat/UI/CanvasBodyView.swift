@@ -29,6 +29,18 @@ private struct CanvasTogglesKey: EnvironmentKey {
     static let defaultValue: CanvasToggles? = nil
 }
 
+/// M225 (WIKI.md §34.3-7): 「ページ内を検索」 on the body on screen — the words marked wherever the reader draws them as
+/// text, and the top-level block of the current match (its line) tinted; each top-level block carries
+/// `CanvasBodyView.findAnchor(line)` while it is on, for the reader to scroll to.
+struct CanvasFind: Equatable {
+    let query: String
+    let current: Int?
+}
+
+private struct CanvasFindKey: EnvironmentKey {
+    static let defaultValue: CanvasFind? = nil
+}
+
 private struct CanvasJumpKey: EnvironmentKey {
     static let defaultValue: ((Int) -> Void)? = nil
 }
@@ -45,6 +57,32 @@ extension EnvironmentValues {
     var canvasJump: ((Int) -> Void)? {
         get { self[CanvasJumpKey.self] }
         set { self[CanvasJumpKey.self] = newValue }
+    }
+
+    /// M225: the reader's 「ページ内を検索」 (nil: off).
+    var canvasFind: CanvasFind? {
+        get { self[CanvasFindKey.self] }
+        set { self[CanvasFindKey.self] = newValue }
+    }
+}
+
+/// M225: a top-level block while 「ページ内を検索」 is on — its anchor, and a tint when the current match is in it.
+private struct CanvasFindMark: ViewModifier {
+    let line: Int
+    let find: CanvasFind?
+
+    func body(content: Content) -> some View {
+        if let find {
+            content
+                .background {
+                    if find.current == line {
+                        RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.10)).padding(-4)
+                    }
+                }
+                .id(CanvasBodyView.findAnchor(line))
+        } else {
+            content
+        }
     }
 }
 
@@ -79,6 +117,9 @@ struct CanvasBodyView: View {
     }
 
     static func anchor(_ line: Int) -> String { "canvas-h-\(line)" }
+
+    /// M225: a top-level block's anchor while 「ページ内を検索」 is on.
+    static func findAnchor(_ line: Int) -> String { "canvas-find-\(line)" }
 
     /// M149: where the outline scrolls for a heading on `line` — the callout or toggle around it (a closed toggle does
     /// not draw it), else the heading itself.
@@ -188,19 +229,23 @@ struct CanvasBlocksView: View {
     var onOpenPage: ((String) -> Void)?
     /// M156: the whole body's headings, for a `[[toc]]` block (empty when the body has none).
     var outline: [CanvasText.OutlineEntry] = []
+    /// M225: the blocks of a callout or a toggle (the anchors of 「ページ内を検索」 are the top-level blocks').
+    var nested = false
     @Environment(\.canvasJump) private var jump
+    @Environment(\.canvasFind) private var find
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
                 block(entry.block, line: entry.line)
+                    .modifier(CanvasFindMark(line: entry.line, find: nested ? nil : find))
             }
         }
     }
 
     private func inner(_ blocks: [BodyLinedBlock]) -> CanvasBlocksView {
         CanvasBlocksView(entries: blocks, controller: controller, onToggleTask: onToggleTask, onEditSection: nil, onMakeTask: onMakeTask,
-                         onOpenPage: onOpenPage, outline: outline)
+                         onOpenPage: onOpenPage, outline: outline, nested: true)
     }
 
     /// M149: a callout's tint, faint enough for the text in light and dark mode (the system colours follow the
@@ -310,7 +355,7 @@ struct CanvasBlocksView: View {
         return MessageBodyView(text: "", users: store.users, groups: store.groups, internalBase: controller.api?.baseUrl,
                                customEmoji: store.customEmoji, emojiImages: store.emojiImages,
                                onNeedEmojiImage: { controller.loadEmojiImage($0) }, preparsed: blocks,
-                               pageLabel: { id in wiki?.linkState(id) })
+                               pageLabel: { id in wiki?.linkState(id) }, find: find?.query)
     }
 }
 

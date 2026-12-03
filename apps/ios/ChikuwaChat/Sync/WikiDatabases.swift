@@ -125,6 +125,12 @@ final class WikiDatabaseModel {
     private(set) var rowGroups: [String] = []
     /// Board cards being moved (their ⋯ is off until the server answers).
     private(set) var moving: Set<String> = []
+    /// M225 (WIKI.md §34.3-7): the filter and sort changed here, not saved (nil: the saved view's), and the search in
+    /// the view; both go when another view is chosen.
+    private(set) var draft: DbQueryDraft?
+    private(set) var search = ""
+    /// M221 / M225: the view's calculations over every row that matches (nil: none).
+    private(set) var aggregates: [String: DbAggregate]?
 
     @ObservationIgnored private let api: WikiDbApi?
     @ObservationIgnored private let store: Store
@@ -199,7 +205,7 @@ final class WikiDatabaseModel {
         }
     }
 
-    private func query(cursor: String?) -> DbQuery {
+    func query(cursor: String?) -> DbQuery {
         var q = DbQuery(viewId: view?.id, cursor: cursor, limit: 100)
         if let prop = datePropOfView {
             let bounds = WikiDb.monthBounds(month)
@@ -212,7 +218,46 @@ final class WikiDatabaseModel {
             q.limit = 1000
         }
         q.covers = view?.showsCovers ?? false
+        // M225: the filter and sort changed here (what is filled in), the search; with them today is this device's.
+        if let draft {
+            let ready = draft.ready
+            q.filter = ready.filter
+            q.sort = ready.sort
+        }
+        q.q = DbQueryRules.search(search)
+        if draft != nil || q.q != nil { q.tz = zone.identifier }
         return q
+    }
+
+    /// M225: the number of conditions changed here (the button's count; 0 while the view's apply).
+    var draftSize: Int { draft?.filter.size ?? 0 }
+
+    /// M225: the filter and sort as the sheet left them; the saved view's again is no draft. The rows are read again.
+    func apply(_ next: DbQueryDraft?) async {
+        let saved = DbQueryDraft.of(view)
+        let changed = next.flatMap { $0 == saved || $0.ready == saved.ready ? nil : $0 }
+        guard changed != draft else { return }
+        draft = changed
+        nextCursor = nil
+        await reloadRows()
+    }
+
+    /// M225: the search in the view (sent once typing stops: the screen waits 250 ms).
+    func setSearch(_ text: String) async {
+        let next = String(text.prefix(DbQueryRules.maxSearch))
+        guard DbQueryRules.search(next) != DbQueryRules.search(search) else {
+            search = next
+            return
+        }
+        search = next
+        nextCursor = nil
+        await reloadRows()
+    }
+
+    /// M225: the rows a relation condition may name (`…/candidates`: the related database's rows I can read).
+    func relationCandidates(_ prop: DbProperty, q: String) async -> [DbRowRef] {
+        guard let api else { return [] }
+        return (try? await api.relationCandidates(databaseId: databaseId, propId: prop.id, q: q)) ?? []
     }
 
     private func queryFirstPage() async throws {
@@ -227,6 +272,7 @@ final class WikiDatabaseModel {
         refs = Dictionary(out.refs.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
         total = out.total
         nextCursor = out.nextCursor
+        aggregates = out.aggregates
         offlineSince = nil
         if let database, out.schemaVersion > database.schemaVersion {
             self.database = try await api.wikiDatabase(id: databaseId)
@@ -235,7 +281,8 @@ final class WikiDatabaseModel {
     }
 
     private func keep() {
-        guard let database else { return }
+        // M225: the rows of a filter or search not saved are not what the view shows offline.
+        guard let database, draft == nil, DbQueryRules.search(search) == nil else { return }
         WikiDbKept(databaseId: databaseId, viewId: viewId, month: month, database: database, rows: rows, refs: Array(refs.values),
                    total: total, savedAt: Date(), groups: groups, rowGroups: rowGroups).save(store)
     }
@@ -261,6 +308,7 @@ final class WikiDatabaseModel {
             for ref in out.refs { refs[ref.id] = ref }
             total = out.total
             nextCursor = out.nextCursor
+            if out.aggregates != nil { aggregates = out.aggregates }
         } catch {
             failure = ErrorMessages.text(for: error)
         }
@@ -273,6 +321,10 @@ final class WikiDatabaseModel {
         groups = nil
         rowGroups = []
         nextCursor = nil
+        aggregates = nil
+        // M225: what was changed on the spot belongs to the view it was changed on (as the desktop's 🔍).
+        draft = nil
+        search = ""
         await reloadRows()
     }
 

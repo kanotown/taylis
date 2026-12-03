@@ -288,8 +288,11 @@ final class FakeWikiDbApi: WikiDbApi {
                               groups: groupOrder.map { DbRowGroup(key: $0, count: counts[$0] ?? 0, hidden: hiddenGroups.contains($0)) },
                               rowGroups: keys)
         }
-        return DbQueryOut(rows: rows, refs: refs, total: rows.count, nextCursor: nil, schemaVersion: database.schemaVersion)
+        return DbQueryOut(rows: rows, refs: refs, total: rows.count, nextCursor: nil, schemaVersion: database.schemaVersion, aggregates: aggregates)
     }
+
+    /// M225: the view's calculations the answer carries.
+    var aggregates: [String: DbAggregate]?
 
     func moveRow(rowId: String, _ move: DbRowMove) async throws -> DbRowWithRefs {
         moves.append((rowId, move))

@@ -33,6 +33,39 @@ extension AppController {
         copyToClipboard(PageLink.url(base: api.baseUrl, pageId: pageId), notice: tr("リンクをコピーしました"))
     }
 
+    // M225 (docs/WIKI.md §34.3-7): a page's history on the phone, as a canvas's (CanvasHistory.swift); a refusal shows
+    // as the usual error (409 wiki_page_locked on a locked page).
+
+    func restorePageRevision(_ pageId: String, revisionId: String) async -> WikiPageOut? {
+        guard let wiki else { return nil }
+        do {
+            return try await wiki.restoreRevision(pageId, revisionId: revisionId)
+        } catch {
+            self.error = describe(error)
+            return nil
+        }
+    }
+
+    func labelPageRevision(_ pageId: String, revisionId: String, label: String?) async -> CanvasRevisionMeta? {
+        guard let wiki else { return nil }
+        do {
+            return try await wiki.labelRevision(pageId, revisionId: revisionId, label: label)
+        } catch {
+            self.error = describe(error)
+            return nil
+        }
+    }
+
+    func erasePageRevision(_ pageId: String, revisionId: String) async -> CanvasRevisionMeta? {
+        guard let wiki else { return nil }
+        do {
+            return try await wiki.eraseRevision(pageId, revisionId: revisionId)
+        } catch {
+            self.error = describe(error)
+            return nil
+        }
+    }
+
     /// A page's file (`[name](attachment:<id>)`): read and kept in the temporary folder to preview or share.
     func downloadPageFile(_ attachmentId: String) async -> URL? {
         guard let api else { return nil }

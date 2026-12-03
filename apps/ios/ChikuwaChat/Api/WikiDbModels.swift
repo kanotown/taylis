@@ -118,9 +118,13 @@ struct DbView: Codable, Equatable, Identifiable {
     var cover: String = "body"
     /// M147, gallery: small | medium | large (the phone's grid has two columns whatever it is).
     var cardSize: String = "medium"
+    /// M225 (WIKI.md §34.3-7): the saved filter and sort, read to start the on-the-spot ones from (the server applies the
+    /// saved ones itself; the phone never saves a view).
+    var filter: DbFilter?
+    var sort: [DbSortKey] = []
 
     init(id: String, name: String = "", type: String = "table", columns: [DbViewColumn] = [], datePropId: String? = nil,
-         groupBy: DbGroupBy? = nil, cover: String = "body", cardSize: String = "medium") {
+         groupBy: DbGroupBy? = nil, cover: String = "body", cardSize: String = "medium", filter: DbFilter? = nil, sort: [DbSortKey] = []) {
         self.id = id
         self.name = name
         self.type = type
@@ -129,6 +133,8 @@ struct DbView: Codable, Equatable, Identifiable {
         self.groupBy = groupBy
         self.cover = cover
         self.cardSize = cardSize
+        self.filter = filter
+        self.sort = sort
     }
 
     init(from decoder: Decoder) throws {
@@ -141,6 +147,9 @@ struct DbView: Codable, Equatable, Identifiable {
         groupBy = try c.decodeIfPresent(DbGroupBy.self, forKey: .groupBy)
         cover = try c.decodeIfPresent(String.self, forKey: .cover) ?? "body"
         cardSize = try c.decodeIfPresent(String.self, forKey: .cardSize) ?? "medium"
+        // M225: a filter or sort this version cannot read is left out (the server still applies the saved one).
+        filter = (try? c.decodeIfPresent(DbFilter.self, forKey: .filter)) ?? nil
+        sort = (try? c.decodeIfPresent([DbSortKey].self, forKey: .sort)) ?? []
     }
 
     var isCalendar: Bool { type == "calendar" }
@@ -409,6 +418,8 @@ struct DbQueryOut: Codable, Equatable {
     /// `rows` (a row with several values comes once in each of its groups).
     var groups: [DbRowGroup]?
     var rowGroups: [String]?
+    /// M221 / M225: the view's calculations by property id, over every row that matches (nil: none).
+    var aggregates: [String: DbAggregate]?
 }
 
 /// A group of a grouped answer (`RowGroup`): the phone names it (the option, the person, 「なし」 for "").
@@ -416,6 +427,8 @@ struct DbRowGroup: Codable, Equatable {
     let key: String
     var count: Int = 0
     var hidden: Bool = false
+    /// M221: the group's calculations (nil for a hidden group or none).
+    var aggregates: [String: DbAggregate]?
 }
 
 /// A row with the titles of its linked rows (a create's or a cell write's answer).
@@ -452,13 +465,17 @@ struct DbQuery: Equatable {
     var grouped: Bool?
     /// M148: each row's gallery picture.
     var covers = false
-    /// The device's IANA zone: the day of a time when grouping by a date.
+    /// The device's IANA zone: the day of a time when grouping by a date; M221 also today for a relative date.
     var tz: String?
+    /// M225 (WIKI.md §34.3-7): a filter and a sort not saved (nil: the view's), and the search in the view (`q`).
+    var filter: DbFilter?
+    var sort: [DbSortKey]?
+    var q: String?
 
     static func == (a: DbQuery, b: DbQuery) -> Bool {
         a.viewId == b.viewId && a.cursor == b.cursor && a.limit == b.limit && a.range?.propId == b.range?.propId
             && a.range?.start == b.range?.start && a.range?.end == b.range?.end && a.grouped == b.grouped && a.covers == b.covers
-            && a.tz == b.tz
+            && a.tz == b.tz && a.filter == b.filter && a.sort == b.sort && a.q == b.q
     }
 
     var json: JSONValue {
@@ -469,6 +486,9 @@ struct DbQuery: Equatable {
         if let grouped { fields["grouped"] = .bool(grouped) }
         if covers { fields["covers"] = .bool(true) }
         if let tz { fields["tz"] = .string(tz) }
+        if let filter { fields["filter"] = filter.json }
+        if let sort { fields["sort"] = .array(sort.map(\.json)) }
+        if let q { fields["q"] = .string(q) }
         return .object(fields)
     }
 }

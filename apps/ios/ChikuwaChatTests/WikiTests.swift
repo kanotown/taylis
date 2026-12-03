@@ -438,6 +438,116 @@ final class FakeWikiApi: WikiApi {
         copies[duplicate.clientSaveId] = made
         return WikiDuplicateOut(page: made)
     }
+
+    // M225 (WIKI.md §34.3-7): the server's rules of the history's restore, the trash and moving (§4.1, §33.4).
+    var trashed: [String: WikiPageOut] = [:]
+    /// Failures to answer the next version restores with, in order.
+    var restoreFailures: [Error] = []
+    var restoreKeys: [String] = []
+    var moves: [(id: String, move: WikiMove)] = []
+    /// A dry run's answer by the new parent ("" for the top level); none: nobody's access changes.
+    var dryRuns: [String: WikiMoveOut] = [:]
+    var access: WikiAccessOut?
+    var info: WikiPageInfo?
+    var activityPages: [String: WikiActivityPage] = [:]
+
+    private func refuseLocked(_ page: WikiPageOut) throws {
+        if page.item.locked { throw ApiError.api(status: 409, code: "wiki_page_locked", message: "") }
+    }
+
+    func restorePageRevision(id: String, revisionId: String, clientSaveId: String) async throws -> WikiPageOut {
+        calls.append("restore-rev:\(id):\(revisionId)")
+        restoreKeys.append(clientSaveId)
+        if !restoreFailures.isEmpty { throw restoreFailures.removeFirst() }
+        guard var page = pages[id] else { throw ApiError.api(status: 404, code: "page_not_found", message: "") }
+        guard page.item.myLevel >= .edit else { throw ApiError.api(status: 403, code: "page_edit_restricted", message: "") }
+        try refuseLocked(page)
+        var item = page.item
+        item.version += 1
+        item.headRevId = "rev\(item.version)"
+        page.content = WikiPageContent(item: item, body: "restored \(revisionId)")
+        pages[id] = page
+        return page
+    }
+
+    func labelPageRevision(id: String, revisionId: String, label: String?) async throws -> CanvasRevisionMeta {
+        calls.append("label-rev:\(id):\(revisionId):\(label ?? "-")")
+        return CanvasRevisionMeta(id: revisionId, canvasId: id, version: 1, kind: "save", parentRevId: nil, authorId: "me", title: id, label: label,
+                                  linesAdded: 0, linesRemoved: 0, createdAt: "2026-12-04T00:00:00Z")
+    }
+
+    func erasePageRevision(id: String, revisionId: String) async throws -> CanvasRevisionMeta {
+        calls.append("erase-rev:\(id):\(revisionId)")
+        return CanvasRevisionMeta(id: revisionId, canvasId: id, version: 1, kind: "erased", parentRevId: nil, authorId: "me", title: id, label: nil,
+                                  linesAdded: 0, linesRemoved: 0, createdAt: "2026-12-04T00:00:00Z")
+    }
+
+    func wikiTrash() async throws -> [WikiPageItem] {
+        calls.append("trash-list")
+        if failNetwork { throw ApiError.network(URLError(.notConnectedToInternet)) }
+        return trashed.values.map(\.item).sorted { $0.id < $1.id }
+    }
+
+    func trashPage(id: String) async throws {
+        calls.append("trash:\(id)")
+        if failNetwork { throw ApiError.network(URLError(.notConnectedToInternet)) }
+        guard let page = pages[id] else { throw ApiError.api(status: 404, code: "page_not_found", message: "") }
+        let needed: WikiLevel = page.item.kind == "row" ? .edit : .full
+        guard page.item.myLevel >= needed else { throw ApiError.api(status: 403, code: "page_manage_restricted", message: "") }
+        try refuseLocked(page)
+        var gone = page
+        gone.content.item.deletedAt = "2026-12-04T00:00:00Z"
+        trashed[id] = gone
+        pages[id] = nil
+    }
+
+    func restorePage(id: String) async throws -> WikiPageOut {
+        calls.append("restore:\(id)")
+        guard var page = trashed.removeValue(forKey: id) else { throw ApiError.api(status: 404, code: "page_not_found", message: "") }
+        page.content.item.deletedAt = nil
+        page.content.item.version += 1
+        pages[id] = page
+        return page
+    }
+
+    func purgeWikiPage(id: String) async throws {
+        calls.append("purge:\(id)")
+        guard trashed.removeValue(forKey: id) != nil else { throw ApiError.api(status: 404, code: "page_not_found", message: "") }
+    }
+
+    func movePage(id: String, _ move: WikiMove) async throws -> WikiMoveOut {
+        moves.append((id, move))
+        guard var page = pages[id] else { throw ApiError.api(status: 404, code: "page_not_found", message: "") }
+        guard page.item.myLevel == .full else { throw ApiError.api(status: 403, code: "page_manage_restricted", message: "") }
+        try refuseLocked(page)
+        let dry = dryRuns[move.target.parentId ?? ""] ?? WikiMoveOut(dryRun: true, page: nil, changes: [], managerLost: false)
+        if move.dryRun { return dry }
+        if dry.managerLost && !move.keepAccess { throw ApiError.api(status: 409, code: "page_last_manager", message: "") }
+        var item = page.item
+        item.parentId = move.target.parentId
+        item.version += 1
+        if move.keepAccess { item.inheritAccess = false }
+        page.content.item = item
+        pages[id] = page
+        return WikiMoveOut(dryRun: false, page: item, changes: dry.changes, managerLost: false)
+    }
+
+    func pageAccess(id: String) async throws -> WikiAccessOut {
+        calls.append("access:\(id)")
+        guard let access else { throw ApiError.api(status: 404, code: "page_not_found", message: "") }
+        return access
+    }
+
+    func pageInfo(id: String) async throws -> WikiPageInfo {
+        calls.append("info:\(id)")
+        guard let info else { throw ApiError.api(status: 404, code: "page_not_found", message: "") }
+        return info
+    }
+
+    func pageActivity(id: String, cursor: String?) async throws -> WikiActivityPage {
+        calls.append("activity:\(id):\(cursor ?? "-")")
+        return activityPages[cursor ?? ""] ?? WikiActivityPage()
+    }
 }
 
 @MainActor

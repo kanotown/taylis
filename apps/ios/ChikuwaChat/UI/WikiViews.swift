@@ -3,6 +3,9 @@ import SwiftUI
 /// M122 (docs/WIKI.md §9.2): 「ドキュメント」 on the phone — the tree (共有 / プライベート, rows that open and close),
 /// a page (breadcrumbs, the canvas's renderer, child pages, backlinks), light editing with the canvas's editor and save
 /// loop, new pages, the title and icon, and the history to read. Sharing, moving and the trash are the desktop's.
+/// M225 (§34.3-7, §34.6 U7): the phone also restores versions, moves pages (a move that changes who sees one is confirmed
+/// first), uses the trash, shows who has access (changing it stays the computer's), shows 「ページの情報」 and finds words
+/// in the page (WikiManageViews.swift).
 
 /// Words and small rules of the wiki's screens (pure, for the tests).
 enum WikiText {
@@ -139,6 +142,10 @@ struct DocsView: View {
     @State private var query = ""
     @State private var newPage: WikiNewPageTarget?
     @State private var recentExpanded = false
+    /// M225 (WIKI.md §34.3-7): the trash, and a tree row's 「移動先…」 / 「共有」 / 「ゴミ箱に移す」.
+    @State private var trashOpen = false
+    @State private var manageSheet: WikiManageSheet?
+    @State private var trashing: WikiPageItem?
 
     var body: some View {
         Group {
@@ -168,6 +175,26 @@ struct DocsView: View {
         }
         .sheet(item: $newPage) { target in
             WikiNewPageSheet(controller: controller, target: target) { page in onOpen(page.id) }
+        }
+        .sheet(isPresented: $trashOpen) {
+            if let hub = controller.wiki { WikiTrashSheet(controller: controller, hub: hub, onOpen: onOpen) }
+        }
+        .modifier(DocsManage(controller: controller, sheet: $manageSheet, trashing: $trashing, onOpen: onOpen))
+    }
+
+    /// The tree's sheets of 「移動先…」 / 「共有」 and the trash's confirmation (when the wiki is there).
+    private struct DocsManage: ViewModifier {
+        @Bindable var controller: AppController
+        @Binding var sheet: WikiManageSheet?
+        @Binding var trashing: WikiPageItem?
+        let onOpen: (String) -> Void
+
+        func body(content: Content) -> some View {
+            if let hub = controller.wiki {
+                content.wikiManage(controller: controller, hub: hub, sheet: $sheet, trashing: $trashing, onOpenPage: onOpen)
+            } else {
+                content
+            }
         }
     }
 
@@ -210,6 +237,13 @@ struct DocsView: View {
                     recent(hub)
                     section(tr("共有"), hub: hub, tree: tree, roots: tree.roots(private: false), empty: tr("まだページはありません。"))
                     section(tr("プライベート"), hub: hub, tree: tree, roots: tree.roots(private: true), empty: tr("自分だけが読めるページはここに入ります。"))
+                    // M225: the trash (the pages I may bring back), under the tree as on the desktop.
+                    Section {
+                        Button { trashOpen = true } label: {
+                            Label("ゴミ箱", systemImage: "trash").foregroundStyle(.secondary).frame(minHeight: 36)
+                        }
+                        .accessibilityIdentifier("wiki-trash-open")
+                    }
                 }
             }
             .listStyle(.insetGrouped)
@@ -329,7 +363,10 @@ struct DocsView: View {
             ForEach(rows) { row in
                 WikiTreeRow(controller: controller, row: row, onOpen: { onOpen(row.page.id) }, onToggle: {
                     if hub.expanded.contains(row.page.id) { hub.expanded.remove(row.page.id) } else { hub.expanded.insert(row.page.id) }
-                }, onNewChild: WikiRights.of(row.page.myLevel).createChild ? { newPage = WikiNewPageTarget(parentId: row.page.id) } : nil)
+                }, onNewChild: WikiRights.of(row.page.myLevel).createChild ? { newPage = WikiNewPageTarget(parentId: row.page.id) } : nil,
+                   onMoveTo: WikiManage.canMove(row.page, level: row.page.myLevel) ? { manageSheet = .moveTo(row.page) } : nil,
+                   onShare: { manageSheet = .share(row.page) },
+                   onTrash: WikiManage.canTrash(row.page, level: row.page.myLevel) ? { trashing = row.page } : nil)
             }
         }
     }
@@ -342,6 +379,10 @@ struct WikiTreeRow: View {
     let onOpen: () -> Void
     let onToggle: () -> Void
     let onNewChild: (() -> Void)?
+    /// M225: 「移動先…」 / 「共有」 / 「ゴミ箱に移す」 from the long press (nil: not offered).
+    var onMoveTo: (() -> Void)? = nil
+    var onShare: (() -> Void)? = nil
+    var onTrash: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 6) {
@@ -390,6 +431,9 @@ struct WikiTreeRow: View {
                 }
             }
             Button("リンクをコピー", systemImage: "link") { controller.copyPageLink(row.page.id) }
+            if let onShare { Button("共有", systemImage: "person.2", action: onShare) }
+            if let onMoveTo { Button("移動先…", systemImage: "arrow.turn.down.right", action: onMoveTo) }
+            if let onTrash { Button("ゴミ箱に移す", systemImage: "trash", role: .destructive, action: onTrash) }
         }
     }
 }
@@ -415,7 +459,7 @@ struct WikiNewPageSheet: View {
             Form {
                 Section {
                     TextField(template == nil ? "題名（空欄なら「無題」）" : "題名（空欄ならテンプレートの題名）", text: $title)
-                    TextField(template == nil ? "アイコン（絵文字 1 つ、なくても可）" : "アイコン（空欄ならテンプレートのもの）", text: $icon)
+                    WikiIconPickerRow(controller: controller, icon: $icon)
                 } footer: {
                     if let parent {
                         Text("「\(parent.displayTitle)」の下に作ります。見える人は親のページと同じです。")
@@ -669,6 +713,16 @@ struct WikiPageDocument: View {
     @State private var leaving = false
     /// M156: the open toggles of the body (the outline and `[[toc]]` open the ones around a heading).
     @State private var toggles = CanvasToggles()
+    /// M225 (WIKI.md §34.3-7): ⋯ 「移動先…」 / 「共有」 / 「ページの情報」, and 「ゴミ箱に移す」 waiting for its confirmation.
+    @State private var manageSheet: WikiManageSheet?
+    @State private var trashing: WikiPageItem?
+    /// M225: 「ページ内を検索」 — the words, the matches in the body as read, the one shown.
+    @State private var finding = false
+    @State private var findQuery = ""
+    @State private var findMatches: [WikiPageText.Match] = []
+    @State private var findIndex = 0
+    @FocusState private var findFocused: Bool
+    @Environment(\.dismiss) private var dismiss
 
     private var item: WikiPageItem? { hub.item(pageId) }
     private var editorMode: MobileEditorMode { MobileEditorMode(rawValue: editorModeRaw) ?? .wysiwyg }
@@ -790,6 +844,88 @@ struct WikiPageDocument: View {
             Text("親のページを編集できないため、隣には置けません。写しをドキュメントの最上位に作ります。")
         }
         .task(id: pageId) { await loadBacklinks() }
+        // M225: the page gone to the trash from here: back to where it was opened from.
+        .wikiManage(controller: controller, hub: hub, sheet: $manageSheet, trashing: $trashing, onOpenPage: onOpenPage) { _ in dismiss() }
+        .onChange(of: findQuery) { _, _ in refreshFind(reset: true) }
+        .onChange(of: saver.text) { _, _ in if finding { refreshFind(reset: false) } }
+        .onChange(of: mode) { _, next in if next == .edit { closeFind() } }
+    }
+
+    // MARK: 「ページ内を検索」 (M225, the desktop's ⌘F, WIKI.md §29.3)
+
+    /// The matches again (the words or the body changed): from the first one when the words changed, else the same
+    /// place as far as it goes.
+    private func refreshFind(reset: Bool) {
+        let store = controller.store
+        let pieces = WikiPageText.pieces(saver.text, user: { store.users[$0]?.displayName }, group: { store.groups[$0]?.name })
+        findMatches = WikiPageText.matches(pieces, query: findQuery)
+        findIndex = reset ? 0 : min(findIndex, max(0, findMatches.count - 1))
+    }
+
+    private func closeFind() {
+        finding = false
+        findQuery = ""
+        findMatches = []
+        findIndex = 0
+    }
+
+    /// Shows match `index`: the toggles around it open, the reader scrolls to its block.
+    private func reveal(_ index: Int, proxy: ScrollViewProxy) {
+        guard findMatches.indices.contains(index) else { return }
+        findIndex = index
+        let match = findMatches[index]
+        let closed = match.toggles.filter { !toggles.open.contains($0) }
+        toggles.open.formUnion(match.toggles)
+        Task { @MainActor in
+            if !closed.isEmpty { try? await Task.sleep(nanoseconds: 120_000_000) } // drawn once its toggle is open
+            withAnimation { proxy.scrollTo(CanvasBodyView.findAnchor(match.top), anchor: .center) }
+        }
+    }
+
+    /// The bar over the reader: the words, 「3 / 12」, previous / next (return goes to the next), 「完了」.
+    private func findBar(proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField("ページ内を検索", text: $findQuery)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .focused($findFocused)
+                    .onSubmit {
+                        reveal(WikiPageText.step(findIndex, by: 1, count: findMatches.count), proxy: proxy)
+                        findFocused = true
+                    }
+                    .accessibilityIdentifier("wiki-find-field")
+                if !findQuery.isEmpty {
+                    Text(verbatim: WikiPageText.counter(index: findIndex, count: findMatches.count))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("wiki-find-count")
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+            Button { reveal(WikiPageText.step(findIndex, by: -1, count: findMatches.count), proxy: proxy) } label: {
+                Image(systemName: "chevron.up").frame(width: 30, height: 30)
+            }
+            .disabled(findMatches.isEmpty)
+            .accessibilityLabel("前の一致")
+            Button { reveal(WikiPageText.step(findIndex, by: 1, count: findMatches.count), proxy: proxy) } label: {
+                Image(systemName: "chevron.down").frame(width: 30, height: 30)
+            }
+            .disabled(findMatches.isEmpty)
+            .accessibilityLabel("次の一致")
+            Button("完了") { closeFind() }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+        .onChange(of: findMatches) { _, matches in
+            // The first match comes into sight as the words are typed.
+            if !matches.isEmpty, findIndex < matches.count { reveal(findIndex, proxy: proxy) }
+        }
     }
 
     // MARK: editing (M153a: 見たまま / Markdown)
@@ -1000,8 +1136,26 @@ struct WikiPageDocument: View {
                     .disabled(duplicating)
             }
             Button("履歴", systemImage: "clock.arrow.circlepath") { history = true }
+            // M225 (WIKI.md §34.3-7): find in the page, its information, who has access, moving and the trash.
+            if mode == .view, saver.status != .loading {
+                Button("ページ内を検索", systemImage: "magnifyingglass") {
+                    finding = true
+                    findFocused = true
+                }
+            }
+            if let item {
+                Button("ページの情報", systemImage: "info.circle") { manageSheet = .info(item, body: saver.text) }
+                Button("共有", systemImage: "person.2") { manageSheet = .share(item) }
+            }
             Button("本文をコピー", systemImage: "doc.on.doc") { controller.copyCanvasText(saver.text) }
             Button("リンクをコピー", systemImage: "link") { controller.copyPageLink(pageId) }
+            if let item, WikiManage.canMove(item, level: hub.level(of: pageId)) {
+                Button("移動先…", systemImage: "arrow.turn.down.right") { manageSheet = .moveTo(item) }
+            }
+            if let item, WikiManage.canTrash(item, level: hub.level(of: pageId)) {
+                Divider()
+                Button(item.kind == "row" ? "行をゴミ箱に移す" : "ゴミ箱に移す", systemImage: "trash", role: .destructive) { trashing = item }
+            }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
@@ -1090,6 +1244,12 @@ struct WikiPageDocument: View {
                 await saver.refresh()
                 await loadBacklinks()
             }
+            // M225: 「ページ内を検索」 — the bar over the page, the matches marked in the body and the current one's block.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if finding { findBar(proxy: proxy) }
+            }
+            .environment(\.canvasFind, finding && !findQuery.isEmpty
+                         ? CanvasFind(query: findQuery, current: findMatches.indices.contains(findIndex) ? findMatches[findIndex].top : nil) : nil)
             .environment(\.canvasToggles, toggles)
             .environment(\.canvasJump, { line in toggles.jump(to: line, body: saver.text, proxy: proxy) })
             .overlay(alignment: .bottomTrailing) {
@@ -1261,7 +1421,8 @@ struct WikiRenameSheet: View {
         NavigationStack {
             Form {
                 TextField("題名", text: $title)
-                TextField("アイコン（絵文字 1 つ、空欄で外す）", text: $icon)
+                // M225: the emoji picker (custom emoji too) instead of typing one.
+                WikiIconPickerRow(controller: controller, icon: $icon)
             }
             .navigationTitle("題名とアイコン")
             .navigationBarTitleDisplayMode(.inline)
@@ -1300,8 +1461,9 @@ struct WikiRenameSheet: View {
     }
 }
 
-/// The page's history, read only on the phone (the canvas's list and comparisons; restoring and naming versions are
-/// the desktop's).
+/// The page's history (the canvas's list and comparisons). M225 (WIKI.md §34.3-7): with edit, a version may become
+/// the current one again (confirmed first; not on a locked page, §33.4) and be named; with full, an older version's body
+/// may be erased.
 struct WikiHistorySheet: View {
     @Bindable var controller: AppController
     let pageId: String
@@ -1317,6 +1479,8 @@ struct WikiHistorySheet: View {
     }
 
     var body: some View {
+        let level = controller.wiki?.level(of: pageId)
+        let locked = controller.wiki?.item(pageId)?.locked == true
         NavigationStack {
             List {
                 if let rows = model.rows {
@@ -1338,11 +1502,19 @@ struct WikiHistorySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
             .navigationDestination(for: String.self) { id in
-                CanvasRevisionDetail(controller: controller, model: model, revisionId: id, headId: headId, rights: .none)
+                CanvasRevisionDetail(controller: controller, model: model, revisionId: id, headId: headId,
+                                     rights: WikiManage.historyRights(level: level),
+                                     restorable: WikiManage.canRestoreVersion(level: level, locked: locked))
             }
             .safeAreaInset(edge: .bottom) {
-                Text("バージョンを選ぶと、前のバージョンや現在のバージョンとの違いを見られます。以前のバージョンに戻すのはパソコンから行えます。")
-                    .font(.footnote).foregroundStyle(.secondary).padding(8)
+                Group {
+                    if locked && (level ?? .view) >= .edit {
+                        Text("バージョンを選ぶと、前のバージョンや現在のバージョンとの違いを見られます。ロックを解除するまで、以前のバージョンには戻せません。")
+                    } else {
+                        Text("バージョンを選ぶと、前のバージョンや現在のバージョンとの違いを見られます。")
+                    }
+                }
+                .font(.footnote).foregroundStyle(.secondary).padding(8)
             }
             .task(id: headId) { await model.load(controller, more: false) }
         }

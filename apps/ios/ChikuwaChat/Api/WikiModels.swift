@@ -541,3 +541,178 @@ struct WikiNotice: Decodable, Equatable {
         return shared ? tr("\(who) が「\(title)」を共有しました") : tr("\(who) が「\(title)」であなたをメンションしました")
     }
 }
+
+// MARK: M225 (docs/WIKI.md §34.3-7): moving, the trash, who has access, the page's information
+
+/// Where a page goes (POST /wiki/pages/{id}/move): under `parentId` (nil: the top level), before or after a sibling
+/// there (neither: the server puts it at the end).
+struct WikiMoveTarget: Equatable, Hashable {
+    var parentId: String?
+    var beforeId: String? = nil
+    var afterId: String? = nil
+}
+
+/// POST /wiki/pages/{id}/move. `dryRun`: only who would gain or lose access (nothing moves). `keepAccess`: who sees it
+/// stays as it is (its effective entries become its own and it stops taking its parent's, §4.5).
+struct WikiMove: Equatable {
+    var target: WikiMoveTarget
+    var keepAccess = false
+    var dryRun = false
+
+    var json: JSONValue {
+        .object([
+            "parent_id": target.parentId.map { .string($0) } ?? .null,
+            "before_id": target.beforeId.map { .string($0) } ?? .null,
+            "after_id": target.afterId.map { .string($0) } ?? .null,
+            "keep_access": .bool(keepAccess),
+            "dry_run": .bool(dryRun),
+        ])
+    }
+}
+
+/// Everyone in the workspace, a group or a person (`principal_type`: workspace | group | user; the id nil for
+/// everyone).
+struct WikiPrincipal: Equatable, Hashable {
+    var type: String
+    var id: String?
+
+    var key: String { type + ":" + (id ?? "") }
+}
+
+/// A principal whose level on the moved page would change (MoveOut `changes`). A level is view | edit | full (nil:
+/// none; an unknown one of a newer server is kept as its text).
+struct WikiAccessChange: Codable, Equatable, Identifiable {
+    var principalType: String
+    var principalId: String?
+    var before: String?
+    var after: String?
+
+    var principal: WikiPrincipal { WikiPrincipal(type: principalType, id: principalId) }
+    var id: String { principal.key }
+}
+
+/// The answer of a move (or its dry run): the page after it (nil for a dry run), the changes on the page itself (its
+/// subpages follow where they take its access) and whether nobody could manage it afterwards (then only a move that
+/// keeps who sees it is possible).
+struct WikiMoveOut: Codable, Equatable {
+    var dryRun: Bool
+    var page: WikiPageItem?
+    var changes: [WikiAccessChange] = []
+    var managerLost: Bool = false
+}
+
+/// A page's own entry (AccessOut `own`).
+struct WikiGrant: Codable, Equatable {
+    var principalType: String
+    var principalId: String?
+    var level: String
+}
+
+/// An entry of a page's effective access: who, the level, and where it comes from — this page, or an ancestor
+/// (`sourceTitle` when I can read it, else 「上位のページ」: neither its id nor its title then).
+struct WikiEffectiveGrant: Codable, Equatable, Identifiable {
+    var principalType: String
+    var principalId: String?
+    var level: String
+    var sourcePageId: String?
+    var inherited: Bool = false
+    var sourceTitle: String?
+
+    var principal: WikiPrincipal { WikiPrincipal(type: principalType, id: principalId) }
+    var id: String { principal.key }
+}
+
+/// GET /wiki/pages/{id}/access (anyone who can read the page): the page's own entries, the effective ones and my
+/// level. The phone only shows it (changing it stays the computer's, §34.6 U7).
+struct WikiAccessOut: Codable, Equatable {
+    var pageId: String
+    var inheritAccess: Bool
+    var own: [WikiGrant] = []
+    var effective: [WikiEffectiveGrant] = []
+    var myLevel: String
+}
+
+/// M224 (§34.10): one author of the page's versions.
+struct WikiPageEditor: Codable, Equatable, Identifiable {
+    var userId: String
+    var versions: Int
+    var lastEditedAt: String
+
+    var id: String { userId }
+}
+
+/// How many opened the page in the last `days` days, and how often — counts only, never who.
+struct WikiPageViews: Codable, Equatable {
+    var days: Int = 30
+    var viewers: Int = 0
+    var views: Int = 0
+}
+
+/// GET /wiki/pages/{id}/info (M224, 「ページの情報」).
+struct WikiPageInfo: Codable, Equatable {
+    var pageId: String
+    var createdAt: String
+    var createdBy: String
+    var updatedAt: String
+    var updatedBy: String
+    var versions: Int = 0
+    var backlinks: Int = 0
+    var children: Int = 0
+    var editors: [WikiPageEditor] = []
+    var views = WikiPageViews()
+}
+
+/// One entry of 「ページの記録」 (GET /wiki/pages/{id}/activity): created | edited | imported | version_restored |
+/// revision_erased | renamed | icon_changed | moved | trashed | restored | locked | unlocked | access_changed |
+/// schema_changed | view_changed (an unknown one of a newer server shows who and when).
+struct WikiActivityItem: Codable, Equatable {
+    var kind: String
+    var at: String
+    var actorId: String?
+    var count: Int = 1
+    var since: String?
+    var titleBefore: String?
+    var titleAfter: String?
+    var iconBefore: String?
+    var iconAfter: String?
+    /// Where it was / went (nil: the top level; a page I cannot read now has no id or title: 「…」).
+    var fromParent: WikiCrumb?
+    var toParent: WikiCrumb?
+
+    init(kind: String, at: String, actorId: String? = nil, count: Int = 1, since: String? = nil, titleBefore: String? = nil,
+         titleAfter: String? = nil, iconBefore: String? = nil, iconAfter: String? = nil, fromParent: WikiCrumb? = nil,
+         toParent: WikiCrumb? = nil) {
+        self.kind = kind
+        self.at = at
+        self.actorId = actorId
+        self.count = count
+        self.since = since
+        self.titleBefore = titleBefore
+        self.titleAfter = titleAfter
+        self.iconBefore = iconBefore
+        self.iconAfter = iconAfter
+        self.fromParent = fromParent
+        self.toParent = toParent
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        at = try c.decode(String.self, forKey: .at)
+        actorId = try c.decodeIfPresent(String.self, forKey: .actorId)
+        count = (try? c.decodeIfPresent(Int.self, forKey: .count)) ?? 1
+        since = (try? c.decodeIfPresent(String.self, forKey: .since)) ?? nil
+        titleBefore = (try? c.decodeIfPresent(String.self, forKey: .titleBefore)) ?? nil
+        titleAfter = (try? c.decodeIfPresent(String.self, forKey: .titleAfter)) ?? nil
+        iconBefore = (try? c.decodeIfPresent(String.self, forKey: .iconBefore)) ?? nil
+        iconAfter = (try? c.decodeIfPresent(String.self, forKey: .iconAfter)) ?? nil
+        fromParent = (try? c.decodeIfPresent(WikiCrumb.self, forKey: .fromParent)) ?? nil
+        toParent = (try? c.decodeIfPresent(WikiCrumb.self, forKey: .toParent)) ?? nil
+    }
+}
+
+/// The newest first; `nextCursor` for older ones (nil: the end, where `created` is).
+struct WikiActivityPage: Codable, Equatable {
+    var items: [WikiActivityItem] = []
+    var nextCursor: String?
+}

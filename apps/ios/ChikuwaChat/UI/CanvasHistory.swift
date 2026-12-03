@@ -10,7 +10,8 @@ import SwiftUI
 @Observable
 final class CanvasHistoryModel {
     let canvasId: String
-    /// M122: a wiki page's history (the same versions, read from /wiki/pages/{id}/revisions; read only on the phone).
+    /// M122: a wiki page's history (the same versions, read from /wiki/pages/{id}/revisions). M225: restored, named
+    /// and erased through the wiki's endpoints too.
     let isPage: Bool
     private(set) var rows: [CanvasRevisionMeta]?
     private(set) var next: String?
@@ -235,6 +236,9 @@ struct CanvasRevisionDetail: View {
     let revisionId: String
     let headId: String?
     let rights: CanvasRights
+    /// M225 (WIKI.md §33.4): false on a locked page — 「このバージョンに戻す」 is not offered (the server refuses it);
+    /// naming a version stays.
+    var restorable = true
     @State private var mode: Mode
     @State private var diff: [CanvasDiff.Row]?
     @State private var confirmRestore = false
@@ -244,12 +248,14 @@ struct CanvasRevisionDetail: View {
     @State private var busy = false
     @Environment(\.dismiss) private var dismiss
 
-    init(controller: AppController, model: CanvasHistoryModel, revisionId: String, headId: String?, rights: CanvasRights, mode: Mode = .previous) {
+    init(controller: AppController, model: CanvasHistoryModel, revisionId: String, headId: String?, rights: CanvasRights, restorable: Bool = true,
+         mode: Mode = .previous) {
         self.controller = controller
         self.model = model
         self.revisionId = revisionId
         self.headId = headId
         self.rights = rights
+        self.restorable = restorable
         _mode = State(initialValue: mode)
     }
 
@@ -306,7 +312,7 @@ struct CanvasRevisionDetail: View {
                         Text(revision.label == nil ? "名前を付ける" : "名前を変更") // words: the bar shows a Label as its icon alone
                     }
                     Spacer()
-                    if !isHead {
+                    if !isHead && restorable {
                         Button { confirmRestore = true } label: {
                             Text("このバージョンに戻す")
                         }
@@ -413,16 +419,19 @@ struct CanvasRevisionDetail: View {
 
     private func restore() async {
         busy = true
-        let restored = await controller.restoreCanvasRevision(model.canvasId, revisionId: revisionId)
+        // M225: a page's version through the wiki (the open page reads the restored body).
+        let restored = model.isPage ? await controller.restorePageRevision(model.canvasId, revisionId: revisionId) != nil
+            : await controller.restoreCanvasRevision(model.canvasId, revisionId: revisionId) != nil
         busy = false
-        guard restored != nil else { return }
+        guard restored else { return }
         controller.notice = tr("このバージョンを復元しました")
         dismiss() // back to the list, read again with the new current version on top
     }
 
     private func erase() async {
         busy = true
-        let erased = await controller.eraseCanvasRevision(model.canvasId, revisionId: revisionId)
+        let erased = model.isPage ? await controller.erasePageRevision(model.canvasId, revisionId: revisionId)
+            : await controller.eraseCanvasRevision(model.canvasId, revisionId: revisionId)
         busy = false
         guard let erased else { return }
         model.erased(erased)
@@ -432,7 +441,8 @@ struct CanvasRevisionDetail: View {
 
     private func saveLabel(_ label: String?) async {
         busy = true
-        let named = await controller.labelCanvasRevision(model.canvasId, revisionId: revisionId, label: label)
+        let named = model.isPage ? await controller.labelPageRevision(model.canvasId, revisionId: revisionId, label: label)
+            : await controller.labelCanvasRevision(model.canvasId, revisionId: revisionId, label: label)
         busy = false
         if let named { model.replace(named) }
     }

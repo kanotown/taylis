@@ -881,6 +881,8 @@ struct MessageBodyView: View {
     /// M173 (docs/LENDING.md §17.8): an equipment link (`<server>/eq/<id>`) reads 「📦 備品を開く」 and opens in 「備品」.
     /// false (lending off or not for me, or a screen that does not open it): the plain link.
     var equipmentLinks = false
+    /// M225 (docs/WIKI.md §34.3-7): a page's 「ページ内を検索」 — these words marked in the text (any case).
+    var find: String? = nil
 
     /// The animated custom emoji in this text, by id.
     private var animatedHere: [String: EmojiAnimation] {
@@ -1154,8 +1156,19 @@ struct MessageBodyView: View {
         text.contains("\t") ? text.replacingOccurrences(of: "\t", with: "    ") : text
     }
 
+    /// M225: what 「ページ内を検索」 found, on its own colour (not the highlight's yellow).
+    static let findColor = Color.orange.opacity(0.38)
+
     private func emojiText(_ text: String, textSize: CGFloat) -> Text {
         let text = Self.untabbed(text)
+        if let find, !find.trimmingCharacters(in: .whitespaces).isEmpty {
+            return NotifyKeywords.pieces(text, [find]).reduce(Text("")) { sum, piece in
+                guard piece.hit else { return sum + plainEmojiText(piece.text, textSize: textSize) }
+                var found = AttributedString(piece.text)
+                found.backgroundColor = Self.findColor
+                return sum + Text(found)
+            }
+        }
         guard !keywords.isEmpty else { return plainEmojiText(text, textSize: textSize) }
         return NotifyKeywords.pieces(text, keywords).reduce(Text("")) { sum, piece in
             sum + (piece.hit ? Text(piece.text).bold().foregroundStyle(Color.accentColor) : plainEmojiText(piece.text, textSize: textSize))
