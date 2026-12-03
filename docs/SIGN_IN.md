@@ -796,6 +796,81 @@ infra/.env.example に説明、infra/docker-compose.yml に `infra/secrets/apple
   `POST /lab/rollover/sign-in-reminder`。
 - **エラーの文言**：新しいコードは apps/shared/errors.json から生成済み（クライアントの表は作り直した）。
 
+### 14.10 Android（M217、2026-12-03）
+
+**作ったもの**（`apps/android/app/src/main/`）：
+
+| ファイル | 中身 |
+|---|---|
+| `java/…/app/SignInMethods.kt` | 「ログイン方法」の決まり：使えるログイン方法の数え方（`usable` の行だけ）、最後の 1 つ、再確認の窓と `details.methods`、Android で出せる確かめ方、組織の Google だけの人、「Google アカウントを連携」を出す条件。招待の claim（`InviteClaim`：使える時間、失敗でチケットを捨てるか） |
+| `java/…/app/Sso.kt` | 待っている SSO に用途（`SsoUse`：`login` / `invite` / `link` / `reauth`）と招待のトークンを持たせる。`login` 以外の開始 URL は `purpose=claim`（ログインの URL は今のまま）。ボタンの文言（個人の Google のログイン、招待の「Google で続ける」/「<組織> のアカウントで参加」） |
+| `java/…/app/AppController.kt` | ブラウザからの戻りを用途で振り分ける、`ticket-info`、参加・復帰（`accept` / `recover` の `password` か `sso`）、連携・再確認・解除・パスワードの設定と削除、削除の後の Apple の案内 |
+| `java/…/api/ApiClient.kt`・`Models.kt` | 新しい API と項目（古いサーバの既定値つき：`personal` = `off`、`kind` = `join`、`methods` = パスワードだけ） |
+| `java/…/ui/InviteScreen.kt` | 「参加のしかた」、claim のフォーム、復帰リンク |
+| `java/…/ui/SignInMethodsScreen.kt` | 「自分」→「アカウント」→「ログイン方法」と、本人の確認・パスワードの設定と削除・解除の確かめの画面 |
+| `java/…/ui/SignInUi.kt`・`res/drawable/ic_google_g.xml` | Google のボタン（Google の文言には G の印、組織のログインには建物の印）と Custom Tabs |
+| `res/values*/strings_sign_in.xml` | ja・en・zh-Hans |
+
+**流れ**：
+
+- **ログイン画面**：`google.personal == "invite"` のサーバは「Google でログイン」と G の印。組織のドメインもあれば下に小さく「組織のアカウント、
+  または連携した Google アカウント」。それ以外は今のまま（古いサーバには `personal` が無い = `off`）。Apple は出さない（§7）。
+- **招待**：`methods.google` の招待は「参加のしかた」に「Google で続ける」（`GET /auth/methods` が組織のドメインだけなら「<組織> のアカウントで
+  参加」と建物の印）と「パスワードを決めて参加」。Google を選ぶと claim の開始 URL を Custom Tabs で開き、戻ったチケットを `ticket-info` で読んで
+  「Google（taro@gmail.com）で参加します ［変更］」と、表示名の初期値（Google の名前）を出す →「参加する」で `accept` の `sso`。「変更」は
+  チケットを使わずに選び直す。`methods.google` の無い招待（古いサーバ、Google の無いサーバ）は今のパスワードのフォームだけ。
+- **復帰リンク**（`kind = recover`）：見出し「復帰リンク」、「@taro（山田 太郎）のログイン方法を設定します」、「これからのログインのしかた」に
+  「Google で続ける」と「新しいパスワードを決める」。ユーザー名・表示名の欄は無い → `recover` →「設定してログイン」でそのままログイン。
+- **チケットの扱い**：どの口でも最初の使用で使用済み（失敗しても）なので、届かなかった（通信の誤り）・429・形の誤り（`validation_error`）の
+  ときだけ同じチケットを送り直せる。ほかの失敗（`username_taken`、`identity_in_use`、`email_taken`、`invalid_ticket` など）は claim を捨てて
+  「もう一度「Google で続ける」からやり直してください」。受け取ってから 9 分を過ぎたチケットは送らない（サーバの 10 分の手前）。
+  `device.platform` は開始と同じ `android`。
+- **ログイン方法**：「アカウント」に「ログイン方法」の行（パスワードの変更と 2 要素認証もこの中に移した）。パスワード（設定済み：変更・削除 /
+  未設定：パスワードを設定）、2 要素認証（パスワードがあるときだけ。注記「パスワードでのログインにだけ効きます。…」）、連携したアカウント
+  （Google は「組織」/「個人」、Apple は「非公開のアドレス」、最後に使った日、`usable: false` は「このサーバでは今は使えません」、解除だけ）、
+  「Google アカウントを連携」（Google が有効で、個人を受けるか組織のドメインがあるとき）、組織の Google だけの人への注意。古いサーバ
+  （一覧が 404）では今までのパスワードと 2 要素認証だけを出す。
+- **再確認**：操作の前に `reauth_until` を見て、窓が閉じていれば「本人の確認」（パスワードとコード、または「Google で続ける」→ claim →
+  `POST /auth/reauth`）。それでも操作が `403 reauth_required` を返したら `details.methods` から同じ画面。Apple だけで確かめられるアカウントには
+  「iPhone・iPad のアプリで操作するか、そちらでパスワードを設定してください」。Google で確かめた後、解除とパスワードの設定はそのまま続け、
+  連携は「本人を確認しました。続けて、連携する Google アカウントでログインしてください」を挟んで 2 回目のブラウザを開く。パスワードの削除は窓では
+  なくパスワード（とコード）で確かめる。
+- **最後の 1 つ**：`usable` の行とパスワードだけを数え、外すと 0 になる操作は灰色にして「ほかのログイン方法を追加してから外せます」。
+- **Apple**：表示と解除だけ。解除の後と、Apple が結び付いたアカウントを Android から削除した後（削除の前に一覧を読んで Apple の有無を知る）に
+  §6.4 の手順を出す。
+
+**設計からの違いと理由**：
+
+1. 待っている claim（verifier・用途・招待のトークン）は M48 のログインと同じく Keystore で暗号化した保存に置く（§9.2 は Android もメモリ）。
+   Custom Tabs を開いている間にプロセスが終わっても、戻りで招待の画面と claim が戻る（10 分で消える。claim の結果そのものはメモリだけ）。
+2. 「ログイン方法」は「アカウント」の中の 1 行から開く画面にした（§9.3 の行をすべてここに置く）。
+3. 窓が閉じているのが一覧から分かるときは、操作を送る前に本人の確認を出す（403 を受けてからではなく。送るのは 1 回で済む）。
+4. 本人の確認の Google のボタンは「Google で続ける」（Google のブランドの決まりの 3 つの文言から選ぶ。「Google で確かめる」とは書けない）。
+5. 組織の Google だけの人への注意は §9.3 の文のまま（Apple は Android では足せないが、iPhone・iPad で足せる）。
+6. 復帰リンクの画面の見出しは「招待リンクで参加」ではなく「復帰リンク」。
+
+**テスト**：
+
+- `SignInMethodsTest`（24）：claim の開始 URL（`purpose=claim`、ログインは今のまま）、待っている SSO の用途と招待のトークン（古い版の保存は
+  ログイン）、claim の使える時間と失敗でチケットを捨てるか、`accept` / `recover` の本文（`sso` と `password` のどちらか、`device.platform`）、
+  `ticket-info`（認証なし）、招待の `kind`・`account`・`methods` と古いサーバ、`google.personal` と古いサーバ・知らない値、ボタンの文言、
+  一覧の解析、各 API の本文、`403 reauth_required` でセッションを捨てない、再確認の窓と確かめ方、最後の 1 つ、`usable: false` を数えない、
+  組織の Google だけの注意、連携のボタンの条件、行の並び。
+- Android 全体：JUnit 1725（失敗 0）、`lintDebug`（変えたファイルに指摘なし）、`assembleDebug`。
+- エミュレータ（ChikuwaChat_Pixel_9、手元の使い捨てのサーバに `SSO_GOOGLE_PERSONAL_ACCOUNTS=invite` と偽の Google のクライアント。Google の
+  代わりに、アプリが開いた claim の要求の challenge で claim チケットを DB に入れ、`chikuwachat://sso?ticket=…&iss=…` を送った）：ログイン画面の
+  文言と G の印、招待の「参加のしかた」→ Google の claim →「Google（…）で参加します」→ 参加（個人の Google のアカウントができる）、
+  パスワードで参加、Google の誤り（`domain_not_allowed`）の戻り、使用済みのチケット（`username_taken`）で選び直し、Custom Tabs の間に
+  アプリを止めても招待の画面と claim が戻る、復帰リンク（見出し・Google での復帰）、ログイン方法（Google だけの人の灰色、窓の外で
+  Google での再確認 → パスワードの設定、組織の Google の連携、Apple の行と、パスワードでの再確認（誤りも）→ Apple の解除と手順、
+  パスワードの削除、組織の Google だけの注意）、Apple が結び付いたアカウントの削除の後の手順（ja・en）。
+- 確かめの中で直したもの：削除の後の Apple の案内が出なかった（削除のダイアログのコルーチンが、サインアウトで画面が変わると止まり、案内の印を
+  立てる前に終わっていた。削除をコントローラの scope に移した）。
+
+**残り（本物の Google・実機）**：本物の Google（個人の Gmail と組織の Workspace、同意画面が「外部」「本番環境」のクライアント）での claim の
+往復とアカウントの選択、Chrome 以外の既定のブラウザ（Custom Tabs の無い端末）での戻り、M214 より前のサーバでの「ログイン方法」（404 → 今の画面。
+古いサーバの項目の既定値は単体テストで確かめたが、画面は動かしていない）、iOS（M216）で連携した本物の Apple の行を Android で見て外す。
+
 ## 15. 実装（M216 iOS / iPadOS、2026-12-03）
 
 ### 15.1 作ったもの
