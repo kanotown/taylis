@@ -19,7 +19,11 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 
 COPY . .
-RUN useradd --system --create-home --uid 10001 app && chown -R app:app /srv/server
+# /data/models: the semantic search model (M204, docs/SEMANTIC_SEARCH.md §4.2), a volume in compose.
+# Made here and owned by the app, so that a new named volume starts out writable by it.
+RUN useradd --system --create-home --uid 10001 app \
+    && mkdir -p /data/models \
+    && chown -R app:app /srv/server /data/models
 USER app
 
 EXPOSE 8000

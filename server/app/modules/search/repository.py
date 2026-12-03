@@ -235,6 +235,18 @@ async def list_filtered(
     return list((await db.execute(stmt.limit(limit).offset(offset))).scalars().all())
 
 
+async def in_scope(
+    db: AsyncSession, message_ids: Sequence[uuid.UUID], scope: Scope
+) -> list[Message]:
+    """Those of `message_ids` the scope covers (live messages of people in its channels, with its
+    sender, dates and flags), in no order: the semantic search's check of what its vector index
+    found (docs/SEMANTIC_SEARCH.md §4.7)."""
+    if not message_ids or not scope.channel_ids:
+        return []
+    stmt = _scoped(select(Message).where(Message.id.in_(list(message_ids))), scope)
+    return list((await db.execute(stmt)).scalars().all())
+
+
 async def count(db: AsyncSession, *, query: str | None, scope: Scope, escaped: bool) -> int:
     """How many messages match, counting at most TOTAL_CAP + 1 of them."""
     if not scope.channel_ids:

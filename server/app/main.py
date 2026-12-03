@@ -112,6 +112,8 @@ from app.modules.reservations.router import router as reservations_router
 from app.modules.scheduled import service as scheduled
 from app.modules.scheduled.router import router as scheduled_router
 from app.modules.search.router import router as search_router
+from app.modules.semantic.router import router as semantic_router
+from app.modules.semantic.runtime import SemanticRuntime
 from app.modules.sidebar.router import router as sidebar_router
 from app.modules.sso import service as sso_service
 from app.modules.sso.oidc import build_google
@@ -657,6 +659,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
         if app.state.calls is not None:
             tasks.append(asyncio.create_task(_calls_loop(app, stop), name="calls"))
+        if app.state.semantic.enabled:
+            # Imported here: a server with semantic search off never loads numpy / onnxruntime.
+            from app.modules.semantic import indexer as semantic_indexer
+
+            tasks.append(
+                asyncio.create_task(
+                    semantic_indexer.run(app.state.db.session_factory, app.state.semantic, stop),
+                    name="semantic-index",
+                )
+            )
     try:
         yield
     finally:
@@ -725,6 +737,7 @@ def build_api_router() -> APIRouter:
     api.include_router(drive_share_router)
     api.include_router(drive_public_router)
     api.include_router(search_router)
+    api.include_router(semantic_router)
     api.include_router(ai_router)
     api.include_router(provider_keys_router)
     api.include_router(mcp_router)
@@ -762,6 +775,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     # M19: how many searches may run at once in this process (search/service.py).
     app.state.search_gate = asyncio.Semaphore(settings.search_max_concurrent)
+    # M204 (docs/SEMANTIC_SEARCH.md): nothing is loaded here; the lifespan starts the loader and
+    # the indexing loop only when SEMANTIC_SEARCH_ENABLED.
+    app.state.semantic = SemanticRuntime.from_settings(settings)
     # M24: who joins a new times (the owner's supervisors on the lab roster); channels does not
     # depend on lab, so the lookup is handed to its router here.
     app.state.times_followers = lab_service.supervisor_ids_for

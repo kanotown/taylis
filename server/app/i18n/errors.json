@@ -1271,6 +1271,16 @@
    "en": "Section not found.",
    "zh-Hans": "找不到分组。"
   },
+  "semantic_search_disabled": {
+   "ja": "このサーバでは意味検索が有効になっていません",
+   "en": "Semantic search is not turned on on this server.",
+   "zh-Hans": "此服务器未启用语义搜索。"
+  },
+  "semantic_search_not_ready": {
+   "ja": "意味検索の準備中です。しばらくしてからお試しください",
+   "en": "Semantic search is getting ready. Try again in a while.",
+   "zh-Hans": "语义搜索正在准备中。请稍后再试。"
+  },
   "send_at_too_far": {
    "ja": "予約送信は 1 年以内で設定してください",
    "en": "Schedule the message within a year.",

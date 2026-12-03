@@ -30,6 +30,7 @@ from app.modules.notifications import models as _notification_models
 from app.modules.provider_keys import models as _provider_key_models
 from app.modules.recurring import models as _recurring_models
 from app.modules.reservations import models as _reservation_models
+from app.modules.semantic import models as _semantic_models
 from app.modules.sidebar import models as _sidebar_models
 from app.modules.sso import models as _sso_models
 from app.modules.tasks import models as _task_models
@@ -71,6 +72,7 @@ __all__ = [
     "_provider_key_models",
     "_recurring_models",
     "_reservation_models",
+    "_semantic_models",
     "_sidebar_models",
     "_sso_models",
     "_task_models",

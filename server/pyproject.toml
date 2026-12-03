@@ -22,6 +22,9 @@ dependencies = [
     "anthropic>=1.11.0",
     "openai>=3.23.0",
     "pypdfium2>=5.14.0",
+    "onnxruntime>=1.32.0",
+    "tokenizers>=0.23.3",
+    "numpy>=2.5.5",
 ]
 
 [dependency-groups]
@@ -58,7 +61,7 @@ warn_unreachable = true
 files = ["app", "tests", "migrations/env.py"]
 
 [[tool.mypy.overrides]]
-module = ["asyncpg.*", "filetype.*", "qrcode.*", "pypdfium2.*"]
+module = ["asyncpg.*", "filetype.*", "qrcode.*", "pypdfium2.*", "onnxruntime.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

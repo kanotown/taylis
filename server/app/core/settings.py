@@ -3,6 +3,7 @@
 from functools import lru_cache
 from typing import Any, Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -154,6 +155,17 @@ class Settings(BaseSettings):
     # wait.
     search_timeout_ms: int = 5000
     search_max_concurrent: int = 4
+    # M204 (docs/SEMANTIC_SEARCH.md): semantic search with a small embedding model run on this
+    # server's CPU (ONNX), never an outside API. Off by default: a server that leaves it off never
+    # downloads, loads or imports the model's runtime. When on, the model's pinned files are
+    # downloaded once from Hugging Face into SEMANTIC_MODEL_DIR (a volume; SHA-256 checked, or
+    # put there by hand with `app.cli semantic-fetch-model`), and the indexing loop embeds the
+    # messages with at most SEMANTIC_THREADS CPU threads. Changing SEMANTIC_MODEL re-embeds
+    # everything (the catalogue of models: app/modules/semantic/catalog.py).
+    semantic_search_enabled: bool = False
+    semantic_model: str = "cl-nagoya/ruri-v3-30m"
+    semantic_model_dir: str = "/data/models"
+    semantic_threads: int = Field(default=2, ge=1, le=64)
     # Link previews (M11g, SECURITY.md §14): bounded fetches of public pages, cached.
     link_preview_rate_limit_per_user: int = 60
     # M185 (docs/LINK_PREVIEWS.md §3): POST /messages/previews per user per minute (each up to 20

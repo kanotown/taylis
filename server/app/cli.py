@@ -1305,6 +1305,37 @@ def cmd_drive_index(args: argparse.Namespace) -> int:
     return asyncio.run(_drive_index(args.limit, args.retry_failed, args.chat_wait_seconds))
 
 
+def cmd_semantic_fetch_model(args: argparse.Namespace) -> int:
+    """M204 (docs/SEMANTIC_SEARCH.md §4.2): the semantic search model's files, downloaded from
+    Hugging Face at the pinned revision and checked (size, SHA-256), into SEMANTIC_MODEL_DIR (or
+    --dir). Files already in place and intact are kept. Works with semantic search off too: to
+    prepare a server before turning it on, or a folder to copy to a server without internet."""
+    from app.core.settings import get_settings
+    from app.modules.semantic import fetch
+    from app.modules.semantic.catalog import MODELS
+
+    settings = get_settings()
+    model_id = args.model or settings.semantic_model
+    spec = MODELS.get(model_id)
+    if spec is None:
+        print(
+            f"error: unknown model {model_id!r} (known: {', '.join(sorted(MODELS))})",
+            file=sys.stderr,
+        )
+        return 2
+    base = args.dir or settings.semantic_model_dir
+    directory = fetch.model_dir(base, spec)
+    try:
+        fetched = fetch.ensure_model(spec, base)
+    except (fetch.FetchError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    for file in spec.files:
+        state = "downloaded" if file.name in fetched else "already there"
+        print(f"{directory / file.name}: {state}, {file.size} bytes, SHA-256 {file.sha256}")
+    return 0
+
+
 def parse_size(value: str) -> int:
     """1234, 500M, 20G, 1.5T (powers of 1024)."""
     text = value.strip().upper().removesuffix("B").removesuffix("I")
@@ -1953,6 +1984,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="before each file, wait up to this long while chat files wait for their previews",
     )
     drive_index.set_defaults(func=cmd_drive_index)
+
+    semantic_fetch = sub.add_parser(
+        "semantic-fetch-model",
+        help="download and check the semantic search model (docs/SEMANTIC_SEARCH.md §4.2)",
+    )
+    semantic_fetch.add_argument(
+        "--model", help="a model of app/modules/semantic/catalog.py (default: SEMANTIC_MODEL)"
+    )
+    semantic_fetch.add_argument("--dir", help="the folder (default: SEMANTIC_MODEL_DIR)")
+    semantic_fetch.set_defaults(func=cmd_semantic_fetch_model)
 
     export = sub.add_parser("export-openapi", help="write the OpenAPI document to openapi/")
     export.add_argument("--out", default=str(REPO_ROOT / "openapi" / "openapi.json"))

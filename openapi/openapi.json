@@ -24980,6 +24980,99 @@
         "title": "SelectOption",
         "type": "object"
       },
+      "SemanticHit": {
+        "description": "A message search hit (`message` as the message search returns it); `score` is the cosine\nsimilarity to the query, -1 to 1. It orders the hits and is no verdict of relevance: with the\ndefault model unrelated chat still scores about 0.75-0.83 (docs/SEMANTIC_SEARCH.md §4.1).",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/MessageOut"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "message",
+          "score"
+        ],
+        "title": "SemanticHit",
+        "type": "object"
+      },
+      "SemanticSearchOut": {
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelOut"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SemanticHit"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SemanticSearchOut",
+        "type": "object"
+      },
+      "SemanticStatusOut": {
+        "description": "docs/SEMANTIC_SEARCH.md §2. Clients show semantic results only when enabled and ready.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "indexed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Indexed"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "enabled",
+          "ready"
+        ],
+        "title": "SemanticStatusOut",
+        "type": "object"
+      },
       "ServerInfoOut": {
         "properties": {
           "api_version": {
@@ -49558,6 +49651,112 @@
           }
         ],
         "summary": "Search Pages",
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/api/v1/search/semantic": {
+      "get": {
+        "description": "M204 (docs/SEMANTIC_SEARCH.md §2): the messages nearest in meaning to `q` (the words of a\nmessage search query; its modifiers narrow as they do there), nearest first, among those the\ncaller can read now. 409 semantic_search_disabled when the server has it off, 503\nsemantic_search_not_ready while it is loading. Counts toward the search rate limit.",
+        "operationId": "semantic_search_api_v1_search_semantic_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SemanticSearchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Semantic Search",
+        "tags": [
+          "search"
+        ]
+      }
+    },
+    "/api/v1/search/semantic/status": {
+      "get": {
+        "description": "M204 (docs/SEMANTIC_SEARCH.md §2): whether this server has semantic search on and ready.\nThe counts only for those who manage AI. Older servers: 404.",
+        "operationId": "semantic_status_api_v1_search_semantic_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SemanticStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Semantic Status",
         "tags": [
           "search"
         ]
