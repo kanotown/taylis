@@ -5,6 +5,11 @@ pages, databases, data sources and their query, block children, a block, a page 
 (M220) a database's views and a page's comments, and the signed links of files (on another host,
 without the token) and of Notion's cover gallery (www.notion.so/images/page-cover/…). Every
 request is recorded.
+
+M222: views as the API has them (GET /v1/views?data_source_id= or ?database_id= lists
+references, GET /v1/views/{id} the view): a database without views of its own has one unnamed
+table; `add_view` adds one (a linked view on a page: `linked_from` is the linked database that
+page holds, a `child_database` block of its own).
 """
 
 import copy
@@ -131,8 +136,9 @@ class FakeNotion:
     unauthorized: bool = False
     users_forbidden: bool = False
     # M220: views by database id (a database not in it has one), open comments by page id, and
-    # whether the integration lacks Read comments (403).
-    views: dict[str, list[str]] = field(default_factory=dict)
+    # whether the integration lacks Read comments (403). M222: a view is its id (an unnamed
+    # table) or the whole view object (add_view).
+    views: dict[str, list[Any]] = field(default_factory=dict)
     comments: dict[str, int] = field(default_factory=dict)
     comments_forbidden: bool = False
     page_size: int = 100
@@ -264,6 +270,72 @@ class FakeNotion:
             props=props,
         )
 
+    def add_view(
+        self,
+        database_id: str,
+        kind: str = "table",
+        name: str = "",
+        *,
+        filter: dict[str, Any] | None = None,
+        sorts: list[dict[str, Any]] | None = None,
+        configuration: dict[str, Any] | None = None,
+        linked_from: str | None = None,
+        view_id: str | None = None,
+    ) -> str:
+        """M222: a view of the database (or, `linked_from`, of a linked database on a page)."""
+        vid = view_id or nid()
+        dsid = self.databases[database_id]["data_sources"][0]["id"]
+        config = {"type": kind, **(configuration or {})} if kind != "dashboard" else None
+        view = {
+            "object": "view",
+            "id": vid,
+            "parent": {"type": "database_id", "database_id": linked_from or database_id},
+            "data_source_id": dsid if kind != "dashboard" else None,
+            "name": name,
+            "type": kind,
+            "filter": filter,
+            "sorts": sorts,
+            "configuration": config,
+            "created_time": self.clock,
+            "last_edited_time": self.edited(),
+            "url": f"https://www.notion.so/{compact(database_id)}?v={compact(vid)}",
+        }
+        listed = self.views.setdefault(database_id, [])
+        listed.append(view)
+        return vid
+
+    def _views_of(self, database_id: str) -> list[dict[str, Any]]:
+        """A database's views as objects (a plain id: an unnamed table; none: one)."""
+        key = next(k for k in self.databases if compact(k) == compact(database_id))
+        listed = self.views.get(key)
+        if listed is None:
+            listed = self.views[key] = [str(uuid.UUID(int=int(compact(key), 16) ^ 1))]
+        out: list[dict[str, Any]] = []
+        for n, item in enumerate(listed):
+            if isinstance(item, dict):
+                out.append(item)
+                continue
+            dsid = self.databases[key]["data_sources"][0]["id"]
+            vid = (
+                item
+                if len(compact(item)) == 32
+                else str(uuid.UUID(int=int(compact(key), 16) ^ (n + 2)))
+            )
+            listed[n] = {
+                "object": "view",
+                "id": vid,
+                "parent": {"type": "database_id", "database_id": key},
+                "data_source_id": dsid,
+                "name": "",
+                "type": "table",
+                "filter": None,
+                "sorts": None,
+                "configuration": {"type": "table", "properties": []},
+                "last_edited_time": self.clock,
+            }
+            out.append(listed[n])
+        return out
+
     def touch(self, page_id: str) -> None:
         self.pages[page_id]["last_edited_time"] = self.edited()
 
@@ -368,12 +440,29 @@ class FakeNotion:
                 return self._error(404, "object_not_found")
             return httpx.Response(200, json=copy.deepcopy(found_block))
         if path == "/v1/views":
-            database = self._find("databases", url.params.get("database_id", ""))
-            if database is None:
-                return self._error(404, "object_not_found")
-            key = next(k for k in self.databases if compact(k) == compact(database["id"]))
-            views = [{"object": "view", "id": v} for v in self.views.get(key, [f"v-{key}"])]
-            return httpx.Response(200, json=self._page_of(views, cursor, size))
+            source_id = url.params.get("data_source_id")
+            if source_id is not None:
+                source = self._find("data_sources", source_id)
+                if source is None:
+                    return self._error(404, "object_not_found")
+                views = self._views_of(source["parent"]["database_id"])
+            else:
+                database = self._find("databases", url.params.get("database_id", ""))
+                if database is None:
+                    return self._error(404, "object_not_found")
+                views = [
+                    v
+                    for v in self._views_of(database["id"])
+                    if compact(v["parent"]["database_id"]) == compact(database["id"])
+                ]
+            refs = [{"object": "view", "id": v["id"]} for v in views]
+            return httpx.Response(200, json=self._page_of(refs, cursor, size))
+        if parts[0] == "views" and len(parts) == 2:
+            for key in list(self.databases):
+                for view in self._views_of(key):
+                    if compact(view["id"]) == compact(parts[1]):
+                        return httpx.Response(200, json=copy.deepcopy(view))
+            return self._error(404, "object_not_found")
         if path == "/v1/comments":
             if self.comments_forbidden:
                 return self._error(403, "restricted_resource")

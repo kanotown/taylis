@@ -33,10 +33,16 @@ router = APIRouter(tags=["wiki"])
 
 
 @router.get("/wiki/databases/{database_id}", response_model=DatabaseOut)
-async def get_database(database_id: UUID, user: CurrentUser, db: Db) -> DatabaseOut:
+async def get_database(
+    database_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    view: str | None = Query(default=None, max_length=24),
+) -> DatabaseOut:
     """The schema (properties in order) and the saved views, my level and the row count. A
-    relation to a database I cannot read has no database id or title."""
-    return await databases.get_database(db, user, database_id)
+    relation to a database I cannot read has no database id or title. M222: the database's own
+    views only; `view` names a page-only view (an embed's `#view=`) to list after them."""
+    return await databases.get_database(db, user, database_id, view)
 
 
 @router.patch("/wiki/databases/{database_id}/schema", response_model=DatabaseOut)
@@ -55,13 +61,15 @@ async def change_schema(
 async def put_view(
     database_id: UUID, view_id: str, user: CurrentUser, body: ViewIn, db: Db
 ) -> DatabaseOut:
-    """Save a view under the client's id (create or replace; edit access)."""
+    """Save a view under the client's id (create or replace; edit access). M222: a page-only
+    view (`host_page_id`) with edit access to that page and read access to the database."""
     return await databases.put_view(db, user, database_id, view_id, body)
 
 
 @router.delete("/wiki/databases/{database_id}/views/{view_id}", response_model=DatabaseOut)
 async def delete_view(database_id: UUID, view_id: str, user: CurrentUser, db: Db) -> DatabaseOut:
-    """Delete a view (edit access; the last one stays: 409 wiki_last_view)."""
+    """Delete a view (edit access; the last one stays: 409 wiki_last_view). M222: a page-only
+    view with edit access to its page."""
     return await databases.delete_view(db, user, database_id, view_id)
 
 

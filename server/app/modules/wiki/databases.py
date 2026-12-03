@@ -20,9 +20,11 @@ import copy
 import csv
 import io
 import json
+import re
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -74,7 +76,11 @@ from app.modules.wiki.schemas import level_name
 MAX_CANDIDATES = 50
 
 LIMITS = DatabaseLimits(
-    rows=ds.MAX_ROWS, properties=ds.MAX_PROPERTIES, options=ds.MAX_OPTIONS, views=ds.MAX_VIEWS
+    rows=ds.MAX_ROWS,
+    properties=ds.MAX_PROPERTIES,
+    options=ds.MAX_OPTIONS,
+    views=ds.MAX_VIEWS,
+    page_views=ds.MAX_HOST_VIEWS,
 )
 
 # CSV (WIKI.md §5.6): the words a header or a cell needs in the reader's language.
@@ -388,12 +394,24 @@ def _relation_values(
     return found
 
 
-async def _views_out(db: AsyncSession, actor: User, record: WikiDatabase) -> list[ViewOut]:
+def _shown_views(record: WikiDatabase, include: str | None) -> list[dict[str, Any]]:
+    """M222 (WIKI.md §34.3-3): the database's own views in order, then the page-only view
+    `include` names (an embed's), if there is one."""
+    own = [v for v in record.views if ds.host_of(v) is None]
+    extra = [v for v in record.views if ds.host_of(v) is not None and v["id"] == include]
+    return own + extra
+
+
+async def _views_out(
+    db: AsyncSession, actor: User, record: WikiDatabase, include: str | None = None
+) -> list[ViewOut]:
     """The saved views as this person reads them (REVIEW-v0.1.43 #2, WIKI.md §5.7): a relation
     condition on a row they cannot read (or one in the trash, or gone) shows the marker
     "restricted:<index>" instead of the row's id. The stored view keeps the id (the condition
-    still applies, and a re-save with the marker keeps it: put_view)."""
-    values = _relation_values(record)
+    still applies, and a re-save with the marker keeps it: put_view). M222: the database's own
+    views and the page-only view `include` names; never the private keys."""
+    shown = _shown_views(record, include)
+    values = [v for v in _relation_values(record) if any(v[0] is s for s in shown)]
     readable, _ = await _visibility(db, actor, (row_id for _, _, row_id in values))
     masked: dict[tuple[str, int], str] = {
         (view["id"], index): f"{ds.RESTRICTED}{index}"
@@ -401,10 +419,10 @@ async def _views_out(db: AsyncSession, actor: User, record: WikiDatabase) -> lis
         if row_id not in readable
     }
     out: list[ViewOut] = []
-    for view in record.views:
-        doc = view
+    for view in shown:
+        doc = ds.public_view(view)
         if any(key[0] == view["id"] for key in masked):
-            doc = copy.deepcopy(view)
+            doc = copy.deepcopy(doc)
             for index, cond in enumerate(ds.iter_conditions(doc["filter"])):
                 marker = masked.get((view["id"], index))
                 if marker is not None:
@@ -436,7 +454,7 @@ def _keep_restricted(doc: dict[str, Any], stored: Mapping[str, Any] | None) -> N
 
 
 async def _database_out(
-    db: AsyncSession, actor: User, record: WikiDatabase, rank: int
+    db: AsyncSession, actor: User, record: WikiDatabase, rank: int, include: str | None = None
 ) -> DatabaseOut:
     props = record.schema_doc.get("properties", [])
     targets: set[uuid.UUID] = set()
@@ -485,7 +503,7 @@ async def _database_out(
         locked=bool(locked),
         schema_version=record.schema_version,
         properties=out,
-        views=await _views_out(db, actor, record),
+        views=await _views_out(db, actor, record, include),
         my_level=level_name(rank),
         row_count=await _row_count(db, record.page_id),
         limits=LIMITS,
@@ -494,9 +512,12 @@ async def _database_out(
     )
 
 
-async def get_database(db: AsyncSession, actor: User, database_id: uuid.UUID) -> DatabaseOut:
+async def get_database(
+    db: AsyncSession, actor: User, database_id: uuid.UUID, view: str | None = None
+) -> DatabaseOut:
+    """M222: `view` names a page-only view (an embed's) to list with the database's own views."""
     _, record, rank = await _load_database(db, actor, database_id, "view")
-    return await _database_out(db, actor, record, rank)
+    return await _database_out(db, actor, record, rank, view.lower() if view else None)
 
 
 # --- the query -----------------------------------------------------------------------------------
@@ -810,7 +831,7 @@ async def export_csv(
     spreadsheet would read as a formula gets a `'` in front (as the lending CSV, LENDING.md §18)."""
     page, record, _ = await _load_database(db, actor, database_id, "view")
     words = _CSV_WORDS.get(locale, _CSV_WORDS["ja"])
-    view = _view(record, q.view_id) or (record.views[0] if record.views else {})
+    view = _view(record, q.view_id) or next((v for v in record.views if ds.host_of(v) is None), {})
     names = await _names(db)
     sort = [s.model_dump() for s in q.sort] if q.sort is not None else view.get("sort") or []
     rows = await _select(
@@ -1949,6 +1970,12 @@ def _involved(record: WikiDatabase, data: SchemaChange) -> set[uuid.UUID]:
     return out
 
 
+def _needs_edit(rank: int) -> None:
+    """The database's own views are shaped with edit access (M144, WIKI.md §22.2)."""
+    if rank < access.LEVELS["edit"]:
+        raise forbidden("page_edit_restricted", "You can read this page but not change it")
+
+
 def _needs_full(rank: int) -> None:
     """M144 (WIKI.md §22.2): what loses data or changes another database stays with full access."""
     if rank < access.LEVELS["full"]:
@@ -2038,6 +2065,8 @@ async def change_schema(
         target_record.schema_doc = change.schemas[database]
         target_record.views = change.views[database]
         target_record.schema_version += 1
+    # M222 (WIKI.md §34.3-3): page-only views whose embed is gone go with the schema's save.
+    await _prune_host_views(db, record)
     await db.flush()
     # M144: now that editors shape databases, who changed what is kept (WIKI.md §22.2).
     await audit.record_in_tx(
@@ -2067,43 +2096,131 @@ def _check_view_id(view_id: str) -> None:
         raise bad_request("validation_error", "A view id is up to 24 letters, digits or _")
 
 
+def _embeds_view(body: str, database_id: uuid.UUID, view_id: str) -> bool:
+    """M222: whether a body holds an embed of this view (`![…](page:<db>#view=<id>)`)."""
+    pattern = rf"\(page:{re.escape(str(database_id))}#view={re.escape(view_id)}\)"
+    return re.search(pattern, body, re.IGNORECASE) is not None
+
+
+async def _prune_host_views(
+    db: AsyncSession, record: WikiDatabase, keep: str | None = None
+) -> bool:
+    """M222 (WIKI.md §34.3-3): page-only views left over go when the database's views are saved:
+    their page is gone for good, or it was saved after the view and its body no longer embeds
+    the view (the embed was deleted). A page in the trash keeps them while its body does. True
+    when one went."""
+    hosts: set[uuid.UUID] = set()
+    for view in record.views:
+        host = ds.host_of(view)
+        if host is not None and view["id"] != keep:
+            try:
+                hosts.add(uuid.UUID(host))
+            except ValueError:
+                continue
+    if not hosts:
+        return False
+    found = await db.execute(
+        select(WikiPage.id, WikiPage.body, WikiPage.updated_at).where(WikiPage.id.in_(hosts))
+    )
+    pages = {str(pid): (body, updated) for pid, body, updated in found.all()}
+    kept: list[dict[str, Any]] = []
+    for view in record.views:
+        host = ds.host_of(view)
+        if host is None or view["id"] == keep:
+            kept.append(view)
+            continue
+        page = pages.get(host)
+        if page is None:
+            continue  # its page is deleted for good (the purge takes them too)
+        body, updated = page
+        if _embeds_view(body or "", record.page_id, view["id"]):
+            kept.append(view)
+            continue
+        saved = view.get("saved_at")
+        try:
+            saved_at = datetime.fromisoformat(saved) if isinstance(saved, str) else None
+        except ValueError:
+            saved_at = None
+        if saved_at is None or updated <= saved_at:
+            kept.append(view)  # not saved since: its embed may be on its way
+    if len(kept) == len(record.views):
+        return False
+    record.views = kept
+    return True
+
+
+async def _require_host(db: AsyncSession, actor: User, host_id: uuid.UUID) -> WikiPage:
+    """M222: a page-only view is made, changed and deleted by whoever may edit its page (and read
+    the database): 404 when they cannot read the page, 403 when they only read it, 409 when it
+    is locked (M157)."""
+    host, _ = await access.require_level(db, actor, host_id, "edit")
+    access.refuse_locked(host)
+    return host
+
+
 async def put_view(
     db: AsyncSession, actor: User, database_id: uuid.UUID, view_id: str, data: ViewIn
 ) -> DatabaseOut:
     """Save a view (create or replace; edit access since M144, WIKI.md §22.2). Everyone who reads
-    the database sees it."""
+    the database sees it. M222 (WIKI.md §34.3-3): a page-only view (`host_page_id`) needs edit
+    access to its page and read access to the database (not edit, as Notion's linked views); it
+    is listed only for its embed (`?view=`), apart from the database's 20 views (100 of them)."""
     _check_view_id(view_id)
-    page, _, rank = await _load_database(db, actor, database_id, "edit")
-    access.refuse_locked(page)  # M157: a locked database's views stay
+    view_id = view_id.lower()
+    page, loaded, rank = await _load_database(db, actor, database_id, "view")
+    host = str(data.host_page_id) if data.host_page_id is not None else None
+    before = next((v for v in loaded.views if v["id"] == view_id), None)
+    if before is not None and ds.host_of(before) != host:
+        raise invalid_view("A view stays one of the database's own or the same page's")
+    if host is None:
+        _needs_edit(rank)
+        access.refuse_locked(page)  # M157: a locked database's views stay
+    else:
+        await _require_host(db, actor, uuid.UUID(host))
     record = (await _lock_records(db, [page.id], share=False))[page.id]
-    doc = ds.view_doc(view_id.lower(), data.model_dump(mode="json"))
-    _keep_restricted(doc, next((v for v in record.views if v["id"] == doc["id"]), None))
+    stored = next((v for v in record.views if v["id"] == view_id), None)
+    if stored is not None and ds.host_of(stored) != host:
+        raise invalid_view("A view stays one of the database's own or the same page's")
+    doc = ds.view_doc(view_id, data.model_dump(mode="json"))
+    _keep_restricted(doc, stored)
     try:
         ds.check_view(record.schema_doc, doc)
     except ds.InvalidView as exc:
         raise invalid_view(str(exc)) from exc
+    # M222: what the view keeps that the API does not show (the sync's fingerprint) stays.
+    for private in ds.PRIVATE_VIEW_KEYS:
+        if stored is not None and private in stored:
+            doc[private] = stored[private]
+    if host is not None:
+        doc["saved_at"] = utcnow().isoformat()
+    await _prune_host_views(db, record, keep=view_id)
     views = [dict(v) for v in record.views]
     for index, existing in enumerate(views):
         if existing["id"] == doc["id"]:
             views[index] = doc
             break
     else:
-        if len(views) >= ds.MAX_VIEWS:
-            raise conflict("wiki_too_many_views", f"At most {ds.MAX_VIEWS} views")
+        same_kind = sum(1 for v in views if (ds.host_of(v) is None) == (host is None))
+        limit = ds.MAX_VIEWS if host is None else ds.MAX_HOST_VIEWS
+        if same_kind >= limit:
+            raise conflict("wiki_too_many_views", f"At most {limit} views")
         views.append(doc)
     record.views = views
     record.schema_version += 1
     await db.flush()
+    details: dict[str, Any] = {"view_id": doc["id"], "type": doc.get("type")}
+    if host is not None:
+        details["host_page_id"] = host
     await audit.record_in_tx(
         db,
         actor_id=actor.id,
         action="wiki.view_saved",
         target_type="wiki_page",
         target_id=page.id,
-        details={"view_id": doc["id"], "type": doc.get("type")},
+        details=details,
     )
     await events.emit_rows_changed(db, [page.id])
-    out = await _database_out(db, actor, record, rank)
+    out = await _database_out(db, actor, record, rank, doc["id"] if host else None)
     await db.commit()
     return out
 
@@ -2111,25 +2228,39 @@ async def put_view(
 async def delete_view(
     db: AsyncSession, actor: User, database_id: uuid.UUID, view_id: str
 ) -> DatabaseOut:
-    """Delete a view (edit access since M144); the last one stays (409 wiki_last_view)."""
-    page, _, rank = await _load_database(db, actor, database_id, "edit")
-    access.refuse_locked(page)  # M157
+    """Delete a view (edit access since M144); the last one stays (409 wiki_last_view). M222: a
+    page-only view by whoever may edit its page (its embed then shows the database's first
+    view)."""
+    page, loaded, rank = await _load_database(db, actor, database_id, "view")
+    before = next((v for v in loaded.views if v["id"] == view_id), None)
+    if before is None:
+        raise bad_request("wiki_view_not_found", "No such view")
+    host = ds.host_of(before)
+    if host is None:
+        _needs_edit(rank)
+        access.refuse_locked(page)  # M157
+    else:
+        await _require_host(db, actor, uuid.UUID(host))
     record = (await _lock_records(db, [page.id], share=False))[page.id]
     views = [v for v in record.views if v["id"] != view_id]
     if len(views) == len(record.views):
         raise bad_request("wiki_view_not_found", "No such view")
-    if not views:
+    if host is None and not any(ds.host_of(v) is None for v in views):
         raise conflict("wiki_last_view", "A database keeps at least one view")
     record.views = views
+    await _prune_host_views(db, record)
     record.schema_version += 1
     await db.flush()
+    details: dict[str, Any] = {"view_id": view_id}
+    if host is not None:
+        details["host_page_id"] = host
     await audit.record_in_tx(
         db,
         actor_id=actor.id,
         action="wiki.view_deleted",
         target_type="wiki_page",
         target_id=page.id,
-        details={"view_id": view_id},
+        details=details,
     )
     await events.emit_rows_changed(db, [page.id])
     out = await _database_out(db, actor, record, rank)

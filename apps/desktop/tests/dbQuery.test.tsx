@@ -138,7 +138,7 @@ const ROWS = [row("r1", "Attention", { stage: "o2", score: 3 }), row("r2", "BERT
 
 function setup(views: DbView[], answer: (q: DbRowQuery) => Partial<DbRowQueryOut> = () => ({})) {
   const queries: DbRowQuery[] = [];
-  const database: DatabaseOut = { page_id: "db", schema_version: 3, properties: PROPS, views, my_level: "full", row_count: 2, locked: false, limits: { rows: 5000, properties: 50, options: 200, views: 20 } };
+  const database: DatabaseOut = { page_id: "db", schema_version: 3, properties: PROPS, views, my_level: "full", row_count: 2, locked: false, limits: { rows: 5000, properties: 50, options: 200, views: 20, page_views: 100 } };
   const putWikiView = vi.fn(async () => database);
   const exportWikiDatabaseCsv = vi.fn(async () => new Blob([""]));
   const api = {

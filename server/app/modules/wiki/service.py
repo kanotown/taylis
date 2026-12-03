@@ -2105,9 +2105,22 @@ async def _purge_group(db: AsyncSession, root: WikiPage, *, actor_id: uuid.UUID 
         ),
         {"ids": ids, "seq": seq, "now": now},
     )
+    # M222 (WIKI.md §34.3-3): the page-only views of these pages go with them (the databases'
+    # order kept; their own views and the views of other pages stay).
+    await db.execute(_DROP_HOST_VIEWS, {"ids": [str(i) for i in ids]})
     await db.execute(delete(WikiPage).where(WikiPage.id.in_(ids)))
     await events.emit_changed(db, seq)
     return len(ids)
+
+
+_DROP_HOST_VIEWS = text(
+    "UPDATE wiki_databases d SET views = ("
+    " SELECT coalesce(jsonb_agg(e.v ORDER BY e.n), '[]'::jsonb)"
+    " FROM jsonb_array_elements(d.views) WITH ORDINALITY AS e(v, n)"
+    " WHERE NOT coalesce(e.v->>'host_page_id' = ANY(CAST(:ids AS text[])), false))"
+    " WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(d.views) AS h(v)"
+    " WHERE h.v->>'host_page_id' = ANY(CAST(:ids AS text[])))"
+)
 
 
 async def prune_revisions(db: AsyncSession, *, now: datetime) -> int:

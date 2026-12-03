@@ -1081,7 +1081,6 @@ async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
         "icon:image": (1, 1),
         "cover:external": (1, 1),
         "comments": (2, 1),
-        "views": (4, 2),  # Papers 3, People 1
         "property:formula:number": (1, 1),
         "property:status:select": (1, 1),
         "property:unique_id:text": (1, 1),
@@ -1099,7 +1098,7 @@ async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
     example = dropped["text_color:red"]["examples"][0]
     assert example == {"title": "Home", "notion_id": compact(w.home), "page_id": str(home_page.id)}
     assert dropped["columns"]["examples"][0]["title"] == "Guide"
-    assert dropped["views"]["examples"][0]["title"] == "Papers"
+    assert not any(k.startswith("view") for k in dropped)  # M222 brings the 4 views over
     counts = [d["count"] for d in run["dropped"]]
     assert counts == sorted(counts, reverse=True)
     # the report is kept with the run, not as one of its items
@@ -1130,7 +1129,6 @@ async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
     assert gamma.head_rev_id == gamma_head  # no new version of the body
     assert (await _page(db, w.beta)).icon is None
     assert _dropped(again)["comments"]["count"] == 2  # Home was read again
-    assert "views" not in _dropped(again)  # no database changed
     assert (await access.verify(db)) == []
 
 

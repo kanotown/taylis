@@ -7612,7 +7612,8 @@ export interface paths {
         /**
          * Get Database
          * @description The schema (properties in order) and the saved views, my level and the row count. A
-         *     relation to a database I cannot read has no database id or title.
+         *     relation to a database I cannot read has no database id or title. M222: the database's own
+         *     views only; `view` names a page-only view (an embed's `#view=`) to list after them.
          */
         get: operations["get_database_api_v1_wiki_databases__database_id__get"];
         put?: never;
@@ -7766,13 +7767,15 @@ export interface paths {
         get?: never;
         /**
          * Put View
-         * @description Save a view under the client's id (create or replace; edit access).
+         * @description Save a view under the client's id (create or replace; edit access). M222: a page-only
+         *     view (`host_page_id`) with edit access to that page and read access to the database.
          */
         put: operations["put_view_api_v1_wiki_databases__database_id__views__view_id__put"];
         post?: never;
         /**
          * Delete View
-         * @description Delete a view (edit access; the last one stays: 409 wiki_last_view).
+         * @description Delete a view (edit access; the last one stays: 409 wiki_last_view). M222: a page-only
+         *     view with edit access to its page.
          */
         delete: operations["delete_view_api_v1_wiki_databases__database_id__views__view_id__delete"];
         options?: never;
@@ -12386,6 +12389,11 @@ export interface components {
         DatabaseLimits: {
             /** Options */
             options: number;
+            /**
+             * Page Views
+             * @default 100
+             */
+            page_views: number;
             /** Properties */
             properties: number;
             /** Rows */
@@ -20443,6 +20451,8 @@ export interface components {
             date_prop_id?: string | null;
             filter?: components["schemas"]["FilterGroup"] | null;
             group_by?: components["schemas"]["GroupBy"] | null;
+            /** Host Page Id */
+            host_page_id?: string | null;
             /**
              * Name
              * @default
@@ -20481,6 +20491,8 @@ export interface components {
             date_prop_id?: string | null;
             filter?: components["schemas"]["FilterGroup"] | null;
             group_by?: components["schemas"]["GroupBy"] | null;
+            /** Host Page Id */
+            host_page_id?: string | null;
             /** Id */
             id: string;
             /**
@@ -35274,7 +35286,9 @@ export interface operations {
     };
     get_database_api_v1_wiki_databases__database_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                view?: string | null;
+            };
             header?: never;
             path: {
                 database_id: string;

@@ -7,6 +7,8 @@ A schema is {"properties": [prop]}; a prop is {"id", "name", "type", "options"?,
 stored types; relations are kept in wiki_relations and come in as `Ctx.relations`.
 """
 
+import hashlib
+import json
 import math
 import re
 import secrets
@@ -26,6 +28,8 @@ MAX_ROWS = 5000
 MAX_PROPERTIES = 50
 MAX_OPTIONS = 200
 MAX_VIEWS = 20
+# M222 (WIKI.md §34.3-3): page-only views of a database, apart from its own MAX_VIEWS.
+MAX_HOST_VIEWS = 100
 MAX_TEXT = 2000
 MAX_URL = 2000
 
@@ -122,7 +126,7 @@ def restricted_index(value: str) -> int | None:
 
 
 def view_doc(view_id: str, view: Mapping[str, Any]) -> dict[str, Any]:
-    return {
+    doc = {
         "id": view_id,
         "name": view.get("name", ""),
         "type": view.get("type", "table"),
@@ -137,6 +141,36 @@ def view_doc(view_id: str, view: Mapping[str, Any]) -> dict[str, Any]:
         # M221 (WIKI.md §34.3-2).
         "calcs": dict(view.get("calcs") or {}),
     }
+    # M222 (WIKI.md §34.3-3): a page-only view names its page (a database's own view has no key).
+    if view.get("host_page_id"):
+        doc["host_page_id"] = str(view["host_page_id"])
+    return doc
+
+
+# M222: what a stored view keeps that the API never shows: the Notion sync's fingerprint of what
+# it wrote (`source_hash`: a view nobody changed in Taylis since is the sync's to replace) and
+# when a page-only view was last saved (`saved_at`: one whose page was saved since without its
+# embed is left over, and goes).
+PRIVATE_VIEW_KEYS = frozenset(("source_hash", "saved_at"))
+
+
+def host_of(view: Mapping[str, Any]) -> str | None:
+    """The page a page-only view belongs to (None: one of the database's own views)."""
+    host = view.get("host_page_id")
+    return str(host) if host else None
+
+
+def public_view(view: Mapping[str, Any]) -> dict[str, Any]:
+    """A stored view as the API shows it (without the private keys)."""
+    return {k: v for k, v in view.items() if k not in PRIVATE_VIEW_KEYS}
+
+
+def view_hash(view: Mapping[str, Any]) -> str:
+    """M222: a stored view's fingerprint (its public keys; the defaults a key left out takes
+    count as written), to tell whether it changed since the sync wrote it."""
+    doc = view_doc(str(view.get("id", "")), view)
+    text = json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha1(text.encode()).hexdigest()[:16]
 
 
 def default_views() -> list[dict[str, Any]]:

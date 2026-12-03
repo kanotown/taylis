@@ -39,6 +39,16 @@ M220 (docs/WIKI.md §34.3-1, NOTION_SYNC.md §4.9):
   It is about what the run read (the first run reads everything);
 - the remembered version carries the converter's (`stamp`), so a new conversion reads every page
   once more: a page nobody edited in Taylis gets the new form as a version of kind `import`.
+
+M222 (docs/WIKI.md §34.3-3, NOTION_SYNC.md §4.10): every run reads each database's views (by its
+data source, so the linked views of it on other pages come too) and brings them over
+(notion_views.py): the database's own as its views, a linked view as a page-only view of the page
+that holds it (`host_page_id`), whose `child_database` line becomes the embed
+``![title](page:<database>#view=<id>)``. A view keeps the Notion view's id (`n` + its SHA-1), and
+import_refs remember which views the sync made (`view`) and which database a linked one shows
+(`linked`), so a view deleted in Taylis is not made again and a page read alone (N14) still
+embeds its view. A view changed in Taylis is left (reported); the lab's own views are never
+touched.
 """
 
 import hashlib
@@ -55,7 +65,7 @@ from datetime import date, datetime
 from datetime import time as dtime
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
@@ -72,6 +82,7 @@ from app.modules.attachments.blobstore import BlobStore
 from app.modules.attachments.images import IMAGE_TYPES
 from app.modules.attachments.models import Attachment
 from app.modules.emoji.models import CustomEmoji
+from app.modules.importer import notion_views as nv
 from app.modules.importer.models import ImportRef
 from app.modules.importer.notion_api import (
     FileNotFetched,
@@ -112,7 +123,7 @@ from app.modules.importer.notion_import import (
 from app.modules.users.models import User
 from app.modules.wiki import dbschema as ds
 from app.modules.wiki import events
-from app.modules.wiki.models import WikiPage
+from app.modules.wiki.models import WikiDatabase, WikiPage
 from app.modules.wiki.schemas import MAX_DEPTH
 
 log = logging.getLogger("app.importer.notion")
@@ -288,6 +299,20 @@ class Found:
     database: str | None = None  # a row: its database's nid
     blocks: list[Block] | None = None  # read this run
     child_order: list[str] = field(default_factory=list)  # sub-pages in the body's order
+    # M222, a database: its views as Notion answers them (None: not read this run).
+    views: list[dict[str, Any]] | None = None
+
+
+@dataclass
+class Linked:
+    """M222: a linked database (a `child_database` block of a page that shows another database
+    through views of its own): the database it shows, its first view (the page's view; Notion
+    shows one at a time, the Docs' embed one), how many more it has, the page holding it."""
+
+    database: str  # the nid of the database it shows
+    view: dict[str, Any]
+    host: str | None
+    extra: int = 0
 
 
 @dataclass
@@ -388,6 +413,9 @@ class _Hooks:
         found = self.job.found.get(notion_id)
         return found is not None and found.kind == "database" and found.obj.get("is_inline") is True
 
+    def linked_database(self, notion_id: str) -> tuple[str, str | None] | None:
+        return self.job.linked_embed(notion_id)
+
 
 class NotionSync(NotionImport):
     def __init__(
@@ -447,6 +475,14 @@ class NotionSync(NotionImport):
         self.comments_state: str | None = None  # unreadable (403) | failed: no more asking
         self._reading: str | None = None  # the page whose blocks are being read
         self._rows_looked: set[uuid.UUID] = set()
+        # M222: linked databases by their nid; the views to bring in, by database; what the
+        # sync made before (a Notion view's nid → (database, Taylis view id); a linked
+        # database's nid → (the database it shows, its page-only view's id or None)).
+        self.linked: dict[str, Linked] = {}
+        self.view_plans: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+        self.view_refs: dict[str, tuple[uuid.UUID, str | None]] = {}
+        self.linked_refs: dict[str, tuple[uuid.UUID, str | None]] = {}
+        self._views_written: set[uuid.UUID] = set()
 
     # ---- what the run knows ---------------------------------------------------------------
 
@@ -460,6 +496,10 @@ class NotionSync(NotionImport):
             self.refs[(kind, sid)] = tid
             if kind == "page":
                 self.versions[sid] = version
+            elif kind == "view":  # M222
+                self.view_refs[sid] = (tid, version or None)
+            elif kind == "linked":
+                self.linked_refs[sid] = (tid, version or None)
         file_targets = [tid for (kind, _), tid in self.refs.items() if kind == "file"]
         if file_targets:
             found = await self.db.execute(
@@ -585,8 +625,8 @@ class NotionSync(NotionImport):
                 "database", title, nid, None, "more_data_sources", note=str(len(sources) - 1)
             )
         self._add(found)
-        if self.only is None and nid in self.fresh:
-            await self._count_views(found)
+        if self.only is None or self.only == nid:
+            await self._read_views(found)
         rows = await self.client.query(first)
         for row in rows:
             if gone_reason(row) is not None:
@@ -607,13 +647,19 @@ class NotionSync(NotionImport):
             )
         return found
 
-    async def _count_views(self, found: Found) -> None:
-        """M220: a database's views, counted for the report (M222 brings them over). An answer
-        other than the list (an older API, a capability missing) is noted once."""
+    async def _read_views(self, found: Found) -> None:
+        """M222: a database's views, every run (a view's change does not change the database's
+        last_edited_time): the list by its data source (the linked views of it on other pages
+        come too), then each view. An answer other than the list (an older API, a capability
+        missing) is noted once and no more databases are asked; a view that cannot be read is
+        left out."""
         if self.views_unreadable:
             return
+        source = compact_id(str((found.source or {}).get("id", "")))
         try:
-            views = await self.client.views(found.nid)
+            refs = await (
+                self.client.views(data_source_id=source) if source else self.client.views(found.nid)
+            )
         except NotionUnauthorized:
             raise
         except NotionError as exc:
@@ -621,7 +667,48 @@ class NotionSync(NotionImport):
             self.views_unreadable = True
             self.dropped.note("views_unreadable")
             return
-        self.dropped.add("views", found.nid, len(views))
+        views: list[dict[str, Any]] = []
+        for ref in refs:
+            try:
+                view = await self.client.view(compact_id(str(ref.get("id", ""))))
+            except NotionUnauthorized:
+                raise
+            except NotionError as exc:
+                log.info("notion sync: a view is not readable (%s %s)", exc.status, exc.code)
+                continue
+            if isinstance(view.get("id"), str):
+                views.append(view)
+        found.views = views
+        for view in views:
+            parent = view.get("parent") if isinstance(view.get("parent"), dict) else {}
+            assert isinstance(parent, dict)
+            container = compact_id(str(parent.get("database_id") or ""))
+            if not container or container == found.nid:
+                continue
+            # A linked view: its parent is the linked database a page holds (the block's id).
+            linked = self.linked.get(container)
+            if linked is not None:
+                linked.extra += 1
+                continue
+            host = await self._parent_of({"type": "block_id", "block_id": container})
+            self.linked[container] = Linked(found.nid, view, host)
+
+    def linked_embed(self, notion_id: str) -> tuple[str, str | None] | None:
+        """M222: what a `child_database` block that is a linked database becomes: (the Taylis
+        database it shows, its page-only view's id; None: the database's link), or None (not a
+        linked database the sync knows)."""
+        linked = self.linked.get(notion_id)
+        if linked is not None:
+            target = self.page_target(linked.database)
+            if target is None:
+                return None
+            placed = linked.host is not None and self.page_target(linked.host) is not None
+            made = placed and nv.made_type(linked.view) is not None
+            return str(target), nv.view_id(str(linked.view["id"])) if made else None
+        ref = self.linked_refs.get(notion_id)
+        if ref is not None:
+            return str(ref[0]), ref[1]
+        return None
 
     async def _count_comments(self, found: Found) -> None:
         """M220: a page's open comments (what Notion answers for the page's id), counted for
@@ -1061,6 +1148,124 @@ class NotionSync(NotionImport):
             )
             names.add(name)
             dbp.schema_changed = True
+
+    # ---- views (M222) ----------------------------------------------------------------------
+
+    def _views(self, dbp: DatabasePlan) -> None:
+        """The views a database gets from Notion this run (merged into what it has when it is
+        written: `_write_database`): its own, and the page-only views of the linked views of it
+        that synced pages hold. What they cannot keep is counted when the database or one of its
+        views changed in Notion (the first run: all)."""
+        super()._views(dbp)
+        found = self.found.get(dbp.plan.key)
+        if found is None or found.views is None:
+            return
+        resolver = _ViewResolver(self, dbp, found)
+        known = {
+            v["id"]: v.get("source_hash")
+            for v in self._existing_views.get(dbp.plan.target, [])
+            if isinstance(v, dict) and "id" in v
+        }
+        incoming: list[tuple[str, dict[str, Any]]] = []
+        drops: list[tuple[str, str]] = []
+        changed = self.is_fresh(found.nid) or not known
+        for view in found.views:
+            parent = view.get("parent") if isinstance(view.get("parent"), dict) else {}
+            container = compact_id(str((parent or {}).get("database_id") or ""))
+            if container and container != found.nid:
+                continue  # a linked view: below
+            mapped = nv.map_view(view, resolver)
+            drops.extend((kind, found.nid) for kind in mapped.dropped)
+            if mapped.doc is None:
+                continue
+            doc = ds.view_doc(nv.view_id(str(view["id"])), mapped.doc)
+            changed = changed or known.get(doc["id"]) != ds.view_hash(doc)
+            incoming.append((compact_id(str(view["id"])), doc))
+        for _, linked in sorted(self.linked.items()):
+            if linked.database != found.nid:
+                continue
+            place = linked.host or found.nid
+            if linked.extra:
+                drops.append(("view_linked:extra", place))
+            host = self.page_target(linked.host) if linked.host is not None else None
+            if host is None:
+                drops.append(("view_linked:unplaced", found.nid))
+                continue
+            mapped = nv.map_view(linked.view, resolver)
+            drops.extend((kind, place) for kind in mapped.dropped)
+            if mapped.doc is None:
+                continue
+            doc = ds.view_doc(
+                nv.view_id(str(linked.view["id"])), {**mapped.doc, "host_page_id": str(host)}
+            )
+            changed = changed or known.get(doc["id"]) != ds.view_hash(doc)
+            incoming.append((compact_id(str(linked.view["id"])), doc))
+        if changed:
+            for kind, key in drops:
+                self.dropped.add(kind, key)
+        self.view_plans[dbp.plan.key] = incoming
+
+    async def _write_database(self, plan: Plan) -> None:
+        """The database as the zip import writes it, then (M222) its views from Notion, merged
+        under its lock into what it has now (notion_views.merge), and what the sync made
+        remembered (import_refs `view` and `linked`)."""
+        await super()._write_database(plan)
+        incoming = self.view_plans.get(plan.key)
+        if incoming is None:
+            return
+        record = await self.db.get(
+            WikiDatabase, plan.target, with_for_update=True, populate_existing=True
+        )
+        if record is None:
+            return
+        made = {vid for target, vid in self.view_refs.values() if target == plan.target and vid}
+        merged = nv.merge(
+            record.views,
+            [doc for _, doc in incoming],
+            deleted=made - {v["id"] for v in record.views},
+            force=self.only == plan.key,
+            now=utcnow().isoformat(),
+        )
+        for _ in merged.edited:
+            self.dropped.add("views_edited", plan.key)
+        if merged.too_many:
+            self.dropped.add("views:too_many", plan.key, merged.too_many)
+        if merged.changed:
+            record.views = merged.views
+            if plan.state != "new":
+                record.schema_version += 1
+                self._views_written.add(plan.target)
+            self.report.counts["views written"] += 1
+            await self.db.flush()
+        present = {v["id"] for v in record.views}
+        remember: list[tuple[str, str, str]] = []
+        for nid, doc in incoming:
+            if doc["id"] in present and self.view_refs.get(nid) != (plan.target, doc["id"]):
+                self.view_refs[nid] = (plan.target, doc["id"])
+                remember.append(("view", nid, doc["id"]))
+        for container, linked in sorted(self.linked.items()):
+            if linked.database != plan.key or linked.host is None:
+                continue  # a page this run did not place (N14 reads no pages) keeps its ref
+            found = self.linked_embed(container)
+            vid = found[1] if found is not None and found[1] in present else None
+            if self.linked_refs.get(container) != (plan.target, vid):
+                self.linked_refs[container] = (plan.target, vid)
+                remember.append(("linked", container, vid or ""))
+        for kind, sid, version in remember:
+            await self.db.execute(
+                pg_insert(ImportRef)
+                .values(
+                    source=SOURCE,
+                    kind=kind,
+                    source_id=sid,
+                    target_id=plan.target,
+                    source_version=version,
+                )
+                .on_conflict_do_update(
+                    index_elements=[ImportRef.source, ImportRef.kind, ImportRef.source_id],
+                    set_={"target_id": plan.target, "source_version": version},
+                )
+            )
 
     # ---- values ----------------------------------------------------------------------------
 
@@ -1543,8 +1748,10 @@ class NotionSync(NotionImport):
 
     async def _write_pages(self) -> None:
         await super()._write_pages()
-        if self._rows_looked:
-            await events.emit_rows_changed(self.db, self._rows_looked)
+        # M220: rows whose icon or cover came; M222: databases whose views changed.
+        touched = self._rows_looked | self._views_written
+        if touched:
+            await events.emit_rows_changed(self.db, touched)
             await self.db.commit()
 
     async def _store_file(self, plan: Plan, fp: FilePlan) -> None:
@@ -1771,6 +1978,63 @@ class NotionSync(NotionImport):
         finally:
             self.downloads.close()
         return self.result()
+
+
+class _ViewResolver:
+    """M222: what mapping a database's Notion views asks (notion_views.Resolver): its
+    properties by their Notion id or name, people, rows."""
+
+    def __init__(self, job: NotionSync, dbp: DatabasePlan, found: Found) -> None:
+        self.job = job
+        self.schema = dbp.schema
+        self.zone = job.zone
+        self._by_ref: dict[str, nv.Prop] = {}
+        self._props: list[nv.Prop] = []
+        source = (found.source or {}).get("properties")
+        source = source if isinstance(source, dict) else {}
+        title = next((p for p in dbp.schema["properties"] if p["type"] == "title"), None)
+        name = dbp.header[0] if dbp.header else "Name"
+        if title is not None:
+            schema = source.get(name) if isinstance(source.get(name), dict) else {}
+            assert isinstance(schema, dict)
+            self._add(nv.Prop(str(schema.get("id") or "title"), name, "title", title))
+        for column in dbp.columns:
+            prop = column.prop
+            if not isinstance(column, SyncColumn) or not prop or "id" not in prop:
+                continue
+            notion_type = str(column.notion.get("type") or "")
+            self._add(nv.Prop(str(column.notion.get("id") or ""), column.name, notion_type, prop))
+
+    def _add(self, prop: nv.Prop) -> None:
+        if prop.prop["type"] != "title":
+            self._props.append(prop)
+        for ref in (prop.notion_id, unquote(prop.notion_id)):
+            if ref:
+                self._by_ref.setdefault(f"id:{ref}", prop)
+        self._by_ref.setdefault(f"name:{prop.name}", prop)
+
+    def prop(self, ref: str) -> nv.Prop | None:
+        return (
+            self._by_ref.get(f"id:{ref}")
+            or self._by_ref.get(f"id:{unquote(ref)}")
+            or self._by_ref.get(f"name:{ref}")
+        )
+
+    def props(self) -> list[nv.Prop]:
+        return list(self._props)
+
+    def timestamp(self, kind: str) -> nv.Prop | None:
+        return next((p for p in self._props if p.notion_type == kind), None)
+
+    def person(self, notion_user_id: str) -> str | None:
+        return self.job.person_id({"id": notion_user_id})
+
+    def row(self, notion_page_id: str) -> str | None:
+        plan = self.job.by_nid.get(notion_page_id)
+        if plan is not None and plan.kind != "row":
+            return None
+        target = self.job.page_target(notion_page_id)
+        return str(target) if target is not None else None
 
 
 def _walk(blocks: list[Block]) -> list[Block]:

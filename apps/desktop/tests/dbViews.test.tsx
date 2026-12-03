@@ -51,7 +51,7 @@ const R3 = row("r3", "調査", { stage: "o1" });
 const R4 = row("r4", "雑務", {});
 
 function database(views: DbView[], level: DatabaseOut["my_level"] = "edit"): DatabaseOut {
-  return { page_id: "db", schema_version: 3, properties: PROPS, views, my_level: level, row_count: 4, locked: false, limits: { rows: 5000, properties: 50, options: 200, views: 20 } };
+  return { page_id: "db", schema_version: 3, properties: PROPS, views, my_level: level, row_count: 4, locked: false, limits: { rows: 5000, properties: 50, options: 200, views: 20, page_views: 100 } };
 }
 
 function boardAnswer(): DbRowQueryOut {

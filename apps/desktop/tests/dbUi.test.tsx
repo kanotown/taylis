@@ -60,7 +60,7 @@ const PROPS: DbProperty[] = [
 ];
 
 function database(views: DatabaseOut["views"], level: DatabaseOut["my_level"] = "full", properties: DbProperty[] = PROPS): DatabaseOut {
-  return { page_id: "db", schema_version: 3, properties, views, my_level: level, row_count: 2, locked: false, limits: { rows: 5000, properties: 50, options: 200, views: 20 } };
+  return { page_id: "db", schema_version: 3, properties, views, my_level: level, row_count: 2, locked: false, limits: { rows: 5000, properties: 50, options: 200, views: 20, page_views: 100 } };
 }
 
 const row = (id: string, title: string, props: Record<string, unknown>, extra: Partial<DbRow> = {}): DbRow => ({

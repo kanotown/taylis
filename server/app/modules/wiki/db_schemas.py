@@ -296,6 +296,12 @@ class ViewIn(BaseModel):
     card_size: CardSize = "medium"
     # M221 (WIKI.md §34.3-2): a column's calculation, by property id (the row under a table).
     calcs: dict[Id, CalcFn] = Field(default_factory=dict, max_length=60)
+    # M222 (WIKI.md §34.3-3): a page-only view (Notion's linked view): it belongs to this page and
+    # shows only in the page's embed of the database (`![…](page:<db>#view=<id>)`), never among
+    # the database's own views (GET /wiki/databases/{id} lists it only when `?view=` names it).
+    # Made, changed and deleted by whoever may edit that page and read the database; it stays a
+    # page-only view of the same page (a different value, or none for one that has it: 400).
+    host_page_id: UUID | None = None
 
     @field_validator("name")
     @classmethod
@@ -311,7 +317,10 @@ class DatabaseLimits(BaseModel):
     rows: int
     properties: int
     options: int
+    # The database's own views (its tabs).
     views: int
+    # M222: page-only views, apart from those.
+    page_views: int = 100
 
 
 class TemplateRef(BaseModel):
@@ -328,6 +337,8 @@ class DatabaseOut(BaseModel):
     page_id: UUID
     schema_version: int
     properties: list[PropertyOut]
+    # The database's own views (its tabs), in order. M222: a page-only view (`host_page_id`) is
+    # not among them, only the one `?view=` names (an embed's), after them.
     views: list[ViewOut]
     my_level: Level
     # The rows (row templates are not rows: they are in `templates`).

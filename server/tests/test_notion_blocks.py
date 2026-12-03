@@ -594,3 +594,30 @@ def test_m220_inline_databases_embeds_dates_and_what_is_counted() -> None:
         "block:ai_block": 1,
         "block:some_new_block": 1,
     }
+
+
+def test_m222_a_linked_database_is_an_embed_of_the_page_view() -> None:
+    linked, form, database = "c" * 32, "d" * 32, "0190a2b4-0000-7000-8000-00000000000d"
+
+    class Linked(Hooks):
+        def linked_database(self, notion_id: str) -> tuple[str, str | None] | None:
+            return {linked: (database, "n0123"), form: (database, None)}.get(notion_id)
+
+    body = md(
+        [
+            block("child_database", id=linked, title="Drafts [mine]"),
+            block("child_database", id=form, title="Ask"),
+            block(
+                "bulleted_list_item",
+                rich_text=[rt("in a list")],
+                children=[block("child_database", id=linked, title="Drafts")],
+            ),
+            block("child_database", id=OTHER_PAGE, title="Elsewhere"),
+        ],
+        Linked(),
+    )
+    lines = body.split("\n")
+    assert f"![Drafts \uff3bmine\uff3d](page:{database}#view=n0123)" in lines
+    assert f"[Ask](page:{database})" in lines  # a view the Docs do not make: the link
+    assert f"    [Drafts](page:{database})" in lines  # no embed in a list item
+    assert "Elsewhere" in lines  # not a linked database the sync knows

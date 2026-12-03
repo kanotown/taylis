@@ -325,10 +325,23 @@ class NotionClient:
             raise NotionError(400, "invalid_id")
         return await self._all("GET", f"/pages/{_checked_id(page_id)}/properties/{property_id}")
 
-    async def views(self, database_id: str) -> list[dict[str, Any]]:
-        """M220: a database's views (ids only: what they show is M222's to read). Needs
-        Notion-Version 2026-03-11 or later and Read content."""
-        return await self._all("GET", "/views", query={"database_id": _checked_id(database_id)})
+    async def views(
+        self, database_id: str | None = None, *, data_source_id: str | None = None
+    ) -> list[dict[str, Any]]:
+        """M220: a database's views, as references (`{object: "view", id}`; GET /views/{id} has
+        what they show). M222: by its data source, the linked views of it on other pages come
+        too (their `parent` is the linked database the page holds). Needs Notion-Version
+        2025-09-03 or later and Read content."""
+        if data_source_id is not None:
+            query = {"data_source_id": _checked_id(data_source_id)}
+        else:
+            query = {"database_id": _checked_id(database_id or "")}
+        return await self._all("GET", "/views", query=query)
+
+    async def view(self, view_id: str) -> dict[str, Any]:
+        """M222: a view: its `type`, `name`, `parent` (the database holding it), `data_source_id`,
+        `filter`, `sorts` and `configuration` (columns, groups, the calendar's date …)."""
+        return await self.request("GET", f"/views/{_checked_id(view_id)}")
 
     async def comments(self, block_id: str) -> list[dict[str, Any]]:
         """M220: the open (unresolved) comments of a page or block. 403 when the integration

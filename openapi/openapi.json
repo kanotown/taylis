@@ -10733,6 +10733,11 @@
             "title": "Options",
             "type": "integer"
           },
+          "page_views": {
+            "default": 100,
+            "title": "Page Views",
+            "type": "integer"
+          },
           "properties": {
             "title": "Properties",
             "type": "integer"
@@ -31563,6 +31568,18 @@
               }
             ]
           },
+          "host_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Page Id"
+          },
           "name": {
             "default": "",
             "maxLength": 60,
@@ -31686,6 +31703,18 @@
                 "type": "null"
               }
             ]
+          },
+          "host_page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Page Id"
           },
           "id": {
             "title": "Id",
@@ -56647,7 +56676,7 @@
     },
     "/api/v1/wiki/databases/{database_id}": {
       "get": {
-        "description": "The schema (properties in order) and the saved views, my level and the row count. A\nrelation to a database I cannot read has no database id or title.",
+        "description": "The schema (properties in order) and the saved views, my level and the row count. A\nrelation to a database I cannot read has no database id or title. M222: the database's own\nviews only; `view` names a page-only view (an embed's `#view=`) to list after them.",
         "operationId": "get_database_api_v1_wiki_databases__database_id__get",
         "parameters": [
           {
@@ -56658,6 +56687,23 @@
               "format": "uuid",
               "title": "Database Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 24,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "View"
             }
           }
         ],
@@ -57159,7 +57205,7 @@
     },
     "/api/v1/wiki/databases/{database_id}/views/{view_id}": {
       "delete": {
-        "description": "Delete a view (edit access; the last one stays: 409 wiki_last_view).",
+        "description": "Delete a view (edit access; the last one stays: 409 wiki_last_view). M222: a page-only\nview with edit access to its page.",
         "operationId": "delete_view_api_v1_wiki_databases__database_id__views__view_id__delete",
         "parameters": [
           {
@@ -57215,7 +57261,7 @@
         ]
       },
       "put": {
-        "description": "Save a view under the client's id (create or replace; edit access).",
+        "description": "Save a view under the client's id (create or replace; edit access). M222: a page-only\nview (`host_page_id`) with edit access to that page and read access to the database.",
         "operationId": "put_view_api_v1_wiki_databases__database_id__views__view_id__put",
         "parameters": [
           {

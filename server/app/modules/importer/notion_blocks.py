@@ -29,6 +29,10 @@ and M149), so a page looks the same whichever way it came in:
 What has no place in the Docs (WIKI.md §6.5: buttons, AI blocks, breadcrumbs, meeting notes,
 templates, blocks the API does not support) is counted, not written.
 
+M222 (docs/WIKI.md §34.3-3): a linked database (a ``child_database`` that shows another database
+through its own views, the hook says which) is the embed of that database with the page's own view
+``![title](page:<database>#view=<id>)``.
+
 M220 (docs/WIKI.md §34.3-1): an inline database (``child_database`` whose database Notion shows
 inline, the hook says which) is the Docs' database embed ``![title](page:…)`` (a line of its own,
 WIKI.md §26.1; in a list item or a quote, where an embed cannot be, the link line as before); an
@@ -178,6 +182,10 @@ class Hooks(Protocol):
     def inline_database(self, notion_id: str) -> bool:
         """M220: whether Notion shows this child database inline in the page (an embed)."""
         ...
+
+    # M222, optional (read with getattr): ``linked_database(notion_id) -> (database, view | None)
+    # | None`` — a linked database (Notion's linked view of another database, held by this page):
+    # the Taylis database it shows and the page-only view's id (None: the database's link).
 
 
 @dataclass
@@ -478,6 +486,11 @@ class _Renderer:
             return [url, *(["", caption] if caption and caption != url else [])]
         return [f"[{label_text(caption) or url}]({url})"]
 
+    def _linked(self, notion_id: str) -> tuple[str, str | None] | None:
+        # M222: a hook written before M222 (the zip import's tests) has no linked databases.
+        find = getattr(self.hooks, "linked_database", None)
+        return find(notion_id) if find is not None else None
+
     def _page_line(self, notion_id: str, title: str, *, embed: bool = False) -> list[str]:
         label = label_text(title) or "無題"
         linked = self.hooks.page_link(notion_id, label)
@@ -549,6 +562,16 @@ class _Renderer:
         if kind == "child_page":
             return self._page_line(block.id, str(value.get("title", "")))
         if kind == "child_database":
+            linked = self._linked(block.id)
+            if linked is not None:
+                # M222: a linked view shows another database: its embed with the page's own view
+                # (WIKI.md §34.3-3); in a list item or a quote, or a view the Docs do not make,
+                # the database's link.
+                database, page_view = linked
+                label = label_text(str(value.get("title", ""))) or "無題"
+                if flat or page_view is None:
+                    return [f"[{label}](page:{database})"]
+                return [f"![{label}](page:{database}#view={page_view})"]
             inline = not flat and self.hooks.inline_database(block.id)
             return self._page_line(block.id, str(value.get("title", "")), embed=inline)
         if kind == "link_to_page":
