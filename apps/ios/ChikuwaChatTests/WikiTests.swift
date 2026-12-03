@@ -335,6 +335,53 @@ final class FakeWikiApi: WikiApi {
 
     func pageBacklinks(id: String) async throws -> [WikiPageItem] { [] }
 
+    // M157
+    var favorites: [String] = []
+    var favoriteCalls: [String] = []
+    /// Ids I may not lock (edit only): 403 page_manage_restricted.
+    var notFull: Set<String> = []
+
+    func setPageLocked(id: String, locked: Bool) async throws -> WikiPageOut {
+        calls.append("lock:\(id):\(locked)")
+        guard var page = pages[id] else { throw ApiError.api(status: 404, code: "page_not_found", message: "") }
+        if notFull.contains(id) { throw ApiError.api(status: 403, code: "page_manage_restricted", message: "") }
+        var item = page.item
+        item.locked = locked
+        item.lockedBy = locked ? "me" : nil
+        item.lockedAt = locked ? "2026-12-03T10:00:00Z" : nil
+        item.metaSeq += 1
+        page.content.item = item
+        pages[id] = page
+        return page
+    }
+
+    func wikiFavorites() async throws -> WikiFavoritesOut {
+        favoriteCalls.append("get")
+        if failNetwork { throw ApiError.network(URLError(.notConnectedToInternet)) }
+        return WikiFavoritesOut(pages: favorites.compactMap { pages[$0]?.item })
+    }
+
+    func setFavorite(pageId: String, favorite: Bool, beforeId: String?, afterId: String?) async throws -> WikiFavoritesOut {
+        favoriteCalls.append("\(favorite ? "put" : "delete"):\(pageId):\(beforeId ?? "-"):\(afterId ?? "-")")
+        if failNetwork { throw ApiError.network(URLError(.notConnectedToInternet)) }
+        guard pages[pageId] != nil else { throw ApiError.api(status: 404, code: "page_not_found", message: "") }
+        if favorite {
+            let had = favorites.contains(pageId)
+            if had && beforeId == nil && afterId == nil { return try await wikiFavorites() }
+            favorites.removeAll { $0 == pageId }
+            if let beforeId, let index = favorites.firstIndex(of: beforeId) {
+                favorites.insert(pageId, at: index)
+            } else if let afterId, let index = favorites.firstIndex(of: afterId) {
+                favorites.insert(pageId, at: index + 1)
+            } else {
+                favorites.append(pageId)
+            }
+        } else {
+            favorites.removeAll { $0 == pageId }
+        }
+        return try await wikiFavorites()
+    }
+
     func resolvePages(ids: [String]) async throws -> [WikiPageRef] {
         calls.append("resolve:\(ids.joined(separator: ","))")
         return ids.compactMap { id in pages[id].map { WikiPageRef(id: id, title: $0.item.title, icon: $0.item.icon, kind: "page") } }
@@ -760,4 +807,222 @@ final class WikiApiTests: XCTestCase {
 
 private extension SearchRequest {
     static func pageEmptyCheck(_ request: SearchRequest) -> Bool { request.pageIsEmpty }
+}
+
+// MARK: - M157: the cover, the look, the lock, favorites and who is on a page (docs/WIKI.md §33)
+
+@MainActor
+final class WikiLookTests: XCTestCase {
+    private func hub(_ api: FakeWikiApi) -> WikiHub {
+        WikiHub(api: api, store: Store(), options: CanvasSaverOptions(debounce: 2, refreshDebounce: 0, retryDelays: [1]), feedDelay: 0)
+    }
+
+    /// The page as wiki.page.updated carries it (snake_case keys).
+    private func meta(_ item: WikiPageItem) throws -> JSONValue {
+        try JSON.plainDecoder.decode(JSONValue.self, from: JSON.snakeEncoder.encode(item))
+    }
+
+    func testPageMetaReadsTheCoverLookAndLockAndAnOlderServerReadsAsNone() throws {
+        let json = ##"{"id":"p1","parent_id":null,"position":"a0","kind":"page","title":"t","icon":null,"version":3,"head_rev_id":"r3","meta_seq":4,"inherit_access":true,"task_total":0,"task_done":0,"created_by":"u1","updated_by":"u2","created_at":"","updated_at":"","my_level":"full","private":false,"cover_attachment_id":"a1","cover_offset":20,"full_width":true,"small_text":true,"font":"serif","locked":true,"locked_by":"u2","locked_at":"2026-12-03T10:00:00Z"}"##
+        let item = try JSON.snakeDecoder.decode(WikiPageItem.self, from: Data(json.utf8))
+        XCTAssertEqual(item.coverAttachmentId, "a1")
+        XCTAssertEqual(item.coverOffset, 20)
+        XCTAssertTrue(item.fullWidth)
+        XCTAssertEqual(item.look, CanvasLook(font: "serif", small: true))
+        XCTAssertEqual(item.look.design, .serif)
+        XCTAssertTrue(item.locked)
+        XCTAssertEqual(item.lockedBy, "u2")
+        // Kept on the device (the plain coder) and read back the same.
+        let kept = try JSON.plainDecoder.decode(WikiPageItem.self, from: JSON.plainEncoder.encode(item))
+        XCTAssertEqual(kept, item)
+        // An older server: no cover, the default look, not locked; an unknown font draws as the default.
+        let old = try JSON.snakeDecoder.decode(WikiPageItem.self, from: Data(json.replacingOccurrences(of: #","cover_attachment_id""#, with: #","x""#)
+            .replacingOccurrences(of: #""locked":true"#, with: #""y":true"#).replacingOccurrences(of: #""font":"serif""#, with: #""font":"comic""#).utf8))
+        XCTAssertNil(old.coverAttachmentId)
+        XCTAssertFalse(old.locked)
+        XCTAssertEqual(old.look.design, .default)
+        XCTAssertEqual(CanvasLook.smaller(.large), .small)
+        XCTAssertEqual(CanvasLook.smaller(.xSmall), .xSmall)
+    }
+
+    func testALockThatComesAsAnEventReplacesTheOldOneEverywhere() async throws {
+        let api = FakeWikiApi()
+        let item = page("p", level: .full)
+        api.tree = [item]
+        api.pages["p"] = out(item, body: "# 本文")
+        let hub = hub(api)
+        await hub.bootstrap(WikiBootstrap(changeSeq: 1))
+        _ = hub.hold("p")
+        for _ in 0..<50 where hub.pages["p"] == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(hub.item("p")?.locked, false)
+        // wiki.page.updated: the same version (a lock does not change it), a later meta_seq.
+        var locked = item
+        locked.locked = true
+        locked.lockedBy = "u9"
+        locked.metaSeq = 9
+        locked.myLevel = .view // the event carries no level: mine stays
+        hub.applyEvent("wiki.page.updated", .object(["page": try meta(locked), "change": .string("meta")]))
+        XCTAssertEqual(hub.item("p")?.locked, true)
+        XCTAssertEqual(hub.pages["p"]?.item.lockedBy, "u9")
+        XCTAssertEqual(hub.level(of: "p"), .full)
+        // Unlocked again: nothing of the old lock is left.
+        locked.locked = false
+        locked.lockedBy = nil
+        locked.metaSeq = 10
+        hub.applyEvent("wiki.page.updated", .object(["page": try meta(locked), "change": .string("meta")]))
+        XCTAssertEqual(hub.item("p")?.locked, false)
+        XCTAssertNil(hub.item("p")?.lockedBy)
+        // My own lock: PATCH {locked}, the answer taken; without full access the server's refusal comes back.
+        try await hub.setLocked("p", true)
+        XCTAssertEqual(api.calls.last, "lock:p:true")
+        XCTAssertEqual(hub.item("p")?.locked, true)
+        api.notFull = ["p"]
+        do {
+            try await hub.setLocked("p", false)
+            XCTFail("refused")
+        } catch ApiError.api(let status, let code, _) {
+            XCTAssertEqual(status, 403)
+            XCTAssertEqual(code, "page_manage_restricted")
+        }
+        hub.release("p")
+    }
+
+    func testFavoritesAreReadStarredMovedAndFollowTheEvents() async throws {
+        let api = FakeWikiApi()
+        for id in ["a", "b", "c"] { api.pages[id] = out(page(id)) }
+        api.tree = ["a", "b", "c"].map { page($0) }
+        api.favorites = ["b"]
+        let hub = hub(api)
+        await hub.bootstrap(WikiBootstrap(changeSeq: 1))
+        XCTAssertNil(hub.favorites) // read when the list shows
+        await hub.loadFavorites()
+        XCTAssertEqual(hub.favoritePages.map(\.id), ["b"])
+        XCTAssertTrue(hub.isFavorite("b"))
+        // ☆ adds at the end, takes out.
+        try await hub.setFavorite("a", true)
+        try await hub.setFavorite("c", true)
+        XCTAssertEqual(hub.favoritePages.map(\.id), ["b", "a", "c"])
+        try await hub.setFavorite("a", false)
+        XCTAssertEqual(hub.favoritePages.map(\.id), ["b", "c"])
+        // A drag: c before b (PUT with before_id), then b to the end (after_id).
+        try await hub.moveFavorite(from: IndexSet(integer: 1), to: 0)
+        XCTAssertEqual(api.favoriteCalls.last(where: { $0 != "get" }), "put:c:b:-")
+        XCTAssertEqual(hub.favoritePages.map(\.id), ["c", "b"])
+        try await hub.moveFavorite(from: IndexSet(integer: 0), to: 2)
+        XCTAssertEqual(api.favoriteCalls.last(where: { $0 != "get" }), "put:c:-:b")
+        XCTAssertEqual(hub.favoritePages.map(\.id), ["b", "c"])
+        // A failure puts the list back.
+        api.failNetwork = true
+        do { try await hub.setFavorite("a", true); XCTFail("offline") } catch {}
+        XCTAssertEqual(hub.favoritePages.map(\.id), ["b", "c"])
+        api.failNetwork = false
+        // Another device changed it: wiki.favorites.updated reads it again.
+        api.favorites = ["a"]
+        let reads = api.favoriteCalls.filter { $0 == "get" }.count
+        hub.applyEvent("wiki.favorites.updated", .object(["page_id": .string("a"), "favorite": .bool(true)]))
+        for _ in 0..<50 where hub.favoritePages.map(\.id) != ["a"] { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(hub.favoritePages.map(\.id), ["a"])
+        XCTAssertEqual(api.favoriteCalls.filter { $0 == "get" }.count, reads + 1)
+        // A rename arrives as an event: the list shows the new title.
+        var renamed = page("a", title: "新しい題", version: 2)
+        renamed.metaSeq = 5
+        hub.applyEvent("wiki.page.updated", .object(["page": try meta(renamed), "change": .string("meta")]))
+        XCTAssertEqual(hub.favoritePages.first?.title, "新しい題")
+        // The feed removes a page I can no longer read: it leaves the list at once.
+        api.changes = [WikiChangesOut(removed: ["a"], cursor: 3)]
+        await hub.fetchChanges()
+        XCTAssertEqual(hub.favoritePages.map(\.id), [])
+    }
+
+    func testTheFavoriteAndLockCallsOfTheClient() async throws {
+        var seen: [(String, [String: JSONValue])] = []
+        StubProtocol.handler = { request in
+            var body: [String: JSONValue] = [:]
+            if let stream = request.httpBodyStream {
+                stream.open()
+                var data = Data()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable { let n = stream.read(&buffer, maxLength: buffer.count); if n <= 0 { break }; data.append(buffer, count: n) }
+                stream.close()
+                if case .object(let fields)? = try? JSONDecoder().decode(JSONValue.self, from: data) { body = fields }
+            }
+            seen.append((request.httpMethod! + " " + request.url!.path, body))
+            if request.url!.path.hasSuffix("/favorite") || request.url!.path.hasSuffix("/favorites") { return (200, Data(#"{"pages":[]}"#.utf8)) }
+            return (200, Data(##"{"id":"p1","parent_id":null,"position":"a0","kind":"page","title":"t","icon":null,"version":3,"head_rev_id":"r3","meta_seq":4,"inherit_access":true,"task_total":0,"task_done":0,"created_by":"u1","updated_by":"u2","created_at":"","updated_at":"","my_level":"full","private":false,"locked":true,"body":"","breadcrumbs":[],"children":[]}"##.utf8))
+        }
+        defer { StubProtocol.handler = nil }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubProtocol.self]
+        let client = ApiClient(baseUrl: URL(string: "http://server")!, session: URLSession(configuration: configuration))
+        client.accessToken = "a"
+        let locked = try await client.setPageLocked(id: "p1", locked: true)
+        XCTAssertTrue(locked.item.locked)
+        _ = try await client.wikiFavorites()
+        _ = try await client.setFavorite(pageId: "p1", favorite: true, beforeId: nil, afterId: nil)
+        _ = try await client.setFavorite(pageId: "p1", favorite: true, beforeId: "p2", afterId: nil)
+        _ = try await client.setFavorite(pageId: "p1", favorite: false, beforeId: nil, afterId: nil)
+        XCTAssertEqual(seen.map(\.0), ["PATCH /api/v1/wiki/pages/p1", "GET /api/v1/wiki/favorites", "PUT /api/v1/wiki/pages/p1/favorite",
+                                       "PUT /api/v1/wiki/pages/p1/favorite", "DELETE /api/v1/wiki/pages/p1/favorite"])
+        XCTAssertEqual(seen[0].1, ["locked": .bool(true)])
+        XCTAssertEqual(seen[2].1, [:])
+        XCTAssertEqual(seen[3].1, ["before_id": .string("p2")])
+    }
+
+    func testPresenceSaysChangesAtOnceRepeatsEvery20sAndLeavesOnlyAfterSaying() {
+        var sender = WikiPresenceSender()
+        let t0 = Date(timeIntervalSince1970: 1000)
+        XCTAssertEqual(sender.next("p", state: .left, now: t0), nil) // nothing said yet
+        XCTAssertEqual(sender.next("p", state: .viewing, now: t0), .viewing)
+        XCTAssertEqual(sender.next("p", state: .viewing, now: t0.addingTimeInterval(5)), nil)
+        XCTAssertEqual(sender.next("p", state: .editing, now: t0.addingTimeInterval(6)), .editing) // a change: at once
+        XCTAssertEqual(sender.next("p", state: .editing, now: t0.addingTimeInterval(25)), nil)
+        XCTAssertEqual(sender.next("p", state: .editing, now: t0.addingTimeInterval(26)), .editing) // 20 s later
+        XCTAssertEqual(sender.next("q", state: .viewing, now: t0.addingTimeInterval(26)), .viewing)
+        // A reconnect says every open page again.
+        XCTAssertEqual(sender.resend(now: t0.addingTimeInterval(30)).map { "\($0.pageId)=\($0.state.rawValue)" }, ["p=editing", "q=viewing"])
+        XCTAssertEqual(sender.next("p", state: .left, now: t0.addingTimeInterval(31)), .left)
+        XCTAssertEqual(sender.next("p", state: .left, now: t0.addingTimeInterval(32)), nil)
+        XCTAssertEqual(sender.open, ["q": .viewing])
+        // The frames.
+        XCTAssertEqual(try? JSONDecoder().decode(JSONValue.self, from: Data(ClientFrame.wikiPresence(pageId: "p1", state: .editing).utf8)),
+                       .object(["type": .string("wiki_presence"), "page_id": .string("p1"), "state": .string("editing")]))
+        XCTAssertEqual(ServerFrame.parse(#"{"type":"wiki_presence","page_id":"P1","user_id":"u2","state":"viewing"}"#),
+                       .wikiPresence(pageId: "p1", userId: "u2", state: .viewing))
+        XCTAssertNil(ServerFrame.parse(#"{"type":"wiki_presence","page_id":"p1","user_id":"u2","state":"dancing"}"#))
+    }
+
+    func testPeopleOnAPageExpireAfter45sAndEditorsComeFirst() {
+        var people = WikiPagePeople()
+        let t0 = Date(timeIntervalSince1970: 1000)
+        people.note("p", userId: "a", state: .viewing, now: t0)
+        people.note("p", userId: "b", state: .editing, now: t0.addingTimeInterval(1))
+        people.note("p", userId: "c", state: .viewing, now: t0.addingTimeInterval(2))
+        XCTAssertEqual(people.of("p", now: t0.addingTimeInterval(3)).map(\.userId), ["b", "a", "c"])
+        XCTAssertEqual(people.of("p", now: t0.addingTimeInterval(3)).first?.editing, true)
+        people.note("p", userId: "c", state: .left, now: t0.addingTimeInterval(4))
+        XCTAssertEqual(people.of("p", now: t0.addingTimeInterval(5)).map(\.userId), ["b", "a"])
+        XCTAssertEqual(people.of("p", now: t0.addingTimeInterval(45.5)).map(\.userId), ["b"]) // a's 45 s are up
+        XCTAssertEqual(people.of("q", now: t0), [])
+        let names = ["a": "青木", "b": "馬場", "c": "千葉"]
+        func name(_ id: String) -> String { names[id] ?? id }
+        XCTAssertEqual(WikiPagePeople.label([WikiPagePerson(userId: "a", editing: false)], name: name), tr("青木") + tr(" が閲覧中"))
+        XCTAssertEqual(WikiPagePeople.label([WikiPagePerson(userId: "a", editing: false), WikiPagePerson(userId: "b", editing: true)], name: name),
+                       CanvasPresence.editingLabel(["馬場"]))
+        XCTAssertEqual(WikiPagePeople.label(["a", "b", "c"].map { WikiPagePerson(userId: $0, editing: false) }, name: name), tr("青木 ほか 2 人が閲覧中"))
+    }
+
+    func testACoverIsCutLikeObjectPosition() {
+        let box = CGRect(x: 0, y: 0, width: 400, height: 160)
+        // A tall picture (1:1): as wide as the box, cut at the top, the middle and the bottom.
+        XCTAssertEqual(CoverCrop.rect(aspect: 1, offset: 0, in: box), CGRect(x: 0, y: 0, width: 400, height: 400))
+        XCTAssertEqual(CoverCrop.rect(aspect: 1, offset: 50, in: box), CGRect(x: 0, y: -120, width: 400, height: 400))
+        XCTAssertEqual(CoverCrop.rect(aspect: 1, offset: 100, in: box), CGRect(x: 0, y: -240, width: 400, height: 400))
+        // A wide picture (5:1): as tall as the box, centred across.
+        XCTAssertEqual(CoverCrop.rect(aspect: 5, offset: 0, in: box), CGRect(x: -200, y: 0, width: 800, height: 160))
+        // A gallery card's page cover carries its offset (a body image has none: the middle).
+        let cover = try? JSON.snakeDecoder.decode(DbRowCover.self, from: Data(#"{"attachment_id":"x","thumbnail":true,"width":10,"height":20,"offset":10}"#.utf8))
+        XCTAssertEqual(cover?.offset, 10)
+        let body = try? JSON.snakeDecoder.decode(DbRowCover.self, from: Data(#"{"attachment_id":"x","thumbnail":true}"#.utf8))
+        XCTAssertEqual(body?.offset, 50)
+    }
 }

@@ -164,3 +164,84 @@ struct CanvasEditors: Equatable {
 
     mutating func clear() { byCanvas = [:] }
 }
+
+// MARK: - who is on a Docs page (M157, WIKI.md §33.3, SYNC_PROTOCOL.md §6)
+
+/// A Docs page's volatile `wiki_presence`: `viewing` while the page is open, `editing` while its editor is, `left` when
+/// it closes. The desktop's sync/wikiPresence.ts.
+enum WikiPresenceState: String, Equatable {
+    case viewing, editing, left
+}
+
+/// What this device last said per page; decides which frames go out. A change goes out at once, the same state again
+/// after `CanvasPresence.refresh` (20 s); `left` only after something was said; a new connection says it all again.
+struct WikiPresenceSender {
+    private var sent: [String: (state: WikiPresenceState, at: Date)] = [:]
+
+    /// The pages this device is on now and how (the state last said), to say again after a reconnect.
+    var open: [String: WikiPresenceState] { sent.mapValues(\.state) }
+
+    mutating func next(_ pageId: String, state: WikiPresenceState, now: Date) -> WikiPresenceState? {
+        if state == .left {
+            return sent.removeValue(forKey: pageId) != nil ? .left : nil
+        }
+        if let last = sent[pageId], last.state == state, now.timeIntervalSince(last.at) < CanvasPresence.refresh { return nil }
+        sent[pageId] = (state, now)
+        return state
+    }
+
+    /// A new connection: the server knows nothing of before, so every page is said again at once (`resend`).
+    mutating func resend(now: Date) -> [(pageId: String, state: WikiPresenceState)] {
+        let all = sent.map { (pageId: $0.key, state: $0.value.state) }.sorted { $0.pageId < $1.pageId }
+        for entry in all { sent[entry.pageId] = (entry.state, now) }
+        return all
+    }
+}
+
+/// Someone else on a page: editing (the editor open) or viewing.
+struct WikiPagePerson: Equatable {
+    let userId: String
+    let editing: Bool
+}
+
+/// Who is on which page, as the frames said (kept by the store): an entry goes `CanvasPresence.ttl` (45 s) after its
+/// last frame, or at `left`.
+struct WikiPagePeople: Equatable {
+    private struct Entry: Equatable {
+        var userId: String
+        var editing: Bool
+        var until: Date
+    }
+
+    private var byPage: [String: [Entry]] = [:]
+
+    mutating func note(_ pageId: String, userId: String, state: WikiPresenceState, now: Date) {
+        var entries = (byPage[pageId] ?? []).filter { $0.until > now }
+        if state == .left {
+            entries.removeAll { $0.userId == userId }
+        } else {
+            let entry = Entry(userId: userId, editing: state == .editing, until: now.addingTimeInterval(CanvasPresence.ttl))
+            if let index = entries.firstIndex(where: { $0.userId == userId }) { entries[index] = entry } else { entries.append(entry) }
+        }
+        byPage[pageId] = entries.isEmpty ? nil : entries
+    }
+
+    /// Those on the page now: the editors first, each group in the order they came.
+    func of(_ pageId: String, now: Date) -> [WikiPagePerson] {
+        let live = (byPage[pageId] ?? []).filter { $0.until > now }
+        return (live.filter(\.editing) + live.filter { !$0.editing }).map { WikiPagePerson(userId: $0.userId, editing: $0.editing) }
+    }
+
+    mutating func clear() { byPage = [:] }
+
+    /// 「〇〇 が編集中」 when someone edits (CanvasPresence.editingLabel), else 「〇〇 が閲覧中」, 「〇〇、△△ が閲覧中」,
+    /// 「〇〇 ほか N 人が閲覧中」.
+    static func label(_ people: [WikiPagePerson], name: (String) -> String) -> String {
+        let editors = people.filter(\.editing).map { name($0.userId) }
+        if !editors.isEmpty { return CanvasPresence.editingLabel(editors) }
+        let names = people.map { name($0.userId) }
+        if names.isEmpty { return "" }
+        if names.count <= 2 { return names.joined(separator: tr("、")) + tr(" が閲覧中") }
+        return tr("\(names[0]) ほか \(names.count - 1) 人が閲覧中")
+    }
+}

@@ -138,11 +138,24 @@ struct WikiDatabaseScreen: View {
                     }
                 }
                 Menu {
+                    // M157 (WIKI.md §33): ☆ and, with full access, the lock (properties and views; rows stay editable).
+                    let on = hub.isFavorite(databaseId)
+                    Button(on ? "お気に入りから外す" : "お気に入りに追加", systemImage: on ? "star.slash" : "star") {
+                        Task { await run { try await hub.setFavorite(databaseId, !on) } }
+                    }
+                    if hub.level(of: databaseId) == .full, let item {
+                        if item.locked {
+                            Button("ロックを解除", systemImage: "lock.open") { Task { await run { try await hub.setLocked(databaseId, false) } } }
+                        } else {
+                            Button("データベースをロック", systemImage: "lock") { Task { await run { try await hub.setLocked(databaseId, true) } } }
+                        }
+                    }
                     Button("リンクをコピー", systemImage: "link") { controller.copyPageLink(databaseId) }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
                 .accessibilityLabel("データベースの操作")
+                .task { if hub.favorites == nil { await hub.loadFavorites() } }
             }
         }
         .alert("新しい行", isPresented: $newRow) {
@@ -164,6 +177,11 @@ struct WikiDatabaseScreen: View {
             model?.changed(schemaVersion: hub.rowsSchema[databaseId.lowercased()])
         }
         .onChange(of: hub.reconnects) { _, _ in model?.changed() }
+    }
+
+    /// A call whose failure is said in the app's alert.
+    private func run(_ call: () async throws -> Void) async {
+        do { try await call() } catch { controller.error = controller.describe(error) }
     }
 
     /// The title alert for a new row started from `start` (one key per row).
@@ -200,6 +218,11 @@ struct WikiDatabaseScreen: View {
                 }
                 if !model.rights.editCells {
                     Text("閲覧のみです。").font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
+                }
+                // M157 (WIKI.md §33.4): a locked database keeps its properties and views; its rows stay editable.
+                if item?.locked == true || database.locked {
+                    Label("このデータベースはロックされています。プロパティとビューは変えられませんが、行は追加・編集できます", systemImage: "lock.fill")
+                        .font(.footnote).foregroundStyle(.secondary).listRowSeparator(.hidden)
                 }
                 if database.views.count > 1 {
                     viewSwitcher(model, database: database)
@@ -636,8 +659,11 @@ struct DbCoverImage: View {
 
     var body: some View {
         Group {
-            if let image = loader.image {
-                Image(uiImage: image).resizable().scaledToFill()
+            if let image = loader.image, image.size.height > 0 {
+                // M157: a page cover is cut at its saved height (a body image in the middle, offset 50).
+                CoverCrop(aspect: image.size.width / image.size.height, offset: cover.offset) {
+                    Image(uiImage: image).resizable()
+                }
             } else if loader.failed {
                 Image(systemName: "photo").font(.title2).foregroundStyle(.tertiary)
             } else {
@@ -735,7 +761,8 @@ struct WikiRowPropertiesView: View {
 
     @ViewBuilder
     private func propertyRow(_ model: WikiRowModel, prop: DbProperty, row: DbRow, refs: [String: DbRowRef], rights: DbRights) -> some View {
-        let editable = rights.editCells && DbRights.isEditable(prop)
+        // M157 (WIKI.md §33.4): a locked row keeps its values (the server refuses them); its database's lock does not.
+        let editable = rights.editCells && DbRights.isEditable(prop) && hub.item(rowId)?.locked != true
         let name = Label(prop.displayName, systemImage: Self.symbol(prop.type))
             .font(.subheadline)
             .foregroundStyle(.secondary)

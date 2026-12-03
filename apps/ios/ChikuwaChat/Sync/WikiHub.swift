@@ -18,6 +18,10 @@ protocol WikiApi: AnyObject {
     func wikiTemplates() async throws -> WikiTemplatesOut
     func applyTemplate(pageId: String, _ apply: WikiTemplateApply) async throws -> WikiPageOut
     func duplicatePage(id: String, _ duplicate: WikiDuplicate) async throws -> WikiDuplicateOut
+    /// M157: PATCH {locked}, GET /wiki/favorites, PUT / DELETE …/favorite.
+    func setPageLocked(id: String, locked: Bool) async throws -> WikiPageOut
+    func wikiFavorites() async throws -> WikiFavoritesOut
+    func setFavorite(pageId: String, favorite: Bool, beforeId: String?, afterId: String?) async throws -> WikiFavoritesOut
 }
 
 /// GET /wiki/tree's answer with its ETag (the next read sends it as If-None-Match).
@@ -242,6 +246,8 @@ final class WikiHub {
     private(set) var propsSignal: [String: Int] = [:]
     /// M124: bumped on every reconnect (open databases and rows read again: events may have been missed).
     private(set) var reconnects = 0
+    /// M157 (WIKI.md §33): 「お気に入り」 as GET /wiki/favorites last answered, in my order (nil: not read yet).
+    private(set) var favorites: [WikiPageItem]?
 
     @ObservationIgnored private let api: WikiApi?
     @ObservationIgnored private let store: Store
@@ -256,6 +262,8 @@ final class WikiHub {
     @ObservationIgnored private var resolving: Set<String> = []
     @ObservationIgnored private var kept: [String: WikiKeptPage] = [:]
     @ObservationIgnored private var stopped = false
+    @ObservationIgnored private var favoritesTask: Task<Void, Never>?
+    @ObservationIgnored private var favoritesRead: Task<Void, Never>?
 
     init(api: WikiApi?, store: Store, clock: CanvasClock? = nil, options: CanvasSaverOptions = .init(), feedDelay: TimeInterval = 0.3) {
         self.api = api
@@ -335,6 +343,11 @@ final class WikiHub {
             if next.apply(changes) {
                 setTree(next)
                 for id in changes.removed { forget(id) }
+                // M157: a favorite I can no longer read (or in the trash) leaves the list at once (it is read again too).
+                if let favorites, !changes.removed.isEmpty {
+                    let gone = Set(changes.removed)
+                    if favorites.contains(where: { gone.contains($0.id) }) { self.favorites = favorites.filter { !gone.contains($0.id) } }
+                }
                 offline = false
             } else {
                 tree = nil
@@ -388,6 +401,10 @@ final class WikiHub {
         switch event {
         case "wiki.changed":
             changed(seq: data["seq"].flatMap { if case .number(let n) = $0 { Int(n) } else { nil } })
+            scheduleFavorites(after: feedDelay)
+        case "wiki.favorites.updated":
+            // M157: my 「お気に入り」 changed on some device (to me only): read it again.
+            scheduleFavorites(after: 0)
         case "wiki.page.updated":
             struct Payload: Decodable { let page: WikiPageItem; let change: String? }
             guard let payload = try? data.decode(Payload.self) else { return }
@@ -416,6 +433,20 @@ final class WikiHub {
             next.applyMeta(meta)
             if next != tree { setTree(next) }
         }
+        // M157: the last read takes it too (every field: a lock, the cover and the look change without a new version),
+        // and so does a favorite (a row or a template is not in the tree).
+        if let page = pages[meta.id] {
+            var next = page
+            next.content.item = page.item.updated(with: meta)
+            if next != page {
+                pages[meta.id] = next
+                keepPage(next)
+            }
+        }
+        if let favorites, let index = favorites.firstIndex(where: { $0.id == meta.id }) {
+            let next = favorites[index].updated(with: meta)
+            if next != favorites[index] { self.favorites?[index] = next }
+        }
         if refs[meta.id] != nil { refs[meta.id] = WikiPageRef(id: meta.id, title: meta.title, icon: meta.icon, kind: meta.kind) }
         if let saver = savers[meta.id] {
             saver.applyMeta(WikiPageContent(item: meta, body: "").canvas.meta)
@@ -428,12 +459,13 @@ final class WikiHub {
     /// My level on a page as last read (the page itself, else the tree).
     func level(of id: String) -> WikiLevel? { pages[id]?.item.myLevel ?? tree?.page(id)?.myLevel ?? kept[id]?.page.item.myLevel }
 
-    /// The page's metadata as shown: the newer of the tree's row and the last read.
+    /// The page's metadata as shown: the newer of the tree's row and the last read (M157: the later change of the
+    /// two when the version is the same — a lock, a cover or a rename moves the feed, not the version).
     func item(_ id: String) -> WikiPageItem? {
         let read = pages[id]?.item ?? kept[id]?.page.item
         guard let listed = tree?.page(id) else { return read }
         guard let read else { return listed }
-        return listed.version > read.version ? listed : read
+        return listed.version > read.version || (listed.version == read.version && listed.metaSeq > read.metaSeq) ? listed : read
     }
 
     func keptPage(_ id: String) -> WikiKeptPage? { kept[id] }
@@ -581,6 +613,87 @@ final class WikiHub {
         savers[id]?.applyMeta(page.content.canvas.meta)
     }
 
+    /// M157 (§33.4): lock or unlock the page (full access; the server says 403 page_manage_restricted otherwise).
+    func setLocked(_ id: String, _ locked: Bool) async throws {
+        guard let api else { throw ApiError.network(URLError(.notConnectedToInternet)) }
+        let page = try await api.setPageLocked(id: id, locked: locked)
+        received(page)
+        savers[id]?.applyMeta(page.content.canvas.meta)
+    }
+
+    // MARK: 「お気に入り」 (M157, §33.2)
+
+    /// Whether the page is one of mine (false until the list is read).
+    func isFavorite(_ id: String) -> Bool { favorites?.contains { $0.id == id } ?? false }
+
+    /// My favorites in my order, each with its newer metadata (the tree's row, the last read).
+    var favoritePages: [WikiPageItem] {
+        (favorites ?? []).map { favorite in
+            guard let shown = item(favorite.id) else { return favorite }
+            return shown.version > favorite.version || (shown.version == favorite.version && shown.metaSeq >= favorite.metaSeq) ? shown : favorite
+        }
+    }
+
+    /// GET /wiki/favorites (one read at a time).
+    func loadFavorites() async {
+        guard let api, !stopped else { return }
+        if let running = favoritesRead { return await running.value }
+        let read = Task { @MainActor in
+            if let answer = try? await api.wikiFavorites(), !self.stopped { self.favorites = answer.pages }
+        }
+        favoritesRead = read
+        await read.value
+        favoritesRead = nil
+    }
+
+    /// Reads the list again after `after` seconds (several events fold into one read), once it has been read.
+    private func scheduleFavorites(after delay: TimeInterval) {
+        guard api != nil, favorites != nil, favoritesTask == nil else { return }
+        favoritesTask = Task { [weak self] in
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            guard let self, !Task.isCancelled else { return }
+            self.favoritesTask = nil
+            await self.loadFavorites()
+        }
+    }
+
+    /// ☆: star the page (at the end of my list) or take it out; the list changes at once and takes the server's answer.
+    func setFavorite(_ id: String, _ on: Bool) async throws {
+        guard let api else { throw ApiError.network(URLError(.notConnectedToInternet)) }
+        let before = favorites
+        if on, !isFavorite(id), let page = item(id) {
+            favorites = (favorites ?? []) + [page]
+        } else if !on {
+            favorites = favorites?.filter { $0.id != id }
+        }
+        do {
+            favorites = try await api.setFavorite(pageId: id, favorite: on, beforeId: nil, afterId: nil).pages
+        } catch {
+            favorites = before
+            throw error
+        }
+    }
+
+    /// A favorite dragged to `index` of the list (as it is after the move): put just before the one after it, or after
+    /// the one before it at the end.
+    func moveFavorite(from source: IndexSet, to destination: Int) async throws {
+        guard let api, var list = favorites, let first = source.first, source.count == 1 else { return }
+        let moved = list[first]
+        let before = favorites
+        list.move(fromOffsets: source, toOffset: destination)
+        guard let index = list.firstIndex(where: { $0.id == moved.id }), list != before else { return }
+        favorites = list
+        let next = index + 1 < list.count ? list[index + 1].id : nil
+        let previous = next == nil && index > 0 ? list[index - 1].id : nil
+        guard next != nil || previous != nil else { return }
+        do {
+            favorites = try await api.setFavorite(pageId: moved.id, favorite: true, beforeId: next, afterId: previous).pages
+        } catch {
+            favorites = before
+            throw error
+        }
+    }
+
     func backlinks(_ id: String) async throws -> [WikiPageItem] {
         guard let api else { return [] }
         return try await api.pageBacklinks(id: id)
@@ -668,6 +781,7 @@ final class WikiHub {
     func online() {
         guard api != nil, !stopped else { return }
         reconnects += 1
+        scheduleFavorites(after: 0) // M157: changed elsewhere while away
         for saver in savers.values { saver.online() }
         for key in store.wikiKeys(prefix: Self.pendingPrefix) {
             let id = String(key.dropFirst(Self.pendingPrefix.count))
@@ -688,6 +802,8 @@ final class WikiHub {
         stopped = true
         feedTask?.cancel()
         feedTask = nil
+        favoritesTask?.cancel()
+        favoritesTask = nil
         for saver in savers.values { saver.dispose() }
         savers = [:]
         holds = [:]

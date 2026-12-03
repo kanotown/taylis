@@ -185,6 +185,8 @@ struct WikiDatabase: Codable, Equatable {
     /// M146: the row templates (「＋」's list, oldest first) and the one a new row starts from when none is named.
     var templates: [DbTemplateRef]
     var defaultTemplateId: String?
+    /// M157 (WIKI.md §33.4): the database page is locked — its properties and views stay; its rows can still change.
+    var locked = false
 
     init(pageId: String, schemaVersion: Int = 1, properties: [DbProperty], views: [DbView], myLevel: WikiLevel = .edit, rowCount: Int = 0,
          templates: [DbTemplateRef] = [], defaultTemplateId: String? = nil) {
@@ -208,6 +210,7 @@ struct WikiDatabase: Codable, Equatable {
         rowCount = try c.decodeIfPresent(Int.self, forKey: .rowCount) ?? 0
         templates = try c.decodeIfPresent([DbTemplateRef].self, forKey: .templates) ?? []
         defaultTemplateId = try c.decodeIfPresent(String.self, forKey: .defaultTemplateId)
+        locked = (try? c.decodeIfPresent(Bool.self, forKey: .locked)) ?? false
     }
 
     func property(_ id: String) -> DbProperty? { properties.first { $0.id == id } }
@@ -353,6 +356,28 @@ struct DbRowCover: Codable, Equatable {
     var thumbnail: Bool = true
     var width: Int?
     var height: Int?
+    /// M157 (WIKI.md §33.2): the row's page cover (a view's `cover: page_cover`) is cut at this height, 0 (its top) …
+    /// 100 (its bottom); a body image is 50 (the middle).
+    var offset: Int = 50
+
+    init(attachmentId: String, thumbnail: Bool = true, width: Int? = nil, height: Int? = nil, offset: Int = 50) {
+        self.attachmentId = attachmentId
+        self.thumbnail = thumbnail
+        self.width = width
+        self.height = height
+        self.offset = offset
+    }
+
+    private enum CodingKeys: String, CodingKey { case attachmentId, thumbnail, width, height, offset }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        attachmentId = try c.decode(String.self, forKey: .attachmentId)
+        thumbnail = try c.decodeIfPresent(Bool.self, forKey: .thumbnail) ?? true
+        width = try c.decodeIfPresent(Int.self, forKey: .width)
+        height = try c.decodeIfPresent(Int.self, forKey: .height)
+        offset = min(100, max(0, (try? c.decodeIfPresent(Int.self, forKey: .offset)) ?? 50))
+    }
 
     /// The authenticated path the card loads.
     var path: String {

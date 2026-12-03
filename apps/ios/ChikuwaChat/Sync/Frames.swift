@@ -26,6 +26,8 @@ enum ServerFrame: Equatable {
     /// M73 (CANVAS.md §18.2): someone else edits (or stopped editing) a canvas; volatile, dropped after 45 s.
     /// CANVAS.md §25: `caret` is where their caret is in the stored body (nil: not said).
     case canvasPresence(canvasId: String, channelId: String?, userId: String, editing: Bool, section: String?, caret: CanvasCaret?)
+    /// M157 (WIKI.md §33.3): someone else is on a Docs page (viewing / editing) or left it; volatile, dropped after 45 s.
+    case wikiPresence(pageId: String, userId: String, state: WikiPresenceState)
 
     private struct Head: Decodable {
         let type: String
@@ -41,6 +43,8 @@ enum ServerFrame: Equatable {
         let editing: Bool?
         let section: String?
         let caret: CaretHead?
+        let page_id: String?
+        let state: String?
     }
 
     /// A caret that is not two whole numbers ≥ 0 is left out (the frame still says who edits).
@@ -70,6 +74,9 @@ enum ServerFrame: Equatable {
             let caret = (head.editing ?? false) ? head.caret?.caret.flatMap { $0.line >= 0 && $0.column >= 0 ? $0 : nil } : nil
             return .canvasPresence(canvasId: canvasId, channelId: head.channel_id, userId: userId, editing: head.editing ?? false,
                                    section: head.section, caret: caret)
+        case "wiki_presence":
+            guard let pageId = head.page_id, let userId = head.user_id, let state = head.state.flatMap(WikiPresenceState.init) else { return nil }
+            return .wikiPresence(pageId: pageId.lowercased(), userId: userId, state: state)
         default: return nil
         }
     }
@@ -90,6 +97,11 @@ enum ClientFrame {
         let caretValue: JSONValue = caret.map { .object(["line": .number(Double($0.line)), "column": .number(Double($0.column))]) } ?? .null
         return encode(["type": .string("canvas_presence"), "canvas_id": .string(canvasId), "editing": .bool(editing),
                        "section": section.map(JSONValue.string) ?? .null, "caret": editing ? caretValue : .null])
+    }
+
+    /// M157: I am on a Docs page (`viewing`, `editing`) or left it.
+    static func wikiPresence(pageId: String, state: WikiPresenceState) -> String {
+        encode(["type": .string("wiki_presence"), "page_id": .string(pageId), "state": .string(state.rawValue)])
     }
 
     private static func encode(_ object: [String: JSONValue]) -> String {

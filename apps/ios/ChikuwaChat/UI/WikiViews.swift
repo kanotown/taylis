@@ -202,12 +202,17 @@ struct DocsView: View {
                             .listRowSeparator(.hidden)
                     }
                 } else {
+                    favorites(hub)
                     section(tr("共有"), hub: hub, tree: tree, roots: tree.roots(private: false), empty: tr("まだページはありません。"))
                     section(tr("プライベート"), hub: hub, tree: tree, roots: tree.roots(private: true), empty: tr("自分だけが読めるページはここに入ります。"))
                 }
             }
             .listStyle(.insetGrouped)
-            .refreshable { await hub.refresh() }
+            .refreshable {
+                await hub.refresh()
+                await hub.loadFavorites()
+            }
+            .task { await hub.loadFavorites() }
         } else if let failure = hub.treeFailure {
             ContentUnavailableView {
                 Label("ドキュメントを読み込めませんでした", systemImage: "exclamationmark.triangle")
@@ -220,6 +225,48 @@ struct DocsView: View {
             ProgressView("読み込み中…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .task { if hub.tree == nil, !hub.loadingTree { await hub.loadTree() } }
+        }
+    }
+
+    /// M157 (WIKI.md §33): 「お気に入り」 at the top (only when there are some), in my order: a tap opens the page, a drag
+    /// moves it, the swipe and the long press take it out.
+    @ViewBuilder
+    private func favorites(_ hub: WikiHub) -> some View {
+        let pages = hub.favoritePages
+        if !pages.isEmpty {
+            Section(tr("お気に入り")) {
+                ForEach(pages) { page in
+                    Button { onOpen(page.id) } label: {
+                        HStack(spacing: 8) {
+                            WikiIconView(icon: page.icon, controller: controller, kind: page.kind)
+                            Text(page.displayTitle).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .frame(minHeight: 40)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("ページを開きます")
+                    .swipeActions(edge: .trailing) {
+                        Button("お気に入りから外す", systemImage: "star.slash") { unfavorite(hub, page.id) }
+                    }
+                    .contextMenu {
+                        Button("お気に入りから外す", systemImage: "star.slash") { unfavorite(hub, page.id) }
+                        Button("リンクをコピー", systemImage: "link") { controller.copyPageLink(page.id) }
+                    }
+                }
+                .onMove { source, destination in
+                    Task {
+                        do { try await hub.moveFavorite(from: source, to: destination) } catch { controller.error = controller.describe(error) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func unfavorite(_ hub: WikiHub, _ id: String) {
+        Task {
+            do { try await hub.setFavorite(id, false) } catch { controller.error = controller.describe(error) }
         }
     }
 
@@ -283,6 +330,15 @@ struct WikiTreeRow: View {
         }
         .contextMenu {
             if let onNewChild { Button("子ページを作成", systemImage: "plus", action: onNewChild) }
+            // M157: ☆ from the tree too.
+            if let hub = controller.wiki {
+                let on = hub.isFavorite(row.page.id)
+                Button(on ? "お気に入りから外す" : "お気に入りに追加", systemImage: on ? "star.slash" : "star") {
+                    Task {
+                        do { try await hub.setFavorite(row.page.id, !on) } catch { controller.error = controller.describe(error) }
+                    }
+                }
+            }
             Button("リンクをコピー", systemImage: "link") { controller.copyPageLink(row.page.id) }
         }
     }
@@ -571,10 +627,15 @@ struct WikiPageDocument: View {
     private var page: WikiPageOut? { hub.pages[pageId] ?? hub.keptPage(pageId)?.page }
     private var rights: WikiRights { WikiRights.of(hub.level(of: pageId)) }
 
+    /// M157 (§33.4): a locked page never opens an editor (the server refuses its saves); unlocking brings 編集 back.
+    private var locked: Bool { item?.locked == true }
+    /// Full access: may lock and unlock (§33.4).
+    private var full: Bool { hub.level(of: pageId) == .full }
+
     var body: some View {
         let rights = rights
         let status = saver.status
-        let editing = rights.edit && mode == .edit && status != .loading && status != .gone
+        let editing = rights.edit && !locked && mode == .edit && status != .loading && status != .gone
         VStack(spacing: 0) {
             if let notice = notice(rights: rights) {
                 HStack(spacing: 8) {
@@ -613,16 +674,32 @@ struct WikiPageDocument: View {
                 CanvasSaveStateLabel(saver: saver) { choiceOpen = true }.fixedSize()
             }
             ToolbarItemGroup(placement: .primaryAction) {
-                if rights.edit && status != .gone && status != .loading {
+                if rights.edit && !locked && status != .gone && status != .loading {
                     Button { toggleEditing() } label: {
                         Text(mode == .edit ? "完了" : "編集")
                     }
                     .disabled(leaving)
                     .accessibilityIdentifier("wiki-edit-toggle")
                 }
+                if status != .gone && item != nil { favoriteButton }
                 if status != .gone { menu(rights: rights) }
             }
         }
+        // M157 (§33.4): a lock that comes while editing ends the editor (what was typed is kept and saved as usual;
+        // the server refuses it, and the body stays here to copy).
+        .onChange(of: locked) { _, now in
+            if now, mode == .edit { toggleEditing() }
+        }
+        // M157 (§33.3): 「閲覧中 / 編集中」 for the others — at once when it changes, every 20 s while it stays (asked
+        // every 5 s here, the engine holds back repeats), `left` when the page goes.
+        .onChange(of: editing) { _, _ in announcePresence() }
+        .task(id: pageId) {
+            while !Task.isCancelled {
+                announcePresence()
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+        .onDisappear { controller.engine?.setWikiPresence(pageId, .left) }
         .onChange(of: status) { _, next in
             guard next == .conflict || next == .expired else { return }
             choiceOpen = true
@@ -807,6 +884,40 @@ struct WikiPageDocument: View {
         backlinks = try? await hub.backlinks(pageId)
     }
 
+    /// M157: what I say of this page (the editor open, else reading it).
+    private func announcePresence() {
+        let editing = rights.edit && !locked && mode == .edit && saver.status != .loading && saver.status != .gone
+        controller.engine?.setWikiPresence(pageId, editing ? .editing : .viewing)
+    }
+
+    /// M157: ☆ — my 「お気に入り」 (the list reads it the first time it is asked).
+    private var favoriteButton: some View {
+        let on = hub.isFavorite(pageId)
+        return Button { Task { await setFavorite(!on) } } label: {
+            Image(systemName: on ? "star.fill" : "star")
+        }
+        .tint(on ? .yellow : nil)
+        .accessibilityLabel(on ? "お気に入りから外す" : "お気に入りに追加")
+        .task { if hub.favorites == nil { await hub.loadFavorites() } }
+    }
+
+    private func setFavorite(_ on: Bool) async {
+        do {
+            try await hub.setFavorite(pageId, on)
+        } catch {
+            controller.error = controller.describe(error)
+        }
+    }
+
+    /// M157 (§33.4): lock / unlock (full access).
+    private func setLocked(_ on: Bool) async {
+        do {
+            try await hub.setLocked(pageId, on)
+        } catch {
+            controller.error = controller.describe(error)
+        }
+    }
+
     /// A tick is saved at once (only for those who may edit: a viewer's boxes do not move, §4.1).
     private func toggle(_ line: Int, _ done: Bool) {
         guard let next = CanvasText.toggleTaskLine(saver.text, line: line, done: done) else { return }
@@ -816,8 +927,20 @@ struct WikiPageDocument: View {
 
     private func menu(rights: WikiRights) -> some View {
         Menu {
-            if rights.rename, item != nil {
+            if rights.rename, item != nil, !locked {
                 Button("題名とアイコンを変更…", systemImage: "pencil") { renaming = true }
+            }
+            if item != nil {
+                let on = hub.isFavorite(pageId)
+                Button(on ? "お気に入りから外す" : "お気に入りに追加", systemImage: on ? "star.slash" : "star") { Task { await setFavorite(!on) } }
+            }
+            // M157 (§33.4): only full access locks and unlocks.
+            if full, let item {
+                if item.locked {
+                    Button("ロックを解除", systemImage: "lock.open") { Task { await setLocked(false) } }
+                } else {
+                    Button(item.kind == "database" ? "データベースをロック" : "ページをロック", systemImage: "lock") { Task { await setLocked(true) } }
+                }
             }
             if rights.createChild, item?.kind != "row", item?.isTemplate != true {
                 Button("子ページを作成", systemImage: "plus") { newChild = WikiNewPageTarget(parentId: pageId) }
@@ -854,15 +977,30 @@ struct WikiPageDocument: View {
 
     private func reader(rights: WikiRights, status: CanvasSaveStatus) -> some View {
         let headings = CanvasText.outline(saver.text)
+        let look = item?.look ?? CanvasLook()
+        // M157 (§33.4): nothing on a locked page writes its body (ticks and sections are refused too).
+        let writes = rights.edit && !locked && status != .gone
         return ScrollViewReader { proxy in
             ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                // M157 (§33): the cover across the top of the page, cut at its saved height.
+                if let cover = item?.coverAttachmentId {
+                    WikiPageCover(attachmentId: cover, offset: item?.coverOffset ?? 50, controller: controller)
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     breadcrumbs
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         if let icon = item?.icon, !icon.isEmpty { WikiIconView(icon: icon, controller: controller, size: 26) }
                         Text(item?.displayTitle ?? tr("ページ")).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+                            .modifier(CanvasLookStyle(look: look))
+                        if locked {
+                            Image(systemName: "lock.fill").font(.subheadline).foregroundStyle(.secondary)
+                                .accessibilityLabel(Text("ロック中"))
+                        }
                     }
                     if let item { byline(item) }
+                    WikiPresenceRow(controller: controller, pageId: pageId)
+                    if let item, item.locked { lockBanner(item) }
                     if item?.kind == "row" {
                         WikiRowPropertiesView(controller: controller, hub: hub, rowId: pageId, refresh: rowRefresh, onOpenPage: onOpenPage)
                             .padding(.top, 8)
@@ -870,12 +1008,12 @@ struct WikiPageDocument: View {
                     if saver.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         HStack(spacing: 4) {
                             Text("まだ何も書かれていません。").foregroundStyle(.secondary)
-                            if rights.edit && status != .gone { Button("書き始める") { mode = .edit } }
+                            if writes { Button("書き始める") { mode = .edit } }
                         }
                         .font(.subheadline)
                         .padding(.top, 16)
                         // M146: an empty page may start from a template (not a template itself, not a row).
-                        if rights.edit, status != .gone, item?.kind == "page", item?.isTemplate != true, !saver.unsaved {
+                        if writes, item?.kind == "page", item?.isTemplate != true, !saver.unsaved {
                             Button { applyingTemplate = true } label: {
                                 Label("テンプレートから始める", systemImage: "doc.on.doc")
                             }
@@ -883,9 +1021,9 @@ struct WikiPageDocument: View {
                             .accessibilityIdentifier("wiki-apply-template")
                         }
                     } else {
-                        CanvasBodyView(body: saver.text, controller: controller, onToggleTask: rights.tick && status != .gone ? toggle : nil,
-                                       onEditSection: rights.edit && status != .gone ? editSection : nil,
-                                       onOpenPage: onOpenPage)
+                        CanvasBodyView(body: saver.text, controller: controller, onToggleTask: rights.tick && writes ? toggle : nil,
+                                       onEditSection: writes ? editSection : nil,
+                                       onOpenPage: onOpenPage, look: look)
                             .padding(.top, 10)
                     }
                     children(rights: rights, status: status)
@@ -895,6 +1033,7 @@ struct WikiPageDocument: View {
                 .padding(.vertical, 14)
                 .padding(.bottom, headings.count >= 3 ? 56 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .refreshable {
                 rowRefresh += 1
@@ -954,6 +1093,33 @@ struct WikiPageDocument: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("パンくず")
         }
+    }
+
+    /// M157 (§33.4): who locked the page and when; full access unlocks it here, others are told who can.
+    private func lockBanner(_ item: WikiPageItem) -> some View {
+        let store = controller.store
+        let who = item.lockedBy.flatMap { id in store.users[id]?.displayName ?? (store.me?.id == id ? store.me?.displayName : nil) } ?? tr("メンバー")
+        let when = item.lockedAt.flatMap { DMList.timeLabel($0) } ?? ""
+        return HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.kind == "database"
+                     ? "このデータベースはロックされています（\(who) · \(when)）。プロパティとビューは変えられませんが、行は追加・編集できます"
+                     : "このページはロックされています（\(who) · \(when)）。ロックを解除するまで編集できません")
+                    .font(.caption).fixedSize(horizontal: false, vertical: true)
+                if full {
+                    Button("ロックを解除") { Task { await setLocked(false) } }
+                        .font(.caption.weight(.semibold))
+                } else {
+                    Text("解除できるのはフルアクセスの人です").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
     }
 
     /// 「最終更新：名前 · 10:23」 and the task progress.
@@ -1160,5 +1326,123 @@ struct PageLinkSheet: View {
         } else {
             path.append(id)
         }
+    }
+}
+
+// MARK: the page's cover and who is on it (M157, WIKI.md §33)
+
+/// M157: a picture filling its frame, cut as CSS `object-fit: cover; object-position: 50% <offset>%` — the cover of a
+/// page and a gallery card's page cover look the same on every client.
+struct CoverCrop: Layout {
+    /// The picture's width / height.
+    let aspect: CGFloat
+    /// 0 (its top) … 100 (its bottom).
+    let offset: Int
+
+    /// Where the picture goes in `box`: as large as needed to fill it, centred across, `offset` % down the overflow.
+    static func rect(aspect: CGFloat, offset: Int, in box: CGRect) -> CGRect {
+        guard aspect > 0, box.width > 0, box.height > 0 else { return box }
+        let size = aspect > box.width / box.height ? CGSize(width: box.height * aspect, height: box.height)
+            : CGSize(width: box.width, height: box.width / aspect)
+        let y = (box.height - size.height) * CGFloat(min(100, max(0, offset))) / 100
+        return CGRect(x: box.minX + (box.width - size.width) / 2, y: box.minY + y, width: size.width, height: size.height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let rect = Self.rect(aspect: aspect, offset: offset, in: bounds)
+        for subview in subviews { subview.place(at: rect.origin, proposal: ProposedViewSize(rect.size)) }
+    }
+}
+
+/// M157: the page's cover across the top of the reader (edge to edge), the image itself (authenticated, as the page's
+/// pictures), cut at its saved height. Changing it is the desktop's.
+struct WikiPageCover: View {
+    let attachmentId: String
+    let offset: Int
+    @Bindable var controller: AppController
+    @State private var loader = AttachmentImageLoader()
+    static let height: CGFloat = 160
+
+    var body: some View {
+        Color.secondary.opacity(0.08)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.height)
+            .overlay {
+                if let image = loader.image, image.size.height > 0 {
+                    CoverCrop(aspect: image.size.width / image.size.height, offset: offset) {
+                        Image(uiImage: image).resizable()
+                    }
+                }
+            }
+            .clipped()
+            .accessibilityElement()
+            .accessibilityLabel(Text("カバー画像"))
+            .accessibilityAddTraits(.isImage)
+            .task(id: attachmentId) {
+                await loader.load {
+                    guard let api = controller.api else { throw URLError(.notConnectedToInternet) }
+                    return try await api.fetchData("/api/v1/attachments/\(attachmentId)/content?inline=1", maxBytes: ApiClient.maxImageBytes)
+                }
+            }
+    }
+}
+
+/// M157 (§33.3): who else is on the page — their pictures (three, then 「+N」, a pencil on those editing) and
+/// 「〇〇 が編集中」 / 「〇〇 が閲覧中」. Volatile: an entry goes 45 s after its last frame (checked every 5 s while
+/// someone is shown). Nothing when nobody else is here.
+struct WikiPresenceRow: View {
+    @Bindable var controller: AppController
+    let pageId: String
+
+    var body: some View {
+        if !controller.store.wikiPeople(pageId).isEmpty {
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                let people = controller.store.wikiPeople(pageId, now: context.date)
+                if !people.isEmpty { row(people) }
+            }
+        }
+    }
+
+    private func name(_ id: String) -> String { controller.store.users[id]?.displayName ?? tr("メンバー") }
+
+    private func row(_ people: [WikiPagePerson]) -> some View {
+        let shown = Array(people.prefix(3))
+        return HStack(spacing: 6) {
+            HStack(spacing: -6) {
+                ForEach(shown, id: \.userId) { person in
+                    AvatarView(id: person.userId, name: name(person.userId), size: 22)
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(Color(.systemBackground), lineWidth: 1.5))
+                        .overlay(alignment: .bottomTrailing) {
+                            if person.editing {
+                                Image(systemName: "pencil.circle.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Color.white, Color.accentColor)
+                                    .offset(x: 3, y: 3)
+                            }
+                        }
+                }
+                if people.count > shown.count {
+                    Text("+\(people.count - shown.count)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .frame(minWidth: 22, minHeight: 22)
+                        .background(Color(.tertiarySystemFill), in: Capsule())
+                }
+            }
+            Text(WikiPagePeople.label(people, name: name)).lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.top, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("このページを開いている人"))
+        .accessibilityValue(people.map { person in
+            let who = name(person.userId)
+            return person.editing ? tr("\(who)：編集中") : tr("\(who)：閲覧中")
+        }.joined(separator: tr("、")))
     }
 }

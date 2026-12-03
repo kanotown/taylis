@@ -53,17 +53,33 @@ struct WikiPageItem: Codable, Identifiable, Equatable {
     var isPrivate: Bool
     /// M146 (§22.3 / §24.3): a page template (top level, never in the tree) or a database's row template.
     var isTemplate: Bool
+    // M157 (WIKI.md §33.2): the cover, the look and the lock (the same for everyone; an older server sends none of them).
+    /// The cover: an image of this page (GET /attachments/{id}/content), nil for none.
+    var coverAttachmentId: String? = nil
+    /// Where the cover is cut vertically: 0 (its top) … 100 (its bottom), as CSS `object-position: 50% <offset>%`.
+    var coverOffset: Int = 50
+    var fullWidth = false
+    var smallText = false
+    /// default | serif | mono (an unknown one reads as default).
+    var font = "default"
+    /// Locked (§33.4): the body, title, look, place and the trash are refused (409 wiki_page_locked) until someone with
+    /// full access unlocks it; who locked it and when.
+    var locked = false
+    var lockedBy: String? = nil
+    var lockedAt: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, parentId, position, kind, title, icon, version, headRevId, metaSeq, inheritAccess, taskTotal, taskDone, createdBy, updatedBy
         case createdAt, updatedAt, deletedAt, myLevel, isTemplate
         case isPrivate = "private"
+        case coverAttachmentId, coverOffset, fullWidth, smallText, font, locked, lockedBy, lockedAt
     }
 
     init(id: String, parentId: String? = nil, position: String = "a0", kind: String = "page", title: String, icon: String? = nil,
          version: Int = 1, headRevId: String = "", metaSeq: Int = 1, inheritAccess: Bool = true, taskTotal: Int = 0, taskDone: Int = 0,
          createdBy: String = "", updatedBy: String = "", createdAt: String = "", updatedAt: String = "", deletedAt: String? = nil,
-         myLevel: WikiLevel = .edit, isPrivate: Bool = false, isTemplate: Bool = false) {
+         myLevel: WikiLevel = .edit, isPrivate: Bool = false, isTemplate: Bool = false, coverAttachmentId: String? = nil, coverOffset: Int = 50,
+         smallText: Bool = false, font: String = "default", locked: Bool = false, lockedBy: String? = nil, lockedAt: String? = nil) {
         self.id = id
         self.parentId = parentId
         self.position = position
@@ -84,6 +100,13 @@ struct WikiPageItem: Codable, Identifiable, Equatable {
         self.myLevel = myLevel
         self.isPrivate = isPrivate
         self.isTemplate = isTemplate
+        self.coverAttachmentId = coverAttachmentId
+        self.coverOffset = coverOffset
+        self.smallText = smallText
+        self.font = font
+        self.locked = locked
+        self.lockedBy = lockedBy
+        self.lockedAt = lockedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -108,7 +131,18 @@ struct WikiPageItem: Codable, Identifiable, Equatable {
         myLevel = WikiLevel(raw: try c.decodeIfPresent(String.self, forKey: .myLevel))
         isPrivate = try c.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
         isTemplate = try c.decodeIfPresent(Bool.self, forKey: .isTemplate) ?? false
+        coverAttachmentId = (try? c.decodeIfPresent(String.self, forKey: .coverAttachmentId)) ?? nil
+        coverOffset = min(100, max(0, (try? c.decodeIfPresent(Int.self, forKey: .coverOffset)) ?? 50))
+        fullWidth = (try? c.decodeIfPresent(Bool.self, forKey: .fullWidth)) ?? false
+        smallText = (try? c.decodeIfPresent(Bool.self, forKey: .smallText)) ?? false
+        font = (try? c.decodeIfPresent(String.self, forKey: .font)) ?? "default"
+        locked = (try? c.decodeIfPresent(Bool.self, forKey: .locked)) ?? false
+        lockedBy = (try? c.decodeIfPresent(String.self, forKey: .lockedBy)) ?? nil
+        lockedAt = (try? c.decodeIfPresent(String.self, forKey: .lockedAt)) ?? nil
     }
+
+    /// M157: the reader's look of this page (its font and small text).
+    var look: CanvasLook { CanvasLook(font: font, small: smallText) }
 
     /// The title as lists show it (an untitled page: 「無題」, as the server names a new one).
     var displayTitle: String {
@@ -127,6 +161,12 @@ struct WikiPageItem: Codable, Identifiable, Equatable {
         next.metaSeq = max(metaSeq, meta.metaSeq)
         return next
     }
+}
+
+/// M157 (WIKI.md §33.2): GET /wiki/favorites and the answer of PUT / DELETE …/favorite — my starred pages in my order
+/// (only the live ones I can read now; rows and templates too).
+struct WikiFavoritesOut: Codable, Equatable {
+    var pages: [WikiPageItem] = []
 }
 
 /// An ancestor in the breadcrumbs, root first. One I cannot read has no id, title or icon (「…」, §4.6).

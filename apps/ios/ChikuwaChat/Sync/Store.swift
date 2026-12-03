@@ -405,6 +405,8 @@ final class Store {
     var typing: [String: [String: Date]] = [:]
     /// M73 (CANVAS.md §18.2): who else edits which canvas (volatile `canvas_presence` frames, 45 s without a refresh).
     private(set) var canvasEditing = CanvasEditors()
+    /// M157 (WIKI.md §33.3): who else is on which Docs page (volatile `wiki_presence` frames, 45 s without a refresh).
+    private(set) var wikiPresence = WikiPagePeople()
     /// My saved message ids (M11c); from bootstrap and bookmark.updated, not persisted.
     var bookmarks: Set<String> = []
     /// My starred channel ids (M12a); from bootstrap and favorite.updated, not persisted.
@@ -1487,6 +1489,13 @@ final class Store {
     }
 
     func canvasEditors(_ canvasId: String, now: Date = Date()) -> [CanvasEditingUser] { canvasEditing.of(canvasId, now: now) }
+
+    /// M157: a `wiki_presence` frame from someone else (viewing / editing for 45 s unless refreshed, left ends it).
+    func noteWikiPresence(_ pageId: String, userId: String, state: WikiPresenceState, now: Date = Date()) {
+        wikiPresence.note(pageId, userId: userId, state: state, now: now)
+    }
+
+    func wikiPeople(_ pageId: String, now: Date = Date()) -> [WikiPagePerson] { wikiPresence.of(pageId, now: now) }
 
     /// Users typing in this conversation right now (expired entries are skipped, not removed).
     func typingUsers(_ channelId: String, parentId: String?, now: Date = Date()) -> [String] {

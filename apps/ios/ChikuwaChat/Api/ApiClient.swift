@@ -1501,6 +1501,23 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
 
     func pageBacklinks(id: String) async throws -> [WikiPageItem] { try await request("GET", "/api/v1/wiki/pages/\(id)/backlinks") }
 
+    // M157 (docs/WIKI.md §33.2): the lock and 「お気に入り」.
+
+    /// PATCH {locked} (full access; 403 page_manage_restricted otherwise).
+    func setPageLocked(id: String, locked: Bool) async throws -> WikiPageOut {
+        try await request("PATCH", "/api/v1/wiki/pages/\(id)", body: .object(["locked": .bool(locked)]))
+    }
+
+    func wikiFavorites() async throws -> WikiFavoritesOut { try await request("GET", "/api/v1/wiki/favorites") }
+
+    /// PUT (star it at the end, or move a starred one before / after another of mine) or DELETE: my whole list back.
+    func setFavorite(pageId: String, favorite: Bool, beforeId: String?, afterId: String?) async throws -> WikiFavoritesOut {
+        guard favorite else { return try await request("DELETE", "/api/v1/wiki/pages/\(pageId)/favorite") }
+        var fields: [String: JSONValue] = [:]
+        if let beforeId { fields["before_id"] = .string(beforeId) } else if let afterId { fields["after_id"] = .string(afterId) }
+        return try await request("PUT", "/api/v1/wiki/pages/\(pageId)/favorite", body: fields.isEmpty ? nil : .object(fields))
+    }
+
     // M146 (docs/WIKI.md §24.3): templates and duplicates.
 
     func wikiTemplates() async throws -> WikiTemplatesOut { try await request("GET", "/api/v1/wiki/templates") }

@@ -142,6 +142,8 @@ final class SyncEngine {
     private var typingSent: [String: Date] = [:]
     /// M73: what this device last said of the canvases it edits (`canvas_presence`, CANVAS.md §18.2).
     @ObservationIgnored private var canvasPresence = CanvasPresenceSender()
+    /// M157: what this device last said of the Docs pages it is on (`wiki_presence`, WIKI.md §33.3).
+    @ObservationIgnored private var wikiPresence = WikiPresenceSender()
     var isActive: () -> Bool = { true }
     /// Runs before every connection (§7.2). `refresh` is true when the server refused the access token (close 4001),
     /// so it has to be renewed even if it looks valid; an auth error thrown here signs out.
@@ -603,9 +605,18 @@ final class SyncEngine {
         case .canvasPresence(let canvasId, _, let userId, let editing, let section, let caret):
             // M73: volatile 「編集中」 (CANVAS.md §18.2), dropped after 45 s without a refresh; §25: with their caret.
             if userId != store.me?.id { store.noteCanvasEditing(canvasId, userId: userId, editing: editing, section: section, caret: caret) }
+        case .wikiPresence(let pageId, let userId, let state):
+            // M157: volatile 「閲覧中 / 編集中」 on a Docs page (WIKI.md §33.3), dropped after 45 s without a refresh.
+            if userId != store.me?.id { store.noteWikiPresence(pageId, userId: userId, state: state) }
         case .hello(_, let interval):
             helloReceived = true
             canvasPresence.reset() // a new connection knows nothing of what the last one said
+            // M157: the Docs pages open here are said again at once (the server forgot them with the last connection).
+            if let ws {
+                for entry in wikiPresence.resend(now: Date()) {
+                    Task { try? await ws.send(ClientFrame.wikiPresence(pageId: entry.pageId, state: entry.state)) }
+                }
+            }
             resumeHello(true)
             startHeartbeat(interval: options.heartbeatInterval ?? TimeInterval(max(interval, 1)))
             // The server counts a new connection as in use (PUSH_NOTIFICATIONS.md §4.1): one that is not (connected from
@@ -751,6 +762,15 @@ final class SyncEngine {
         Task { try? await ws.send(frame.json) }
     }
 
+    /// M157 (WIKI.md §33.3): I am on this Docs page (`viewing`; `editing` while its editor is open) or left it. A change
+    /// goes out at once, the same state again every 20 s (the screen asks every few seconds), `left` only after a state
+    /// went out. Offline, the state is kept and said once the connection is back (`hello`).
+    func setWikiPresence(_ pageId: String, _ state: WikiPresenceState, now: Date = Date()) {
+        guard let frame = wikiPresence.next(pageId.lowercased(), state: state, now: now) else { return }
+        guard status == .online, let ws else { return }
+        Task { try? await ws.send(ClientFrame.wikiPresence(pageId: pageId.lowercased(), state: frame)) }
+    }
+
     func sendTyping(_ channelId: String, parentId: String? = nil) {
         guard status == .online, let ws else { return }
         let key = parentId.map { "\(channelId):\($0)" } ?? channelId
@@ -894,7 +914,7 @@ final class SyncEngine {
             drafts.applyEvent(try frame.data.decode(DraftUpdated.self))
         case "canvas.created", "canvas.updated", "canvas.deleted":  // M45 (CANVAS.md §4.6)
             canvases.applyEvent(frame.event, frame.data)
-        case "wiki.changed", "wiki.page.updated", "wiki.rows.changed":  // M122 (docs/WIKI.md §14.3), M124 (§18.1)
+        case "wiki.changed", "wiki.page.updated", "wiki.rows.changed", "wiki.favorites.updated":  // M122 (WIKI.md §14.3), M124, M157
             wiki.applyEvent(frame.event, frame.data)
         case "wiki.mentioned", "wiki.shared":  // M122: an activity item for me; the push's words while the app is open
             scheduleActivityRefresh()
