@@ -53,7 +53,7 @@ async def _fill(db: AsyncSession, database: dict[str, Any], user_id: uuid.UUID) 
                 CAST(:due AS text), jsonb_build_object(
                   'start', to_char(DATE '2026-01-01' + (n % 365), 'YYYY-MM-DD'),
                   'end', NULL, 'time', false)),
-              '', CAST(:user AS uuid), CAST(:user AS uuid)
+              'note ' || (n * 7919 % 5000), CAST(:user AS uuid), CAST(:user AS uuid)
             FROM generate_series(1, :rows) AS n
             """
         ),
@@ -98,6 +98,7 @@ async def test_query_of_5000_rows(client: AsyncClient, db: AsyncSession, as_user
     await db.refresh(alice)
     db_id = uuid.UUID(database["page_id"])
     year, stage = prop_id(database, "Year"), prop_id(database, "Stage")
+    due, notes = prop_id(database, "Due"), prop_id(database, "Notes")
     cases = {
         "title sort + text filter": RowQuery(
             sort=[{"prop_id": "title"}],  # type: ignore[list-item]
@@ -130,6 +131,51 @@ async def test_query_of_5000_rows(client: AsyncClient, db: AsyncSession, as_user
             grouped=True,
             group_by={"prop_id": prop_id(database, "Due"), "date_unit": "week"},  # type: ignore[arg-type]
             covers=True,
+        ),
+        # M221 (WIKI.md §34.3-2): a group in the filter with relative dates, the search in the
+        # view, and calculations over every row (and per group).
+        "nested groups + relative dates": RowQuery(
+            sort=[{"prop_id": due}],  # type: ignore[list-item]
+            filter={  # type: ignore[arg-type]
+                "conditions": [
+                    {
+                        "prop_id": stage,
+                        "op": "not_equals",
+                        "value": option_id(database, "Stage", "B"),
+                    }
+                ],
+                "groups": [
+                    {
+                        "combinator": "or",
+                        "conditions": [
+                            {"prop_id": due, "op": "equals", "value": {"relative": "this_month"}},
+                            {
+                                "prop_id": due,
+                                "op": "on_or_after",
+                                "value": {"relative": "past_days", "n": 30},
+                            },
+                            {"prop_id": year, "op": "gte", "value": 2020},
+                        ],
+                    }
+                ],
+            },
+            tz="Asia/Tokyo",
+        ),
+        "search in the view": RowQuery(q="論 note", sort=[{"prop_id": "title"}]),  # type: ignore[list-item]
+        "calculations on every row": RowQuery(
+            calcs={  # type: ignore[arg-type]
+                year: "median",
+                stage: "count_unique",
+                due: "date_range",
+                notes: "count_unique",
+                "title": "count_all",
+            }
+        ),
+        "board + calculations per group": RowQuery(
+            grouped=True,
+            group_by={"prop_id": stage},  # type: ignore[arg-type]
+            calcs={year: "average", due: "latest", "title": "count_all"},  # type: ignore[arg-type]
+            limit=1000,
         ),
     }
     results: dict[str, float] = {}

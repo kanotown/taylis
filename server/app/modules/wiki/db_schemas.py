@@ -76,6 +76,53 @@ FilterOp = Literal[
     "between",
 ]
 
+# M221 (WIKI.md §34.3-2): a date condition's value may be a day counted from today in the query's
+# `tz` (Asia/Tokyo when left out), kept as it is in a saved view and worked out at every query:
+# {"relative": "today"} … {"relative": "past_days", "n": 7}. Weeks start on Monday (§5.8).
+RelativeDate = Literal[
+    "today",
+    "tomorrow",
+    "yesterday",
+    "this_week",
+    "last_week",
+    "next_week",
+    "this_month",
+    "last_month",
+    "next_month",
+    "this_year",
+    "last_year",
+    "next_year",
+    "past_days",
+    "next_days",
+]
+# M221: a view column's calculation (the row under a table, and under each group). Any type:
+# the counts and percentages; numbers: sum … range; dates: earliest, latest, date_range (days);
+# a checkbox: count_all and checked … percent_checked (its empty is unchecked).
+CalcFn = Literal[
+    "count_all",
+    "count_values",
+    "count_empty",
+    "count_not_empty",
+    "count_unique",
+    "percent_empty",
+    "percent_not_empty",
+    "sum",
+    "average",
+    "median",
+    "min",
+    "max",
+    "range",
+    "earliest",
+    "latest",
+    "date_range",
+    "checked",
+    "unchecked",
+    "percent_checked",
+]
+# Conditions in a filter, its groups' included (WIKI.md §34.3-2: as many as before nesting).
+MAX_CONDITIONS = 20
+MAX_FILTER_GROUPS = 10
+
 _ID = r"^[a-z0-9_]{1,24}$"
 Id = Annotated[str, Field(pattern=_ID)]
 
@@ -144,8 +191,19 @@ class SortKey(BaseModel):
 
 class FilterCondition(BaseModel):
     """One condition. value: text (contains…), a number (gt…), an option id (select), a user
-    id or "me" (person), a row id (relation), true / false (checkbox), "YYYY-MM-DD" (date), or
-    {"start", "end"} dates (between). is_empty / is_not_empty take none.
+    id or "me" (person), a row id (relation), true / false (checkbox), "YYYY-MM-DD" or (M221) a
+    relative date (date), or {"start", "end"} dates, each either (between). is_empty /
+    is_not_empty take none.
+
+    M221 (WIKI.md §34.3-2), a relative date: {"relative": RelativeDate, "n"?: 1 … 365 (only and
+    always for past_days / next_days)}, counted from today in the query's `tz` (Asia/Tokyo when
+    left out) at every query. A day (today, tomorrow, yesterday) or a span: a week (from
+    Monday), a month, a year, or the past / next n days with today ([today - n, today],
+    [today, today + n]). `equals` matches a date that touches the span, `before` one that
+    starts before its first day, `after` one that ends after its last day, `on_or_before` /
+    `on_or_after` take the span's last / first day in; `between` runs from its start's first day
+    to its end's last day. A time is on its day in the query's `tz` (relative: Asia/Tokyo when
+    left out; a fixed day without `tz`: its own offset's day, as before M221).
 
     Relation: a saved view's condition on a row the reader cannot read comes as
     "restricted:<n>" (n: the condition's index in the saved view) instead of the row id
@@ -159,11 +217,37 @@ class FilterCondition(BaseModel):
     value: Any = None
 
 
-class FilterGroup(BaseModel):
+class FilterSubGroup(BaseModel):
+    """M221 (WIKI.md §34.3-2): a group of conditions inside the filter (Notion's 「フィルター
+    グループ」, one level deep)."""
+
     model_config = ConfigDict(extra="forbid")
 
     combinator: Literal["and", "or"] = "and"
-    conditions: list[FilterCondition] = Field(default_factory=list, max_length=20)
+    conditions: list[FilterCondition] = Field(default_factory=list, max_length=MAX_CONDITIONS)
+
+
+class FilterGroup(BaseModel):
+    """A view's filter: its conditions and (M221) its groups, all joined by `combinator`
+    ("and": every one matches; "or": any). At most 20 conditions in all.
+
+    The groups are a list of their own, not items of `conditions`: a phone before M221 reads a
+    saved view's conditions as {prop_id, op, value} (Android decodes them strictly) and would
+    fail on a group there; it skips `groups` and asks the server, which applies the whole filter
+    (§5.5). A "restricted:<n>" value numbers the conditions depth first: the filter's own
+    conditions, then each group's in order."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    combinator: Literal["and", "or"] = "and"
+    conditions: list[FilterCondition] = Field(default_factory=list, max_length=MAX_CONDITIONS)
+    groups: list[FilterSubGroup] = Field(default_factory=list, max_length=MAX_FILTER_GROUPS)
+
+    @model_validator(mode="after")
+    def _at_most(self) -> "FilterGroup":
+        if len(self.conditions) + sum(len(g.conditions) for g in self.groups) > MAX_CONDITIONS:
+            raise ValueError(f"At most {MAX_CONDITIONS} conditions in a filter")
+        return self
 
 
 GroupKey = Annotated[str, Field(max_length=40)]
@@ -210,6 +294,8 @@ class ViewIn(BaseModel):
     # M147, gallery: the card's picture and size.
     cover: CoverSource = "body"
     card_size: CardSize = "medium"
+    # M221 (WIKI.md §34.3-2): a column's calculation, by property id (the row under a table).
+    calcs: dict[Id, CalcFn] = Field(default_factory=dict, max_length=60)
 
     @field_validator("name")
     @classmethod
@@ -450,8 +536,15 @@ class RowQuery(BaseModel):
     # `cover` (`body` without a view), so a phone before M157 gets a page-cover gallery right.
     cover: CoverSource | None = None
     # The client's IANA zone: the day of a time (created / changed) when grouping by date; UTC
-    # when left out.
+    # when left out. M221: the day of a time in a date filter, and today for a relative date
+    # (Asia/Tokyo when left out).
     tz: str | None = Field(default=None, max_length=64)
+    # M221 (WIKI.md §34.3-2): search in the view (not saved): rows whose title or text values
+    # (`props_text`: no relations) hold every word, NFKC and case folded.
+    q: str | None = Field(default=None, max_length=200)
+    # M221: calculations not saved (as `sort` / `filter`); left out: the saved view's. The answer
+    # has them in `aggregates` (and each group's).
+    calcs: dict[Id, CalcFn] | None = Field(default=None, max_length=60)
 
     _tz = field_validator("tz")(_valid_zone)
 
@@ -473,8 +566,20 @@ class CsvExportIn(BaseModel):
     columns: list[ViewColumn] | None = Field(default=None, max_length=80)
     # The reader's IANA zone: the day of a time when grouping by date (UTC when left out).
     tz: str | None = Field(default=None, max_length=64)
+    # M221: the search in the view (as RowQuery).
+    q: str | None = Field(default=None, max_length=200)
 
     _tz = field_validator("tz")(_valid_zone)
+
+
+class Aggregate(BaseModel):
+    """M221: a column's calculation. value: a count (count_*, checked, unchecked); a fraction
+    0 … 1 (percent_*); a number (sum … range); a stored date or time "YYYY-MM-DD" /
+    ISO 8601 (earliest, latest); days (date_range). null when there is nothing to compute
+    (no rows, no numbers, no dates)."""
+
+    fn: CalcFn
+    value: int | float | str | None
 
 
 class RowGroup(BaseModel):
@@ -484,6 +589,9 @@ class RowGroup(BaseModel):
     # Rows in it (all pages of the answer; a hidden group's too).
     count: int
     hidden: bool
+    # M221: the calculations over the group's rows (as RowQueryOut.aggregates); null for a
+    # hidden group or without calculations.
+    aggregates: dict[str, Aggregate] | None = None
 
 
 class RowQueryOut(BaseModel):
@@ -498,6 +606,10 @@ class RowQueryOut(BaseModel):
     # M147, grouped only: every group in order, and the group of each of `rows`.
     groups: list[RowGroup] | None = None
     row_groups: list[str] | None = None
+    # M221 (WIKI.md §34.3-2): the view's calculations (or the query's `calcs`) by property id,
+    # over every row that matches (all pages; grouped: each row of the shown groups once). Null
+    # without calculations; a calculation on a property that is gone is left out.
+    aggregates: dict[str, Aggregate] | None = None
 
 
 class RowCreate(BaseModel):

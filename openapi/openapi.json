@@ -2584,6 +2584,59 @@
         "title": "AdminWorkspaceSettingsOut",
         "type": "object"
       },
+      "Aggregate": {
+        "description": "M221: a column's calculation. value: a count (count_*, checked, unchecked); a fraction\n0 … 1 (percent_*); a number (sum … range); a stored date or time \"YYYY-MM-DD\" /\nISO 8601 (earliest, latest); days (date_range). null when there is nothing to compute\n(no rows, no numbers, no dates).",
+        "properties": {
+          "fn": {
+            "enum": [
+              "count_all",
+              "count_values",
+              "count_empty",
+              "count_not_empty",
+              "count_unique",
+              "percent_empty",
+              "percent_not_empty",
+              "sum",
+              "average",
+              "median",
+              "min",
+              "max",
+              "range",
+              "earliest",
+              "latest",
+              "date_range",
+              "checked",
+              "unchecked",
+              "percent_checked"
+            ],
+            "title": "Fn",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "fn",
+          "value"
+        ],
+        "title": "Aggregate",
+        "type": "object"
+      },
       "AiAgentCreate": {
         "properties": {
           "allow_private": {
@@ -9988,6 +10041,18 @@
             ],
             "title": "Grouped"
           },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q"
+          },
           "sort": {
             "anyOf": [
               {
@@ -14723,7 +14788,7 @@
       },
       "FilterCondition": {
         "additionalProperties": false,
-        "description": "One condition. value: text (contains…), a number (gt…), an option id (select), a user\nid or \"me\" (person), a row id (relation), true / false (checkbox), \"YYYY-MM-DD\" (date), or\n{\"start\", \"end\"} dates (between). is_empty / is_not_empty take none.\n\nRelation: a saved view's condition on a row the reader cannot read comes as\n\"restricted:<n>\" (n: the condition's index in the saved view) instead of the row id\n(WIKI.md §5.7). Clients show it as an unreadable row and send it back unchanged: saving the\nview keeps the hidden row id; in a query it matches like an unreadable row (nothing).",
+        "description": "One condition. value: text (contains…), a number (gt…), an option id (select), a user\nid or \"me\" (person), a row id (relation), true / false (checkbox), \"YYYY-MM-DD\" or (M221) a\nrelative date (date), or {\"start\", \"end\"} dates, each either (between). is_empty /\nis_not_empty take none.\n\nM221 (WIKI.md §34.3-2), a relative date: {\"relative\": RelativeDate, \"n\"?: 1 … 365 (only and\nalways for past_days / next_days)}, counted from today in the query's `tz` (Asia/Tokyo when\nleft out) at every query. A day (today, tomorrow, yesterday) or a span: a week (from\nMonday), a month, a year, or the past / next n days with today ([today - n, today],\n[today, today + n]). `equals` matches a date that touches the span, `before` one that\nstarts before its first day, `after` one that ends after its last day, `on_or_before` /\n`on_or_after` take the span's last / first day in; `between` runs from its start's first day\nto its end's last day. A time is on its day in the query's `tz` (relative: Asia/Tokyo when\nleft out; a fixed day without `tz`: its own offset's day, as before M221).\n\nRelation: a saved view's condition on a row the reader cannot read comes as\n\"restricted:<n>\" (n: the condition's index in the saved view) instead of the row id\n(WIKI.md §5.7). Clients show it as an unreadable row and send it back unchanged: saving the\nview keeps the hidden row id; in a query it matches like an unreadable row (nothing).",
         "properties": {
           "op": {
             "enum": [
@@ -14765,6 +14830,40 @@
       },
       "FilterGroup": {
         "additionalProperties": false,
+        "description": "A view's filter: its conditions and (M221) its groups, all joined by `combinator`\n(\"and\": every one matches; \"or\": any). At most 20 conditions in all.\n\nThe groups are a list of their own, not items of `conditions`: a phone before M221 reads a\nsaved view's conditions as {prop_id, op, value} (Android decodes them strictly) and would\nfail on a group there; it skips `groups` and asks the server, which applies the whole filter\n(§5.5). A \"restricted:<n>\" value numbers the conditions depth first: the filter's own\nconditions, then each group's in order.",
+        "properties": {
+          "combinator": {
+            "default": "and",
+            "enum": [
+              "and",
+              "or"
+            ],
+            "title": "Combinator",
+            "type": "string"
+          },
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/FilterCondition"
+            },
+            "maxItems": 20,
+            "title": "Conditions",
+            "type": "array"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/FilterSubGroup"
+            },
+            "maxItems": 10,
+            "title": "Groups",
+            "type": "array"
+          }
+        },
+        "title": "FilterGroup",
+        "type": "object"
+      },
+      "FilterSubGroup": {
+        "additionalProperties": false,
+        "description": "M221 (WIKI.md §34.3-2): a group of conditions inside the filter (Notion's 「フィルター\nグループ」, one level deep).",
         "properties": {
           "combinator": {
             "default": "and",
@@ -14784,7 +14883,7 @@
             "type": "array"
           }
         },
-        "title": "FilterGroup",
+        "title": "FilterSubGroup",
         "type": "object"
       },
       "GeneralReportAck": {
@@ -25294,6 +25393,20 @@
       "RowGroup": {
         "description": "A group of the answer (clients name it: the option, the person, 「なし」 for \"\").",
         "properties": {
+          "aggregates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/Aggregate"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aggregates"
+          },
           "count": {
             "title": "Count",
             "type": "integer"
@@ -25524,6 +25637,44 @@
         "additionalProperties": false,
         "description": "POST /wiki/databases/{id}/query. A saved view's sort and filter, unless `sort` / `filter`\nare given (a sort or filter not saved: WIKI.md §5.4).\n\nM147 groups (WIKI.md §22.4): `grouped: true` answers in groups (the view's `group_by`, or the\ngiven one): `rows` group after group (a row with several values once in each of its groups),\n`row_groups` the group of each, `groups` every group with its count. `grouped: false`: no\ngroups at all. Left out (clients before M147): one list of rows, in the order of the view's\ngroups, without the rows of its hidden groups.",
         "properties": {
+          "calcs": {
+            "anyOf": [
+              {
+                "maxProperties": 60,
+                "patternProperties": {
+                  "^[a-z0-9_]{1,24}$": {
+                    "enum": [
+                      "count_all",
+                      "count_values",
+                      "count_empty",
+                      "count_not_empty",
+                      "count_unique",
+                      "percent_empty",
+                      "percent_not_empty",
+                      "sum",
+                      "average",
+                      "median",
+                      "min",
+                      "max",
+                      "range",
+                      "earliest",
+                      "latest",
+                      "date_range",
+                      "checked",
+                      "unchecked",
+                      "percent_checked"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calcs"
+          },
           "cover": {
             "anyOf": [
               {
@@ -25595,6 +25746,18 @@
             "title": "Limit",
             "type": "integer"
           },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q"
+          },
           "range": {
             "anyOf": [
               {
@@ -25650,6 +25813,20 @@
       },
       "RowQueryOut": {
         "properties": {
+          "aggregates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/Aggregate"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aggregates"
+          },
           "groups": {
             "anyOf": [
               {
@@ -30376,6 +30553,37 @@
         "additionalProperties": false,
         "description": "PUT /wiki/databases/{id}/views/{view_id}: a saved view (shared by everyone who reads the\ndatabase). M147: board, list and gallery; group_by for every type but the calendar. The\nproperties a card, a list line or a phone's card shows are the visible `columns` (title\nfirst wherever it is).",
         "properties": {
+          "calcs": {
+            "maxProperties": 60,
+            "patternProperties": {
+              "^[a-z0-9_]{1,24}$": {
+                "enum": [
+                  "count_all",
+                  "count_values",
+                  "count_empty",
+                  "count_not_empty",
+                  "count_unique",
+                  "percent_empty",
+                  "percent_not_empty",
+                  "sum",
+                  "average",
+                  "median",
+                  "min",
+                  "max",
+                  "range",
+                  "earliest",
+                  "latest",
+                  "date_range",
+                  "checked",
+                  "unchecked",
+                  "percent_checked"
+                ],
+                "type": "string"
+              }
+            },
+            "title": "Calcs",
+            "type": "object"
+          },
           "card_size": {
             "default": "medium",
             "enum": [
@@ -30469,6 +30677,37 @@
       "ViewOut": {
         "additionalProperties": false,
         "properties": {
+          "calcs": {
+            "maxProperties": 60,
+            "patternProperties": {
+              "^[a-z0-9_]{1,24}$": {
+                "enum": [
+                  "count_all",
+                  "count_values",
+                  "count_empty",
+                  "count_not_empty",
+                  "count_unique",
+                  "percent_empty",
+                  "percent_not_empty",
+                  "sum",
+                  "average",
+                  "median",
+                  "min",
+                  "max",
+                  "range",
+                  "earliest",
+                  "latest",
+                  "date_range",
+                  "checked",
+                  "unchecked",
+                  "percent_checked"
+                ],
+                "type": "string"
+              }
+            },
+            "title": "Calcs",
+            "type": "object"
+          },
           "card_size": {
             "default": "medium",
             "enum": [

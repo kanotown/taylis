@@ -10,13 +10,17 @@ stored types; relations are kept in wiki_relations and come in as `Ctx.relations
 import math
 import re
 import secrets
-from collections.abc import Callable, Iterable, Mapping, Sequence
+import statistics
+import unicodedata
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date, datetime
-from typing import Any
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import Any, get_args
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from app.core.collation import name_key
+from app.modules.wiki.db_schemas import MAX_CONDITIONS, CalcFn, RelativeDate
 
 MAX_ROWS = 5000
 MAX_PROPERTIES = 50
@@ -26,6 +30,8 @@ MAX_TEXT = 2000
 MAX_URL = 2000
 
 TITLE_ID = "title"
+# M221: the zone of a relative date when the query names none (the lab's, as the tasks').
+LAB_ZONE = ZoneInfo("Asia/Tokyo")
 # The types whose values a row keeps in `props`.
 STORED = frozenset(
     ("text", "number", "select", "multi_select", "date", "person", "checkbox", "url")
@@ -83,6 +89,16 @@ class Ctx:
     hidden: Mapping[str, set[UUID]] = field(default_factory=dict)
     # row id → title (relation cells as text: only readable rows).
     titles: Mapping[UUID, str] = field(default_factory=dict)
+    # M221: the query's zone (its `tz`): a time's day in a date filter (None: the time's own
+    # offset, as before M221), and the zone of today for a relative date (None: Asia/Tokyo).
+    zone: tzinfo | None = None
+    # M221: today for a relative date (None: now in `zone`, else Asia/Tokyo).
+    today: date | None = None
+
+    def today_in(self) -> date:
+        if self.today is None:
+            self.today = datetime.now(UTC).astimezone(self.zone or LAB_ZONE).date()
+        return self.today
 
 
 def default_schema() -> dict[str, Any]:
@@ -118,6 +134,8 @@ def view_doc(view_id: str, view: Mapping[str, Any]) -> dict[str, Any]:
         "group_by": view.get("group_by"),
         "cover": view.get("cover", "body"),
         "card_size": view.get("card_size", "medium"),
+        # M221 (WIKI.md §34.3-2).
+        "calcs": dict(view.get("calcs") or {}),
     }
 
 
@@ -189,12 +207,19 @@ def day_of(text: str) -> date:
     return date.fromisoformat(text[:10])
 
 
-def date_span(value: Any) -> tuple[date, date] | None:
-    """(first day, last day) of a stored date value."""
+def day_in(text: str, zone: tzinfo | None) -> date:
+    """The day of a stored date or time: a time on `zone`'s day (None: its own offset's)."""
+    if zone is not None and len(text) > 10:
+        return datetime.fromisoformat(text).astimezone(zone).date()
+    return day_of(text)
+
+
+def date_span(value: Any, zone: tzinfo | None = None) -> tuple[date, date] | None:
+    """(first day, last day) of a stored date value (M221: a time on `zone`'s day)."""
     if not isinstance(value, dict) or not isinstance(value.get("start"), str):
         return None
-    first = day_of(value["start"])
-    last = day_of(value["end"]) if value.get("end") else first
+    first = day_in(value["start"], zone)
+    last = day_in(value["end"], zone) if value.get("end") else first
     return first, max(first, last)
 
 
@@ -627,6 +652,58 @@ def _filter_day(value: Any) -> date:
         raise InvalidView(str(exc)) from exc
 
 
+# --- relative dates (M221, WIKI.md §34.3-2) ------------------------------------------------------
+
+RELATIVE = frozenset(get_args(RelativeDate))
+# The relative dates counted in days, which take `n`.
+RELATIVE_DAYS = frozenset(("past_days", "next_days"))
+
+
+def is_relative(value: Any) -> bool:
+    return isinstance(value, dict) and "relative" in value
+
+
+def _month_start(day: date, months: int) -> date:
+    index = day.year * 12 + day.month - 1 + months
+    return date(index // 12, index % 12 + 1, 1)
+
+
+def relative_span(value: Mapping[str, Any], today: date) -> tuple[date, date]:
+    """(first day, last day) of a relative date on `today` (InvalidView if it is not one)."""
+    kind = value.get("relative")
+    n = value.get("n")
+    if not isinstance(kind, str) or kind not in RELATIVE or set(value) - {"relative", "n"}:
+        raise InvalidView("A relative date is {relative, n?}")
+    if kind in RELATIVE_DAYS:
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 365:
+            raise InvalidView("past_days and next_days take n from 1 to 365")
+        if kind == "past_days":
+            return today - timedelta(days=n), today
+        return today, today + timedelta(days=n)
+    if n is not None:
+        raise InvalidView("Only past_days and next_days take n")
+    if kind in ("today", "tomorrow", "yesterday"):
+        day = today + timedelta(days={"today": 0, "tomorrow": 1, "yesterday": -1}[kind])
+        return day, day
+    step = {"this": 0, "last": -1, "next": 1}[kind.split("_")[0]]
+    if kind.endswith("_week"):
+        monday = today - timedelta(days=today.weekday()) + timedelta(weeks=step)
+        return monday, monday + timedelta(days=6)
+    if kind.endswith("_month"):
+        first = _month_start(today, step)
+        return first, _month_start(first, 1) - timedelta(days=1)
+    year = today.year + step
+    return date(year, 1, 1), date(year, 12, 31)
+
+
+def _filter_bounds(value: Any, ctx: Ctx) -> tuple[date, date]:
+    """(first day, last day) a date condition's value stands for: a day, or a relative date."""
+    if is_relative(value):
+        return relative_span(value, ctx.today_in())
+    day = _filter_day(value)
+    return day, day
+
+
 def _condition(prop: Mapping[str, Any], op: str, value: Any, ctx: Ctx) -> Predicate:
     kind = prop["type"]
     pid = prop["id"]
@@ -711,23 +788,29 @@ def _condition(prop: Mapping[str, Any], op: str, value: Any, ctx: Ctx) -> Predic
         if op == "contains":
             return lambda r: who in (get(r) or ())
         return lambda r: who not in (get(r) or ())
-    # dates: a range matches when it touches the day(s) asked for.
+    # dates: a range matches when it touches the day(s) asked for. M221: a relative date is a
+    # day or a span of days (this week …); a time is on its day in the query's zone (relative:
+    # Asia/Tokyo without one).
     if op == "between":
-        if not isinstance(value, dict):
+        if not isinstance(value, dict) or is_relative(value):
             raise InvalidView("between takes {start, end}")
-        low, high = _filter_day(value.get("start")), _filter_day(value.get("end"))
+        low = _filter_bounds(value.get("start"), ctx)[0]
+        high = _filter_bounds(value.get("end"), ctx)[1]
+        relative = is_relative(value.get("start")) or is_relative(value.get("end"))
     else:
-        low = high = _filter_day(value)
+        low, high = _filter_bounds(value, ctx)
+        relative = is_relative(value)
+    zone = ctx.zone or (LAB_ZONE if relative else None)
 
     def span(row: Row) -> tuple[date, date] | None:
-        return date_span(get(row))
+        return date_span(get(row), zone)
 
     tests: dict[str, Callable[[tuple[date, date]], bool]] = {
-        "equals": lambda s: s[0] <= low and s[1] >= low,
+        "equals": lambda s: s[0] <= high and s[1] >= low,
         "between": lambda s: s[0] <= high and s[1] >= low,
         "before": lambda s: s[0] < low,
-        "after": lambda s: s[1] > low,
-        "on_or_before": lambda s: s[0] <= low,
+        "after": lambda s: s[1] > high,
+        "on_or_before": lambda s: s[0] <= high,
         "on_or_after": lambda s: s[1] >= low,
     }
     date_test = tests[op]
@@ -739,28 +822,70 @@ def _condition(prop: Mapping[str, Any], op: str, value: Any, ctx: Ctx) -> Predic
     return matches
 
 
-def compile_filter(
-    schema: Mapping[str, Any], group: Mapping[str, Any] | None, ctx: Ctx
+def iter_conditions(group: Mapping[str, Any] | None) -> Iterator[dict[str, Any]]:
+    """Every condition of a filter, depth first (M221): its own, then each group's in order —
+    the numbering of "restricted:<n>" (WIKI.md §5.7)."""
+    if not group:
+        return
+    yield from group.get("conditions") or []
+    for sub in group.get("groups") or []:
+        yield from sub.get("conditions") or []
+
+
+def prune_conditions(
+    group: dict[str, Any] | None, drop: Callable[[Mapping[str, Any]], bool]
+) -> None:
+    """Remove the conditions `drop` names (a property deleted, an option removed) from the
+    filter and its groups; a group left without conditions goes too."""
+    if not group:
+        return
+    group["conditions"] = [c for c in group.get("conditions") or [] if not drop(c)]
+    if "groups" not in group:
+        return
+    kept = []
+    for sub in group.get("groups") or []:
+        sub["conditions"] = [c for c in sub.get("conditions") or [] if not drop(c)]
+        if sub["conditions"]:
+            kept.append(sub)
+    group["groups"] = kept
+
+
+def _compile_group(
+    props: Mapping[str, Mapping[str, Any]], group: Mapping[str, Any], ctx: Ctx, *, outer: bool
 ) -> Predicate | None:
-    """One predicate for a filter group (None: everything). Conditions on a property that is
-    gone are left out (a saved view may name one)."""
-    if not group or not group.get("conditions"):
-        return None
-    props = props_by_id(schema)
     tests = [
         _condition(props[c["prop_id"]], c["op"], c.get("value"), ctx)
-        for c in group["conditions"]
+        for c in group.get("conditions") or []
         if c["prop_id"] in props
     ]
+    if outer:  # M221: one level of groups, as Notion's
+        for sub in group.get("groups") or []:
+            inner = _compile_group(props, sub, ctx, outer=False)
+            if inner is not None:
+                tests.append(inner)
     if not tests:
         return None
+    if len(tests) == 1:
+        return tests[0]
     if group.get("combinator", "and") == "or":
         return lambda r: any(t(r) for t in tests)
     return lambda r: all(t(r) for t in tests)
 
 
+def compile_filter(
+    schema: Mapping[str, Any], group: Mapping[str, Any] | None, ctx: Ctx
+) -> Predicate | None:
+    """One predicate for a filter (None: everything): its conditions and (M221) its groups,
+    joined by its combinator. Conditions on a property that is gone are left out (a saved view
+    may name one), and so is a group left without conditions."""
+    if not group:
+        return None
+    return _compile_group(props_by_id(schema), group, ctx, outer=True)
+
+
 def check_view(schema: Mapping[str, Any], view: Mapping[str, Any]) -> None:
-    """A saved view's sort, filter and calendar property fit the schema (InvalidView)."""
+    """A saved view's sort, filter, calendar property and (M221) calculations fit the schema
+    (InvalidView)."""
     props = props_by_id(schema)
     for key in view.get("sort") or []:
         prop = props.get(key["prop_id"])
@@ -768,10 +893,13 @@ def check_view(schema: Mapping[str, Any], view: Mapping[str, Any]) -> None:
             raise InvalidView("Sort by a property of the database (not a relation)")
     group = view.get("filter")
     if group:
-        for c in group.get("conditions", []):
-            if c["prop_id"] not in props:
-                raise InvalidView("Filter by a property of the database")
+        conditions = list(iter_conditions(group))
+        if any(c["prop_id"] not in props for c in conditions):
+            raise InvalidView("Filter by a property of the database")
+        if len(conditions) > MAX_CONDITIONS:
+            raise InvalidView(f"At most {MAX_CONDITIONS} conditions in a filter")
         compile_filter(schema, group, Ctx(actor_id="me"))
+    check_calcs(schema, view.get("calcs"))
     if view.get("type") == "calendar":
         prop = props.get(view.get("date_prop_id") or "")
         if prop is None or prop["type"] not in DATEISH:
@@ -801,6 +929,20 @@ def fits_group(view_type: str, prop: Mapping[str, Any] | None) -> bool:
     """Whether a view of this type may still group by the property (after a schema change)."""
     allowed = BOARD_GROUPS if view_type == "board" else GROUPS
     return prop is not None and prop["type"] in allowed
+
+
+# --- search in the view (M221, WIKI.md §34.3-2) ---------------------------------------------------
+
+
+def fold(text: str) -> str:
+    """Text as the search in a view compares it: NFKC (full-width letters and digits, half-width
+    kana) and case folded."""
+    return unicodedata.normalize("NFKC", text).casefold()
+
+
+def search_words(q: str | None) -> list[str]:
+    """The words of a search in the view (each must be found); none: no search."""
+    return fold(q or "").split()
 
 
 def in_range(prop: Mapping[str, Any], first: date, last: date) -> Predicate:
@@ -998,3 +1140,163 @@ def sort_rows(
         filled.sort(key=lambda pair: make(pair[1]), reverse=key.get("direction") == "desc")
         out = [r for r, _ in filled] + [r for r, _ in empty]
     return out
+
+
+# --- calculations (M221, WIKI.md §34.3-2) --------------------------------------------------------
+
+CALCS = frozenset(get_args(CalcFn))
+_ANY_CALCS = frozenset(
+    (
+        "count_all",
+        "count_values",
+        "count_empty",
+        "count_not_empty",
+        "count_unique",
+        "percent_empty",
+        "percent_not_empty",
+    )
+)
+_NUMBER_CALCS = frozenset(("sum", "average", "median", "min", "max", "range"))
+_DATE_CALCS = frozenset(("earliest", "latest", "date_range"))
+_CHECKBOX_CALCS = frozenset(("count_all", "checked", "unchecked", "percent_checked"))
+# The types with several values in a cell: count_values and count_unique count the values.
+_LISTS = frozenset(("multi_select", "person", "created_by", "updated_by", "relation"))
+
+
+def calcs_for(kind: str) -> frozenset[str]:
+    """The calculations a property of this type takes."""
+    if kind == "checkbox":
+        return _CHECKBOX_CALCS
+    if kind == "number":
+        return _ANY_CALCS | _NUMBER_CALCS
+    if kind in DATEISH:
+        return _ANY_CALCS | _DATE_CALCS
+    return _ANY_CALCS
+
+
+def check_calcs(schema: Mapping[str, Any], calcs: Mapping[str, str] | None) -> None:
+    """A view's calculations name its properties, each with one its type takes (InvalidView)."""
+    props = props_by_id(schema)
+    for prop_id, fn in (calcs or {}).items():
+        prop = props.get(prop_id)
+        if prop is None:
+            raise InvalidView("Calculate on a property of the database")
+        if fn not in calcs_for(prop["type"]):
+            raise InvalidView(f"{fn} does not apply to a {prop['type']} property")
+
+
+def live_calcs(schema: Mapping[str, Any], calcs: Mapping[str, str] | None) -> dict[str, str]:
+    """The calculations that still fit the schema: a saved one on a property that is gone or of
+    another type now is skipped (as a stale group)."""
+    props = props_by_id(schema)
+    return {
+        prop_id: fn
+        for prop_id, fn in (calcs or {}).items()
+        if prop_id in props and fn in calcs_for(props[prop_id]["type"])
+    }
+
+
+def _items(prop: Mapping[str, Any], row: Row, ctx: Ctx) -> tuple[list[Any], bool]:
+    """(a cell's values as hashable items, whether the cell is empty). A relation: the linked
+    rows the asker can read; a cell that also links to rows they cannot read is not empty (its
+    「アクセスできないページ」 shows), but those rows are never counted (WIKI.md §5.7)."""
+    kind = prop["type"]
+    if kind == "relation":
+        links = list(ctx.relations.get(prop["id"], {}).get(row.id, ()))
+        return links, not links and row.id not in ctx.hidden.get(prop["id"], set())
+    value = cell_value(prop, row)
+    if value in (None, "", []):
+        return [], True
+    if kind in _LISTS:
+        return list(value), False
+    if kind in DATEISH:
+        return [(value.get("start"), value.get("end"))], False
+    return [value], False
+
+
+def _number(value: float) -> float:
+    """A sum or an average without the noise in its last digits (0.1 + 0.2 → 0.3)."""
+    return float(f"{value:.12g}")
+
+
+def _moment(text: str) -> tuple[str, int, float]:
+    """The order of a stored date or time, as the sort's: by day; on a day, a date before the
+    times, the times by their instant."""
+    if len(text) <= 10:
+        return (text, 0, 0.0)
+    return (text[:10], 1, datetime.fromisoformat(text).timestamp())
+
+
+CellItems = dict[UUID, tuple[list[Any], bool]]
+
+
+def aggregate(
+    prop: Mapping[str, Any],
+    fn: str,
+    rows: Sequence[Row],
+    ctx: Ctx,
+    memo: CellItems | None = None,
+) -> Any:
+    """One calculation over the rows (WIKI.md §34.3-2, Aggregate in db_schemas): a count, a
+    fraction 0 … 1, a number, a stored date or time, or days; None when there is nothing to
+    compute. A checkbox's empty is unchecked. `memo` keeps each row's values of `prop` for the
+    next calculation over some of the same rows (a group's)."""
+    total = len(rows)
+    if fn == "count_all":
+        return total
+    if prop["type"] == "checkbox":
+        checked = sum(1 for r in rows if cell_value(prop, r))
+        if fn == "checked":
+            return checked
+        if fn == "unchecked":
+            return total - checked
+        return checked / total if total else None  # percent_checked
+    if memo is None:
+        memo = {}
+    cells = []
+    for row in rows:
+        found = memo.get(row.id)
+        if found is None:
+            found = memo[row.id] = _items(prop, row, ctx)
+        cells.append(found)
+    empty = sum(1 for _, is_empty in cells if is_empty)
+    if fn == "count_empty":
+        return empty
+    if fn == "count_not_empty":
+        return total - empty
+    if fn == "percent_empty":
+        return empty / total if total else None
+    if fn == "percent_not_empty":
+        return (total - empty) / total if total else None
+    items = [item for found, _ in cells for item in found]
+    if fn == "count_values":
+        return len(items)
+    if fn == "count_unique":
+        return len(set(items))
+    if fn in _NUMBER_CALCS:
+        numbers = [float(v) for v in items]
+        if not numbers:
+            return None
+        if fn == "sum":
+            return _number(math.fsum(numbers))
+        if fn == "average":
+            return _number(math.fsum(numbers) / len(numbers))
+        if fn == "median":
+            return _number(statistics.median(numbers))
+        if fn == "min":
+            return min(numbers)
+        if fn == "max":
+            return max(numbers)
+        return _number(max(numbers) - min(numbers))  # range
+    # dates: the earliest start; the latest end (a range's) or start.
+    starts = [str(start) for start, _ in items if start]
+    if not starts:
+        return None
+    ends = [str(end or start) for start, end in items if start]
+    if fn == "earliest":
+        return min(starts, key=_moment)
+    if fn == "latest":
+        return max(ends, key=_moment)
+    first = min(day_in(t, ctx.zone) for t in starts)
+    last = max(day_in(t, ctx.zone) for t in ends)
+    return (last - first).days  # date_range

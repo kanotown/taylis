@@ -9259,6 +9259,22 @@ export interface components {
             /** Updated By */
             updated_by?: string | null;
         };
+        /**
+         * Aggregate
+         * @description M221: a column's calculation. value: a count (count_*, checked, unchecked); a fraction
+         *     0 … 1 (percent_*); a number (sum … range); a stored date or time "YYYY-MM-DD" /
+         *     ISO 8601 (earliest, latest); days (date_range). null when there is nothing to compute
+         *     (no rows, no numbers, no dates).
+         */
+        Aggregate: {
+            /**
+             * Fn
+             * @enum {string}
+             */
+            fn: "count_all" | "count_values" | "count_empty" | "count_not_empty" | "count_unique" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest" | "latest" | "date_range" | "checked" | "unchecked" | "percent_checked";
+            /** Value */
+            value: number | string | null;
+        };
         /** AiAgentCreate */
         AiAgentCreate: {
             /**
@@ -11910,6 +11926,8 @@ export interface components {
             group_by?: components["schemas"]["GroupBy"] | null;
             /** Grouped */
             grouped?: boolean | null;
+            /** Q */
+            q?: string | null;
             /** Sort */
             sort?: components["schemas"]["SortKey"][] | null;
             /** Tz */
@@ -13699,8 +13717,19 @@ export interface components {
         /**
          * FilterCondition
          * @description One condition. value: text (contains…), a number (gt…), an option id (select), a user
-         *     id or "me" (person), a row id (relation), true / false (checkbox), "YYYY-MM-DD" (date), or
-         *     {"start", "end"} dates (between). is_empty / is_not_empty take none.
+         *     id or "me" (person), a row id (relation), true / false (checkbox), "YYYY-MM-DD" or (M221) a
+         *     relative date (date), or {"start", "end"} dates, each either (between). is_empty /
+         *     is_not_empty take none.
+         *
+         *     M221 (WIKI.md §34.3-2), a relative date: {"relative": RelativeDate, "n"?: 1 … 365 (only and
+         *     always for past_days / next_days)}, counted from today in the query's `tz` (Asia/Tokyo when
+         *     left out) at every query. A day (today, tomorrow, yesterday) or a span: a week (from
+         *     Monday), a month, a year, or the past / next n days with today ([today - n, today],
+         *     [today, today + n]). `equals` matches a date that touches the span, `before` one that
+         *     starts before its first day, `after` one that ends after its last day, `on_or_before` /
+         *     `on_or_after` take the span's last / first day in; `between` runs from its start's first day
+         *     to its end's last day. A time is on its day in the query's `tz` (relative: Asia/Tokyo when
+         *     left out; a fixed day without `tz`: its own offset's day, as before M221).
          *
          *     Relation: a saved view's condition on a row the reader cannot read comes as
          *     "restricted:<n>" (n: the condition's index in the saved view) instead of the row id
@@ -13718,8 +13747,35 @@ export interface components {
             /** Value */
             value?: unknown;
         };
-        /** FilterGroup */
+        /**
+         * FilterGroup
+         * @description A view's filter: its conditions and (M221) its groups, all joined by `combinator`
+         *     ("and": every one matches; "or": any). At most 20 conditions in all.
+         *
+         *     The groups are a list of their own, not items of `conditions`: a phone before M221 reads a
+         *     saved view's conditions as {prop_id, op, value} (Android decodes them strictly) and would
+         *     fail on a group there; it skips `groups` and asks the server, which applies the whole filter
+         *     (§5.5). A "restricted:<n>" value numbers the conditions depth first: the filter's own
+         *     conditions, then each group's in order.
+         */
         FilterGroup: {
+            /**
+             * Combinator
+             * @default and
+             * @enum {string}
+             */
+            combinator: "and" | "or";
+            /** Conditions */
+            conditions?: components["schemas"]["FilterCondition"][];
+            /** Groups */
+            groups?: components["schemas"]["FilterSubGroup"][];
+        };
+        /**
+         * FilterSubGroup
+         * @description M221 (WIKI.md §34.3-2): a group of conditions inside the filter (Notion's 「フィルター
+         *     グループ」, one level deep).
+         */
+        FilterSubGroup: {
             /**
              * Combinator
              * @default and
@@ -17938,6 +17994,10 @@ export interface components {
          * @description A group of the answer (clients name it: the option, the person, 「なし」 for "").
          */
         RowGroup: {
+            /** Aggregates */
+            aggregates?: {
+                [key: string]: components["schemas"]["Aggregate"];
+            } | null;
             /** Count */
             count: number;
             /** Hidden */
@@ -18056,6 +18116,10 @@ export interface components {
          *     groups, without the rows of its hidden groups.
          */
         RowQuery: {
+            /** Calcs */
+            calcs?: {
+                [key: string]: "count_all" | "count_values" | "count_empty" | "count_not_empty" | "count_unique" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest" | "latest" | "date_range" | "checked" | "unchecked" | "percent_checked";
+            } | null;
             /** Cover */
             cover?: ("body" | "none" | "page_cover") | null;
             /**
@@ -18074,6 +18138,8 @@ export interface components {
              * @default 100
              */
             limit: number;
+            /** Q */
+            q?: string | null;
             range?: components["schemas"]["DateRange"] | null;
             /** Sort */
             sort?: components["schemas"]["SortKey"][] | null;
@@ -18084,6 +18150,10 @@ export interface components {
         };
         /** RowQueryOut */
         RowQueryOut: {
+            /** Aggregates */
+            aggregates?: {
+                [key: string]: components["schemas"]["Aggregate"];
+            } | null;
             /** Groups */
             groups?: components["schemas"]["RowGroup"][] | null;
             /** Next Cursor */
@@ -19739,6 +19809,10 @@ export interface components {
          *     first wherever it is).
          */
         ViewIn: {
+            /** Calcs */
+            calcs?: {
+                [key: string]: "count_all" | "count_values" | "count_empty" | "count_not_empty" | "count_unique" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest" | "latest" | "date_range" | "checked" | "unchecked" | "percent_checked";
+            };
             /**
              * Card Size
              * @default medium
@@ -19773,6 +19847,10 @@ export interface components {
         };
         /** ViewOut */
         ViewOut: {
+            /** Calcs */
+            calcs?: {
+                [key: string]: "count_all" | "count_values" | "count_empty" | "count_not_empty" | "count_unique" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest" | "latest" | "date_range" | "checked" | "unchecked" | "percent_checked";
+            };
             /**
              * Card Size
              * @default medium

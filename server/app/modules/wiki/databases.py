@@ -42,6 +42,7 @@ from app.modules.wiki import dbschema as ds
 from app.modules.wiki import repository as repo
 from app.modules.wiki import service as pages
 from app.modules.wiki.db_schemas import (
+    Aggregate,
     CsvExportIn,
     DatabaseLimits,
     DatabaseOut,
@@ -376,8 +377,9 @@ def _relation_values(
     props = ds.props_by_id(record.schema_doc)
     found: list[tuple[dict[str, Any], int, uuid.UUID]] = []
     for view in record.views:
-        for index, cond in enumerate((view.get("filter") or {}).get("conditions") or []):
-            if props.get(cond.get("prop_id"), {}).get("type") != "relation":
+        # M221: depth first through the filter's groups (the marker's numbering).
+        for index, cond in enumerate(ds.iter_conditions(view.get("filter"))):
+            if props.get(str(cond.get("prop_id")), {}).get("type") != "relation":
                 continue
             try:
                 found.append((view, index, uuid.UUID(str(cond.get("value")))))
@@ -403,7 +405,7 @@ async def _views_out(db: AsyncSession, actor: User, record: WikiDatabase) -> lis
         doc = view
         if any(key[0] == view["id"] for key in masked):
             doc = copy.deepcopy(view)
-            for index, cond in enumerate(doc["filter"]["conditions"]):
+            for index, cond in enumerate(ds.iter_conditions(doc["filter"])):
                 marker = masked.get((view["id"], index))
                 if marker is not None:
                     cond["value"] = marker
@@ -414,11 +416,13 @@ async def _views_out(db: AsyncSession, actor: User, record: WikiDatabase) -> lis
 def _keep_restricted(doc: dict[str, Any], stored: Mapping[str, Any] | None) -> None:
     """A saved view comes back with the markers its saver was shown: each takes the row id of
     the stored view's condition it names (same property), so a re-save by someone who cannot
-    read that row keeps the condition as it was. A marker that names nothing is refused."""
-    stored_conditions = ((stored or {}).get("filter") or {}).get("conditions") or []
-    for cond in (doc.get("filter") or {}).get("conditions") or []:
+    read that row keeps the condition as it was. A marker that names nothing is refused.
+    M221: the conditions are numbered depth first, the filter's groups' included (the condition
+    may have moved into or out of a group since)."""
+    stored_conditions = list(ds.iter_conditions((stored or {}).get("filter")))
+    for cond in ds.iter_conditions(doc.get("filter")):
         value = cond.get("value")
-        if not ds.is_restricted(value):
+        if not isinstance(value, str) or not ds.is_restricted(value):
             continue
         index = ds.restricted_index(value)
         if index is None or index >= len(stored_conditions):
@@ -522,13 +526,39 @@ def _view(record: WikiDatabase, view_id: str | None) -> dict[str, Any] | None:
 
 def _relation_props_in(schema: Mapping[str, Any], group: Mapping[str, Any] | None) -> set[str]:
     props = ds.props_by_id(schema)
-    if not group:
-        return set()
     return {
         c["prop_id"]
-        for c in group.get("conditions", [])
+        for c in ds.iter_conditions(group)
         if props.get(c["prop_id"], {}).get("type") == "relation"
     }
+
+
+def _with_zone(ctx: ds.Ctx, tz: str | None) -> ds.Ctx:
+    """M221: the query's zone and today (a relative date), from the server's clock."""
+    ctx.zone = ZoneInfo(tz) if tz else None
+    ctx.today = utcnow().astimezone(ctx.zone or ds.LAB_ZONE).date()
+    return ctx
+
+
+async def _search(
+    db: AsyncSession, database_id: uuid.UUID, rows: list[ds.Row], words: Sequence[str]
+) -> list[ds.Row]:
+    """M221 (WIKI.md §34.3-2): the rows whose title or `props_text` (the stored values as words;
+    no relations, so a linked row's title is not found through this one, §5.7) hold every word,
+    NFKC and case folded. In Python over the database's rows (5,000 at most), not PGroonga: a
+    part of a word matches, as the view's filter does."""
+    found = await db.execute(
+        select(WikiPage.id, WikiPage.props_text).where(
+            WikiPage.parent_id == database_id, WikiPage.kind == "row"
+        )
+    )
+    texts = {row_id: text_ for row_id, text_ in found.all()}
+    out = []
+    for row in rows:
+        folded = ds.fold(f"{row.title}\n{texts.get(row.id) or ''}")
+        if all(word in folded for word in words):
+            out.append(row)
+    return out
 
 
 async def _select(
@@ -540,17 +570,24 @@ async def _select(
     group: Mapping[str, Any] | None,
     date_range: Mapping[str, Any] | None,
     names: Mapping[str, str],
+    tz: str | None = None,
+    search: str | None = None,
 ) -> list[ds.Row]:
-    """The rows that match, in order (WIKI.md §5.4: the server sorts and filters)."""
+    """The rows that match, in order (WIKI.md §5.4: the server sorts and filters). M221: a
+    relative date is counted from today in `tz` (Asia/Tokyo without one), and `search` keeps
+    the rows whose title or text values (`props_text`) hold each of its words."""
     schema = record.schema_doc
     rows = await _rows(db, record.page_id)
+    words = ds.search_words(search)
+    if words:
+        rows = await _search(db, record.page_id, rows, words)
     needed = _relation_props_in(schema, group)
     cells = (
         await _cells(db, actor, record.page_id, schema, [r.id for r in rows], needed)
         if needed
         else Cells()
     )
-    ctx = cells.ctx(names, actor)
+    ctx = _with_zone(cells.ctx(names, actor), tz)
     try:
         test = ds.compile_filter(schema, group, ctx)
         if test is not None:
@@ -654,10 +691,24 @@ async def query(db: AsyncSession, actor: User, database_id: uuid.UUID, q: RowQue
         group=group,
         date_range=q.range.model_dump() if q.range is not None else None,
         names=names,
+        tz=q.tz,
+        search=q.q,
+    )
+    # M221: the query's own calculations must fit (400); a saved one that no longer does (its
+    # property gone or of another type) is skipped, as a stale group.
+    if q.calcs is not None:
+        try:
+            ds.check_calcs(record.schema_doc, q.calcs)
+        except ds.InvalidView as exc:
+            raise invalid_view(str(exc)) from exc
+    calcs = ds.live_calcs(
+        record.schema_doc, q.calcs if q.calcs is not None else (view or {}).get("calcs")
     )
     group_by, grouped = _grouping(record, view, q)
     groups: list[RowGroup] | None = [] if grouped else None
     keys: list[str] = []
+    # M221: the rows of each shown group (their calculations).
+    members: dict[str, list[ds.Row]] = {}
     if group_by is not None:
         prop = ds.props_by_id(record.schema_doc)[group_by["prop_id"]]
         zone = ZoneInfo(q.tz or "UTC")
@@ -670,8 +721,14 @@ async def query(db: AsyncSession, actor: User, database_id: uuid.UUID, q: RowQue
             ]
             keys = [k for k, _ in found.entries]
             matched = [r for _, r in found.entries]
+            if calcs:
+                for k, row in found.entries:
+                    members.setdefault(k, []).append(row)
         else:
             matched = ds.in_group_order(matched, prop, group_by, ctx, zone=zone)
+    aggregates = None
+    if calcs:
+        aggregates = await _aggregates(db, actor, record, calcs, matched, members, groups, q.tz)
     start = _offset(q.cursor)
     page = matched[start : start + q.limit]
     unique = list(dict.fromkeys(r.id for r in page))
@@ -694,7 +751,52 @@ async def query(db: AsyncSession, actor: User, database_id: uuid.UUID, q: RowQue
         schema_version=record.schema_version,
         groups=groups,
         row_groups=keys[start : start + q.limit] if grouped else None,
+        aggregates=aggregates,
     )
+
+
+async def _aggregates(
+    db: AsyncSession,
+    actor: User,
+    record: WikiDatabase,
+    calcs: Mapping[str, str],
+    matched: Sequence[ds.Row],
+    members: Mapping[str, Sequence[ds.Row]],
+    groups: list[RowGroup] | None,
+    tz: str | None,
+) -> dict[str, Aggregate]:
+    """M221 (WIKI.md §34.3-2): the calculations over every row of the answer (each once, a row
+    of several groups too) and, grouped, over each shown group's rows (in `groups`). A relation
+    counts only the linked rows the asker can read (§5.7, §34.2)."""
+    schema = record.schema_doc
+    props = ds.props_by_id(schema)
+    unique = list({r.id: r for r in matched}.values())
+    relations = {p for p in calcs if props[p]["type"] == "relation"}
+    cells = (
+        await _cells(db, actor, record.page_id, schema, [r.id for r in unique], relations)
+        if relations
+        else Cells()
+    )
+    ctx = cells.ctx({}, actor)
+    ctx.zone = ZoneInfo(tz) if tz else None
+    # Each row's values read once per property, for the answer's and its groups' calculations.
+    memos: dict[str, ds.CellItems] = {prop_id: {} for prop_id in calcs}
+
+    def over(rows: Sequence[ds.Row]) -> dict[str, Aggregate]:
+        return {
+            prop_id: Aggregate.model_validate(
+                {
+                    "fn": fn,
+                    "value": ds.aggregate(props[prop_id], fn, rows, ctx, memos[prop_id]),
+                }
+            )
+            for prop_id, fn in calcs.items()
+        }
+
+    for found in groups or []:
+        if not found.hidden:
+            found.aggregates = over(members.get(found.key, ()))
+    return over(unique)
 
 
 async def export_csv(
@@ -719,6 +821,8 @@ async def export_csv(
         group=q.filter.model_dump(mode="json") if q.filter is not None else view.get("filter"),
         date_range=None,
         names=names,
+        tz=q.tz,
+        search=q.q,
     )
     # Review v0.1.84 #2: the groups the view hides are left out of the file as of the screen.
     # A given group_by is used (`grouped: true` with RowQuery); a stale saved one is skipped.
@@ -1638,15 +1742,13 @@ def _forget_in_views(views: list[dict[str, Any]], prop_id: str, *, keep_sort: bo
         view["columns"] = [c for c in view.get("columns") or [] if c["prop_id"] != prop_id]
         if not keep_sort:
             view["sort"] = [s for s in view.get("sort") or [] if s["prop_id"] != prop_id]
-        group = view.get("filter")
-        if group:
-            group["conditions"] = [
-                c for c in group.get("conditions", []) if c["prop_id"] != prop_id
-            ]
+        ds.prune_conditions(view.get("filter"), lambda c: c["prop_id"] == prop_id)
         if view.get("date_prop_id") == prop_id:
             view["date_prop_id"] = None
         if (view.get("group_by") or {}).get("prop_id") == prop_id:
             view["group_by"] = None  # M147: a board then asks for another property
+        if prop_id in (view.get("calcs") or {}):  # M221
+            view["calcs"] = {k: v for k, v in view["calcs"].items() if k != prop_id}
 
 
 async def _legacy(db: AsyncSession, rows: Iterable[tuple[uuid.UUID, str, str, Any]]) -> None:
@@ -1753,11 +1855,10 @@ async def _retype(
         )
     await _write_rows(db, change.schemas[database_id], changed_rows)
     for view in change.views[database_id]:
-        group = view.get("filter")
-        if group:
-            group["conditions"] = [
-                c for c in group.get("conditions", []) if c["prop_id"] != prop["id"]
-            ]
+        ds.prune_conditions(view.get("filter"), lambda c: c["prop_id"] == prop["id"])
+        calcs = view.get("calcs") or {}
+        if prop["id"] in calcs and calcs[prop["id"]] not in ds.calcs_for(new_type):  # M221
+            view["calcs"] = {k: v for k, v in calcs.items() if k != prop["id"]}
         if new_type == "relation":
             view["sort"] = [s for s in view.get("sort") or [] if s["prop_id"] != prop["id"]]
         if view.get("date_prop_id") == prop["id"] and new_type not in ds.DATEISH:
@@ -1820,13 +1921,10 @@ async def _clear_options(
             changed.append(row)
     await _write_rows(change.db, change.schemas[database_id], changed)
     for view in change.views[database_id]:
-        group = view.get("filter")
-        if group:
-            group["conditions"] = [
-                c
-                for c in group.get("conditions", [])
-                if not (c["prop_id"] == prop["id"] and c.get("value") in removed)
-            ]
+        ds.prune_conditions(
+            view.get("filter"),
+            lambda c: c["prop_id"] == prop["id"] and str(c.get("value")) in removed,
+        )
         grouping = view.get("group_by") or {}
         if grouping.get("prop_id") == prop["id"] and grouping.get("hidden"):
             view["group_by"] = {
