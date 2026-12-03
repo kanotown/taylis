@@ -123,9 +123,9 @@ def test_a_time_is_on_its_day_in_the_zone() -> None:
     late = {"start": "2026-12-03T23:30:00+00:00", "end": None, "time": True}
     assert ds.date_span(late) == (date(2026, 12, 3), date(2026, 12, 3))  # its own offset
     assert ds.date_span(late, ZoneInfo("Asia/Tokyo")) == (date(2026, 12, 4), date(2026, 12, 4))
-    assert ds.date_span(late, ZoneInfo("America/Los_Angeles"))[0] == date(2026, 12, 3)
+    assert ds.date_span(late, ZoneInfo("America/Los_Angeles")) == (date(2026, 12, 3),) * 2
     day = {"start": "2026-12-03", "end": None, "time": False}
-    assert ds.date_span(day, ZoneInfo("Asia/Tokyo"))[0] == date(2026, 12, 3)  # a date stays
+    assert ds.date_span(day, ZoneInfo("Asia/Tokyo")) == (date(2026, 12, 3),) * 2  # a date stays
 
 
 # --- relative dates: the query -------------------------------------------------------------------

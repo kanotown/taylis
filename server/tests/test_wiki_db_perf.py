@@ -163,7 +163,7 @@ async def test_query_of_5000_rows(client: AsyncClient, db: AsyncSession, as_user
         ),
         "search in the view": RowQuery(q="論 note", sort=[{"prop_id": "title"}]),  # type: ignore[list-item]
         "calculations on every row": RowQuery(
-            calcs={  # type: ignore[arg-type]
+            calcs={
                 year: "median",
                 stage: "count_unique",
                 due: "date_range",
@@ -174,7 +174,7 @@ async def test_query_of_5000_rows(client: AsyncClient, db: AsyncSession, as_user
         "board + calculations per group": RowQuery(
             grouped=True,
             group_by={"prop_id": stage},  # type: ignore[arg-type]
-            calcs={year: "average", due: "latest", "title": "count_all"},  # type: ignore[arg-type]
+            calcs={year: "average", due: "latest", "title": "count_all"},
             limit=1000,
         ),
     }
