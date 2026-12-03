@@ -2,7 +2,7 @@ package jp.chikuwachat.android
 
 import jp.chikuwachat.android.editor.EditorBridge
 import jp.chikuwachat.android.editor.EditorBridgeCodec
-import jp.chikuwachat.android.editor.EditorBlockKind
+import jp.chikuwachat.android.editor.wireName
 import jp.chikuwachat.android.editor.EditorBridgeRefused
 import jp.chikuwachat.android.editor.EditorCommand
 import jp.chikuwachat.android.editor.EditorTheme
@@ -84,7 +84,7 @@ class EditorBridgeTest {
                 is WebMessage.NeedPages -> assertEquals("設計", message.query)
                 is WebMessage.OpenLink -> assertTrue(message.url.startsWith("page:") || message.url.startsWith("https://"))
                 is WebMessage.Log -> assertEquals("warn", message.level)
-                is WebMessage.Selection -> assertEquals(EditorBlockKind.H2, message.block)
+                is WebMessage.Selection -> assertEquals("h2", message.block)
                 WebMessage.PickImage, WebMessage.FocusTitle -> Unit
             }
         }
@@ -99,17 +99,18 @@ class EditorBridgeTest {
         // M153b: the editor's count of texts, and the format row's state.
         assertEquals(WebMessage.Changed("# 手順\n\n最初の行を直した\n", dirty = true, baseGen = 3, seq = 2), decoded[14])
         assertEquals(WebMessage.BodyRequested("# 手順\n\n最初の行を直した。\n", dirty = true, caretLine = 2, baseGen = 3, id = 9, seq = 3), decoded[15])
-        assertEquals(
-            WebMessage.Selection(active = listOf(EditorCommand.BOLD, EditorCommand.H2), block = EditorBlockKind.H2, canUndo = true, canRedo = false),
-            decoded[16],
-        )
+        val selection = WebMessage.Selection(active = listOf("bold", "h2"), block = "h2", canUndo = true, canRedo = false)
+        assertEquals(selection, decoded[16])
+        assertTrue(selection.isOn(EditorCommand.BOLD) && selection.isOn(EditorCommand.H2) && !selection.isOn(EditorCommand.ITALIC))
         for (i in 14..16) assertEquals(examples[i], Json.parseToJsonElement(EditorBridgeCodec.encodeWeb(decoded[i])))
-        // A selection with no block (a table, an image) and every block kind the 「変換」 list names.
+        // A selection with no block (a table, an image); a kind or command a newer bundle names (M156's toggle
+        // headings) is taken as it is, never refused.
         assertEquals(null, (EditorBridgeCodec.decodeWeb("""{"type":"selection","active":[],"block":null,"canUndo":false,"canRedo":false}""").getOrThrow() as WebMessage.Selection).block)
-        assertEquals(
-            listOf("text", "h1", "h2", "h3", "h4", "bullets", "numbered", "tasks", "quote", "callout", "toggle", "code", "math"),
-            EditorBlockKind.entries.map { EditorBridgeCodec.json.encodeToJsonElement(EditorBlockKind.serializer(), it).jsonPrimitive.content },
-        )
+        val newer = EditorBridgeCodec.decodeWeb("""{"type":"selection","active":["bold","sparkle"],"block":"toggleH2","canUndo":false,"canRedo":true}""").getOrThrow() as WebMessage.Selection
+        assertEquals("toggleH2", newer.block)
+        assertTrue(newer.isOn(EditorCommand.BOLD))
+        assertEquals("codeBlock", EditorCommand.CODE_BLOCK.wireName)
+        assertEquals("turnInto", EditorCommand.TURN_INTO.wireName)
         // The seq the app sends back with `replace` (the fixture's) is an integer too.
         assertTrue(EditorBridgeCodec.decodeWeb("""{"type":"changed","body":"x","dirty":true,"seq":"2"}""").isFailure)
         assertEquals(NativeMessage.Replace("# 手順\n\n最初の行（直した）\n", gen = 5, seq = 2), EditorBridgeCodec.decodeNative(fixture.getValue("native_to_web").jsonArray[16].toString()))

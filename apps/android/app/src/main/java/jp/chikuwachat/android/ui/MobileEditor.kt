@@ -153,13 +153,18 @@ private const val EMOJI_URL = "https://$ASSET_HOST/emoji/"
 private const val KEYBOARD_AFTER_FOCUS_MS = 120L
 /**
  * M153c: the editor's own formatting row hidden (the app's row is the format row, with `selection` for its state, as on
- * iOS), and the room the page keeps under the body for it given back. Added to the page at `ready` (the bundle stays
- * as built; the page's CSP allows inline styles).
+ * iOS), the room the page keeps under the body for it given back, and the page's background left to the app's (the
+ * WebView is transparent): the body sits on the same background as the title above it and the reading view. Added to
+ * the page at `ready` (the bundle stays as built; the page's CSP allows inline styles).
  */
-private const val HIDE_WEB_ROW_JS = "(function(){if(document.getElementById('taylis-native-row'))return;" +
+private const val PAGE_STYLE_JS = "(function(){if(document.getElementById('taylis-native-row'))return;" +
     "var s=document.createElement('style');s.id='taylis-native-row';" +
-    "s.textContent='.pe-toolbar-bottom{display:none!important}body{padding-bottom:calc(var(--keyboard-height,0px) + 1.5rem)!important}';" +
+    "s.textContent='.pe-toolbar-bottom{display:none!important}" +
+    "body{padding-bottom:calc(var(--keyboard-height,0px) + 1.5rem)!important}" +
+    "html,body,#root{background:transparent!important}';" +
     "document.head.appendChild(s)})()"
+/** M153c: the body scrolled this far (px) and the title gives its room to the body; back at the top it returns. */
+private const val TITLE_HIDE_AFTER_PX = 48
 /** M153c: below this height (dp: a phone in landscape) the keyboard leaves the editor its own row only. */
 private const val COMPACT_HEIGHT_DP = 480
 /** The longest title the page's field takes (the server's limit, as 「題名を変更」). */
@@ -251,6 +256,12 @@ class MobileEditorHost(private val context: Context, private val controller: App
     /** The editor cannot be used (the render process died, a bundle of another version): the screen shows Markdown. */
     var failed: String? by mutableStateOf(null)
         private set
+    /**
+     * M153c: the body is scrolled down (past [TITLE_HIDE_AFTER_PX], until back at the top): the title above it gives
+     * the body its room, as a title scrolls away with a Notion page.
+     */
+    var bodyScrolled: Boolean by mutableStateOf(false)
+        private set
     /** Measurements for the log: when the page became ready, when the first body was painted. */
     var readyAfterMs: Long? = null
         private set
@@ -277,12 +288,31 @@ class MobileEditorHost(private val context: Context, private val controller: App
         private set
 
     init {
-        webView.loadUrl(EDITOR_URL)
+        loadPage(webView)
+    }
+
+    /**
+     * M153c: the page is read in a WebView not yet on screen (warmed), which is 0 × 0: laid out at the window's size
+     * first, the page starts with a real viewport (the WebView takes its own size when it is shown). See also the layout
+     * params in [makeWebView].
+     */
+    private fun loadPage(view: WebView) {
+        val metrics = context.resources.displayMetrics
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY),
+        )
+        view.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+        view.loadUrl(EDITOR_URL)
     }
 
     // MissingOnRenderProcessGone: lint does not see the override in the anonymous client below (it is there).
     @SuppressLint("SetJavaScriptEnabled", "MissingOnRenderProcessGone")
     private fun makeWebView(context: Context): WebView = WebView(context).apply {
+        // M153c: Compose's AndroidView gives a view without layout params WRAP_CONTENT ones, and a WebView whose height
+        // is WRAP_CONTENT lays its page out with a zero height: the CSS viewport units were 0 (`100vh` = 0 on the emulator,
+        // Chrome 158 WebView) and the editor's `max-h-[70vh]` lists — the turn-into list — drew empty. It fills its box.
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = false
         settings.allowFileAccess = false
@@ -295,6 +325,10 @@ class MobileEditorHost(private val context: Context, private val controller: App
         overScrollMode = View.OVER_SCROLL_NEVER
         isVerticalScrollBarEnabled = true
         setBackgroundColor(Color.TRANSPARENT)
+        val hideAfter = TITLE_HIDE_AFTER_PX * resources.displayMetrics.density
+        setOnScrollChangeListener { _, _, y, _, _ ->
+            if (y > hideAfter) bodyScrolled = true else if (y <= 0) bodyScrolled = false
+        }
         webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? = intercept(request)
 
@@ -342,9 +376,10 @@ class MobileEditorHost(private val context: Context, private val controller: App
         }
         reloads += 1
         readyVersion = null
+        bodyScrolled = false
         webView = fresh
         lifecycle.pageLost()
-        fresh.loadUrl(EDITOR_URL)
+        loadPage(fresh)
         Log.w(TAG, "the page is read again ($reloads); the body goes in again on its ready")
     }
 
@@ -362,7 +397,7 @@ class MobileEditorHost(private val context: Context, private val controller: App
                 Log.i(TAG, "ready (bridge ${message.version}) after $readyAfterMs ms")
                 readyVersion = message.version
                 // M153c: the app's row is the format row (as on iOS): the editor's own row goes, before `load`.
-                if (lifecycle.canSend) webView.evaluateJavascript(HIDE_WEB_ROW_JS, null)
+                if (lifecycle.canSend) webView.evaluateJavascript(PAGE_STYLE_JS, null)
             }
             is WebMessage.Height -> if (firstHeightAt == null && loadSentAt > 0) {
                 firstHeightAt = SystemClock.uptimeMillis()
@@ -623,7 +658,7 @@ internal fun MobileEditor(
     // adjustResize with edge-to-edge: the pane pads itself for the keyboard (MainScreen consumes the scaffold's insets),
     // so the WebView ends above it and the format row sits right over the keyboard.
     Column(modifier.imePadding()) {
-        if (!tight) {
+        if (!tight && !host.bodyScrolled) {
             PageTitleField(
                 controller, title, icon, readOnly, titleFocus,
                 onRename = { next -> controller.scope.launch { controller.renameWikiPage(pageId, next) } },
@@ -728,10 +763,9 @@ private fun PageTitleField(
 private fun EditorKeyboardRow(
     selection: WebMessage.Selection?, onCommand: (EditorCommand) -> Unit, onImage: () -> Unit, onDone: () -> Unit,
 ) {
-    val active = selection?.active.orEmpty()
     @Composable
     fun Mark(command: EditorCommand, icon: ImageVector, label: String) {
-        val on = command in active
+        val on = selection?.isOn(command) == true
         IconToggleButton(
             checked = on,
             onCheckedChange = { onCommand(command) },

@@ -91,23 +91,9 @@ enum class EditorCommand {
     @SerialName("pageLink") PAGE_LINK,
 }
 
-/** M153b: a kind of block as the 「変換」 list names it (`selection.block`; bridge.ts EditorBlockKind). */
-@Serializable
-enum class EditorBlockKind {
-    @SerialName("text") TEXT,
-    @SerialName("h1") H1,
-    @SerialName("h2") H2,
-    @SerialName("h3") H3,
-    @SerialName("h4") H4,
-    @SerialName("bullets") BULLETS,
-    @SerialName("numbered") NUMBERED,
-    @SerialName("tasks") TASKS,
-    @SerialName("quote") QUOTE,
-    @SerialName("callout") CALLOUT,
-    @SerialName("toggle") TOGGLE,
-    @SerialName("code") CODE,
-    @SerialName("math") MATH,
-}
+/** The command's name on the bridge (`codeBlock`, `turnInto`, …). */
+val EditorCommand.wireName: String
+    get() = EditorBridgeCodec.json.encodeToJsonElement(EditorCommand.serializer(), this).let { (it as JsonPrimitive).content }
 
 /** A person or a group `@` offers; `<@id>` chips show their names. The directory's own field name, `display_name`. */
 @Serializable
@@ -307,16 +293,21 @@ sealed class WebMessage {
     /**
      * M153b: the format row's state, when it changed (at most once a frame; once after each `load`). `active`: the
      * commands that are on where the caret is (marks, `h1`–`h3`, the list kinds, `quote`, `codeBlock`, `link`);
-     * `block`: the caret's block as the 「変換」 list names it (null: a table, an image, a selection of blocks…).
+     * `block`: the caret's block as the 「変換」 list names it (`text`, `h1`…`h4`, `bullets`, `numbered`, `tasks`, `quote`,
+     * `callout`, `toggle`, `code`, `math`, M156's `toggleH1`…`toggleH3`, …; null: a table, an image, a selection of
+     * blocks). Both are kept as the editor's strings: a kind or command a newer bundle names never fails the message.
      */
     @Serializable
     @SerialName("selection")
     data class Selection(
-        val active: List<EditorCommand>,
-        val block: EditorBlockKind?,
+        val active: List<String>,
+        val block: String?,
         val canUndo: Boolean,
         val canRedo: Boolean,
-    ) : WebMessage()
+    ) : WebMessage() {
+        /** Whether [command] is on where the caret is. */
+        fun isOn(command: EditorCommand): Boolean = command.wireName in active
+    }
 
     /** A line for the app's log (an error in the page, a refused message, a refused action). */
     @Serializable

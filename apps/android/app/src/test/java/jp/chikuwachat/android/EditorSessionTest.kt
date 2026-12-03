@@ -4,7 +4,6 @@ import jp.chikuwachat.android.editor.BridgeEmoji
 import jp.chikuwachat.android.editor.EDITOR_BRIDGE_VERSION
 import jp.chikuwachat.android.editor.BridgePage
 import jp.chikuwachat.android.editor.BridgePerson
-import jp.chikuwachat.android.editor.EditorBlockKind
 import jp.chikuwachat.android.editor.EditorCommand
 import jp.chikuwachat.android.editor.EditorSession
 import jp.chikuwachat.android.editor.EditorSessionEnv
@@ -243,7 +242,7 @@ class EditorSessionTest {
     @Test fun theSelectionReachesTheFormatRow() {
         val h = harness("x")
         h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
-        val state = WebMessage.Selection(listOf(EditorCommand.BOLD), EditorBlockKind.TEXT, canUndo = true, canRedo = false)
+        val state = WebMessage.Selection(listOf("bold"), "toggleH1", canUndo = true, canRedo = false)
         h.session.onWeb(state)
         assertEquals(listOf(state), h.env.selections)
         h.session.command(EditorCommand.TURN_INTO)

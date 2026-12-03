@@ -1,5 +1,6 @@
 package jp.chikuwachat.android.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -61,6 +62,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,6 +111,9 @@ private val DOC_WIDE = 840.dp
 
 /** From this width the bar is a single row. */
 private val DOC_ONE_ROW = 600.dp
+
+/** M153c: a keyboard that went this shortly before the screen was rebuilt (a rotation takes it down) comes back. */
+private const val KEYBOARD_GONE_WITHIN_MS = 3_000L
 
 /** What a reader may do on a page, from the level the server gave (the tree's when it knows the page, else the page's). */
 data class PageRights(val edit: Boolean, val createChild: Boolean) {
@@ -198,8 +203,11 @@ private fun DocPageView(
     // from it (a rotation) opens the editor on the caret's last line (EditorCarets) and with the keyboard as it was.
     var wysiwygShown by rememberSaveable(pageId) { mutableStateOf(false) }
     var wysiwygKeyboard by rememberSaveable(pageId) { mutableStateOf(false) }
+    var keyboardGoneAt by rememberSaveable(pageId) { mutableLongStateOf(0L) }
     val restoring = remember(pageId) { wysiwygShown }
-    var keyboardOnRestore by remember(pageId) { mutableStateOf(wysiwygShown && wysiwygKeyboard) }
+    var keyboardOnRestore by remember(pageId) {
+        mutableStateOf(wysiwygShown && (wysiwygKeyboard || SystemClock.uptimeMillis() - keyboardGoneAt < KEYBOARD_GONE_WITHIN_MS))
+    }
     fun changeMode(next: CanvasMode) {
         mode = next
         keyboardOnSwitch = false
@@ -234,9 +242,14 @@ private fun DocPageView(
     val editing = rights.edit && mode == CanvasMode.EDIT && usable
     // M153a: the bundled editor takes the page while editing in 見たまま (any width: it needs no preview beside it).
     val editorHost = if (editing && wysiwygEnabled && wysiwyg) host?.takeIf { it.failed == null } else null
+    val keyboardWasUp = remember(pageId) { booleanArrayOf(false) }
     LaunchedEffect(editorHost != null, imeUp) {
         wysiwygShown = editorHost != null
-        wysiwygKeyboard = editorHost != null && imeUp
+        val up = editorHost != null && imeUp
+        wysiwygKeyboard = up
+        // A rotation may take the keyboard down before the screen's state is saved: when it went is kept too.
+        if (keyboardWasUp[0] && !up) keyboardGoneAt = SystemClock.uptimeMillis()
+        keyboardWasUp[0] = up
     }
     // M153c: landscape with the keyboard up: the bar gives its rows to the editor (they come back with the keyboard gone).
     val tight = editorHost != null && imeUp && editorCompactHeight()
