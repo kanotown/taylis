@@ -2,6 +2,7 @@ package jp.chikuwachat.android
 
 import jp.chikuwachat.android.editor.EditorBridge
 import jp.chikuwachat.android.editor.EditorBridgeCodec
+import jp.chikuwachat.android.editor.EditorBlockKind
 import jp.chikuwachat.android.editor.EditorBridgeRefused
 import jp.chikuwachat.android.editor.EditorCommand
 import jp.chikuwachat.android.editor.EditorTheme
@@ -39,7 +40,7 @@ class EditorBridgeTest {
 
     @Test fun everyNativeMessageDecodesAndEncodesBackToTheFixture() {
         val examples = fixture.getValue("native_to_web").jsonArray
-        assertEquals(16, examples.size)
+        assertEquals(18, examples.size)
         val types = HashSet<String>()
         for (example in examples) {
             val raw = example.toString()
@@ -62,7 +63,7 @@ class EditorBridgeTest {
 
     @Test fun everyWebMessageDecodesToItsType() {
         val examples = fixture.getValue("web_to_native").jsonArray
-        assertEquals(14, examples.size)
+        assertEquals(17, examples.size)
         val seen = HashSet<String>()
         val decoded = ArrayList<WebMessage>()
         for (example in examples) {
@@ -83,10 +84,11 @@ class EditorBridgeTest {
                 is WebMessage.NeedPages -> assertEquals("設計", message.query)
                 is WebMessage.OpenLink -> assertTrue(message.url.startsWith("page:") || message.url.startsWith("https://"))
                 is WebMessage.Log -> assertEquals("warn", message.level)
+                is WebMessage.Selection -> assertEquals(EditorBlockKind.H2, message.block)
                 WebMessage.PickImage, WebMessage.FocusTitle -> Unit
             }
         }
-        assertEquals(setOf("ready", "changed", "bodyRequested", "caret", "height", "needPeople", "needPages", "pickImage", "openLink", "focusTitle", "log"), seen)
+        assertEquals(setOf("ready", "changed", "bodyRequested", "caret", "height", "needPeople", "needPages", "pickImage", "openLink", "focusTitle", "selection", "log"), seen)
         // Version 2's fields, and the shapes without them (version 1) still taken.
         assertEquals(WebMessage.Changed("# 手順\n\n最初の行を直した\n", dirty = true, baseGen = 3), decoded[1])
         assertEquals(WebMessage.Changed("# 手順\n\n最初の行を直した\n", dirty = true), decoded[2])
@@ -94,6 +96,23 @@ class EditorBridgeTest {
         assertEquals(WebMessage.BodyUnavailable(8), decoded[4])
         // Both bodyRequested shapes go back out as the fixture has them.
         for (i in 3..4) assertEquals(examples[i], Json.parseToJsonElement(EditorBridgeCodec.encodeWeb(decoded[i])))
+        // M153b: the editor's count of texts, and the format row's state.
+        assertEquals(WebMessage.Changed("# 手順\n\n最初の行を直した\n", dirty = true, baseGen = 3, seq = 2), decoded[14])
+        assertEquals(WebMessage.BodyRequested("# 手順\n\n最初の行を直した。\n", dirty = true, caretLine = 2, baseGen = 3, id = 9, seq = 3), decoded[15])
+        assertEquals(
+            WebMessage.Selection(active = listOf(EditorCommand.BOLD, EditorCommand.H2), block = EditorBlockKind.H2, canUndo = true, canRedo = false),
+            decoded[16],
+        )
+        for (i in 14..16) assertEquals(examples[i], Json.parseToJsonElement(EditorBridgeCodec.encodeWeb(decoded[i])))
+        // A selection with no block (a table, an image) and every block kind the 「変換」 list names.
+        assertEquals(null, (EditorBridgeCodec.decodeWeb("""{"type":"selection","active":[],"block":null,"canUndo":false,"canRedo":false}""").getOrThrow() as WebMessage.Selection).block)
+        assertEquals(
+            listOf("text", "h1", "h2", "h3", "h4", "bullets", "numbered", "tasks", "quote", "callout", "toggle", "code", "math"),
+            EditorBlockKind.entries.map { EditorBridgeCodec.json.encodeToJsonElement(EditorBlockKind.serializer(), it).jsonPrimitive.content },
+        )
+        // The seq the app sends back with `replace` (the fixture's) is an integer too.
+        assertTrue(EditorBridgeCodec.decodeWeb("""{"type":"changed","body":"x","dirty":true,"seq":"2"}""").isFailure)
+        assertEquals(NativeMessage.Replace("# 手順\n\n最初の行（直した）\n", gen = 5, seq = 2), EditorBridgeCodec.decodeNative(fixture.getValue("native_to_web").jsonArray[16].toString()))
     }
 
     /** `loaded: false` is never a body, even with one beside it; a body without `loaded` (version 1) still is. */
@@ -113,6 +132,7 @@ class EditorBridgeTest {
     }
 
     @Test fun whatCannotBeReadIsRefusedNotThrown() {
+        assertEquals(8, fixture.getValue("refused").jsonArray.size)
         for (example in fixture.getValue("refused").jsonArray) {
             val raw = example.jsonObject.getValue("raw")
             val text = if (raw is kotlinx.serialization.json.JsonPrimitive) raw.content else raw.toString()
@@ -132,7 +152,7 @@ class EditorBridgeTest {
     @Test fun theThemesAndCommandsAreTheEditors() {
         assertEquals(listOf("light", "dark", "system"), EditorTheme.entries.map { EditorBridgeCodec.json.encodeToJsonElement(EditorTheme.serializer(), it).jsonPrimitive.content })
         assertEquals(
-            listOf("bold", "italic", "strike", "code", "h1", "h2", "h3", "bullet", "ordered", "task", "quote", "codeBlock", "divider", "link", "mention", "slash", "image", "table", "undo", "redo", "indent", "outdent"),
+            listOf("bold", "italic", "strike", "code", "h1", "h2", "h3", "bullet", "ordered", "task", "quote", "codeBlock", "divider", "link", "mention", "slash", "image", "table", "undo", "redo", "indent", "outdent", "turnInto", "pageLink"),
             EditorCommand.entries.map { EditorBridgeCodec.json.encodeToJsonElement(EditorCommand.serializer(), it).jsonPrimitive.content },
         )
     }

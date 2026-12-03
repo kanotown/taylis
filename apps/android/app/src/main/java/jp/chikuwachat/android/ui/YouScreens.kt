@@ -676,7 +676,7 @@ private fun AppearanceScreen(controller: AppController, version: Int) {
             stringResource(R.string.you_screens_swipe_back_forward_detail),
             checked = controller.swipeNavigation,
         ) { controller.changeSwipeNavigation(it) }
-        // M153a (WIKI.md §30.5): the bundled 見たまま editor for pages — a prototype, per device, off by default.
+        // M153a / M153c (WIKI.md §30.6): the bundled 見たまま editor for pages — per device, on by default.
         SectionTitle(stringResource(R.string.docs_title))
         SwitchRow(
             stringResource(R.string.docs_wysiwyg_setting),

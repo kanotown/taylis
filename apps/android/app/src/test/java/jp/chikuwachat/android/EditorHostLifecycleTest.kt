@@ -58,7 +58,7 @@ class EditorHostLifecycleTest {
         private var ids = 0
 
         fun session(): EditorSession =
-            EditorSession(saver, { if (lifecycle.canSend) delivered.add(it) }, Env, autoFocus = false, timers = timers, now = { timers.now })
+            EditorSession(saver, { if (lifecycle.canSend) delivered.add(it) }, Env, autoFocus = false)
 
         /** The WebView posts a message (TaylisBridge.post → main thread → MobileEditorHost.onWeb). */
         fun post(message: WebMessage) {

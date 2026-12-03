@@ -10,6 +10,7 @@ import android.util.Log
 import android.util.LruCache
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -21,28 +22,47 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FormatIndentDecrease
+import androidx.compose.material.icons.automirrored.outlined.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.FormatItalic
+import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material.icons.outlined.KeyboardHide
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +76,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -63,6 +95,10 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
@@ -101,9 +137,11 @@ import java.io.ByteArrayInputStream
  * to no one. The bridge (editor/EditorBridge.kt, editor/EditorSession.kt) carries the body, the directory, the
  * pictures and the links; the page's CanvasSaver saves as for the Markdown editor.
  *
- * Per device (You.kt WysiwygEditing, off by default: a prototype), and per page the 「見たまま / Markdown」 switch
- * (DocPage.kt). The formatting row is the editor's own, fixed at the bottom of the WebView above the keyboard; the
- * app adds a thin row under it (undo / redo / @ / image / close the keyboard) — §30.5 says why.
+ * Per device (WysiwygEditing, on by default since M153c), and per page the 「見たまま / Markdown」 switch (DocPage.kt).
+ * M153a kept the editor's own formatting row and added a thin app row under it (§30.5); M153c (§30.6) has one row, the
+ * app's, over the keyboard as on iOS (the editor's row hidden, its state from the bridge's `selection`): ＋ (the `/`
+ * menu), 「変換」, the marks, @, a page link, a picture, indent, undo / redo and close the keyboard — and a title
+ * field above the body (↑ on the first line reaches it). Landscape with the keyboard up keeps the row and the body only.
  */
 
 private const val TAG = "MobileEditor"
@@ -111,23 +149,40 @@ private const val ASSET_HOST = "appassets.androidplatform.net"
 private const val EDITOR_URL = "https://$ASSET_HOST/editor/index.html"
 private const val ATTACHMENT_URL = "https://$ASSET_HOST/attachment/{id}"
 private const val EMOJI_URL = "https://$ASSET_HOST/emoji/"
-/** The pictures of open pages kept decoded-ready for the WebView (bytes, by attachment or emoji id). */
-private const val IMAGE_CACHE_BYTES = 16 * 1024 * 1024
+/** M153c: after the page ran `focus`, how long until the keyboard is asked for (the focused field reaches the WebView). */
+private const val KEYBOARD_AFTER_FOCUS_MS = 120L
+/**
+ * M153c: the editor's own formatting row hidden (the app's row is the format row, with `selection` for its state, as on
+ * iOS), and the room the page keeps under the body for it given back. Added to the page at `ready` (the bundle stays
+ * as built; the page's CSP allows inline styles).
+ */
+private const val HIDE_WEB_ROW_JS = "(function(){if(document.getElementById('taylis-native-row'))return;" +
+    "var s=document.createElement('style');s.id='taylis-native-row';" +
+    "s.textContent='.pe-toolbar-bottom{display:none!important}body{padding-bottom:calc(var(--keyboard-height,0px) + 1.5rem)!important}';" +
+    "document.head.appendChild(s)})()"
+/** M153c: below this height (dp: a phone in landscape) the keyboard leaves the editor its own row only. */
+private const val COMPACT_HEIGHT_DP = 480
+/** The longest title the page's field takes (the server's limit, as 「題名を変更」). */
+private const val TITLE_MAX = 200
 /** The longest a picture's fetch holds one of the WebView's request threads (2026-11-16): then the editor's box. */
 private const val EDITOR_IMAGE_WAIT_MS = 15_000L
 /** How often one page screen reads the editor's page again after its render process ended, before giving up. */
 private const val MAX_RELOADS = 3
 private val UUID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOption.IGNORE_CASE)
 
-/** M153a: 「ドキュメントの見たまま編集（試作）」, kept on this device; off leaves no key behind. */
+/**
+ * 「ドキュメントの見たまま編集」, kept on this device. M153c: on by default — "on" or "off" once set, nothing (never set)
+ * reads as on. The M153a prototype (off by default) stored on as "on" and off as nothing: one who turned it on and off
+ * again then reads as never set (on); an off chosen from M153c on stays "off".
+ */
 object WysiwygEditing {
     private const val KEY = "docs_wysiwyg"
     /** The page's last 「見たまま / Markdown」 choice while the setting is on ("markdown" to open in Markdown). */
     private const val CHOICE_KEY = "docs_wysiwyg_choice"
 
-    fun read(store: KeyValueStore): Boolean = store.getString(KEY) == "on"
+    fun read(store: KeyValueStore): Boolean = store.getString(KEY) != "off"
 
-    fun write(store: KeyValueStore, on: Boolean) = store.putString(KEY, if (on) "on" else null)
+    fun write(store: KeyValueStore, on: Boolean) = store.putString(KEY, if (on) "on" else "off")
 
     fun prefersMarkdown(store: KeyValueStore): Boolean = store.getString(CHOICE_KEY) == "markdown"
 
@@ -135,15 +190,52 @@ object WysiwygEditing {
 }
 
 /**
+ * M153c (WIKI.md §30.6): the pictures the editor was served (`/attachment/<id>`, `/emoji/<id>`: type and bytes), for
+ * every page screen of the workspace on screen — reopening a page or moving to the next one fetches nothing again (M153a
+ * kept them per screen). An eighth of the memory budget's half, 8 to 32 MB. Keyed by the server too and emptied with the
+ * other picture caches when the workspace on screen changes or signs out (WorkspaceImageCaches).
+ */
+internal object EditorImages {
+    private val maxBytes = (Runtime.getRuntime().maxMemory() / 16).coerceIn(8L shl 20, 32L shl 20).toInt()
+    private val cache = object : LruCache<String, Pair<String, ByteArray>>(maxBytes) {
+        override fun sizeOf(key: String, value: Pair<String, ByteArray>): Int = value.second.size + 64
+    }
+
+    fun get(key: String): Pair<String, ByteArray>? = cache.get(key)
+
+    fun put(key: String, value: Pair<String, ByteArray>) {
+        cache.put(key, value)
+    }
+
+    fun clear() = cache.evictAll()
+}
+
+/**
+ * M153c (WIKI.md §30.6): the caret's last line per page while a page screen is rebuilt (a rotation recreates the
+ * activity and with it the editor's WebView): the leaving editor's last answer writes it, a little after the screen's
+ * own state was saved, and the new editor reads it when it loads. Kept for the process only, a few pages.
+ */
+internal object EditorCarets {
+    private const val KEPT = 16
+    private val lines = object : LinkedHashMap<String, Int>(KEPT, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>): Boolean = size > KEPT
+    }
+
+    fun put(pageId: String, line: Int) = synchronized(lines) { lines[pageId] = line }
+
+    fun get(pageId: String): Int? = synchronized(lines) { lines[pageId] }
+}
+
+/**
  * One warmed WebView with the bundle loaded, made when the page screen opens (so 「編集」 only sends `load`), and the
- * bridge over it. Holds the pictures it served. Destroyed when the page screen goes ([release]). Should its render
- * process end, a new WebView reads the page again and the session loads its body into it ([pageGone]).
+ * bridge over it. Destroyed when the page screen goes ([release]). Should its render process end, a new WebView reads
+ * the page again and the session loads its body into it ([pageGone]).
  */
 class MobileEditorHost(private val context: Context, private val controller: AppController) {
     private val main = Handler(Looper.getMainLooper())
 
-    /** The editor session's timers, on the main looper (where the session and the save loop run). */
-    val timers = CanvasTimers { delayMs, action ->
+    /** The lifecycle's timers, on the main looper (where the sessions and the save loop run). */
+    private val timers = CanvasTimers { delayMs, action ->
         val runnable = Runnable(action)
         main.postDelayed(runnable, delayMs)
         CanvasCancel { main.removeCallbacks(runnable) }
@@ -151,9 +243,6 @@ class MobileEditorHost(private val context: Context, private val controller: App
     // The handler resolves what follows its prefix against the assets root, so "/" maps /editor/index.html to
     // assets/editor/index.html; [intercept] lets only /editor/ reach it.
     private val assets = WebViewAssetLoader.Builder().addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(context)).build()
-    private val images = object : LruCache<String, Pair<String, ByteArray>>(IMAGE_CACHE_BYTES) {
-        override fun sizeOf(key: String, value: Pair<String, ByteArray>): Int = value.second.size + 64
-    }
     private val startedAt = SystemClock.uptimeMillis()
 
     /** The bundle's bridge version once `ready` came (null until then). */
@@ -272,6 +361,8 @@ class MobileEditorHost(private val context: Context, private val controller: App
                 readyAfterMs = SystemClock.uptimeMillis() - startedAt
                 Log.i(TAG, "ready (bridge ${message.version}) after $readyAfterMs ms")
                 readyVersion = message.version
+                // M153c: the app's row is the format row (as on iOS): the editor's own row goes, before `load`.
+                if (lifecycle.canSend) webView.evaluateJavascript(HIDE_WEB_ROW_JS, null)
             }
             is WebMessage.Height -> if (firstHeightAt == null && loadSentAt > 0) {
                 firstHeightAt = SystemClock.uptimeMillis()
@@ -321,18 +412,28 @@ class MobileEditorHost(private val context: Context, private val controller: App
         bridge.send(message)
     }
 
-    /**
-     * Whether the editor may be taking keys, or writing what it took: the WebView has the focus. Not whether a keyboard
-     * shows: a floating IME or a hardware keyboard types without IME insets, and an IME that is closing commits its
-     * composition (written 300 ms later). The screen takes the focus away when the keyboard goes ([letGoOfFocus]), so
-     * a merge still comes in then. A session left behind that still waits for its last body counts too.
-     */
-    val editorFocused: Boolean
-        get() = !lifecycle.destroyed && (lifecycle.leavingAwaitsBody || webView.hasFocus())
-
     /** The keyboard went away: the WebView lets go of the focus (the editor was told to blur, writing what it held). */
     fun letGoOfFocus() {
         if (!lifecycle.destroyed && webView.hasFocus()) webView.clearFocus()
+    }
+
+    /**
+     * M153c: the keyboard for the editor, after `focus` (a switch from Markdown, a rotation, the title's Enter).
+     * Android's WebView raises no keyboard for a script's focus: the WebView takes the focus and the keyboard is asked
+     * for once the page has run its `focus` (scripts run in order: the empty one's answer comes after) and the focused
+     * field has reached the WebView's input connection.
+     */
+    fun showKeyboard() {
+        if (lifecycle.destroyed) return
+        val view = webView
+        view.requestFocus()
+        view.evaluateJavascript("0") {
+            main.postDelayed({
+                if (lifecycle.destroyed || view !== webView) return@postDelayed
+                if (!view.hasFocus()) view.requestFocus()
+                context.getSystemService(InputMethodManager::class.java)?.showSoftInput(view, 0)
+            }, KEYBOARD_AFTER_FOCUS_MS)
+        }
     }
 
     /** The session editing now (DocPage asks it for the body and the caret before switching to Markdown). */
@@ -348,20 +449,21 @@ class MobileEditorHost(private val context: Context, private val controller: App
         val path = url.path ?: return refuse()
         if (path.startsWith("/editor/")) return assets.shouldInterceptRequest(url) ?: refuse()
         val attachmentId = WikiLinks.attachmentOf("attachment:" + path.removePrefix("/attachment/")).takeIf { path.startsWith("/attachment/") }
-        if (attachmentId != null) return image("a:$attachmentId") { controller.editorImage(attachmentId) }
+        if (attachmentId != null) return image("editor:a:$attachmentId") { controller.editorImage(attachmentId) }
         val emojiId = path.removePrefix("/emoji/").takeIf { path.startsWith("/emoji/") && UUID.matches(it) }?.lowercase()
-        if (emojiId != null) return image("e:$emojiId") { controller.editorEmojiImage(emojiId) }
+        if (emojiId != null) return image("editor:e:$emojiId") { controller.editorEmojiImage(emojiId) }
         return refuse()
     }
 
     /**
      * 2026-11-16 (a hostile-server review): only a PNG, JPEG, GIF or WebP by its own bytes is served (never the server's
      * type: an SVG or HTML on the editor's origin could run script there), with nosniff and a CSP that allows nothing; the
-     * fetch on the WebView's thread waits at most [EDITOR_IMAGE_WAIT_MS].
+     * fetch on the WebView's thread waits at most [EDITOR_IMAGE_WAIT_MS]. M153c: kept for every page screen ([EditorImages]).
      */
-    private fun image(key: String, fetch: suspend () -> Pair<String, ByteArray>?): WebResourceResponse {
-        val cached = images.get(key)
-            ?: runCatching { runBlocking { withTimeoutOrNull(EDITOR_IMAGE_WAIT_MS) { fetch() } } }.getOrNull()?.also { images.put(key, it) }
+    private fun image(path: String, fetch: suspend () -> Pair<String, ByteArray>?): WebResourceResponse {
+        val key = WorkspaceImageCaches.key(controller, path)
+        val cached = EditorImages.get(key)
+            ?: runCatching { runBlocking { withTimeoutOrNull(EDITOR_IMAGE_WAIT_MS) { fetch() } } }.getOrNull()?.also { EditorImages.put(key, it) }
             ?: return refuse()
         val type = EditorImageType.of(cached.second) ?: return refuse()
         return WebResourceResponse(type, null, 200, "OK", EditorImageType.HEADERS, ByteArrayInputStream(cached.second))
@@ -390,13 +492,21 @@ internal fun rememberMobileEditorHost(controller: AppController, pageId: String)
     return host
 }
 
+/** M153c: a phone in landscape (a window lower than [COMPACT_HEIGHT_DP]): with the keyboard up, the editor keeps the height. */
+@Composable
+internal fun editorCompactHeight(): Boolean =
+    with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp().value } < COMPACT_HEIGHT_DP
+
 /**
- * The editor for one page: the WebView (the formatting row at its bottom), and the app's row under it. `caretLine`:
- * where to open (from the Markdown editor); [onLeave] gets the caret's line when the editor is left.
+ * The editor for one page: the title (M153c), the WebView (the formatting row at its bottom), and the app's row under
+ * it. `caretLine`: where to open (from the Markdown editor); [onCaret] gets the caret's line when the editor is left.
+ * [bringKeyboard]: the keyboard comes up once the body is in (a switch from Markdown, a rotation, that had it up).
+ * [restoring]: the screen is rebuilt (a rotation): with no line given, the editor opens on the one the last editor left.
  */
 @Composable
 internal fun MobileEditor(
-    controller: AppController, host: MobileEditorHost, saver: CanvasSaver, title: String, readOnly: Boolean, caretLine: Int?,
+    controller: AppController, host: MobileEditorHost, saver: CanvasSaver, pageId: String, title: String, icon: String?,
+    readOnly: Boolean, caretLine: Int?, bringKeyboard: Boolean, restoring: Boolean,
     onOpenPage: (String) -> Unit, onCaret: (Int) -> Unit, modifier: Modifier = Modifier,
 ) {
     val store = controller.store
@@ -410,8 +520,12 @@ internal fun MobileEditor(
     val currentReadOnly by rememberUpdatedState(readOnly)
     val currentTheme by rememberUpdatedState(theme)
     val currentOpenPage by rememberUpdatedState(onOpenPage)
+    val currentRestoring by rememberUpdatedState(restoring)
     // The picker's launcher is remembered below the session; the env reaches it through this holder.
     val pickImage = remember { mutableStateOf<(() -> Unit)?>(null) }
+    val titleFocus = remember { FocusRequester() }
+    // M153c: the editor's `selection` (the format row's state), null until the first.
+    val formatState = remember(host, saver) { mutableStateOf<WebMessage.Selection?>(null) }
     val session = remember(host, saver) {
         val env = object : EditorSessionEnv {
             override val title: String get() = currentTitle
@@ -449,12 +563,20 @@ internal fun MobileEditor(
                 Log.e(TAG, "the bundled editor speaks bridge version $version, this app ${jp.chikuwachat.android.editor.EDITOR_BRIDGE_VERSION}")
                 controller.error = L10n.str(R.string.docs_wysiwyg_unsupported)
             }
+            // M153c: ↑ on the body's first line goes to the title (Desktop's M154).
+            override fun focusTitle() {
+                if (!currentReadOnly) runCatching { titleFocus.requestFocus() }
+            }
+            override fun caretMoved(line: Int) = EditorCarets.put(pageId, line)
+            override fun restoredCaretLine(): Int? = if (currentRestoring) EditorCarets.get(pageId) else null
+            override fun showKeyboard() = host.showKeyboard()
+            override fun selectionChanged(selection: WebMessage.Selection) {
+                formatState.value = selection
+            }
         }
-        // No `focus` after `load`: Android's WebView raises the keyboard only for a tap, and a programmatic focus of an
-        // unfocused editor lands the DOM caret at the start (the caret `load` placed on `caretLine` would be lost).
-        EditorSession(
-            saver, host::send, env, initialCaretLine = caretLine, autoFocus = false, timers = host.timers, now = SystemClock::uptimeMillis,
-        ).also { it.editorFocused = { host.editorFocused } }
+        // `focus` after `load` only when the keyboard is to come back (a switch, a rotation): Android's WebView raises
+        // it for a tap only (the host asks the IME itself), and the bundle keeps the caret `load` placed (M153b, §30.6).
+        EditorSession(saver, host::send, env, initialCaretLine = caretLine, autoFocus = bringKeyboard && !readOnly)
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -477,8 +599,7 @@ internal fun MobileEditor(
     LaunchedEffect(revision) { session.saverChanged() }
     LaunchedEffect(theme) { session.setTheme(theme) }
     // The keyboard went away (the back gesture keeps the WebView focused, so no `caret` would come): the editor blurs
-    // (writing what it holds, then `caret`) and the WebView lets go of the focus, so a merge kept back while typing
-    // comes in once quiet (EditorSession.letGo). Until then the focus keeps it back (MobileEditorHost.editorFocused).
+    // (writing what it holds, then `caret`, which saves it) and the WebView lets go of the focus.
     val ime = WindowInsets.ime
     val density = LocalDensity.current
     val imeShown by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
@@ -493,14 +614,22 @@ internal fun MobileEditor(
             session.blur()
             host.letGoOfFocus()
         }
-        session.letGo()
     }
     // The app goes to the background: what is typed but not yet written goes to the loop (which flushes then).
     LaunchedEffect(controller.appForeground) { if (!controller.appForeground) session.requestBody(flush = true) }
+    // M153c: landscape with the keyboard up leaves a strip of the screen: the editor keeps it, with the format row only.
+    val tight = editorCompactHeight() && imeShown
 
     // adjustResize with edge-to-edge: the pane pads itself for the keyboard (MainScreen consumes the scaffold's insets),
-    // so the WebView ends above it and its own formatting row (fixed at its bottom) sits right over the keyboard.
+    // so the WebView ends above it and the format row sits right over the keyboard.
     Column(modifier.imePadding()) {
+        if (!tight) {
+            PageTitleField(
+                controller, title, icon, readOnly, titleFocus,
+                onRename = { next -> controller.scope.launch { controller.renameWikiPage(pageId, next) } },
+                onEnter = { session.focus() },
+            )
+        }
         // A new WebView after the render process ended (MobileEditorHost.pageGone) takes the old one's place.
         val webView = host.webView
         key(webView) {
@@ -515,6 +644,7 @@ internal fun MobileEditor(
         if (!readOnly) {
             HorizontalDivider()
             EditorKeyboardRow(
+                formatState.value,
                 onCommand = { session.command(it) },
                 onImage = { pickImage.value?.invoke() },
                 onDone = {
@@ -527,17 +657,112 @@ internal fun MobileEditor(
 }
 
 /**
- * The app's row under the editor's own formatting row: undo / redo, `@`, a picture, and 「キーボードを閉じる」. Taps on
- * these never take the focus from the WebView (Compose buttons take none in touch mode), so Gboard stays up.
+ * M153c: the page's title over the body, edited in place as in Notion (Desktop's title field): Enter or ↓ goes to the
+ * body; ↑ on the body's first line comes back here (`focusTitle`). The new title is saved when the field is left (the
+ * page's rename, as 「題名を変更」; an empty one goes back to the old).
  */
 @Composable
-private fun EditorKeyboardRow(onCommand: (EditorCommand) -> Unit, onImage: () -> Unit, onDone: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { onCommand(EditorCommand.UNDO) }) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = stringResource(R.string.docs_wysiwyg_undo)) }
-        IconButton(onClick = { onCommand(EditorCommand.REDO) }) { Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = stringResource(R.string.docs_wysiwyg_redo)) }
-        IconButton(onClick = { onCommand(EditorCommand.MENTION) }) { Icon(Icons.Outlined.AlternateEmail, contentDescription = stringResource(R.string.common_mention)) }
-        IconButton(onClick = onImage) { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = stringResource(R.string.common_image)) }
-        Spacer(Modifier.weight(1f))
+private fun PageTitleField(
+    controller: AppController, title: String, icon: String?, readOnly: Boolean, focus: FocusRequester,
+    onRename: (String) -> Unit, onEnter: () -> Unit,
+) {
+    var value by remember { mutableStateOf(TextFieldValue(title)) }
+    var focused by remember { mutableStateOf(false) }
+    // Renamed elsewhere (another device, the ⋮ menu): shown unless being typed here.
+    LaunchedEffect(title) { if (!focused) value = TextFieldValue(title) }
+    fun commit() {
+        val next = value.text.trim()
+        if (next.isEmpty()) value = TextFieldValue(title) else if (next != title) onRename(next)
+    }
+    val version by controller.store.version.collectAsState()
+    val style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        icon?.takeIf { it.isNotBlank() }?.let { own ->
+            EmojiLineText(own, controller, version, style, MaterialTheme.colorScheme.onSurface, Modifier.padding(end = 8.dp), 1, null)
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = { next -> value = next.copy(text = next.text.replace("\n", " ").take(TITLE_MAX)) },
+            readOnly = readOnly,
+            singleLine = true,
+            textStyle = style,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = {
+                commit()
+                onEnter()
+            }),
+            modifier = Modifier.weight(1f).focusRequester(focus)
+                .onFocusChanged { state ->
+                    if (focused && !state.isFocused) commit()
+                    focused = state.isFocused
+                }
+                .onPreviewKeyEvent { event ->
+                    // A hardware keyboard's ↓ goes to the body, like Enter.
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
+                        commit()
+                        onEnter()
+                        true
+                    } else false
+                }
+                .semantics { contentDescription = L10n.str(R.string.docs_title_label) },
+            decorationBox = { inner ->
+                Box {
+                    if (value.text.isEmpty()) Text(stringResource(R.string.docs_untitled), style = style.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
+                    inner()
+                }
+            },
+        )
+    }
+}
+
+/**
+ * The format row over the keyboard (M153c: the app's, as on iOS — the editor's own row is hidden, HIDE_WEB_ROW_JS — and
+ * Notion's on a phone): ＋ (the editor's `/` block menu at the caret), 「変換」 (the editor's turn-into list for the
+ * caret's block), bold / italic / strike / code / link lit when on, `@` (people), a page link (`[[`), a picture,
+ * outdent / indent — scrolling when narrow — then undo / redo (dimmed when there is nothing to undo or redo) and
+ * 「キーボードを閉じる」, kept at the end. [selection]: the editor's last `selection` (null: none yet, everything on).
+ * Taps on these never take the focus from the WebView (Compose buttons take none in touch mode), so Gboard stays up.
+ */
+@Composable
+private fun EditorKeyboardRow(
+    selection: WebMessage.Selection?, onCommand: (EditorCommand) -> Unit, onImage: () -> Unit, onDone: () -> Unit,
+) {
+    val active = selection?.active.orEmpty()
+    @Composable
+    fun Mark(command: EditorCommand, icon: ImageVector, label: String) {
+        val on = command in active
+        IconToggleButton(
+            checked = on,
+            onCheckedChange = { onCommand(command) },
+            colors = IconButtonDefaults.iconToggleButtonColors(checkedContentColor = MaterialTheme.colorScheme.primary),
+            modifier = Modifier.background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else ComposeColor.Transparent, CircleShape),
+        ) { Icon(icon, contentDescription = label) }
+    }
+    Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onCommand(EditorCommand.SLASH) }) { Icon(Icons.Outlined.Add, contentDescription = stringResource(R.string.docs_wysiwyg_insert_block)) }
+            IconButton(onClick = { onCommand(EditorCommand.TURN_INTO) }, enabled = selection == null || selection.block != null) {
+                Icon(Icons.Outlined.TextFields, contentDescription = stringResource(R.string.docs_wysiwyg_turn_into))
+            }
+            Mark(EditorCommand.BOLD, Icons.Outlined.FormatBold, stringResource(R.string.common_bold))
+            Mark(EditorCommand.ITALIC, Icons.Outlined.FormatItalic, stringResource(R.string.composer_format_italic))
+            Mark(EditorCommand.STRIKE, Icons.Outlined.FormatStrikethrough, stringResource(R.string.composer_format_strikethrough))
+            Mark(EditorCommand.CODE, Icons.Outlined.Code, stringResource(R.string.composer_format_code))
+            Mark(EditorCommand.LINK, Icons.Outlined.Link, stringResource(R.string.common_link))
+            IconButton(onClick = { onCommand(EditorCommand.MENTION) }) { Icon(Icons.Outlined.AlternateEmail, contentDescription = stringResource(R.string.common_mention)) }
+            IconButton(onClick = { onCommand(EditorCommand.PAGE_LINK) }) { Icon(Icons.Outlined.Description, contentDescription = stringResource(R.string.docs_wysiwyg_page_link)) }
+            IconButton(onClick = onImage) { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = stringResource(R.string.common_image)) }
+            IconButton(onClick = { onCommand(EditorCommand.OUTDENT) }) { Icon(Icons.AutoMirrored.Outlined.FormatIndentDecrease, contentDescription = stringResource(R.string.docs_wysiwyg_outdent)) }
+            IconButton(onClick = { onCommand(EditorCommand.INDENT) }) { Icon(Icons.AutoMirrored.Outlined.FormatIndentIncrease, contentDescription = stringResource(R.string.docs_wysiwyg_indent)) }
+        }
+        VerticalDivider(Modifier.height(24.dp))
+        IconButton(onClick = { onCommand(EditorCommand.UNDO) }, enabled = selection?.canUndo ?: true) {
+            Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = stringResource(R.string.docs_wysiwyg_undo))
+        }
+        IconButton(onClick = { onCommand(EditorCommand.REDO) }, enabled = selection?.canRedo ?: true) {
+            Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = stringResource(R.string.docs_wysiwyg_redo))
+        }
         IconButton(onClick = onDone) { Icon(Icons.Outlined.KeyboardHide, contentDescription = stringResource(R.string.docs_wysiwyg_done)) }
     }
 }

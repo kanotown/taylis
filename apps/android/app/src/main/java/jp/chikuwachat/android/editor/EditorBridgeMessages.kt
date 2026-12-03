@@ -31,7 +31,8 @@ import kotlinx.serialization.json.put
  * Bumped in bridge.ts when a message changes shape; `ready` carries the bundle's, and the app refuses another one.
  * 2 (review v0.1.49 #1 / #2, docs/WIKI.md §30.3 「版 2」): the body's generation (`load.gen` / `replace.gen` →
  * `changed.baseGen` / `bodyRequested.baseGen`), the request's id (`requestBody.id` → `bodyRequested.id`) and
- * `bodyRequested {loaded: false}` from a page that has no editor.
+ * `bodyRequested {loaded: false}` from a page that has no editor. Still 2 after M153b (2026-12-03, optional both ways):
+ * `changed.seq` / `bodyRequested.seq` → `replace.seq`, `selection`, and the commands `turnInto` / `pageLink`.
  */
 const val EDITOR_BRIDGE_VERSION = 2
 
@@ -84,6 +85,28 @@ enum class EditorCommand {
     @SerialName("redo") REDO,
     @SerialName("indent") INDENT,
     @SerialName("outdent") OUTDENT,
+    /** M153b: the 「変換」 list for the caret's block (⌘/ on Desktop). */
+    @SerialName("turnInto") TURN_INTO,
+    /** M153b: `[[` typed at the caret (the page link menu). */
+    @SerialName("pageLink") PAGE_LINK,
+}
+
+/** M153b: a kind of block as the 「変換」 list names it (`selection.block`; bridge.ts EditorBlockKind). */
+@Serializable
+enum class EditorBlockKind {
+    @SerialName("text") TEXT,
+    @SerialName("h1") H1,
+    @SerialName("h2") H2,
+    @SerialName("h3") H3,
+    @SerialName("h4") H4,
+    @SerialName("bullets") BULLETS,
+    @SerialName("numbered") NUMBERED,
+    @SerialName("tasks") TASKS,
+    @SerialName("quote") QUOTE,
+    @SerialName("callout") CALLOUT,
+    @SerialName("toggle") TOGGLE,
+    @SerialName("code") CODE,
+    @SerialName("math") MATH,
 }
 
 /** A person or a group `@` offers; `<@id>` chips show their names. The directory's own field name, `display_name`. */
@@ -142,11 +165,17 @@ sealed class NativeMessage {
     /**
      * The body as the server now holds it (a merge): only the changed blocks are replaced. The editor holds it back
      * while an IME composition is open or an edit waits to be written, and an edit written first drops it (its
-     * `changed` then still carries the earlier `baseGen`). `gen` as in `load`.
+     * `changed` then still carries the earlier `baseGen`). `gen` as in `load`. `seq` (M153b): the last `changed.seq` /
+     * `bodyRequested.seq` the app had taken when it computed this body; the editor drops a `replace` whose `seq` is lower
+     * than its own count (the app had not read its latest text yet: the body lacks it).
      */
     @Serializable
     @SerialName("replace")
-    data class Replace(val body: String, @Serializable(with = BridgeIntSerializer::class) val gen: Int? = null) : NativeMessage()
+    data class Replace(
+        val body: String,
+        @Serializable(with = BridgeIntSerializer::class) val gen: Int? = null,
+        @Serializable(with = BridgeIntSerializer::class) val seq: Int? = null,
+    ) : NativeMessage()
 
     @Serializable
     @SerialName("setTheme")
@@ -209,13 +238,19 @@ sealed class WebMessage {
     /**
      * The body changed (typing paused 300 ms, or the editor lost the focus). `dirty`: differs from the last load / replace.
      * `baseGen`: the `gen` of the last `load` / `replace` the editor took — the body this text was written on (null: a
-     * message without it, as bridge version 1 sent).
+     * message without it, as bridge version 1 sent). `seq` (M153b): how many texts the editor has handed the app since
+     * its `load` (1, 2, …); the app sends the last one it took back with `replace`.
      */
     @Serializable
     @SerialName("changed")
-    data class Changed(val body: String, val dirty: Boolean, @Serializable(with = BridgeIntSerializer::class) val baseGen: Int? = null) : WebMessage()
+    data class Changed(
+        val body: String,
+        val dirty: Boolean,
+        @Serializable(with = BridgeIntSerializer::class) val baseGen: Int? = null,
+        @Serializable(with = BridgeIntSerializer::class) val seq: Int? = null,
+    ) : WebMessage()
 
-    /** The answer to `requestBody` (`id` as asked), `baseGen` as in `changed`. */
+    /** The answer to `requestBody` (`id` as asked), `baseGen` and `seq` as in `changed` (a body not handed before counts one more). */
     @Serializable
     @SerialName("bodyRequested")
     data class BodyRequested(
@@ -224,6 +259,7 @@ sealed class WebMessage {
         val caretLine: Int,
         @Serializable(with = BridgeIntSerializer::class) val baseGen: Int? = null,
         @Serializable(with = BridgeIntSerializer::class) val id: Int? = null,
+        @Serializable(with = BridgeIntSerializer::class) val seq: Int? = null,
     ) : WebMessage()
 
     /**
@@ -267,6 +303,20 @@ sealed class WebMessage {
     @Serializable
     @SerialName("focusTitle")
     data object FocusTitle : WebMessage()
+
+    /**
+     * M153b: the format row's state, when it changed (at most once a frame; once after each `load`). `active`: the
+     * commands that are on where the caret is (marks, `h1`–`h3`, the list kinds, `quote`, `codeBlock`, `link`);
+     * `block`: the caret's block as the 「変換」 list names it (null: a table, an image, a selection of blocks…).
+     */
+    @Serializable
+    @SerialName("selection")
+    data class Selection(
+        val active: List<EditorCommand>,
+        val block: EditorBlockKind?,
+        val canUndo: Boolean,
+        val canRedo: Boolean,
+    ) : WebMessage()
 
     /** A line for the app's log (an error in the page, a refused message, a refused action). */
     @Serializable

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -56,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +68,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -174,9 +178,10 @@ private fun DocPageView(
     var applyingTemplate by remember(pageId) { mutableStateOf(false) }
     var askTopLevel by remember(pageId) { mutableStateOf(false) }
     var usingTemplate by remember(pageId) { mutableStateOf(false) }
-    // M153a (WIKI.md §30.5): the bundled 見たまま editor, a prototype per device (MobileEditor.kt WysiwygEditing); its
-    // WebView is warmed when the screen opens, so 「編集」 only loads the body. The page's 「見たまま / Markdown」 switch
-    // keeps the caret's line (like Desktop's); a WebView that failed leaves the Markdown editor.
+    // M153a / M153c (WIKI.md §30.5 / §30.6): the bundled 見たまま editor, on by default per device (MobileEditor.kt
+    // WysiwygEditing); its WebView is warmed when the screen opens, so 「編集」 only loads the body. The page's
+    // 「見たまま / Markdown」 switch keeps the caret's line (like Desktop's) and, M153c, the keyboard when it was up; a
+    // WebView that failed leaves the Markdown editor.
     val wysiwygEnabled = controller.wysiwygEditing && rights.edit
     val host = if (wysiwygEnabled) rememberMobileEditorHost(controller, pageId) else null
     var wysiwyg by rememberSaveable(pageId) { mutableStateOf(!WysiwygEditing.prefersMarkdown(controller.prefs)) }
@@ -184,9 +189,27 @@ private fun DocPageView(
     val markdownCaret = remember(pageId) { EditorCaretLink() }
     val hostFailed = host?.failed
     LaunchedEffect(hostFailed) { if (hostFailed != null) controller.notice = L10n.str(R.string.docs_wysiwyg_failed) }
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val imeUp by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    // M153c: the editor the switch opens brings the keyboard back when it was up.
+    var keyboardOnSwitch by remember(pageId) { mutableStateOf(false) }
+    // M153c: the 見たまま editor on screen (and the keyboard with it) as the screen's state was saved: a screen rebuilt
+    // from it (a rotation) opens the editor on the caret's last line (EditorCarets) and with the keyboard as it was.
+    var wysiwygShown by rememberSaveable(pageId) { mutableStateOf(false) }
+    var wysiwygKeyboard by rememberSaveable(pageId) { mutableStateOf(false) }
+    val restoring = remember(pageId) { wysiwygShown }
+    var keyboardOnRestore by remember(pageId) { mutableStateOf(wysiwygShown && wysiwygKeyboard) }
+    fun changeMode(next: CanvasMode) {
+        mode = next
+        keyboardOnSwitch = false
+        keyboardOnRestore = false
+    }
     fun switchEditor(toWysiwyg: Boolean) {
         if (toWysiwyg == wysiwyg) return
         WysiwygEditing.writeChoice(controller.prefs, markdown = !toWysiwyg)
+        keyboardOnSwitch = imeUp
+        keyboardOnRestore = false
         if (toWysiwyg) {
             caretLine = markdownCaret.current()
             wysiwyg = true
@@ -211,6 +234,12 @@ private fun DocPageView(
     val editing = rights.edit && mode == CanvasMode.EDIT && usable
     // M153a: the bundled editor takes the page while editing in 見たまま (any width: it needs no preview beside it).
     val editorHost = if (editing && wysiwygEnabled && wysiwyg) host?.takeIf { it.failed == null } else null
+    LaunchedEffect(editorHost != null, imeUp) {
+        wysiwygShown = editorHost != null
+        wysiwygKeyboard = editorHost != null && imeUp
+    }
+    // M153c: landscape with the keyboard up: the bar gives its rows to the editor (they come back with the keyboard gone).
+    val tight = editorHost != null && imeUp && editorCompactHeight()
     // WIKI.md §4.1: view may not even tick (no canvas-style 「チェックだけは誰でも」).
     val onToggle: ((Int, Boolean) -> Unit)? = if (rights.edit && usable) { line, done ->
         CanvasText.toggleTaskLine(saver.text, line, done)?.let { next ->
@@ -256,12 +285,12 @@ private fun DocPageView(
         val oneRow = maxWidth >= DOC_ONE_ROW
         Column(Modifier.fillMaxSize()) {
             // The bar: where it is (breadcrumbs), the save state, 閲覧 | 編集, the outline, ⋮.
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!tight) Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Breadcrumbs(crumbs, Modifier.weight(1f), onOpenCrumb)
                 if (oneRow) {
                     if (rights.edit || status != CanvasSaveStatus.SAVED) SaveState(saver, onOpenConflict = { conflictOpen = true })
                     if (!wide && !editing && headings.size >= 3) OutlineMenu(headings) { entry -> scope.launch { scrollToHeading(listState, text, entry.line) } }
-                    if (rights.edit && !gone && loadError == null) ModeSwitch(mode) { mode = it }
+                    if (rights.edit && !gone && loadError == null) ModeSwitch(mode, ::changeMode)
                     if (editing && wysiwygEnabled && host != null && host.failed == null) EditorChoiceSwitch(wysiwyg, ::switchEditor)
                 }
                 PageMenu(
@@ -278,16 +307,16 @@ private fun DocPageView(
                     }) else null,
                 )
             }
-            if (!oneRow) {
+            if (!oneRow && !tight) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (rights.edit || status != CanvasSaveStatus.SAVED) SaveState(saver, onOpenConflict = { conflictOpen = true })
                     Spacer(Modifier.weight(1f))
                     if (!editing && headings.size >= 3) OutlineMenu(headings) { entry -> scope.launch { scrollToHeading(listState, text, entry.line) } }
-                    if (rights.edit && !gone && loadError == null) ModeSwitch(mode) { mode = it }
+                    if (rights.edit && !gone && loadError == null) ModeSwitch(mode, ::changeMode)
                     if (editing && wysiwygEnabled && host != null && host.failed == null) EditorChoiceSwitch(wysiwyg, ::switchEditor)
                 }
             }
-            HorizontalDivider()
+            if (!tight) HorizontalDivider()
             val offlineSince = remember(revision) { saver.cachedAt?.takeIf { saver.unreachable } }
             if (offlineSince != null && loadError == null) OfflineCopyNotice(offlineSince) { saver.online() }
             if (loadError == null) PageNotice(controller, rights, saver, status, level)
@@ -312,7 +341,8 @@ private fun DocPageView(
                 status == CanvasSaveStatus.LOADING -> CanvasEmpty(stringResource(R.string.common_loading), null, loading = true)
                 gone && text.isEmpty() -> CanvasEmpty(stringResource(R.string.docs_page_gone), null)
                 editorHost != null -> MobileEditor(
-                    controller, editorHost, saver, title, readOnly = false, caretLine = caretLine, onOpenPage = onOpenPage,
+                    controller, editorHost, saver, pageId, title, icon, readOnly = false, caretLine = caretLine,
+                    bringKeyboard = keyboardOnSwitch || keyboardOnRestore, restoring = restoring, onOpenPage = onOpenPage,
                     onCaret = { caretLine = it }, modifier = Modifier.fillMaxSize(),
                 )
                 editing && wide -> Row(Modifier.fillMaxSize()) {
@@ -321,7 +351,7 @@ private fun DocPageView(
                     val previewState = rememberLazyListState()
                     val spans = remember(text) { parseBlockSpans(text, canvas = true) }
                     CanvasScrollSyncEffect(sync, previewState, spans)
-                    CanvasEditorField(controller, saver, null, Modifier.weight(1f).fillMaxHeight(), scroll = sync, presence = false, caret = markdownCaret)
+                    CanvasEditorField(controller, saver, null, Modifier.weight(1f).fillMaxHeight(), autoFocus = keyboardOnSwitch, scroll = sync, presence = false, caret = markdownCaret)
                     VerticalDivider()
                     PageReader(
                         controller, saver, version, icon, title, page, rights, onToggle, null, previewState,
@@ -329,7 +359,7 @@ private fun DocPageView(
                         children = emptyList(), backlinks = null, onOpenPage = onOpenPage, onStartWriting = {}, spans = spans,
                     )
                 }
-                editing -> CanvasEditorField(controller, saver, null, Modifier.fillMaxSize(), presence = false, caret = markdownCaret)
+                editing -> CanvasEditorField(controller, saver, null, Modifier.fillMaxSize(), autoFocus = keyboardOnSwitch, presence = false, caret = markdownCaret)
                 else -> Row(Modifier.fillMaxSize()) {
                     // M124: on a tablet a database's rows and the open row sit side by side.
                     val sideBySide = wide && dbSession != null
@@ -338,7 +368,7 @@ private fun DocPageView(
                         controller, saver, version, icon, title, page, rights, onToggle,
                         onEditSection = if (rights.edit && usable) ({ line -> section = CanvasSections.keyAt(saver.text, line) }) else null,
                         listState = listState, modifier = Modifier.weight(1f).fillMaxHeight(), preview = false,
-                        children = children, backlinks = backlinks, onOpenPage = onOpenPage, onStartWriting = { mode = CanvasMode.EDIT },
+                        children = children, backlinks = backlinks, onOpenPage = onOpenPage, onStartWriting = { changeMode(CanvasMode.EDIT) },
                         kind = kind,
                         onStartFromTemplate = if (WikiTemplates.canStartFromTemplate(rights.edit && usable, kind, text) && page?.isTemplate != true) ({ applyingTemplate = true }) else null,
                         header = rowSession?.let { session -> { RowPropertiesSection(controller, session, version, onOpenPage) } },

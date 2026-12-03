@@ -4,6 +4,7 @@ import jp.chikuwachat.android.editor.BridgeEmoji
 import jp.chikuwachat.android.editor.EDITOR_BRIDGE_VERSION
 import jp.chikuwachat.android.editor.BridgePage
 import jp.chikuwachat.android.editor.BridgePerson
+import jp.chikuwachat.android.editor.EditorBlockKind
 import jp.chikuwachat.android.editor.EditorCommand
 import jp.chikuwachat.android.editor.EditorSession
 import jp.chikuwachat.android.editor.EditorSessionEnv
@@ -41,13 +42,18 @@ class EditorSessionTest {
         override var locale: String? = "ja"
         override var readOnly = false
         override val attachmentUrl = "https://appassets.androidplatform.net/attachment/{id}"
-        val people = listOf(BridgePerson("u1", "hanako", "花子"), BridgePerson("g1", "m2", "M2", kind = "group", members = 4))
+        var people = listOf(BridgePerson("u1", "hanako", "花子"), BridgePerson("g1", "m2", "M2", kind = "group", members = 4))
         val emoji = listOf(BridgeEmoji("lab", url = "https://appassets.androidplatform.net/emoji/e1", kind = "image"))
         val tree = listOf(BridgePage("p1", "設計メモ", "📐", "page"), BridgePage("p2", "議事録", null, "page"), BridgePage("d1", "機材台帳", "🔧", "database"))
         var picks = 0
         val opened = ArrayList<String>()
         val logged = ArrayList<String>()
         val unsupported = ArrayList<Int>()
+        var titleFocused = 0
+        val carets = ArrayList<Int>()
+        var restored: Int? = null
+        var keyboards = 0
+        val selections = ArrayList<WebMessage.Selection>()
         override fun people() = people
         override fun emoji() = emoji
         override fun pages(query: String?): List<BridgePage> = if (query == null) tree else tree.filter { it.title.contains(query) }
@@ -55,6 +61,11 @@ class EditorSessionTest {
         override fun openLink(url: String) { opened.add(url) }
         override fun log(level: String, message: String, detail: String?) { logged.add("$level: $message") }
         override fun unsupported(version: Int) { unsupported.add(version) }
+        override fun focusTitle() { titleFocused += 1 }
+        override fun caretMoved(line: Int) { carets.add(line) }
+        override fun restoredCaretLine(): Int? = restored
+        override fun showKeyboard() { keyboards += 1 }
+        override fun selectionChanged(selection: WebMessage.Selection) { selections.add(selection) }
     }
 
     private class Harness(initial: String, caretLine: Int? = null) {
@@ -72,7 +83,7 @@ class EditorSessionTest {
         val options = CanvasSaverOptions(newId = { "k${++ids}" }, timers = h.timers)
         h.saver = CanvasSaver(h.server.canvasId, h.server.channelId, h.server.api, scope, options).also { it.load() }
         h.session = EditorSession(
-            h.saver, { h.sent.add(it) }, h.env, initialCaretLine = caretLine, autoFocus = autoFocus, timers = h.timers, now = { h.timers.now },
+            h.saver, { h.sent.add(it) }, h.env, initialCaretLine = caretLine, autoFocus = autoFocus,
         )
         h.session.start()
         return h
@@ -140,15 +151,14 @@ class EditorSessionTest {
         val h = harness("a\nb\nc")
         h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
         h.server.otherSaves("a\nb\nC") // someone else, another line
-        h.session.onWeb(WebMessage.Changed("A\nb\nc", dirty = true))
-        h.timers.advance(EditorSession.QUIET_AFTER_MS) // not focused, and the edit is that old when the save lands
+        h.session.onWeb(WebMessage.Changed("A\nb\nc", dirty = true, baseGen = 1, seq = 1))
         h.saver.flush()
         assertEquals("A\nb\nC", h.saver.text) // the server merged both
         h.session.saverChanged()
-        assertEquals(NativeMessage.Replace("A\nb\nC", gen = 2), h.sent.last())
+        assertEquals(NativeMessage.Replace("A\nb\nC", gen = 2, seq = 1), h.sent.last())
         // The editor then writes the same body (its `changed` after the replace, were there one): no second replace.
         val count = h.sent.size
-        h.session.onWeb(WebMessage.Changed("A\nb\nC", dirty = false))
+        h.session.onWeb(WebMessage.Changed("A\nb\nC", dirty = false, baseGen = 2, seq = 2))
         h.session.saverChanged()
         assertEquals(count, h.sent.size)
     }
@@ -156,70 +166,90 @@ class EditorSessionTest {
     /**
      * The data loss of §30.4 / §30.5: a merge sent as `replace` while the IME composed was held back by the editor and
      * dropped at its next edit, and that edit (written on the body before the merge) was saved on the merged version,
-     * deleting the other device's line. While the editor is focused the loop keeps the merge back and saves on the
-     * version the editor's body was written on (the server merges); the merge comes in after the editor lets go.
+     * deleting the other device's line. M153c: the loop takes the merge at once and the session hands it over, the
+     * keyboard up (M153a kept it back while focused); the editor's next text names the generation it was written on, is
+     * saved on that version, and the server merges again.
      */
-    @Test fun whileTheEditorIsFocusedAMergeWaitsAndNothingIsLost() {
+    @Test fun aMergeWhileComposingGoesOutAndNothingIsLost() {
         val h = harness("最初の行\nb\nc")
         h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
-        var focused = true
-        h.session.editorFocused = { focused }
-        // 「にほん」 is being composed when another device changes the last line.
-        h.session.onWeb(WebMessage.Changed("最初の行にほん\nb\nc", dirty = true))
+        // 「にほん」 is being composed (written once, still open) when another device changes the last line.
+        h.session.onWeb(WebMessage.Changed("最初の行にほん\nb\nc", dirty = true, baseGen = 1, seq = 1))
         h.server.otherSaves("最初の行\nb\n相手の行")
         h.timers.advance(2_000)
         assertEquals("最初の行にほん\nb\n相手の行", h.server.body) // the server merged
-        h.session.saverChanged() // a `replace` now would be held back by the composition and dropped at the next edit
-        // The composition is converted: the editor's body is still the one before the merge.
-        h.session.onWeb(WebMessage.Changed("最初の行日本\nb\nc", dirty = true))
+        assertEquals("taken while typing", "最初の行にほん\nb\n相手の行", h.saver.text)
         h.session.saverChanged()
+        assertEquals(NativeMessage.Replace("最初の行にほん\nb\n相手の行", gen = 2, seq = 1), h.sent.last())
+        // The editor held it (the composition) and dropped it at the conversion's write: the text is still on gen 1.
+        h.session.onWeb(WebMessage.Changed("最初の行日本\nb\nc", dirty = true, baseGen = 1, seq = 2))
         h.timers.advance(2_000)
         assertEquals("the other device's line survives", "最初の行日本\nb\n相手の行", h.server.body)
         h.session.saverChanged()
-        assertFalse("nothing goes in while the editor is focused", h.sent.any { it is NativeMessage.Replace })
-        // The keyboard goes away (`caret`): once quiet, the merged body comes in.
-        focused = false
-        h.session.onWeb(WebMessage.Caret(0))
-        h.timers.advance(EditorSession.QUIET_AFTER_MS + 200)
-        assertEquals(h.server.body, h.saver.text)
-        h.session.saverChanged()
-        assertEquals(NativeMessage.Replace("最初の行日本\nb\n相手の行", gen = h.saver.textLineage), h.sent.last())
+        assertEquals(NativeMessage.Replace("最初の行日本\nb\n相手の行", gen = h.saver.textLineage, seq = 2), h.sent.last())
         assertEquals(CanvasSaveStatus.SAVED, h.saver.status)
     }
 
     /**
-     * Leaving: while the editor's last body is asked for, a merge stays back (the answer is written on what the editor
-     * holds); it comes in once the answer is in. The loop's rule is the plain one again when the session ends, unless
-     * another editor set its own meanwhile.
+     * The session leaves the loop's `canReplace` alone (as iOS): the editor holds and drops what it cannot take. Another
+     * editor's rule (the Markdown editor's, set as it opens) is not undone when the session ends; a merge the loop kept
+     * back is read then.
      */
-    @Test fun leavingKeepsTheMergeBackUntilTheLastBodyIsInThenHandsTheRuleBack() {
+    @Test fun theLoopsRuleIsNotTheSessions() {
         val h = harness("a\nb\nc")
         h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
-        h.session.onWeb(WebMessage.Changed("A\nb\nc", dirty = true))
-        h.timers.advance(2_000) // saved
-        h.timers.advance(EditorSession.QUIET_AFTER_MS)
-        assertTrue(h.session.editorQuiet)
+        assertTrue(h.saver.canReplace())
         h.session.requestBody(flush = true)
-        assertFalse("a body is on its way", h.session.editorQuiet)
-        h.server.otherSaves("A\nb\nC")
+        assertTrue("a body on its way changes nothing: it names its generation and seq", h.saver.canReplace())
+        val rule = { false }
+        h.saver.canReplace = rule // the Markdown editor opened
+        h.server.otherSaves("a\nb\nC")
         h.saver.remoteVersion(h.server.version)
         h.timers.advance(1_000)
-        assertEquals("A\nb\nc", h.saver.text) // kept back
-        h.session.onWeb(WebMessage.BodyRequested("A\nb\nc", dirty = false, caretLine = 0))
-        assertTrue(h.session.editorQuiet)
-        assertEquals("A\nb\nC", h.saver.text) // read once the answer is in (its flush)
-        assertEquals("A\nb\nC", h.server.body)
-        val other = harness("x")
-        other.session.editorFocused = { true }
-        assertFalse(other.saver.canReplace())
-        other.session.end()
-        assertTrue(other.saver.canReplace())
-        // Another editor's rule set meanwhile is not undone.
-        val third = harness("y")
-        val rule = { false }
-        third.saver.canReplace = rule
-        third.session.end()
-        assertTrue(third.saver.canReplace === rule)
+        assertEquals("kept back by the Markdown editor's rule", "a\nb\nc", h.saver.text)
+        h.session.onWeb(WebMessage.BodyRequested("a\nb\nc", dirty = false, caretLine = 0))
+        h.session.end()
+        assertTrue(h.saver.canReplace === rule)
+    }
+
+    /**
+     * M153b's `seq`: `replace` carries the last text the session took (`changed` / `bodyRequested`), 0 again at every
+     * `load`; an answer to a request no one waits for is not taken and does not count.
+     */
+    @Test fun theReplaceCarriesTheLastTextTaken() {
+        val h = harness("a")
+        h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        h.session.onWeb(WebMessage.Changed("ab", dirty = true, baseGen = 1, seq = 1))
+        h.session.onWeb(WebMessage.Changed("abc", dirty = true, baseGen = 1, seq = 2))
+        h.session.requestBody(flush = false)
+        val asked = (h.sent.last() as NativeMessage.RequestBody).id!!
+        h.session.onWeb(WebMessage.BodyRequested("abcd", dirty = true, caretLine = 0, baseGen = 1, id = asked, seq = 3))
+        h.session.onWeb(WebMessage.BodyRequested("abcde", dirty = true, caretLine = 0, baseGen = 1, id = asked + 1000, seq = 4))
+        assertEquals(3, h.session.takenSeq)
+        h.saver.edit("ABCD", external = true) // a tick
+        h.session.saverChanged()
+        assertEquals(NativeMessage.Replace("ABCD", gen = 2, seq = 3), h.sent.last())
+        // A text equal to what the session last sent or took still counts (it read it).
+        h.session.onWeb(WebMessage.Changed("ABCD", dirty = false, baseGen = 2, seq = 4))
+        assertEquals(4, h.session.takenSeq)
+        // A bundle without `seq` leaves it where it was; a page read again starts from 0.
+        h.session.onWeb(WebMessage.Changed("ABCDx", dirty = true, baseGen = 2))
+        assertEquals(4, h.session.takenSeq)
+        h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        assertEquals(0, h.session.takenSeq)
+    }
+
+    /** M153b's `selection` (the format row's state) goes to the screen as it comes. */
+    @Test fun theSelectionReachesTheFormatRow() {
+        val h = harness("x")
+        h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        val state = WebMessage.Selection(listOf(EditorCommand.BOLD), EditorBlockKind.TEXT, canUndo = true, canRedo = false)
+        h.session.onWeb(state)
+        assertEquals(listOf(state), h.env.selections)
+        h.session.command(EditorCommand.TURN_INTO)
+        assertEquals(NativeMessage.Command(EditorCommand.TURN_INTO), h.sent.last())
+        h.session.command(EditorCommand.PAGE_LINK)
+        assertEquals(NativeMessage.Command(EditorCommand.PAGE_LINK), h.sent.last())
     }
 
     /** The Markdown editor took over and the loop took a merge: the editor's last body, with nothing new, leaves it. */
@@ -245,7 +275,7 @@ class EditorSessionTest {
         h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
         h.saver.edit("- [x] x\n", external = true)
         h.session.saverChanged()
-        assertEquals(NativeMessage.Replace("- [x] x\n", gen = 2), h.sent.last())
+        assertEquals(NativeMessage.Replace("- [x] x\n", gen = 2, seq = 0), h.sent.last())
     }
 
     @Test fun nothingIsReplacedBeforeTheBodyWasLoaded() {
@@ -306,8 +336,6 @@ class EditorSessionTest {
         h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
         h.session.onWeb(WebMessage.NeedPages("設計"))
         assertEquals(NativeMessage.ProvidePages("設計", listOf(BridgePage("p1", "設計メモ", "📐", "page"))), h.sent.last())
-        h.session.onWeb(WebMessage.NeedPeople("ha"))
-        assertEquals(NativeMessage.ProvidePeople(h.env.people), h.sent.last())
         h.session.onWeb(WebMessage.PickImage)
         assertEquals(1, h.env.picks)
         h.session.insertImage("0190a2b4-0000-7000-8000-00000000a001", null)
@@ -319,12 +347,88 @@ class EditorSessionTest {
         assertEquals(listOf("warn: message refused: unknown type \"ping\""), h.env.logged)
         h.session.onWeb(WebMessage.Height(1240.0)) // ignored: the WebView fills the screen
         h.session.onWeb(WebMessage.FocusTitle)
+        assertEquals(1, h.env.titleFocused) // M153c: the title field above the body
         h.session.command(EditorCommand.UNDO)
         assertEquals(NativeMessage.Command(EditorCommand.UNDO), h.sent.last())
         h.session.setTheme(EditorTheme.LIGHT)
         assertEquals(NativeMessage.SetTheme(EditorTheme.LIGHT), h.sent.last())
         h.session.blur()
         assertEquals(NativeMessage.Blur, h.sent.last())
+    }
+
+    // --- M153c (WIKI.md §30.6) ----------------------------------------------------------------------------------------
+
+    /** `needPeople` (each `@` and its filter) sends the directory again only when it changed since it was last sent. */
+    @Test fun needPeopleSendsTheDirectoryOnlyWhenItChanged() {
+        val h = harness("x")
+        h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        val count = h.sent.size
+        h.session.onWeb(WebMessage.NeedPeople(""))
+        h.session.onWeb(WebMessage.NeedPeople("ha"))
+        assertEquals("the same directory as at load", count, h.sent.size)
+        h.env.people = h.env.people + BridgePerson("u2", "taro", "太郎")
+        h.session.onWeb(WebMessage.NeedPeople("ta"))
+        assertEquals(NativeMessage.ProvidePeople(h.env.people), h.sent.last())
+        h.session.onWeb(WebMessage.NeedPeople("tar"))
+        assertEquals(count + 1, h.sent.size)
+        // A page read again gets the whole directory with its body, whatever was sent before.
+        h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        assertTrue(h.sent.drop(count + 1).any { it is NativeMessage.ProvidePeople })
+    }
+
+    /**
+     * The caret's line is told to the app whenever the editor tells it (`caret`, `bodyRequested`): a screen rebuilt by a
+     * rotation opens the new editor there (`restoredCaretLine`, read at `load`) unless a line was given.
+     */
+    @Test fun theCaretIsKeptForAScreenRebuilt() {
+        val h = harness("a\nb\nc\nd\n")
+        h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        h.session.onWeb(WebMessage.Caret(2))
+        h.session.requestBody(flush = false)
+        val asked = (h.sent.last() as NativeMessage.RequestBody).id!!
+        h.session.onWeb(WebMessage.BodyRequested("a\nb\nc\nd\n", dirty = false, caretLine = 3, baseGen = 1, id = asked))
+        assertEquals(listOf(2, 3), h.env.carets)
+        // The new screen's editor: no line of its own, the one kept.
+        val rebuilt = harness("a\nb\nc\nd\n")
+        rebuilt.env.restored = 3
+        rebuilt.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        assertEquals(3, (rebuilt.sent.last { it is NativeMessage.Load } as NativeMessage.Load).caretLine)
+        // A line given (the Markdown editor's) wins.
+        val switched = harness("a\nb\nc\nd\n", caretLine = 1)
+        switched.env.restored = 3
+        switched.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        assertEquals(1, (switched.sent.last { it is NativeMessage.Load } as NativeMessage.Load).caretLine)
+    }
+
+    /** The keyboard comes back once (after a switch or a rotation), not again when the page is read again. */
+    @Test fun theKeyboardIsBroughtBackOnTheFirstLoadOnly() {
+        val h = harness("x")
+        h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        assertEquals(NativeMessage.Focus, h.sent.last())
+        assertEquals(1, h.env.keyboards)
+        h.session.pageLost()
+        h.sent.clear()
+        h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        assertFalse(h.sent.any { it is NativeMessage.Focus })
+        assertEquals(1, h.env.keyboards)
+        // The title's Enter: `focus` and the keyboard.
+        h.session.focus()
+        assertEquals(NativeMessage.Focus, h.sent.last())
+        assertEquals(2, h.env.keyboards)
+        val quiet = harness("x", autoFocus = false)
+        quiet.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        assertFalse(quiet.sent.any { it is NativeMessage.Focus })
+        assertEquals(0, quiet.env.keyboards)
+    }
+
+    /** `caret` (the editor let go: the keyboard closed, the title took the focus) saves what it wrote at once. */
+    @Test fun aCaretSavesAtOnce() {
+        val h = harness("a")
+        h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+        h.session.onWeb(WebMessage.Changed("ab", dirty = true, baseGen = 1))
+        assertTrue(h.server.saves.isEmpty())
+        h.session.onWeb(WebMessage.Caret(0))
+        assertEquals("ab", h.server.body)
     }
 
     // --- review v0.1.49 #2: a page read again never gives an empty body (bridge version 2) -------------------------

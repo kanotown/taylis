@@ -476,7 +476,7 @@ class AppController(private val app: Application) {
         groupPosts = on
     }
 
-    /** M153a (WIKI.md §30.5): 「ドキュメントの見たまま編集（試作）」, kept on this device, off by default. */
+    /** M153a / M153c (WIKI.md §30.5 / §30.6): 「ドキュメントの見たまま編集」, kept on this device, on by default. */
     var wysiwygEditing by mutableStateOf(jp.chikuwachat.android.ui.WysiwygEditing.read(prefs))
         private set
 

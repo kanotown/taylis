@@ -18,5 +18,6 @@ internal object WorkspaceImageCaches {
         DriveThumbs.clear()
         AlbumThumbs.clear()
         MessageThumbs.clear()
+        EditorImages.clear() // M153c: the page editor's pictures too
     }
 }

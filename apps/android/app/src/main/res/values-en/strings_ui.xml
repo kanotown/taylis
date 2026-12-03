@@ -1828,7 +1828,7 @@
     <string name="presence_attendance_none">Set attendance</string>
     <string name="presence_open_menu">Change my status (%1$s)</string>
     <!-- M153a (docs/WIKI.md §30.5): the bundled WYSIWYG page editor (a prototype, per device) -->
-    <string name="docs_wysiwyg_setting">WYSIWYG page editing (preview)</string>
+    <string name="docs_wysiwyg_setting">WYSIWYG page editing</string>
     <string name="docs_wysiwyg_setting_detail">Edit pages as they look. The page\'s “Markdown” goes back to Markdown editing</string>
     <string name="docs_editor_mode">Editing mode</string>
     <string name="docs_editor_wysiwyg">WYSIWYG</string>
@@ -1839,6 +1839,11 @@
     <string name="docs_wysiwyg_done">Close the keyboard</string>
     <string name="docs_wysiwyg_failed">WYSIWYG editing could not open. Markdown editing is available</string>
     <string name="docs_wysiwyg_unsupported">The bundled editor\'s version does not match the app. Markdown editing is available</string>
+    <string name="docs_wysiwyg_insert_block">Add a block</string>
+    <string name="docs_wysiwyg_turn_into">Turn into</string>
+    <string name="docs_wysiwyg_indent">Indent</string>
+    <string name="docs_wysiwyg_outdent">Outdent</string>
+    <string name="docs_wysiwyg_page_link">Link a page</string>
     <string name="theme_palette_taylis">Taylis (chestnut)</string>
     <string name="theme_palette_indigo">Indigo</string>
     <string name="theme_palette_green">Green</string>
