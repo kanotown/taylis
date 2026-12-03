@@ -15738,6 +15738,29 @@ export interface components {
              */
             page_id: string;
         };
+        /** NotionSyncDroppedExample */
+        NotionSyncDroppedExample: {
+            /** Notion Id */
+            notion_id: string | null;
+            /** Page Id */
+            page_id: string | null;
+            /** Title */
+            title: string;
+        };
+        /**
+         * NotionSyncDroppedOut
+         * @description M220 (docs/NOTION_SYNC.md §4.9): something the Docs cannot hold, in what this run read.
+         */
+        NotionSyncDroppedOut: {
+            /** Count */
+            count: number;
+            /** Examples */
+            examples: components["schemas"]["NotionSyncDroppedExample"][];
+            /** Kind */
+            kind: string;
+            /** Pages */
+            pages: number;
+        };
         /**
          * NotionSyncIn
          * @description Only what is sent changes. `parent_page_id: null` puts the next new top pages at the top
@@ -15810,6 +15833,8 @@ export interface components {
             added: number;
             /** Deleted In Notion */
             deleted_in_notion: number;
+            /** Dropped */
+            dropped?: components["schemas"]["NotionSyncDroppedOut"][];
             /** Error */
             error: string | null;
             /** Failed */

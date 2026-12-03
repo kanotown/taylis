@@ -24,14 +24,31 @@ instead of an export):
 
 `only` (N14, 「Notion の内容で上書き」): one page or row that the sync left because it was edited in
 Taylis is read now and written as a new version of kind `import` whatever Taylis has.
+
+M220 (docs/WIKI.md §34.3-1, NOTION_SYNC.md §4.9):
+- a page's (a database's, a row's) icon and cover come along when Taylis has none (an icon or a
+  cover change makes no version in Taylis, so an empty one is the only safe sign that nobody chose
+  one): an emoji as it is, a custom emoji as ``:name:`` when Taylis has one of that name, a cover
+  fetched into the page's attachments (Notion's own files, and its gallery's — notion.so and
+  Unsplash — but no other outside link); only for what is read this run, never on a locked page;
+- the run counts what the Docs cannot hold (`dropped`, by a short code with the pages that have
+  the most): the converter's (notion_blocks.Rendered.dropped), icons and covers left out, the
+  properties that are only values (formulas, rollups, statuses, IDs, files …) with the functions
+  the formulas use, the views of each database, the open comments of each page (when the
+  integration may read them: a 403 is noted once and the counting stops), the files not fetched.
+  It is about what the run read (the first run reads everything);
+- the remembered version carries the converter's (`stamp`), so a new conversion reads every page
+  once more: a page nobody edited in Taylis gets the new form as a version of kind `import`.
 """
 
 import hashlib
 import logging
+import re
 import tempfile
 import time
 import unicodedata
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -48,17 +65,22 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.ids import uuid7
 from app.core.settings import Settings
+from app.core.time import utcnow
 from app.modules.attachments import service as attachments
 from app.modules.attachments import sniff
 from app.modules.attachments.blobstore import BlobStore
+from app.modules.attachments.images import IMAGE_TYPES
 from app.modules.attachments.models import Attachment
+from app.modules.emoji.models import CustomEmoji
 from app.modules.importer.models import ImportRef
 from app.modules.importer.notion_api import (
     FileNotFetched,
     FileTooLarge,
     NotionClient,
+    NotionError,
     NotionForbidden,
     NotionNotFound,
+    NotionUnauthorized,
     compact_id,
 )
 from app.modules.importer.notion_blocks import (
@@ -89,6 +111,7 @@ from app.modules.importer.notion_import import (
 )
 from app.modules.users.models import User
 from app.modules.wiki import dbschema as ds
+from app.modules.wiki import events
 from app.modules.wiki.models import WikiPage
 from app.modules.wiki.schemas import MAX_DEPTH
 
@@ -100,6 +123,22 @@ MAX_BLOCK_DEPTH = 30
 # What a run checks of the pages it no longer sees (the rest the next run).
 MAX_GONE_CHECKS = 300
 MAX_ITEMS = 1000
+# M220: the converter's version, remembered with each page's last_edited_time (`stamp`): when the
+# conversion changes, every page is read once more and gets the new form.
+CONVERTER = "2"
+# M220: the `dropped` report: at most this many kinds, each with this many pages as examples.
+MAX_DROPPED_KINDS = 80
+DROPPED_EXAMPLES = 5
+_NID = re.compile(r"^[0-9a-f]{32}$")
+# An icon: one emoji (as wiki/service.py takes it) or a custom emoji's :name:.
+_CUSTOM_ICON = re.compile(r"^:[a-z0-9][a-z0-9_+-]{1,31}:$")
+# The outside covers fetched: Notion's own gallery (its pictures and Unsplash's), nothing else.
+_GALLERY_COVER = re.compile(
+    r"^https://(?:(?:www\.)?notion\.so/images/page-cover/[\w.%-]+|images\.unsplash\.com/\S+)$"
+)
+# A formula's functions (`if(`, `.map(`): the names before "(" outside its strings.
+_FORMULA_STRING = re.compile(r'"(?:[^"\\]|\\.)*"')
+_FORMULA_CALL = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 NOTION_COLORS = {
     "default": "gray",
     "gray": "gray",
@@ -152,6 +191,51 @@ class NotionPageGone(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+def stamp(edited: str) -> str:
+    """M220: what `import_refs.source_version` keeps of a page read: its last_edited_time and
+    the converter's version (40 characters at most)."""
+    return f"{edited[:36]}#{CONVERTER}"
+
+
+def formula_functions(expression: Any) -> list[str]:
+    """M220: the functions a formula 2.0 expression calls (``if``, ``dateAdd``, ``map`` …)."""
+    if not isinstance(expression, str):
+        return []
+    text = _FORMULA_STRING.sub('""', expression)
+    return [name[:40] for name in _FORMULA_CALL.findall(text) if name != "prop"]
+
+
+class Dropped:
+    """M220: what the Docs cannot hold, counted by kind and by the page it was in."""
+
+    def __init__(self) -> None:
+        self.by_kind: dict[str, Counter[str]] = {}
+
+    def add(self, kind: str, key: str | None, n: int = 1) -> None:
+        if n > 0:
+            self.by_kind.setdefault(kind, Counter())[key or ""] += n
+
+    def note(self, kind: str) -> None:
+        """A kind with nothing counted (e.g. the comments could not be read)."""
+        self.by_kind.setdefault(kind, Counter())
+
+    def report(self, example: Callable[[str], dict[str, Any] | None]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for kind, pages in self.by_kind.items():
+            keys = sorted((k for k in pages if k), key=lambda k: (-pages[k], k))
+            examples = [e for e in map(example, keys[:DROPPED_EXAMPLES]) if e is not None]
+            out.append(
+                {
+                    "kind": kind[:80],
+                    "count": sum(pages.values()),
+                    "pages": len(keys),
+                    "examples": examples,
+                }
+            )
+        out.sort(key=lambda d: (-d["count"], d["kind"]))
+        return out[:MAX_DROPPED_KINDS]
 
 
 def _sha(value: str, n: int = 16) -> str:
@@ -219,6 +303,14 @@ class SyncColumn(Column):
 
 
 @dataclass
+class Look:
+    """M220: the icon and the cover a page gets from Notion (when it has none in Taylis)."""
+
+    icon: str | None = None
+    cover: FilePlan | None = None
+
+
+@dataclass
 class SyncResult:
     items: list[dict[str, Any]]
     added: int = 0
@@ -232,6 +324,8 @@ class SyncResult:
     shared_count: int = 0
     shared_more: bool = False
     requests: int = 0
+    # M220: [{kind, count, pages, examples: [{title, notion_id, page_id}]}], most first.
+    dropped: list[dict[str, Any]] = field(default_factory=list)
 
 
 class Downloads(ExportFiles):
@@ -290,6 +384,10 @@ class _Hooks:
         caption = plain_text(block.value.get("caption"))
         return self.job._file_line(fp, Link(block.type == "image", caption, "", 0, 0))
 
+    def inline_database(self, notion_id: str) -> bool:
+        found = self.job.found.get(notion_id)
+        return found is not None and found.kind == "database" and found.obj.get("is_inline") is True
+
 
 class NotionSync(NotionImport):
     def __init__(
@@ -341,6 +439,14 @@ class NotionSync(NotionImport):
         self._blocks_of: dict[str, str | None] = {}
         self._csv_pool: dict[str, list[tuple[str, uuid.UUID]]] = {}
         self._csv_titles: dict[uuid.UUID, str] = {}
+        # M220
+        self.dropped = Dropped()
+        self.looks: dict[str, Look] = {}
+        self.custom_emoji: set[str] = set()
+        self.views_unreadable = False
+        self.comments_state: str | None = None  # unreadable (403) | failed: no more asking
+        self._reading: str | None = None  # the page whose blocks are being read
+        self._rows_looked: set[uuid.UUID] = set()
 
     # ---- what the run knows ---------------------------------------------------------------
 
@@ -418,7 +524,7 @@ class NotionSync(NotionImport):
 
     def _add(self, found: Found) -> None:
         self.found[found.nid] = found
-        if self.only == found.nid or self.versions.get(found.nid) != found.edited:
+        if self.only == found.nid or self.versions.get(found.nid) != stamp(found.edited):
             self.fresh.add(found.nid)
 
     async def discover(self) -> None:
@@ -479,6 +585,8 @@ class NotionSync(NotionImport):
                 "database", title, nid, None, "more_data_sources", note=str(len(sources) - 1)
             )
         self._add(found)
+        if self.only is None and nid in self.fresh:
+            await self._count_views(found)
         rows = await self.client.query(first)
         for row in rows:
             if gone_reason(row) is not None:
@@ -498,6 +606,45 @@ class NotionSync(NotionImport):
                 )
             )
         return found
+
+    async def _count_views(self, found: Found) -> None:
+        """M220: a database's views, counted for the report (M222 brings them over). An answer
+        other than the list (an older API, a capability missing) is noted once."""
+        if self.views_unreadable:
+            return
+        try:
+            views = await self.client.views(found.nid)
+        except NotionUnauthorized:
+            raise
+        except NotionError as exc:
+            log.info("notion sync: the views are not readable (%s %s)", exc.status, exc.code)
+            self.views_unreadable = True
+            self.dropped.note("views_unreadable")
+            return
+        self.dropped.add("views", found.nid, len(views))
+
+    async def _count_comments(self, found: Found) -> None:
+        """M220: a page's open comments (what Notion answers for the page's id), counted for
+        the report (M227 brings them over). Without the Read comments capability Notion answers
+        403: noted once, and no more pages are asked."""
+        if self.comments_state is not None:
+            return
+        try:
+            comments = await self.client.comments(found.nid)
+        except NotionUnauthorized:
+            raise
+        except NotionNotFound:
+            return
+        except NotionForbidden:
+            self.comments_state = "unreadable"
+            self.dropped.note("comments_unreadable")
+            return
+        except NotionError as exc:
+            log.info("notion sync: comments not readable (%s %s)", exc.status, exc.code)
+            self.comments_state = "failed"
+            self.dropped.note("comments_failed")
+            return
+        self.dropped.add("comments", found.nid, len(comments))
 
     async def _complete_properties(self, row: dict[str, Any]) -> None:
         """A relation or people value of more than 25 comes with `has_more`: the rest is read."""
@@ -583,6 +730,7 @@ class NotionSync(NotionImport):
             if raw.get("has_children") and block.type not in ("child_page", "child_database"):
                 if depth >= MAX_BLOCK_DEPTH:
                     self.report.unsupported["深すぎる入れ子（中身は読まない）"] += 1
+                    self.dropped.add("deep_nesting", self._reading)
                 elif block.type == "synced_block":
                     block.children = await self._synced(block, depth)
                 else:
@@ -604,6 +752,7 @@ class NotionSync(NotionImport):
             if children or target == block.id:
                 return children
         self.report.unsupported["同期ブロック（元を読めない）"] += 1
+        self.dropped.add("synced_block_unreadable", self._reading)
         return []
 
     @staticmethod
@@ -628,13 +777,18 @@ class NotionSync(NotionImport):
                 self.cut = True
                 self.deferred.add(found.nid)
                 continue
+            self._reading = found.nid
             try:
                 found.blocks = await self._block_tree(found.nid)
             except (NotionNotFound, NotionForbidden):
                 self.deferred.add(found.nid)
                 self._fail(found.kind, found.title, found.nid, plan, "not_readable")
                 continue
+            finally:
+                self._reading = None
             found.child_order = self._sub_pages(found.blocks, [])
+            if self.only is None:
+                await self._count_comments(found)
         # What was not read: a new page waits for the next run (and what is under it); a page
         # synced before keeps what it has.
         for plan in self.plans:
@@ -783,10 +937,34 @@ class NotionSync(NotionImport):
                 if not isinstance(schema, dict):
                     continue
                 guess = self._guess(schema, found)
+                if self.is_fresh(found.nid):
+                    self._count_property(found.nid, schema, guess)
                 if guess is None:
                     continue
                 dbp.columns.append(SyncColumn(name, guess, notion=schema))
         self._pair_dual_relations()
+
+    def _count_property(self, nid: str, schema: dict[str, Any], guess: Guess | None) -> None:
+        """M220: a property that is only a value in Taylis (or not there at all), by its type and
+        what was stored (``property:formula:number``); the functions formulas use; rollups'."""
+        kind = str(schema.get("type"))[:30]
+        stored = "body" if kind == "files" else guess.type if guess is not None else "none"
+        if (
+            kind in ("formula", "rollup", "status", "unique_id", "files")
+            or guess is None
+            or (kind == "relation" and stored != "relation")
+        ):
+            self.dropped.add(f"property:{kind}:{stored}", nid)
+        if kind == "formula":
+            formula = schema.get("formula") if isinstance(schema.get("formula"), dict) else {}
+            assert isinstance(formula, dict)
+            for name in formula_functions(formula.get("expression")):
+                self.dropped.add(f"formula_fn:{name}", nid)
+        elif kind == "rollup":
+            rollup = schema.get("rollup") if isinstance(schema.get("rollup"), dict) else {}
+            assert isinstance(rollup, dict)
+            function = str(rollup.get("function") or "?")[:40]
+            self.dropped.add(f"rollup_fn:{function}", nid)
 
     def _guess(self, schema: dict[str, Any], found: Found) -> Guess | None:
         kind = str(schema.get("type"))
@@ -1095,6 +1273,8 @@ class NotionSync(NotionImport):
                 "reason": f"{reason}:{note}" if note else reason,
             }
         )
+        if kind == "file":
+            self.dropped.add(f"file:{reason}", plan.key if plan is not None else None)
 
     async def _fetch(
         self, plan: Plan, key: str, url: str, name: str, image: bool
@@ -1215,8 +1395,10 @@ class NotionSync(NotionImport):
                     plan.body = plan.current[1]
                 continue
             files = await self._page_files(plan, found.blocks)
-            rendered = render(found.blocks, _Hooks(self, files, plan.key))
+            rendered = render(found.blocks, _Hooks(self, files, plan.key), self.zone)
             self.report.unsupported.update(rendered.unsupported)
+            for kind, n in rendered.dropped.items():
+                self.dropped.add(kind, plan.key, n)
             self.report.unresolved_links.extend(f"{plan.label} → {u}" for u in rendered.unresolved)
             body = rendered.body
             if found.kind == "row":
@@ -1224,7 +1406,146 @@ class NotionSync(NotionImport):
                 if lines:
                     body = (body.rstrip("\n") + "\n\n" if body else "") + "\n".join(lines) + "\n"
             plan.body = body
+        await self._plan_looks()
         await self.db.commit()  # nothing written: no transaction stays open while Notion is read
+
+    # ---- icons and covers (M220) -----------------------------------------------------------
+
+    async def _plan_looks(self) -> None:
+        """The icon and cover of each page, database and row read this run, when Taylis has
+        none (and the page is not locked)."""
+        plans = [
+            p
+            for p in self.plans
+            if p.state in ("new", "same")
+            and p.key in self.found
+            and self.is_fresh(p.key)
+            and (self.found[p.key].kind == "database" or self.found[p.key].blocks is not None)
+        ]
+        now: dict[uuid.UUID, tuple[str | None, uuid.UUID | None, bool]] = {}
+        existing = [p.target for p in plans if p.state == "same"]
+        if existing:
+            rows = await self.db.execute(
+                select(
+                    WikiPage.id, WikiPage.icon, WikiPage.cover_attachment_id, WikiPage.locked
+                ).where(WikiPage.id.in_(existing))
+            )
+            now = {pid: (icon, cover, locked) for pid, icon, cover, locked in rows.all()}
+        for plan in plans:
+            obj = self.found[plan.key].obj
+            icon, cover, locked = now.get(plan.target, (None, None, False))
+            if locked:
+                continue
+            look = Look()
+            if icon is None:
+                look.icon = self._icon(obj.get("icon"), plan.key)
+            if cover is None:
+                look.cover = await self._cover(plan, obj.get("cover"))
+            if look.icon is not None or look.cover is not None:
+                self.looks[plan.key] = look
+
+    def _icon(self, raw: Any, key: str) -> str | None:
+        """A Notion icon as the page's icon: an emoji, or a custom emoji Taylis has by name.
+        Pictures (an uploaded or linked image, Notion's own icons) are counted."""
+        if not isinstance(raw, dict):
+            return None
+        kind = str(raw.get("type"))
+        if kind == "emoji":
+            emoji = str(raw.get("emoji") or "").strip()
+            if emoji and len(emoji) <= 16 and not any(c.isspace() or ord(c) < 32 for c in emoji):
+                return emoji
+            return None
+        if kind == "custom_emoji":
+            value = raw.get("custom_emoji") if isinstance(raw.get("custom_emoji"), dict) else {}
+            assert isinstance(value, dict)
+            name = str(value.get("name") or "").strip().lower()
+            if name in self.custom_emoji and _CUSTOM_ICON.match(f":{name}:"):
+                return f":{name}:"
+            self.dropped.add("icon:custom_emoji", key)
+            return None
+        self.dropped.add(
+            f"icon:{'image' if kind in ('external', 'file', 'file_upload') else kind[:20]}", key
+        )
+        return None
+
+    async def _cover(self, plan: Plan, raw: Any) -> FilePlan | None:
+        """A Notion cover fetched into the page's attachments (an image), or None (counted)."""
+        if not isinstance(raw, dict):
+            return None
+        kind = str(raw.get("type"))
+        url = ""
+        if kind == "file":
+            url = str((raw.get("file") or {}).get("url", ""))
+        elif kind == "external":
+            url = str((raw.get("external") or {}).get("url", "")).strip()
+            if url.startswith("/images/page-cover/"):
+                url = f"https://www.notion.so{url}"
+            if not _GALLERY_COVER.match(url):
+                self.dropped.add("cover:external", plan.key)
+                return None
+        else:
+            self.dropped.add(f"cover:{kind[:20]}", plan.key)
+            return None
+        if not url:
+            return None
+        name = attachments.sanitize_filename(file_name(url, "cover"))
+        key = f"{plan.key}:c:{_sha(urlsplit(url).path, 24)}"
+        fp = await self._fetch(plan, key, url, name, True)
+        if fp is None:
+            return None  # reported as a file that could not be fetched
+        if fp.content_type not in IMAGE_TYPES:
+            plan.files.remove(fp)
+            self.downloads.entries.pop(key, None)
+            self.dropped.add("cover:not_image", plan.key)
+            return None
+        return fp
+
+    async def _after_files(self, plan: Plan, seq: int) -> bool:
+        """The icon and cover planned for a page just written (its files are there now)."""
+        look = self.looks.get(plan.key)
+        if look is None:
+            return False
+        page = await self.db.get(WikiPage, plan.target)
+        if page is None or page.locked or page.is_deleted:
+            return False
+        changed = False
+        if look.icon is not None and page.icon is None:
+            page.icon = look.icon
+            changed = True
+        if look.cover is not None and page.cover_attachment_id is None:
+            cover = await self.db.get(Attachment, look.cover.target)
+            if (
+                cover is not None
+                and cover.page_id == page.id
+                and cover.status == "attached"
+                and cover.content_type in IMAGE_TYPES
+            ):
+                page.cover_attachment_id = cover.id
+                changed = True
+        if not changed:
+            return False
+        self.report.counts["icons and covers set"] += 1
+        if plan.state == "new":
+            return False  # made in this batch: what tells of it tells of these
+        # As PATCH /wiki/pages/{id} does: a new version number, the tree's change feed, the event.
+        page.version += 1
+        page.updated_by = self.actor.id
+        page.updated_at = utcnow()
+        page.meta_seq = seq
+        await self.db.flush()
+        await events.emit_page_updated(self.db, page, "meta")
+        plan.seen = self._seen(page, await self._latest(page.id))
+        if page.kind == "row":
+            if plan.database is not None:
+                self._rows_looked.add(plan.database.plan.target)
+            return False
+        return True
+
+    async def _write_pages(self) -> None:
+        await super()._write_pages()
+        if self._rows_looked:
+            await events.emit_rows_changed(self.db, self._rows_looked)
+            await self.db.commit()
 
     async def _store_file(self, plan: Plan, fp: FilePlan) -> None:
         if isinstance(fp, SyncFile) and fp.adopt:
@@ -1301,8 +1622,9 @@ class NotionSync(NotionImport):
             if plan.key in self.unsettled:
                 continue
             if plan.state in ("new", "update", "same", "edited", "trashed", "gone"):
-                if self.versions.get(plan.key) != found.edited or plan.key in self.adopted_refs:
-                    rows.append({"sid": plan.key, "v": found.edited[:40], "t": plan.target})
+                version = stamp(found.edited)
+                if self.versions.get(plan.key) != version or plan.key in self.adopted_refs:
+                    rows.append({"sid": plan.key, "v": version, "t": plan.target})
         for sid in self.gone:
             rows.append({"sid": sid, "v": DELETED, "t": self.refs[("page", sid)]})
         for row in rows:
@@ -1370,7 +1692,22 @@ class NotionSync(NotionImport):
         out.workspace_name = self.workspace_name
         out.shared_count = self.shared_count
         out.requests = self.client.requests
+        out.dropped = self.dropped.report(self._example)
         return out
+
+    def _example(self, key: str) -> dict[str, Any] | None:
+        """A page of the `dropped` report: its title, its Notion id, the Taylis page."""
+        plan = self.by_nid.get(key)
+        found = self.found.get(key)
+        if plan is None and found is None:
+            return None
+        title = plan.title if plan is not None else found.title if found is not None else ""
+        written = plan is not None and plan.state not in ("gone", "skipped")
+        return {
+            "title": title[:200],
+            "notion_id": key if _NID.match(key) else None,
+            "page_id": str(plan.target) if plan is not None and written else None,
+        }
 
     # ---- the run ---------------------------------------------------------------------------
 
@@ -1393,6 +1730,7 @@ class NotionSync(NotionImport):
             await self._load_people()
             await self._load_refs()
             await self._load_csv_titles()
+            self.custom_emoji = set((await self.db.scalars(select(CustomEmoji.name))).all())
             await self.db.commit()
             if self.only is None:
                 await self.discover()

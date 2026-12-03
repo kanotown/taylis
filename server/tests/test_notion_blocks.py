@@ -38,6 +38,10 @@ TARO = "11111111-2222-3333-4444-555555555555"
 class Hooks:
     def __init__(self) -> None:
         self.files: dict[str, str] = {}
+        self.inline: set[str] = set()
+
+    def inline_database(self, notion_id: str) -> bool:
+        return notion_id in self.inline
 
     def page_link(self, notion_id: str, label: str) -> str | None:
         if notion_id == KNOWN_PAGE:
@@ -252,7 +256,7 @@ def test_files_bookmarks_embeds_and_sub_pages() -> None:
     assert body == (
         "![Fig](attachment:att-1)\n\npaper.pdf\n\n[https://img.example/x.png](https://img.example/x.png)\n\n"
         "[f.zip](https://e.example/f.zip)\n\nhttps://example.com/read\n\nRead\n\n"
-        "[https://youtube.example/v](https://youtube.example/v)\n\n"
+        "https://youtube.example/v\n\n"  # M220: an embed is a URL line (a card)
         f"[https://www.notion.so/x-{KNOWN_PAGE}](page:{TAYLIS_PAGE})\n\n"
         f"[Guide](page:{TAYLIS_PAGE})\n\nPapers\n\n[無題](page:{TAYLIS_PAGE})\n"
     )
@@ -479,3 +483,114 @@ def test_m156_colours_toggle_headings_bookmarks_highlights() -> None:
         "a ==marked== and **bold marked** and a=b and red text\n"
     )
     assert rendered.unsupported["目次（リストの中）"] == 1
+    # M220: what the Docs could not hold is counted
+    assert rendered.dropped == {
+        "background:yellow": 1,  # on bold text: no highlight
+        "background:blue": 1,  # holds "=": no highlight
+        "text_color:red": 1,
+        "toc_in_list": 1,
+        "nested_toggle": 1,  # the toggle heading in a list item
+    }
+
+
+def date_mention(start: str, end: str | None = None) -> dict[str, Any]:
+    return {
+        "type": "mention",
+        "mention": {"type": "date", "date": {"start": start, "end": end, "time_zone": None}},
+        "annotations": {},
+        "plain_text": start,
+        "href": None,
+    }
+
+
+def test_m220_inline_databases_embeds_dates_and_what_is_counted() -> None:
+    """M220 (docs/WIKI.md §34.3-1): what the converter now maps, and what it counts."""
+    hooks = Hooks()
+    hooks.inline.add(KNOWN_PAGE)
+    rendered = render(
+        tree(
+            [
+                block("child_database", id=KNOWN_PAGE, title="Papers"),
+                block(
+                    "bulleted_list_item",
+                    rich_text=[rt("in a list")],
+                    children=[block("child_database", id=KNOWN_PAGE, title="Papers")],
+                ),
+                block("child_database", id=OTHER_PAGE, title="Elsewhere"),
+                block("embed", url="https://www.youtube.com/watch?v=x", caption=[rt("Talk")]),
+                block(
+                    "embed",
+                    url="https://maps.example/p",
+                    caption=[rt("https://maps.example/p")],
+                ),
+                block("embed", url="https://slides.example/end.", caption=[]),
+                block(
+                    "video", type="external", external={"url": "https://youtu.be/abc"}, caption=[]
+                ),
+                block(
+                    "image",
+                    type="external",
+                    external={"url": "https://img.example/x.png"},
+                    caption=[],
+                ),
+                para(
+                    rt("Due "),
+                    date_mention("2026-12-03"),
+                    rt(", call "),
+                    date_mention("2026-12-03T06:00:00.000Z"),
+                    rt(", trip "),
+                    date_mention("2026-12-24", "2026-12-26"),
+                    rt(" "),
+                    {
+                        "type": "mention",
+                        "mention": {"type": "template_mention", "template_mention": {}},
+                        "annotations": {},
+                        "plain_text": "@Today",
+                        "href": None,
+                    },
+                ),
+                block("paragraph", rich_text=[rt("red block")], color="red"),
+                block("heading_2", rich_text=[rt("Tinted")], color="blue_background"),
+                block("callout", rich_text=[rt("toned")], icon=None, color="green_background"),
+                block(
+                    "column_list",
+                    children=[
+                        block("column", children=[para(rt("a", underline=True))]),
+                        block("column", children=[para("b")]),
+                    ],
+                ),
+                block("synced_block", synced_from=None, children=[para("copied")]),
+                block("breadcrumb"),
+                block("ai_block"),
+                block("some_new_block"),
+            ]
+        ),
+        hooks,
+    )
+    assert rendered.body == (
+        f"![Papers](page:{TAYLIS_PAGE})\n\n- in a list\n    [Papers](page:{TAYLIS_PAGE})\n\n"
+        "Elsewhere\n\nhttps://www.youtube.com/watch?v=x\n\nTalk\n\nhttps://maps.example/p\n\n"
+        "[https://slides.example/end.](https://slides.example/end.)\n\nhttps://youtu.be/abc\n\n"
+        "[https://img.example/x.png](https://img.example/x.png)\n\n"
+        "Due 2026-12-03, call 2026-12-03 15:00, trip 2026-12-24 → 2026-12-26 @Today\n\n"
+        "red block\n\n## Tinted\n\n::: callout tone=green\ntoned\n:::\n\n"
+        "a\n\nb\n\ncopied\n"
+    )
+    assert rendered.dropped == {
+        "unresolved_link": 1,
+        "embed:youtube.com": 1,
+        "embed:maps.example": 1,
+        "embed:slides.example": 1,
+        "embed:youtu.be": 1,
+        "external_file:image": 1,
+        "date_mention": 3,
+        "template_mention": 1,
+        "block_color:red": 1,
+        "block_background:blue": 1,
+        "columns": 1,
+        "underline": 1,
+        "synced_block": 1,
+        "block:breadcrumb": 1,
+        "block:ai_block": 1,
+        "block:some_new_block": 1,
+    }

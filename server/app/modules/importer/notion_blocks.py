@@ -28,14 +28,30 @@ and M149), so a page looks the same whichever way it came in:
 
 What has no place in the Docs (WIKI.md §6.5: buttons, AI blocks, breadcrumbs, meeting notes,
 templates, blocks the API does not support) is counted, not written.
+
+M220 (docs/WIKI.md §34.3-1): an inline database (``child_database`` whose database Notion shows
+inline, the hook says which) is the Docs' database embed ``![title](page:…)`` (a line of its own,
+WIKI.md §26.1; in a list item or a quote, where an embed cannot be, the link line as before); an
+embed, and a video kept elsewhere, is its URL alone on its line like a bookmark (a card in the
+Docs; M223 plays the allowed ones); a date mention is readable text (``2026-12-03``,
+``2026-12-03 15:00`` in the lab's zone, a range ``… → …``; M233 makes it a chip). And every form
+the Docs cannot hold is counted by a short code in `Rendered.dropped` (the run's report,
+NOTION_SYNC.md §4.9): text colours (``text_color:<colour>``), background colours that are not the
+one highlight (``background:<colour>``: another colour, or one on text that cannot be ``==…==``),
+underline, block colours (``block_color:<colour>`` / ``block_background:<colour>``), columns,
+synced blocks, embeds by host (``embed:<host>``), files kept elsewhere (``external_file:<kind>``),
+date and template mentions, the blocks left out (``block:<type>``), containers nested past what
+the Docs hold, a table of contents in a list, links to pages the sync does not have.
 """
 
 import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime, tzinfo
 from typing import Any, Protocol
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from app.modules.importer.notion_export import MAX_CONTAINER_DEPTH, label_text
 
@@ -56,6 +72,11 @@ UNSUPPORTED_NAMES = {
 }
 
 
+LAB_ZONE = ZoneInfo("Asia/Tokyo")
+# M220: video blocks kept elsewhere are their URL line (a card) like embeds.
+LINE_FILE_TYPES = ("video",)
+
+
 # M156: the colours a callout may have (apps/shared/canvas_markdown.json `m156.tones`).
 CALLOUT_TONES = ("gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red")
 # A URL the Docs read whole as a bare URL (inline-format.json): no space, `<`, `>` or full-width
@@ -73,6 +94,40 @@ def tone_of(color: Any) -> str | None:
     before) and anything else."""
     name = str(color or "").removesuffix("_background")
     return name if name in CALLOUT_TONES and name != "gray" else None
+
+
+def host_of(url: str) -> str:
+    """M220: the host an embed comes from, for the report (``youtube.com``; "?" when none)."""
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        host = ""
+    host = host.lower().removeprefix("www.").removeprefix("m.")
+    return host[:60] or "?"
+
+
+def date_text(value: Any, zone: tzinfo = LAB_ZONE) -> str | None:
+    """M220: a date mention as readable text: ``2026-12-03``, with a time ``2026-12-03 15:00``
+    (in `zone`), a range ``start → end``. None when it is not a date."""
+    if not isinstance(value, dict) or not isinstance(value.get("start"), str):
+        return None
+
+    def one(raw: str) -> str | None:
+        if "T" not in raw:
+            return raw[:10] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw[:10]) else None
+        try:
+            at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=zone)
+        return at.astimezone(zone).strftime("%Y-%m-%d %H:%M")
+
+    start = one(value["start"])
+    if start is None:
+        return None
+    end = one(value["end"]) if isinstance(value.get("end"), str) and value["end"] else None
+    return f"{start} → {end}" if end else start
 
 
 def bare_url(url: str) -> bool:
@@ -120,12 +175,18 @@ class Hooks(Protocol):
         """The line of a file the page holds (an attachment), or None (not fetched)."""
         ...
 
+    def inline_database(self, notion_id: str) -> bool:
+        """M220: whether Notion shows this child database inline in the page (an embed)."""
+        ...
+
 
 @dataclass
 class Rendered:
     body: str
     unsupported: Counter[str] = field(default_factory=Counter)
     unresolved: list[str] = field(default_factory=list)  # links to Notion pages not synced
+    # M220: what the Docs cannot hold, by a short code (the run's `dropped` report).
+    dropped: Counter[str] = field(default_factory=Counter)
 
 
 def plain_text(items: Any) -> str:
@@ -157,8 +218,9 @@ def _wrap(text: str, marker: str) -> str:
 
 
 class _Renderer:
-    def __init__(self, hooks: Hooks) -> None:
+    def __init__(self, hooks: Hooks, zone: tzinfo = LAB_ZONE) -> None:
         self.hooks = hooks
+        self.zone = zone
         self.out = Rendered("")
 
     # ---- inline ------------------------------------------------------------------------------
@@ -178,13 +240,19 @@ class _Renderer:
         plain = str(item.get("plain_text", ""))
         notes = item.get("annotations") if isinstance(item.get("annotations"), dict) else {}
         assert isinstance(notes, dict)
+        color = str(notes.get("color") or "")
         form = (
             bool(notes.get("bold")),
             bool(notes.get("italic")),
             bool(notes.get("strikethrough")),
             bool(notes.get("code")),
-            str(notes.get("color") or "").endswith("_background"),
+            color.endswith("_background"),
         )
+        # M220: what the Docs cannot hold (a background colour is counted with its run, inline()).
+        if notes.get("underline") and plain.strip():
+            self.out.dropped["underline"] += 1
+        if color and color != "default" and not form[4] and plain.strip():
+            self.out.dropped[f"text_color:{color}"] += 1
         if kind == "mention":
             mention = item.get("mention") if isinstance(item.get("mention"), dict) else {}
             assert isinstance(mention, dict)
@@ -202,6 +270,12 @@ class _Renderer:
             if what in ("link_preview", "link_mention"):
                 url = str((mention.get(what) or {}).get("url", "")) or plain
                 return f"[{label_text(plain) or url}]({url})", form, True
+            if what == "date":
+                # M220: readable text for now (M233: a date chip).
+                self.out.dropped["date_mention"] += 1
+                return date_text(mention.get("date"), self.zone) or plain, form, False
+            if what == "template_mention":
+                self.out.dropped["template_mention"] += 1
             return plain, form, False
         if kind == "equation":
             expression = str((item.get("equation") or {}).get("expression", plain))
@@ -225,21 +299,35 @@ class _Renderer:
         if not isinstance(items, list):
             return ""
         runs: list[tuple[str, tuple[Any, ...], bool]] = []
+        shades: list[set[str]] = []  # M220: the background colours of each run
         for item in items:
             if not isinstance(item, dict):
                 continue
             text, form, whole = self._segment(item)
+            notes = item.get("annotations")
+            color = str(notes.get("color") or "") if isinstance(notes, dict) else ""
+            shade = {color.removesuffix("_background")} if form[4] and text.strip() else set()
             if runs and not whole and not runs[-1][2] and runs[-1][1] == form and not form[3]:
                 runs[-1] = (runs[-1][0] + text, form, False)
+                shades[-1] |= shade
             else:
                 runs.append((text, form, whole))
+                shades.append(shade)
         pieces = []
-        for text, (bold, italic, strike, code, marked), whole in runs:
+        for (text, (bold, italic, strike, code, marked), whole), shade in zip(
+            runs, shades, strict=True
+        ):
             # M156: a background colour on plain text is a highlight (`==text==`); with another
             # form, on a link or a mention, or holding `=` or a line break it cannot be one.
+            highlighted = False
             if marked and not (bold or italic or strike or code or whole):
                 if "=" not in text and "\n" not in text.strip() and text.strip():
                     text = _wrap(text, "==")
+                    highlighted = True
+            for name in sorted(shade):
+                # M220: the one highlight is yellow; another colour, or none, is counted.
+                if not highlighted or name != "yellow":
+                    self.out.dropped[f"background:{name}"] += 1
             if strike:
                 text = _wrap(text, "~~")
             if italic:
@@ -304,6 +392,7 @@ class _Renderer:
         text = self.inline(block.value.get("rich_text"))
         if flat or depth >= MAX_CONTAINER_DEPTH:
             self.out.unsupported["コールアウト（入れ子）→ 引用"] += 1
+            self.out.dropped["nested_callout"] += 1
             inner = [
                 *text.split("\n"),
                 *(["", *c] if (c := self._children(block, depth, True)) else []),
@@ -324,6 +413,7 @@ class _Renderer:
     def _toggle(self, summary: str, block: Block, depth: int, flat: bool) -> list[str]:
         if flat or depth >= MAX_CONTAINER_DEPTH:
             self.out.unsupported["トグル（入れ子）→ 箇条書き"] += 1
+            self.out.dropped["nested_toggle"] += 1
             return [f"- {summary or '…'}", *self._indent(self._children(block, depth, True))]
         return [f"::: toggle {summary}".rstrip(), *self._children(block, depth + 1, False), ":::"]
 
@@ -361,6 +451,11 @@ class _Renderer:
         name = str(value.get("name", "")).strip()
         label = label_text(caption or name or url)
         if url.startswith(("http://", "https://")):
+            if block.type in LINE_FILE_TYPES and bare_url(url):
+                # M220: a video kept elsewhere (YouTube, …) is its URL line, like an embed.
+                self.out.dropped[f"embed:{host_of(url)}"] += 1
+                return [url, *(["", caption] if caption and caption != url else [])]
+            self.out.dropped[f"external_file:{block.type}"] += 1
             return [f"[{label or url}]({url})"]
         if value.get("type") == "file":
             return [label or "ファイル"]  # a file that could not be fetched (reported)
@@ -374,22 +469,34 @@ class _Renderer:
         linked = self._page_url(url, caption or url)
         if linked is not None:
             return [linked]
-        if block.type in ("bookmark", "link_preview") and bare_url(url):
-            # M156: a bookmark is its URL alone on its line (a card in the Docs), its caption after.
-            return [url, *(["", caption] if caption else [])]
+        if block.type == "embed":
+            # M220: the Docs do not embed (M223 plays the allowed providers): counted by host.
+            self.out.dropped[f"embed:{host_of(url)}"] += 1
+        if bare_url(url):
+            # M156: a bookmark is its URL alone on its line (a card in the Docs), its caption
+            # after; M220: an embed and a link preview the same.
+            return [url, *(["", caption] if caption and caption != url else [])]
         return [f"[{label_text(caption) or url}]({url})"]
 
-    def _page_line(self, notion_id: str, title: str) -> list[str]:
+    def _page_line(self, notion_id: str, title: str, *, embed: bool = False) -> list[str]:
         label = label_text(title) or "無題"
         linked = self.hooks.page_link(notion_id, label)
         if linked is not None:
-            return [linked]
+            # M220: an inline database is the Docs' embed (WIKI.md §26.1) where one can be.
+            return [f"!{linked}" if embed and linked.startswith("[") else linked]
         self.out.unresolved.append(f"https://www.notion.so/{notion_id}")
         return [label]
 
     def block(self, block: Block, depth: int, flat: bool, number: int) -> list[str]:
         kind = block.type
         value = block.value
+        color = value.get("color")
+        if kind != "callout" and isinstance(color, str) and color not in ("", "default"):
+            # M220: a block's colour (a callout's is its tone=) has no place in the Docs.
+            if color.endswith("_background"):
+                self.out.dropped[f"block_background:{color.removesuffix('_background')}"] += 1
+            else:
+                self.out.dropped[f"block_color:{color}"] += 1
         if kind == "paragraph":
             text = self.inline(value.get("rich_text"))
             lines = text.split("\n") if text.strip() else []
@@ -407,6 +514,8 @@ class _Renderer:
                 # M156: a toggle heading, its content inside it.
                 opener = f"::: toggle {'#' * level} {text}" if text else "::: toggle"
                 return [opener, *self._children(block, depth + 1, False), ":::"]
+            if value.get("is_toggleable"):
+                self.out.dropped["nested_toggle"] += 1  # a heading and its content, open
             lines = [f"{'#' * level} {text}"] if text else []
             children = self._children(block, depth, flat)  # a toggle heading's content
             return [*lines, *([""] if lines and children else []), *children]
@@ -440,39 +549,49 @@ class _Renderer:
         if kind == "child_page":
             return self._page_line(block.id, str(value.get("title", "")))
         if kind == "child_database":
-            return self._page_line(block.id, str(value.get("title", "")))
+            inline = not flat and self.hooks.inline_database(block.id)
+            return self._page_line(block.id, str(value.get("title", "")), embed=inline)
         if kind == "link_to_page":
             target = value.get(str(value.get("type", "")))
             if isinstance(target, str):
                 return self._page_line(compact(target), "")
             return []
         if kind in ("synced_block", "column_list", "column"):
+            # M220: copied and stacked (WIKI.md §34.6 U4 decides on columns from these counts).
+            if kind == "column_list":
+                self.out.dropped["columns"] += 1
+            elif kind == "synced_block":
+                self.out.dropped["synced_block"] += 1
             return self._children(block, depth, flat)
         if kind == "table_of_contents":
             # M156: the Docs' own table of contents (a line of its own; in a list item it would be
             # text, so there it goes as before).
             if flat:
                 self.out.unsupported["目次（リストの中）"] += 1
+                self.out.dropped["toc_in_list"] += 1
                 return []
             return ["[[toc]]"]
         name = UNSUPPORTED_NAMES.get(kind, f"{kind}（API で読めないブロック）")
         self.out.unsupported[name] += 1
+        self.out.dropped[f"block:{kind[:40]}"] += 1
         return []
 
 
-def render(blocks: list[Block], hooks: Hooks) -> Rendered:
+def render(blocks: list[Block], hooks: Hooks, zone: tzinfo = LAB_ZONE) -> Rendered:
     """A page's blocks as the Docs' Markdown."""
-    renderer = _Renderer(hooks)
+    renderer = _Renderer(hooks, zone)
     lines = renderer.blocks(blocks, 0, False)
     text = "\n".join(lines)
     text = re.sub(r"\n{4,}", "\n\n\n", text).strip("\n")
     renderer.out.body = text + "\n" if text else ""
+    if renderer.out.unresolved:
+        renderer.out.dropped["unresolved_link"] += len(renderer.out.unresolved)
     return renderer.out
 
 
-def inline_text(items: Any, hooks: Hooks) -> str:
+def inline_text(items: Any, hooks: Hooks, zone: tzinfo = LAB_ZONE) -> str:
     """A rich-text value (a row's text property) as one-line Markdown."""
-    return _Renderer(hooks).one_line(items)
+    return _Renderer(hooks, zone).one_line(items)
 
 
 def notion_id_of_url(url: str) -> str | None:

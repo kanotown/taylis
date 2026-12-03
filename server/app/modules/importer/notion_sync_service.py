@@ -167,7 +167,32 @@ async def _ensure_row(db: AsyncSession) -> NotionSync:
 # --- what the admin screen reads ----------------------------------------------------------------
 
 
+# M220: the run's `dropped` report rides in `notion_sync_runs.items` (JSON, no column of its own):
+# one entry of this kind after the items, never shown as an item.
+DROPPED_ENTRY = "_dropped"
+
+
+def pack_items(items: list[dict[str, Any]], dropped: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [*items, {"kind": DROPPED_ENTRY, "dropped": dropped}] if dropped else list(items)
+
+
+def unpack_items(raw: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(the items, the dropped report) of a run's JSON."""
+    items: list[dict[str, Any]] = []
+    dropped: list[dict[str, Any]] = []
+    for entry in raw or []:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("kind") == DROPPED_ENTRY:
+            found = entry.get("dropped")
+            dropped = [d for d in found if isinstance(d, dict)] if isinstance(found, list) else []
+        else:
+            items.append(entry)
+    return items, dropped
+
+
 def run_out(run: NotionSyncRun) -> NotionSyncRunOut:
+    items, dropped = unpack_items(run.items)
     return NotionSyncRunOut.model_validate(
         {
             "id": run.id,
@@ -181,7 +206,8 @@ def run_out(run: NotionSyncRun) -> NotionSyncRunOut:
             "deleted_in_notion": run.deleted_in_notion,
             "failed": run.failed,
             "incomplete": run.incomplete,
-            "items": run.items or [],
+            "items": items,
+            "dropped": dropped,
             "error": run.error,
         }
     )
@@ -563,7 +589,7 @@ async def _end(
             run.deleted_in_notion = result.deleted_in_notion
             run.failed = result.failed
             run.incomplete = result.incomplete
-            run.items = result.items
+            run.items = pack_items(result.items, result.dropped)
             row = await _ensure_row(db)
             row.failures = 0
             if result.workspace_name:
@@ -637,7 +663,7 @@ async def execute(
         else:
             await _end(database, run_id, generation, result=result)
             log.info(
-                "Notion sync run %s: +%d ~%d edited %d gone %d failed %d (%d requests)",
+                "Notion sync run %s: +%d ~%d edited %d gone %d failed %d (%d requests)%s",
                 run_id,
                 result.added,
                 result.updated,
@@ -645,6 +671,9 @@ async def execute(
                 result.deleted_in_notion,
                 result.failed,
                 result.requests,
+                "; dropped " + ", ".join(f"{d['kind']} {d['count']}" for d in result.dropped[:10])
+                if result.dropped
+                else "",
             )
         finally:
             beat.cancel()

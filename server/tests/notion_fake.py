@@ -2,7 +2,9 @@
 
 It answers the requests the sync makes (Notion-Version 2026-03-11): users/me, users, search,
 pages, databases, data sources and their query, block children, a block, a page property's items,
-and the signed links of files (on another host, without the token). Every request is recorded.
+(M220) a database's views and a page's comments, and the signed links of files (on another host,
+without the token) and of Notion's cover gallery (www.notion.so/images/page-cover/…). Every
+request is recorded.
 """
 
 import copy
@@ -128,6 +130,11 @@ class FakeNotion:
     retry_after: str = "2"
     unauthorized: bool = False
     users_forbidden: bool = False
+    # M220: views by database id (a database not in it has one), open comments by page id, and
+    # whether the integration lacks Read comments (403).
+    views: dict[str, list[str]] = field(default_factory=dict)
+    comments: dict[str, int] = field(default_factory=dict)
+    comments_forbidden: bool = False
     page_size: int = 100
     clock: str = "2026-11-01T00:00:00.000Z"
     _tick: int = 0
@@ -171,6 +178,8 @@ class FakeNotion:
         blocks: list[dict[str, Any]] | None = None,
         page_id: str | None = None,
         props: dict[str, Any] | None = None,
+        icon: dict[str, Any] | None = None,
+        cover: dict[str, Any] | None = None,
     ) -> str:
         pid = page_id or nid()
         self.pages[pid] = {
@@ -180,6 +189,8 @@ class FakeNotion:
             "last_edited_time": self.edited(),
             "in_trash": False,
             "is_archived": False,
+            "icon": icon,
+            "cover": cover,
             "properties": props
             if props and any(v.get("type") == "title" for v in props.values())
             else {"title": title_prop(title), **(props or {})},
@@ -197,6 +208,8 @@ class FakeNotion:
         *,
         parent: dict[str, Any] | None = None,
         database_id: str | None = None,
+        is_inline: bool = False,
+        icon: dict[str, Any] | None = None,
     ) -> tuple[str, str]:
         dbid = database_id or nid()
         dsid = nid()
@@ -212,6 +225,9 @@ class FakeNotion:
             "data_sources": [{"id": dsid, "name": title}],
             "last_edited_time": edited,
             "in_trash": False,
+            "is_inline": is_inline,
+            "icon": icon,
+            "cover": None,
         }
         self.sources[dsid] = {
             "object": "data_source",
@@ -294,7 +310,7 @@ class FakeNotion:
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         url = request.url
-        if url.host == "files.notion-test.example":
+        if url.host in ("files.notion-test.example", "www.notion.so"):
             assert "authorization" not in request.headers  # the token never goes to the files
             data = self.files.get(str(url).split("?")[0])
             return httpx.Response(200, content=data) if data is not None else httpx.Response(403)
@@ -351,6 +367,25 @@ class FakeNotion:
             if found_block is None:
                 return self._error(404, "object_not_found")
             return httpx.Response(200, json=copy.deepcopy(found_block))
+        if path == "/v1/views":
+            database = self._find("databases", url.params.get("database_id", ""))
+            if database is None:
+                return self._error(404, "object_not_found")
+            key = next(k for k in self.databases if compact(k) == compact(database["id"]))
+            views = [{"object": "view", "id": v} for v in self.views.get(key, [f"v-{key}"])]
+            return httpx.Response(200, json=self._page_of(views, cursor, size))
+        if path == "/v1/comments":
+            if self.comments_forbidden:
+                return self._error(403, "restricted_resource")
+            raw = url.params.get("block_id", "")
+            key = next((k for k in self.children if compact(k) == compact(raw)), None)
+            if key is None:
+                return self._error(404, "object_not_found")
+            comments = [
+                {"object": "comment", "id": f"c-{n}", "discussion_id": f"d-{n}"}
+                for n in range(self.comments.get(key, 0))
+            ]
+            return httpx.Response(200, json=self._page_of(comments, cursor, size))
         if parts[0] == "pages" and len(parts) == 4 and parts[2] == "properties":
             page = self._find("pages", parts[1])
             if page is None:

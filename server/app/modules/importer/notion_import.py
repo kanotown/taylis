@@ -1200,10 +1200,14 @@ class NotionImport:
                     if files_done % 20 == 0:
                         self._progress(f"files {files_done}/{total_files}")
             await self.db.flush()
+            looked = False
+            for plan in batch:
+                if plan.writes:
+                    looked = await self._after_files(plan, seq) or looked
             for plan in batch:
                 if plan.target in made and (plan.parent is None or plan.parent.target not in made):
                     await access.recompute_subtree(self.db, plan.target)
-            if made:
+            if made or looked:
                 await events.emit_changed(self.db, seq)
             await self.db.commit()
             self._progress(f"pages {min(start + BATCH, len(order))}/{len(order)}")
@@ -1212,6 +1216,11 @@ class NotionImport:
             if dbp.plan.state == "edited":
                 await self._write_database(dbp.plan)
         await self.db.commit()
+
+    async def _after_files(self, plan: Plan, seq: int) -> bool:
+        """After a written page's files are stored (in its batch's transaction): the Notion
+        sync's icon and cover (M220). True when the tree should hear of a change (seq)."""
+        return False
 
     def _parent_place(self, plan: Plan) -> tuple[uuid.UUID | None, list[uuid.UUID]]:
         if plan.parent is not None:

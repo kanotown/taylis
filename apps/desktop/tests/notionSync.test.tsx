@@ -5,11 +5,11 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import type { ProviderKeyOut } from "../src/api/ai";
 import { ApiError } from "../src/api/errors";
-import type { NotionSyncItemOut, NotionSyncOut, NotionSyncRunOut, PageItem } from "../src/api/types";
+import type { NotionSyncDroppedOut, NotionSyncItemOut, NotionSyncOut, NotionSyncRunOut, PageItem } from "../src/api/types";
 import type { AppController } from "../src/state/app";
 import { Store } from "../src/sync/store";
 import { AdminDocsTab } from "../src/ui/AdminDocsTab";
-import { NotionSyncSection, placeChoices, reasonText } from "../src/ui/NotionSync";
+import { droppedLabel, NotionSyncSection, placeChoices, reasonText } from "../src/ui/NotionSync";
 
 afterEach(() => {
   cleanup();
@@ -264,4 +264,71 @@ it("reasons and places in words", () => {
   expect(reasonText("something_new")).toBe("something_new");
   expect(reasonText(null)).toBeNull();
   expect(placeChoices([page("b", "B", { position: "b" }), page("a", "A", { position: "a" }), page("t", "T", { is_template: true })]).map((c) => c.label)).toEqual(["A", "B"]);
+});
+
+// --- M220: 「取り込めなかったもの」 ------------------------------------------------------------------
+
+function dropped(kind: string, count: number, pages: number, titles: string[] = []): NotionSyncDroppedOut {
+  return {
+    kind, count, pages,
+    examples: titles.map((title, n) => ({ title, notion_id: n === 2 ? null : `${n}`.repeat(32), page_id: `p-${n}` })),
+  };
+}
+
+it("the report's 「取り込めなかったもの」: kinds in words, counts, the pages with the most", async () => {
+  const last = run({
+    added: 3,
+    dropped: [
+      dropped("text_color:red", 1234, 12, ["Home", "Guide", ""]),
+      dropped("columns", 5, 3, ["Guide"]),
+      dropped("property:formula:number", 2, 1, ["Papers"]),
+      dropped("comments_unreadable", 0, 0),
+    ],
+  });
+  await mount(status({ last_run: last }), [last]);
+  const table = screen.getByTestId("notion-dropped");
+  expect(within(table).getByText("取り込めなかったもの")).toBeTruthy();
+  const rows = within(table).getAllByRole("row").slice(1);
+  expect(rows.map((r) => r.getAttribute("data-kind"))).toEqual(["text_color:red", "columns", "property:formula:number", "comments_unreadable"]);
+  const cells = (n: number) => within(rows[n]!).getAllByRole("cell").map((c) => c.textContent);
+  expect(cells(0)).toEqual(["文字の色（赤）", (1234).toLocaleString("ja"), "12", "Home、Guide、無題"]);
+  expect(cells(1)).toEqual(["列（縦に並べた）", "5", "3", "Guide"]);
+  expect(cells(2)[0]).toBe("プロパティ：数式 → 数の値");
+  expect(cells(3)).toEqual(["コメント（インテグレーションに「コメントを読む」が無いので数えていない）", "—", "—", ""]);
+  const links = within(rows[0]!).getAllByRole("link");
+  expect(links.map((a) => a.getAttribute("href"))).toEqual([`https://www.notion.so/${"0".repeat(32)}`, `https://www.notion.so/${"1".repeat(32)}`]);
+  // the items above stay a list of their own
+  expect(within(screen.getByTestId("notion-run")).queryAllByRole("listitem")).toEqual([]);
+  cleanup();
+
+  const many = run({ dropped: Array.from({ length: 15 }, (_, n) => dropped(`formula_fn:f${n}`, 20 - n, 1)) });
+  await mount(status({ last_run: many }), [many]);
+  const folded = screen.getByTestId("notion-dropped");
+  expect(within(folded).getAllByRole("row")).toHaveLength(13);
+  fireEvent.click(within(folded).getByRole("button", { name: "さらに 3 種類" }));
+  expect(within(folded).getAllByRole("row")).toHaveLength(16);
+  cleanup();
+
+  // a run before M220 (or one that read nothing new) has no table
+  await mount(status({ last_run: run({ added: 1 }) }), []);
+  expect(screen.queryByTestId("notion-dropped")).toBeNull();
+});
+
+it("dropped kinds in words, unknown ones as they are", () => {
+  expect(droppedLabel("background:blue")).toBe("背景の色（青。黄色のハイライトにした、またはできなかった）");
+  expect(droppedLabel("block_background:purple")).toBe("ブロックの背景の色（紫）");
+  expect(droppedLabel("embed:youtube.com")).toBe("埋め込み（youtube.com。URL のカードにした）");
+  expect(droppedLabel("external_file:pdf")).toBe("外部に置いたファイル（PDF。リンクにした）");
+  expect(droppedLabel("block:button")).toBe("取り込まないブロック（ボタン）");
+  expect(droppedLabel("block:some_new")).toBe("取り込まないブロック（some_new）");
+  expect(droppedLabel("icon:image")).toBe("画像のアイコン");
+  expect(droppedLabel("icon:icon")).toBe("アイコン（icon）");
+  expect(droppedLabel("cover:external")).toBe("外部のリンクのカバー");
+  expect(droppedLabel("property:files:body")).toBe("プロパティ：ファイル → 行の本文の末尾のリンク");
+  expect(droppedLabel("property:place:none")).toBe("プロパティ：場所 → 取り込まない");
+  expect(droppedLabel("formula_fn:dateBetween")).toBe("数式の関数 dateBetween");
+  expect(droppedLabel("rollup_fn:sum")).toBe("ロールアップの関数 sum");
+  expect(droppedLabel("file:too_large")).toBe("ファイル（添付の上限を超える）");
+  expect(droppedLabel("views")).toBe("データベースのビュー（まだ移さない）");
+  expect(droppedLabel("something_newer:x")).toBe("something_newer:x");
 });

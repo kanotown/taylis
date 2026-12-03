@@ -19668,6 +19668,76 @@
         "title": "NotionOverwriteIn",
         "type": "object"
       },
+      "NotionSyncDroppedExample": {
+        "properties": {
+          "notion_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notion Id"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "notion_id",
+          "page_id"
+        ],
+        "title": "NotionSyncDroppedExample",
+        "type": "object"
+      },
+      "NotionSyncDroppedOut": {
+        "description": "M220 (docs/NOTION_SYNC.md §4.9): something the Docs cannot hold, in what this run read.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/NotionSyncDroppedExample"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "pages",
+          "examples"
+        ],
+        "title": "NotionSyncDroppedOut",
+        "type": "object"
+      },
       "NotionSyncIn": {
         "description": "Only what is sent changes. `parent_page_id: null` puts the next new top pages at the top\nlevel (pages synced before stay where they are).",
         "properties": {
@@ -19932,6 +20002,13 @@
           "deleted_in_notion": {
             "title": "Deleted In Notion",
             "type": "integer"
+          },
+          "dropped": {
+            "items": {
+              "$ref": "#/components/schemas/NotionSyncDroppedOut"
+            },
+            "title": "Dropped",
+            "type": "array"
           },
           "error": {
             "anyOf": [

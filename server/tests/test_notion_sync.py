@@ -26,12 +26,16 @@ from PIL import Image
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ids import uuid7
 from app.core.time import utcnow
 from app.modules.attachments.models import Attachment
 from app.modules.audit.models import AuditLog
+from app.modules.emoji.models import CustomEmoji
+from app.modules.importer import notion_sync
 from app.modules.importer import notion_sync_service as service
 from app.modules.importer.models import ImportRef, NotionSync, NotionSyncRun
 from app.modules.importer.notion_import import Options, import_notion
+from app.modules.importer.notion_sync import stamp
 from app.modules.messages.models import Message
 from app.modules.provider_keys.checks import HttpChecker
 from app.modules.users.models import User
@@ -428,7 +432,7 @@ async def test_first_run_writes_the_tree_databases_people_and_files(
         r.source_id: r.source_version
         for r in (await db.execute(select(ImportRef).where(ImportRef.kind == "page"))).scalars()
     }
-    assert versions[compact(w.home)] == w.fake.pages[w.home]["last_edited_time"]
+    assert versions[compact(w.home)] == stamp(w.fake.pages[w.home]["last_edited_time"])
     assert all(versions.values())
     audit = (
         await db.execute(select(AuditLog).where(AuditLog.action == "wiki.notion_synced"))
@@ -971,3 +975,195 @@ async def test_overwrite_refusals(
     assert trashed.status_code == 409
     assert trashed.json()["error"]["code"] == "notion_overwrite_in_trash"
     assert httpx is not None and pytest is not None
+
+
+# --- M220: icons, covers, inline databases and the `dropped` report ------------------------------
+
+
+def _dropped(run: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {d["kind"]: d for d in run["dropped"]}
+
+
+async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
+    app: FastAPI, db: AsyncSession, client: AsyncClient, as_user: Actor
+) -> None:
+    w = world()
+    fake = w.fake
+    fake.files[f"{FILES}/s3/cover-1/cover.png"] = _png(60, 20)
+    fake.files["https://www.notion.so/images/page-cover/gradients_8.png"] = _png(40, 20)
+    home = fake.pages[w.home]
+    home["icon"] = {"type": "emoji", "emoji": "🏠"}
+    home["cover"] = {
+        "type": "file",
+        "file": {"url": f"{FILES}/s3/cover-1/cover.png?X-Amz-Signature=1"},
+    }
+    guide = fake.pages[w.guide]
+    guide["icon"] = {"type": "custom_emoji", "custom_emoji": {"id": nid(), "name": "Taylis"}}
+    guide["cover"] = {
+        "type": "external",
+        "external": {"url": "https://www.notion.so/images/page-cover/gradients_8.png"},
+    }
+    sub = fake.pages[w.sub]
+    sub["icon"] = {"type": "external", "external": {"url": "https://img.example/icon.png"}}
+    sub["cover"] = {"type": "external", "external": {"url": "https://img.example/cover.jpg"}}
+    fake.pages[w.alpha]["icon"] = {"type": "emoji", "emoji": "📄"}
+    fake.databases[w.papers]["is_inline"] = True
+    fake.databases[w.papers]["icon"] = {"type": "emoji", "emoji": "📚"}
+    papers_schema = fake.sources[fake.databases[w.papers]["data_sources"][0]["id"]]["properties"]
+    papers_schema["Score"]["formula"]["expression"] = (
+        'if(prop("Done"), 1, 0) + dateBetween(now(), prop("When"), "days") + length("if(")'
+    )
+    fake.views[w.papers] = ["v1", "v2", "v3"]
+    fake.comments[w.home] = 2
+    fake.set_blocks(
+        w.home,
+        [
+            *fake.children[w.home],
+            para(
+                rt("red words", color="red"),
+                rt(" "),
+                rt("blue marked", color="blue_background"),
+                rt(" "),
+                rt("yellow marked", color="yellow_background"),
+                rt(" "),
+                rt("under", underline=True),
+            ),
+            block("synced_block", synced_from=None, children=[para("shared")]),
+            block("embed", url="https://www.youtube.com/watch?v=abc", caption=[]),
+            block("button"),
+        ],
+    )
+    people = await _setup(app, db, client, as_user, fake)
+    db.add(
+        CustomEmoji(
+            id=uuid7(),
+            name="taylis",
+            created_by=people["admin"].id,
+            content_type="image/png",
+            size_bytes=10,
+            width=16,
+            height=16,
+            storage_key="emoji/taylis",
+        )
+    )
+    await db.commit()
+    run = await _sync(app, client)
+    assert run["status"] == "done" and run["added"] == 10 and run["failed"] == 0, run
+
+    home_page, guide_page = await _page(db, w.home), await _page(db, w.guide)
+    sub_page, papers = await _page(db, w.sub), await _page(db, w.papers)
+    alpha = await _page(db, w.alpha)
+    assert (home_page.icon, guide_page.icon, sub_page.icon) == ("🏠", ":taylis:", None)
+    assert (papers.icon, alpha.icon) == ("📚", "📄")
+    home_cover = await db.get(Attachment, home_page.cover_attachment_id)
+    assert home_cover is not None and home_cover.page_id == home_page.id
+    assert home_cover.filename == "cover.png" and home_cover.thumbnail_key is not None
+    guide_cover = await db.get(Attachment, guide_page.cover_attachment_id)
+    assert guide_cover is not None and guide_cover.filename == "gradients_8.png"
+    assert sub_page.cover_attachment_id is None  # an outside link: not fetched
+    assert f"attachment:{home_cover.id}" not in home_page.body
+    # the inline database is the Docs' embed; the other a link line
+    assert f"![Papers](page:{papers.id})" in home_page.body
+    people_db = await _page(db, w.people)
+    assert f"\n[People](page:{people_db.id})" in home_page.body
+    assert "https://www.youtube.com/watch?v=abc" in home_page.body.split("\n")
+    assert "red words ==blue marked== ==yellow marked== under" in home_page.body
+
+    dropped = _dropped(run)
+    expect = {
+        "text_color:red": (1, 1),
+        "background:blue": (1, 1),
+        "underline": (1, 1),
+        "columns": (1, 1),
+        "synced_block": (1, 1),
+        "embed:youtube.com": (1, 1),
+        "block:button": (1, 1),
+        "icon:image": (1, 1),
+        "cover:external": (1, 1),
+        "comments": (2, 1),
+        "views": (4, 2),  # Papers 3, People 1
+        "property:formula:number": (1, 1),
+        "property:status:select": (1, 1),
+        "property:unique_id:text": (1, 1),
+        "property:files:body": (1, 1),
+        "property:button:none": (1, 1),
+        "formula_fn:if": (1, 1),
+        "formula_fn:dateBetween": (1, 1),
+        "formula_fn:now": (1, 1),
+        "formula_fn:length": (1, 1),
+    }
+    for kind, (count, pages) in expect.items():
+        assert (dropped[kind]["count"], dropped[kind]["pages"]) == (count, pages), kind
+    assert "background:yellow" not in dropped and "formula_fn:prop" not in dropped
+    assert "icon:custom_emoji" not in dropped
+    example = dropped["text_color:red"]["examples"][0]
+    assert example == {"title": "Home", "notion_id": compact(w.home), "page_id": str(home_page.id)}
+    assert dropped["columns"]["examples"][0]["title"] == "Guide"
+    assert dropped["views"]["examples"][0]["title"] == "Papers"
+    counts = [d["count"] for d in run["dropped"]]
+    assert counts == sorted(counts, reverse=True)
+    # the report is kept with the run, not as one of its items
+    assert all(i["kind"] in ("page", "database", "row", "file") for i in run["items"])
+    stored = await db.scalar(select(NotionSyncRun.items).where(NotionSyncRun.id == run["id"]))
+    assert stored is not None and stored[-1]["kind"] == "_dropped"
+    assert (await client.get(SYNC)).json()["last_run"]["dropped"] == run["dropped"]
+
+    # Taylis' own icon stays; an empty one is filled from Notion's next change; a locked page
+    # is not touched.
+    await db.execute(update(WikiPage).where(WikiPage.id == home_page.id).values(icon="📘"))
+    beta = await _page(db, w.beta)
+    await db.execute(update(WikiPage).where(WikiPage.id == beta.id).values(locked=True))
+    await db.commit()
+    gamma = await _page(db, w.gamma)
+    gamma_version, gamma_head = gamma.version, gamma.head_rev_id
+    home["icon"] = {"type": "emoji", "emoji": "🏡"}
+    fake.touch(w.home)
+    fake.pages[w.gamma]["icon"] = {"type": "emoji", "emoji": "🧪"}
+    fake.touch(w.gamma)
+    fake.pages[w.beta]["icon"] = {"type": "emoji", "emoji": "🔒"}
+    fake.touch(w.beta)
+    again = await _sync(app, client)
+    assert again["added"] == again["updated"] == 0 and again["items"] == []
+    assert (await _page(db, w.home)).icon == "📘"
+    gamma = await _page(db, w.gamma)
+    assert gamma.icon == "🧪" and gamma.version == gamma_version + 1
+    assert gamma.head_rev_id == gamma_head  # no new version of the body
+    assert (await _page(db, w.beta)).icon is None
+    assert _dropped(again)["comments"]["count"] == 2  # Home was read again
+    assert "views" not in _dropped(again)  # no database changed
+    assert (await access.verify(db)) == []
+
+
+async def test_m220_comments_without_the_capability_are_noted_once(
+    app: FastAPI, db: AsyncSession, client: AsyncClient, as_user: Actor
+) -> None:
+    w = world()
+    w.fake.comments_forbidden = True
+    await _setup(app, db, client, as_user, w.fake)
+    run = await _sync(app, client)
+    assert run["status"] == "done" and run["added"] == 10
+    note = _dropped(run)["comments_unreadable"]
+    assert (note["count"], note["pages"], note["examples"]) == (0, 0, [])
+    assert run["dropped"][-1]["kind"] == "comments_unreadable"  # the notes come last
+    assert w.fake.count("/v1/comments") == 1  # not asked again for the other pages
+
+
+async def test_m220_a_new_converter_reads_every_page_once(
+    app: FastAPI,
+    db: AsyncSession,
+    client: AsyncClient,
+    as_user: Actor,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    w = world()
+    await _setup(app, db, client, as_user, w.fake)
+    await _sync(app, client)
+    revisions = await _count(db, WikiPageRevision)
+    children = w.fake.count("/children")
+    monkeypatch.setattr(notion_sync, "CONVERTER", "3")
+    again = await _sync(app, client)
+    assert w.fake.count("/children") > children  # every page read once more
+    assert again["items"] == [] and await _count(db, WikiPageRevision) == revisions  # same form
+    children = w.fake.count("/children")
+    third = await _sync(app, client)
+    assert w.fake.count("/children") == children and third["dropped"] == []

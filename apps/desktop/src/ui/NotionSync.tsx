@@ -5,14 +5,17 @@
  * runs (counts and what was added, overwritten, left because it was edited in Taylis, gone from Notion or not read).
  * N14: a page left because it was edited in Taylis can be overwritten with Notion's content (the edit stays in its
  * history). iOS / Android have no admin screens (as for the rest of 管理).
+ * M220 (NOTION_SYNC.md §4.9): under a run's report, 「取り込めなかったもの」 — what the Docs could not hold, by kind, with
+ * counts and the pages that have the most (each opens in Notion).
  */
 import { AlertTriangle, CheckCircle2, CloudDownload, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { errorMessageFor, isMissingRoute } from "../api/errors";
-import type { NotionSyncIn, NotionSyncItemOut, NotionSyncOut, NotionSyncRunOut, PageItem } from "../api/types";
+import type { NotionSyncDroppedOut, NotionSyncIn, NotionSyncItemOut, NotionSyncOut, NotionSyncRunOut, PageItem } from "../api/types";
 import type { ProviderKeyOut } from "../api/ai";
 import { intlLocale, type MessageKey, t } from "../i18n";
+import { openExternalLink } from "../platform/external";
 import type { AppController } from "../state/app";
 import { KeyRow, type KeyService } from "./AiKeys";
 import { Badge, Button, cn, Field, Input, Modal } from "./primitives";
@@ -22,6 +25,9 @@ const SELECT = "h-9 w-full rounded-lg border border-line bg-canvas px-3 text-sm"
 export const POLL_MS = 3000;
 /** Items of a report shown before 「さらに n 件」. */
 const ITEMS_SHOWN = 100;
+/** M220: kinds of 「取り込めなかったもの」 shown before 「さらに n 種類」, and example pages per kind. */
+const DROPPED_SHOWN = 12;
+const EXAMPLES_SHOWN = 3;
 
 export const NOTION_TOKEN: KeyService = {
   value: "notion",
@@ -67,6 +73,37 @@ export function reasonText(reason: string | null | undefined): string | null {
   const key = `notionSync.reason.${code}` as MessageKey;
   const text = t(key, { count: detail ?? "" });
   return text === key ? reason : text;
+}
+
+/** `prefix.value` in words, else the value as it is (a colour, a block type, a host …). */
+function word(prefix: string, value: string): string {
+  const key = `${prefix}.${value}` as MessageKey;
+  const text = t(key);
+  return text === key ? value : text;
+}
+
+const COLOURED = new Set(["text_color", "background", "block_color", "block_background"]);
+
+/**
+ * M220: a `dropped` kind (`<what>[:<detail>]`, NOTION_SYNC.md §4.9) in words: `text_color:red` → 「文字の色（赤）」,
+ * `property:formula:number` → 「プロパティ：数式 → 数の値」. An unknown kind (a newer server) shows as it is.
+ */
+export function droppedLabel(kind: string): string {
+  const [what = "", ...rest] = kind.split(":");
+  const detail = rest.join(":");
+  if (what === "property") {
+    const [type = "", stored = ""] = detail.split(":");
+    return t("notionSync.dropped.property", { type: word("notionSync.propType", type), stored: word("notionSync.stored", stored) });
+  }
+  if (what === "file") return t("notionSync.dropped.file", { detail: reasonText(detail) ?? detail });
+  if ((what === "icon" || what === "cover") && detail) {
+    const own = `notionSync.dropped.${what}.${detail}` as MessageKey;
+    if (t(own) !== own) return t(own);
+  }
+  const shown = COLOURED.has(what) ? word("notionSync.color", detail) : what === "block" || what === "external_file" ? word("notionSync.blockType", detail) : detail;
+  const key = `notionSync.dropped.${what}` as MessageKey;
+  const text = t(key, { detail: shown });
+  return text === key ? kind : text;
 }
 
 /** A run's error code in words (the shared error table, else the code). */
@@ -341,6 +378,58 @@ export function RunReport({ run, busy, onOverwrite }: { run: NotionSyncRunOut; b
       {!all && run.items.length > ITEMS_SHOWN && (
         <Button size="sm" variant="ghost" onClick={() => setAll(true)}>{t("notionSync.more", { count: run.items.length - ITEMS_SHOWN })}</Button>
       )}
+      {run.dropped && run.dropped.length > 0 && <DroppedTable dropped={run.dropped} />}
     </div>
+  );
+}
+
+/** M220: 「取り込めなかったもの」 of a run — kind, count, pages, and the pages with the most (opened in Notion). */
+export function DroppedTable({ dropped }: { dropped: NotionSyncDroppedOut[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? dropped : dropped.slice(0, DROPPED_SHOWN);
+  const number = (n: number) => (n > 0 ? n.toLocaleString(intlLocale()) : "—");
+  return (
+    <section className="space-y-1 border-t border-line pt-2 text-xs" aria-label={t("notionSync.dropped.title")} data-testid="notion-dropped">
+      <h5 className="font-semibold">{t("notionSync.dropped.title")}</h5>
+      <p className="text-muted">{t("notionSync.dropped.note")}</p>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="text-left text-muted">
+              <th className="py-1 pr-2 font-normal">{t("notionSync.dropped.what")}</th>
+              <th className="py-1 pr-2 text-right font-normal">{t("notionSync.dropped.count")}</th>
+              <th className="py-1 pr-2 text-right font-normal">{t("notionSync.dropped.pages")}</th>
+              <th className="py-1 font-normal">{t("notionSync.dropped.examples")}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {shown.map((row) => (
+              <tr key={row.kind} data-kind={row.kind} className="align-top">
+                <td className="py-1 pr-2">{droppedLabel(row.kind)}</td>
+                <td className="py-1 pr-2 text-right tabular-nums">{number(row.count)}</td>
+                <td className="py-1 pr-2 text-right tabular-nums">{number(row.pages)}</td>
+                <td className="max-w-[16rem] py-1">
+                  {row.examples.slice(0, EXAMPLES_SHOWN).map((example, n) => {
+                    const title = example.title || t("notionSync.untitled");
+                    const url = example.notion_id ? `https://www.notion.so/${example.notion_id}` : null;
+                    return (
+                      <span key={`${example.notion_id ?? ""}-${n}`}>
+                        {n > 0 && t("common.listSeparator")}
+                        {url ? (
+                          <a href={url} target="_blank" rel="noreferrer noopener" className="text-accent hover:underline" onClick={(event) => openExternalLink(event, url)}>{title}</a>
+                        ) : title}
+                      </span>
+                    );
+                  })}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!all && dropped.length > DROPPED_SHOWN && (
+        <Button size="sm" variant="ghost" onClick={() => setAll(true)}>{t("notionSync.dropped.more", { count: dropped.length - DROPPED_SHOWN })}</Button>
+      )}
+    </section>
   );
 }

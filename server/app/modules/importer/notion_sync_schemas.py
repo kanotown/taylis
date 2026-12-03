@@ -54,6 +54,36 @@ class NotionSyncItemOut(BaseModel):
     reason: str | None = None
 
 
+class NotionSyncDroppedExample(BaseModel):
+    title: str
+    # The Notion id (32 hex digits) of the page, database or row.
+    notion_id: str | None
+    # The Taylis page (null when there is none).
+    page_id: uuid.UUID | None
+
+
+class NotionSyncDroppedOut(BaseModel):
+    """M220 (docs/NOTION_SYNC.md §4.9): something the Docs cannot hold, in what this run read."""
+
+    # A short code, `<what>[:<detail>]`: text_color:<colour>, background:<colour> (a background
+    # colour that is not the one yellow highlight), underline, block_color:<colour>,
+    # block_background:<colour>, columns, synced_block, synced_block_unreadable, embed:<host>,
+    # external_file:<block type>, date_mention, template_mention, block:<type> (left out),
+    # nested_callout, nested_toggle, toc_in_list, deep_nesting, unresolved_link,
+    # icon:<image|custom_emoji|…>, cover:<external|not_image|…>, property:<type>:<stored as>
+    # (stored as text / number / checkbox / date / select / body / none), formula_fn:<name>,
+    # rollup_fn:<function>, views, views_unreadable, comments, comments_unreadable (no Read
+    # comments capability), comments_failed, file:<reason> (as the items' reasons).
+    kind: str
+    # How many (blocks, text runs, properties, views, comments …); 0 for a note
+    # (views_unreadable, comments_unreadable, comments_failed).
+    count: int
+    # How many pages (databases for property:, formula_fn:, rollup_fn:, views) have it.
+    pages: int
+    # Those with the most first (at most 5).
+    examples: list[NotionSyncDroppedExample]
+
+
 class NotionSyncRunOut(BaseModel):
     id: uuid.UUID
     trigger: RunTrigger
@@ -69,6 +99,9 @@ class NotionSyncRunOut(BaseModel):
     # Stopped at the 30-minute cap: the rest comes with the next run (N11).
     incomplete: bool
     items: list[NotionSyncItemOut]
+    # M220: what could not be brought over, most first (empty before M220 and for runs that read
+    # nothing new).
+    dropped: list[NotionSyncDroppedOut] = Field(default_factory=list)
     # notion_unauthorized / notion_unavailable / notion_sync_not_configured /
     # notion_sync_parent_unavailable / notion_sync_no_admin / notion_sync_interrupted /
     # notion_sync_failed, else null.

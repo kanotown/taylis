@@ -2,8 +2,9 @@
 
 Only what the sync reads: the bot user (the workspace's name), search (the pages and data sources
 shared with the integration), pages, databases and their data sources, block children, the rows of
-a data source, a property's items past the first 25, the people of the workspace, and the files
-the pages hold (signed links that last an hour).
+a data source, a property's items past the first 25, the people of the workspace, the files
+the pages hold (signed links that last an hour), and (M220, for the run's report only) the number
+of a database's views and of a page's open comments.
 
 Notion-Version is pinned to NOTION_VERSION (2026-03-11, NOTION_SYNC.md §4.1): databases are
 containers of data sources (2025-09-03: rows are queried at /v1/data_sources/{id}/query and a row's
@@ -258,14 +259,19 @@ class NotionClient:
         raise NotionUnavailable(0, "attempts")  # pragma: no cover - the loop returns or raises
 
     async def _all(
-        self, method: str, path: str, *, body: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        *,
+        body: dict[str, Any] | None = None,
+        query: dict[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """Every result of a paginated listing (start_cursor / next_cursor)."""
         out: list[dict[str, Any]] = []
         cursor: str | None = None
         while True:
             if method == "GET":
-                params: dict[str, Any] = {"page_size": PAGE_SIZE}
+                params: dict[str, Any] = {**(query or {}), "page_size": PAGE_SIZE}
                 if cursor:
                     params["start_cursor"] = cursor
                 data = await self.request("GET", path, params=params)
@@ -318,6 +324,16 @@ class NotionClient:
         if not re.fullmatch(r"[A-Za-z0-9%_.~!*'()\-]{1,100}", property_id):
             raise NotionError(400, "invalid_id")
         return await self._all("GET", f"/pages/{_checked_id(page_id)}/properties/{property_id}")
+
+    async def views(self, database_id: str) -> list[dict[str, Any]]:
+        """M220: a database's views (ids only: what they show is M222's to read). Needs
+        Notion-Version 2026-03-11 or later and Read content."""
+        return await self._all("GET", "/views", query={"database_id": _checked_id(database_id)})
+
+    async def comments(self, block_id: str) -> list[dict[str, Any]]:
+        """M220: the open (unresolved) comments of a page or block. 403 when the integration
+        lacks the Read comments capability (off by default)."""
+        return await self._all("GET", "/comments", query={"block_id": _checked_id(block_id)})
 
     async def users(self) -> list[dict[str, Any]]:
         """The workspace's people (their email when the integration may read it)."""

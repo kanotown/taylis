@@ -499,6 +499,8 @@ export type NotionSyncIn = components["schemas"]["NotionSyncIn"];
 export type NotionSyncSchedule = components["schemas"]["NotionSyncSchedule"];
 export type NotionSyncRunOut = components["schemas"]["NotionSyncRunOut"];
 export type NotionSyncItemOut = components["schemas"]["NotionSyncItemOut"];
+// M220 (NOTION_SYNC.md §4.9): what a run could not bring over.
+export type NotionSyncDroppedOut = components["schemas"]["NotionSyncDroppedOut"];
 export type ActivityPage = components["schemas"]["ActivityPage"];
 // M123: wiki databases (WIKI.md §5).
 export type DatabaseOut = components["schemas"]["DatabaseOut"];
