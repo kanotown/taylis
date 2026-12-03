@@ -3869,7 +3869,7 @@ Notion の今の振る舞いで設計に効くもの（2026-12-03 に developers
 
 | Notion | 評価 | 根拠 | 違い |
 | --- | --- | --- | --- |
-| ページのコメント・範囲のコメント・解決 | ない | §13.2 Q7、§30 E | キャンバスは共有メッセージのスレッド（CANVAS.md §4.13）、ページには何も無い |
+| ページのコメント・範囲のコメント・解決 | ない（**M226 で Desktop / Web にある、§34.11**。スマホは M227） | §13.2 Q7、§30 E | キャンバスは共有メッセージのスレッド（CANVAS.md §4.13）、ページには何も無い（監査の時点） |
 | 日付のメンションとリマインダー | ない | `markdown.ts` の `Token`（メンションは人とグループ）、`reminders/models.py`（メッセージだけ） | — |
 | ページのフォローと「更新」 | ない | §9.3・§13.2 Q13 | 通知はメンションと共有だけ |
 | 版の履歴と復元 | ある（Desktop / Web） | `CanvasHistory.tsx` `DocHistoryDialog`、`wiki/router.py` の revisions | iOS は読むだけ、Android は無い（G） |
@@ -4138,7 +4138,7 @@ Notion の今の振る舞いで設計に効くもの（2026-12-03 に developers
 | M223 | ファイルのブロックと外部の埋め込み | CSP、`embed-providers.json` | ファイルのカード・再生・PDF、「▶ 読み込む」 | ファイルのカード・再生、埋め込みはアプリの中のブラウザ | 解釈 | なし | Desktop 3 日 + 各 OS 2 日 | M156、M153b / c、U6 |
 | M224 | ⌘K・最近・ページの情報と記録（**実装済み 2026-12-04、§34.10**） | `wiki_page_visits`、`/wiki/recent`、`…/activity` | ⌘K、「最近」、⋯「ページの情報」 | 「移動・検索」にページ、最近 | なし | あり | サーバ 1.5 日 + Desktop 2 日 + 各 OS 1 日 | M157 |
 | M225 | スマホの足りないところ | — | — | 履歴と復元・ゴミ箱・移動・共有を見る・アイコン・その場の絞り込み・ページ内の検索 | なし | なし | 各 OS 4〜5 日 | M157、M221、M153b / c、U7 |
-| M226 | コメント（サーバ・Desktop / Web） | `wiki_comments`、位置の付け替え、API、イベント、活動とプッシュ | パネル・「コメント」・印 | — | なし | あり | サーバ 4〜5 日 + Desktop 5〜6 日 | M155、U1 |
+| M226 | コメント（サーバ・Desktop / Web。**実装済み 2026-12-04、§34.11**） | `wiki_comments`、位置の付け替え、API、イベント、活動とプッシュ | パネル・「コメント」・印 | — | なし | あり | サーバ 4〜5 日 + Desktop 5〜6 日 | M155、U1 |
 | M227 | コメント（スマホ・同期） | Notion のコメントの同期 | — | シート・ブロックの 💬・返信・解決 | なし | なし | 各 OS 3〜4 日 + サーバ 2 日 | M226、U9 |
 | M228 | フォローと「更新」・相手のカーソル | `wiki_follows`、`page_update`、`caret` の中継 | フォロー、カーソル、共同編集中の保存の間隔 | 活動の項目、フォロー | なし | あり | サーバ 3 日 + Desktop 2 日 + 各 OS 1.5 日 | M226、M157、U8 |
 | M229 | ロールアップ・一意の ID・ファイル・ステータス | 型・計算・番号・同期 | プロパティの編集とマス | マスを出す | なし | なし | サーバ 5 日 + Desktop 4 日 + 各 OS 1.5 日 | M221 |
@@ -4507,3 +4507,129 @@ PostgreSQL、単独の実行）：閲覧の書き込み（コミット込み）3
 
 **残り**：スマホの「ページの情報」（API はある。M225 と一緒に）、`apps/shared/jump-match.json` にページのケースは足していない（各端末の
 テストで確かめた）。ブラウザ・実機での目視はしていない（Desktop は vitest の描画のテストだけ）。
+
+### 34.11 M226 の実装（コメント：サーバ・Desktop / Web、2026-12-04）
+
+§34.3-8 と §34.6 U1（利用者の決定 2026-12-03）のとおり：**範囲（選んだ文字）とページ全体**のコメント、位置は**本文の外**に持ち
+サーバが付け替える（方言は変えない）、書けるのは**読める人すべて**。スマホ（M227）はブロック単位で付ける。本文はコメントで
+1 バイトも変わらない（保存・版・`version` も動かない。pytest と vitest で確かめる）。
+
+**データ（移行 0146、`down_revision = "0145"`、DATA_MODEL.md `wiki_comments`・`wiki_comment_reads`）**
+
+| 表・列 | 意味 |
+| --- | --- |
+| `wiki_comments (id, page_id, thread_id, author_id, body, anchor jsonb, resolved_at, resolved_by, client_id, created_at, edited_at, deleted_at)` | 1 件のコメント。スレッドの最初のコメント（`id = thread_id`）だけが `anchor`（NULL はページ全体）と解決の印を持つ（CHECK）。`body` はメッセージと同じ書き方で 4,000 字まで。`(author_id, client_id)` が一意（再送は前のコメントを返す）。消すと `deleted_at` と `body = ''`、スレッドに生きたコメントが残る間は「削除されました」と出す。全部消えたスレッドは無くなる。ページを完全に消すと CASCADE |
+| `wiki_comment_reads (user_id, page_id, read_at)` | 一人ひとりがそのページのコメントをどこまで読んだか（未読の点。全端末で同じ） |
+| `wiki_notices.thread_id`・`comment_id`、種類 `comment` | 活動 `page_comment`（ページごとに未読の間 1 つ、メンションと同じ）。開くスレッドと、抜粋の元のコメント（消すと抜粋を空にする） |
+
+**位置（`anchor`）の決まり**（`server/app/core/doctext/anchors.py`、端末の部分は `apps/shared/comment-anchors.json`）
+
+- 形：`{line_start, line_end, quote, prefix, suffix, state: ok | orphaned, by: text | lines, rev_id}`。行は本文の 0 始まりの行（`\r\n`・
+  `\r`・`\n` で割る。端末の `markdown.ts` の `line` と同じ）、`quote` は**読む人に見えた文字**（メンションは @名前、空白は 1 つに
+  まとめて 500 字まで）、`prefix` / `suffix` は同じブロックの前後 64 字（同じ引用が 2 つあるときの見分け）。`by` と `rev_id` の
+  保存の形は API に出さない（`rev_id` は API では「行がどの版のものか」：未解決は今の head、解決済みは解決したときの head）。
+- 比べ方（`loose`）：絵文字の名前（`:name:`）を外し、1 文字ずつ NFKC にして小文字にし、文字（L）と数字（N）だけを残す。これで
+  `**`・バッククォート・`==`・`|`・空白・改行があっても同じになる。サーバは行を読む人の文字に近づけてから比べる（`visible_line`：
+  タスクの印・囲みの開きの言葉（`::: callout 💡 tone=…` はアイコン、トグルは題名）・閉じ・`[[toc]]`・コードの囲み・見出しの `#`・
+  引用の `>`・リストの印と番号とチェックの箱・リンクの行き先（ラベルだけ）・メンションの id（@名前））。
+- 作るとき（`place`）：端末が送った行（読む画面ならブロックの行、エディタなら選んだブロックの行）の中で引用を探し、**引用のある
+  行に狭める**。無ければ ±2 行、それも無ければ本文全体で 1 つだけ当たる所（前後の文脈が合うものが 1 つでも可）。どこにも無い・
+  文字が無い引用は `by: lines`（行だけで追う）。端末が古い版を見ていた（`rev_id` が head でない）ときは、その版の本文に置いてから
+  head へ付け替える。
+- 付け替え（`reanchor`、**サーバだけ**）：head が変わるすべての所（`wiki/service._set_body`：保存・マージ・版の復元・テンプレートの
+  適用。Notion の取り込み・同期の上書き `notion_import._overwrite`、コールアウトの書き換え）で、**同じトランザクション**で未解決の
+  スレッド（1 ページ 200 まで）を動かす。手順：①古い行と新しい行をマージと同じ方法（`merge.line_map`：共通の端・difflib・一意の行の
+  アンカー。長い本文でも 2 乗にならない、1 秒まで）で対応させる。②行が全部そのまま並んで残っていればその先へ。③そうでなければ、
+  前後の残った行の間（その行が変わった先）の ±2 行で引用を探す（文脈の合うものの中で元の位置に近いもの）→ 本文全体で 1 つだけ
+  （文脈の合うものが 1 つでも可）→ 文脈の合わない近くのもの → 無ければ `orphaned`（消さない。パネルに「元の文は変わりました」と
+  引用）。④`orphaned` は次の head で引用が本文全体で 1 つだけ当たれば戻る（版の復元・元に戻す）。⑤`by: lines` は行だけで追う
+  （残った行、無ければ置き換わった行、消えたら `orphaned`）。対応付けが時間切れなら引用だけで探す。重い処理はイベントループの外
+  （`doc_save.run_off_loop`）。行か状態が変わったスレッドだけを書き、そのときだけ `wiki.comments.changed`（`thread_id: null`）を出す。
+- 解決済みのスレッドは動かさない（解決したときの head を `rev_id` に持つ）。再開のときにその版から今の head へ付け替える（版が
+  間引かれた・消去されたときは引用だけで探す）。
+- 並行：コメントを作る・再開するときはページの行を `FOR SHARE` で取る（保存の `FOR UPDATE` を待つ）ので、置いた位置の head は
+  そのトランザクションの間変わらない。
+
+**API（すべて `/api/v1`、M227 のスマホもこれを使う）**
+
+| メソッド | パス | 要求 | 応答 | 権限・エラー |
+| --- | --- | --- | --- | --- |
+| GET | `/wiki/pages/{id}/comments?resolved=` | `resolved`：`true` 解決済みだけ / `false` 未解決だけ / 省略は両方 | `CommentsOut {page_id, head_rev_id, threads: [CommentThreadOut], open_count, resolved_count, read_at, unread_count}`。未解決（範囲は `line_start` の順、ページ全体は後ろ、古い順）→ 解決済み（新しい 100 件） | 読める人。読めない・ゴミ箱は 404 `page_not_found` |
+| POST | `/wiki/pages/{id}/comments` | `CommentCreate {thread_id?, body (1〜4,000 字), anchor?: CommentAnchorIn, client_id}`。`CommentAnchorIn {line_start, line_end, quote (2,000 字まで受け、500 字に), prefix?, suffix? (500 字まで受け、64 字に), rev_id?}` | `CommentThreadOut`（スレッド全体）。新しく作れば 201、同じ `client_id` の再送は 200 | 読める人（ゲストは名前で共有されたページだけ）。返信に `anchor` は 400 `invalid_comment_anchor`、解決済みへの返信は 409 `wiki_comment_resolved`、未解決 200 を超える・1 スレッド 500 件を超えるのは 409 `wiki_comment_limit`、ほかのページで使った `client_id` は 409 `idempotency_conflict`、空白だけ・4,000 字超は 422。ロックしたページ（M157）でも書ける |
+| PATCH | `/wiki/comments/{id}` | `CommentUpdate {body}` | `CommentThreadOut` | 書いた人だけ（403 `wiki_comment_edit_restricted`）。消したコメントは 404 |
+| DELETE | `/wiki/comments/{id}` | — | 204（消したものをもう一度消しても 204） | 書いた人か、ページのフルアクセス（403 `wiki_comment_delete_restricted`）。人のものを消すと監査 `wiki.comment_deleted` |
+| POST | `/wiki/comments/{thread_id}/resolve`・`/reopen` | — | `CommentThreadOut` | ページを編集できる人か、スレッドを始めた人（403 `wiki_comment_resolve_restricted`）。何度送っても同じ。再開で 200 を超えるなら 409 `wiki_comment_limit` |
+| PUT | `/wiki/pages/{id}/comments/read` | `CommentsReadIn {read_at}` | `CommentsReadOut {read_at}`（保存した値。戻らない、今より先にならない） | 読める人 |
+
+- `CommentThreadOut {id（= 最初のコメントの id）, page_id, anchor: CommentAnchorOut | null, resolved_at, resolved_by, created_at, last_at,
+  unread_count, comments: [CommentOut]}`、`CommentAnchorOut {line_start, line_end, quote, prefix, suffix, state: "ok" | "orphaned",
+  rev_id}`、`CommentOut {id, thread_id, author_id, body（消したものは ""）, created_at, edited_at, deleted}`。
+- コメントの id で呼ぶ経路は、読めないページ・ゴミ箱のページのコメントも無いコメントも同じ 404 `wiki_comment_not_found`。
+
+**イベント・活動・プッシュ**（SYNC_PROTOCOL.md §17、PUSH_NOTIFICATIONS.md）
+
+- `wiki.comments.changed {page_id, thread_id | null, open_count}`：audience `page`（送る時点で読める人）。書く・直す・消す・解決・再開
+  （`thread_id` あり）と、head の変更で位置が動いたとき（`null`）。端末はコメントを出していれば読み直す（再接続の後も）。
+- `wiki.commented {page_id, thread_id, comment_id, title, by_user_id, reason: "mention" | "thread"}`：知らせる 1 人ずつ（送る時点で
+  読めなければ届かない）。知らせるのは、本文の `<@id>`（グループは展開）で**新しく**メンションされた人と、新しいコメントなら同じ
+  スレッドに前に書いた人、のうち**そのページを読める人**（書いた本人・ボットを除く、50 人まで）。直したときは新しくメンションされた
+  人だけ。
+- 活動 `page_comment`（`include=page_comment` を送る端末だけ。`ActivityPage` に `thread_id`・`comment_id`、`excerpt` はコメントの 1 行。
+  ゲストへの抜粋は名前を出さない）。赤いバッジ（メンション扱い）に数える。消すと抜粋を空にして `activity.updated`。
+- プッシュ：`kind = page`、`page_id` と `comment_thread_id`（新しい項目。APNs の本体・FCM の data に入る）、題名「ドキュメント」、
+  本文「〇〇 が「題名」にコメントしました：（コメント）」、`collapse_key = page_comment:<thread_id>`。DND・ほかの端末でアクティブ・
+  ブロック・読めない・コメントが消えたときは出さない。`PUSH_INCLUDE_CONTENT=false` なら「ドキュメントにコメントがありました」。
+  古いアプリは `page_id` でページを開く。
+
+**Desktop / Web**
+
+| 所 | したこと |
+| --- | --- |
+| `ui/PageComments.tsx` | バーの 💬（未解決の数、未読があれば点）、右のパネル（「未解決 / 解決済み」、スレッドのカード：引用（薄い色の地。`orphaned` は「元の文は変わりました」と取り消し線）・コメント（アバター・名前・時刻・「（編集済み）」・削除されたもの）・返信・✓ 解決 / ↺ 再開（編集できる人と始めた人）・⋯ 編集 / 削除（書いた人。削除はフルの人も、確認あり）、下に「ページ全体にコメント…」）。コメントの欄は `@` で人とグループ、`:` で絵文字（作文欄の一覧）、送るキーは作文欄と同じ設定、Esc で取り消し。パネルを開くと一番新しいコメントまで読んだことにする（カードの点は開いている間は残す）。カードを押すと本文のその場所へ |
+| `ui/commentAnchors.ts` | `loose`・`locate`（共通のケースを vitest で通す）、パネルとエディタと読む画面が使う純粋な関数 |
+| `ui/commentMarks.ts` | 読む画面の印：CSS Custom Highlight API（`::highlight(taylis-comment)`、ページの DOM は変えない）。`line_start` を含む最上位のブロック（`CanvasBody` の `[data-line]`）の文字で引用を探し、無ければブロック全体。開いているスレッドは濃く。API の無い WebView ではブロックの最初の要素に薄い地。印を押すとそのスレッド |
+| `ui/pageEditorComments.ts`・`PageEditor.tsx` | 見たままのエディタの印：ProseMirror の装飾（文書に入らない）。印を付けても編集にならず、本文は同じバイト（docs/ のコーパスで確かめる）。打鍵の間は装飾を写し、スレッドを読み直したら作り直す。浮くツールバー（M155）に「コメント」、⌘⇧M（選択が無ければカーソルのブロック）。送る前に手元の打鍵を保存し、その head の版を `rev_id` にする |
+| `ui/DocPage.tsx` | 読む画面で文字を選ぶと上に浮く「コメント」（⌘⇧M も）、題名の上（乗せると出る行）に「コメントを追加」（ページ全体。閲覧の人にも）。Markdown のモードはパネルだけ（本文に印を出さないと書く）。狭い画面ではパネルがページに重なる。通知・活動から開くとパネルがそのスレッドを開いて本文のその場所へ |
+| `sync/wiki.ts`・`sync/engine.ts`・`state/app.ts`・活動 | `wiki.comments.changed`（ページごとに聞く、再接続で読み直す）、`wiki.commented`（活動を読み直し、デスクトップの通知「〇〇 が「題名」にコメントしました」、押すとスレッド）、活動の `page_comment`（`include` に足した） |
+
+ja / en / zh-Hans。`apps/shared/errors.json` に 7 つのコード（3 端末とサーバの表を再生成）。
+
+**M227（スマホ）が使うもの**
+
+- 一覧・書く・返信・解決・再開・消す・直す・既読：上の API そのまま。活動は `include=page_comment`、通知は `comment_thread_id`。
+- 新しいスレッドはブロックの長押し：`anchor = {line_start, line_end}` にブロックの行（読む画面が持つ `line`）、`quote` にブロックの
+  文字の先頭 60 字、`rev_id` に表示中の `head_rev_id`。サーバが引用のある行に狭める。
+- 印：`state = ok` の未解決のスレッドの `line_start` を含むブロックの横に小さな 💬（`apps/shared/comment-anchors.json` の `locate` で
+  ブロックの中の文字まで探してもよい）。M153 のエディタの中では出さない。`wiki.comments.changed` で読み直す。
+
+**設計からの違い・足したもの（理由）**
+
+- **引用は Markdown でなく読む人に見えた文字**：読む画面の選択からは Markdown の位置が分からない。サーバが行を読む人の文字に
+  近づけ、記号と空白を無視して比べる。
+- **`by: lines`**：サーバが読めない引用（数式の中など）を、本文が変わった途端に `orphaned` にしないため。
+- **`rev_id`**：端末が古い版を見ていても正しく置ける。解決済みは動かさず、再開のときに付け替える（200 の上限の外に置ける）。
+- **`wiki_comment_reads`**：「未読の点」を全端末で同じにするため（設計に無かった。移行 0146 に一緒に入れた）。
+- **解決済みへの返信は 409**：黙って開き直すと、解決する権限の無い人が開き直せてしまう。
+- **直したコメントの抜粋は `activity.updated` を送らない**：端末はそのイベントを「抜粋が消えた」と読むので、消したときだけ送る。
+- **人のコメントを消すのはフルアクセスの人**（設計どおり）で、監査に残す。管理者でも読めないページのコメントは扱えない（§4.3）。
+
+**テスト**
+
+- pytest `tests/test_wiki_comments.py`（60）：共通のケース（`loose`・`visible_line`・`locate`）、作るときの狭め方・文脈・上限、上に行を
+  足す / 消す・引用の横を直す・引用を直す（`orphaned`）・復元で戻る・2 か所に戻ると戻らない・段落の移動・書式だけの変更・同じ引用が
+  2 つ（近い方・文脈）・行だけで追う・時間切れ・古い版のない再開・2 万行 200 スレッド（単独で 0.4 秒未満、全体を並列に流す負荷の下でも 5 秒以内）。API：読む人は
+  書ける・読めない人は 404・ゲストは名前で共有されたページだけ・**本文と版と `version` が変わらない**・保存 / マージ / 版の復元での
+  付け替え・古い版の `rev_id`・返信の位置は 400・解決 / 再開 / 編集 / 削除の権限と監査・消すとスレッドが無くなる・メンションと
+  スレッドの人への知らせ（読めない人には届かない）・活動の `include`・プッシュの `collapse_key` と `comment_thread_id`・消したら
+  プッシュも抜粋も消える・イベントの宛先は送る時点で読める人・ゴミ箱で隠れて戻すと戻る・完全に消すと消える・再送・ロック中・上限・
+  未読・同期の上書きの道。
+- vitest `commentAnchors.test.ts`（29：共通のケース、ピースへの写し、サロゲートペア、読む画面の選択と印、CSS ハイライトの無い
+  WebView）、`pageEditorComments.test.ts`（6：**docs/ のコーパス全部に印を付けても同じバイト**、印の付け方、打鍵で写る、押すと開く、
+  選択から位置）、`docsComments.test.tsx`（7：💬 と点、パネル、ページ全体、読む画面の選択から送る行、権限で出すボタン、イベントで
+  読み直す・通知のスレッド、古いサーバ、活動の見出し）。
+- 全体は pytest 2,341、vitest 4,303（スキップ 2）。ブラウザ（使い捨ての DB・uvicorn・Vite 1422・ヘッドレス Chrome 9444）：活動からスレッドへ、読む画面の印（開いているものが濃い）、
+  選択から「コメント」→ 送ると印が付く、見たまま編集の印と浮くツールバーの「コメント」、上に 2 行打つと保存の後にサーバが 2 行ずらし
+  印もそのまま、ダーク、幅 390。
+
+**残り**：スマホ（M227）と Notion のコメントの同期（M227、U9）、フォロー（M228。今は書いた人とメンションだけに知らせる）、
+Markdown のエディタでの「コメント」（パネルからページ全体には書ける）、データベースの表の中のマス（行のページを開けばよい）。

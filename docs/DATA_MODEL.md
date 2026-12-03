@@ -1547,9 +1547,10 @@ CREATE TABLE wiki_effective_grants (                        -- 受け継ぎを�
 );
 CREATE INDEX wiki_effective_principal_idx ON wiki_effective_grants (principal_type, principal_id, page_id);
 CREATE TABLE wiki_links (src_page_id, dst_page_id, PRIMARY KEY (src_page_id, dst_page_id));  -- バックリンク。保存のたびに入れ直す
-CREATE TABLE wiki_notices (                                 -- アクティビティ (page_mention / page_shared)
-  id uuid PRIMARY KEY, user_id uuid NOT NULL, page_id uuid NOT NULL, kind varchar(16) NOT NULL,  -- mention | shared
-  rev_id uuid, actor_id uuid, excerpt varchar(200) NOT NULL DEFAULT '', level varchar(8), at timestamptz NOT NULL, …
+CREATE TABLE wiki_notices (                                 -- アクティビティ (page_mention / page_shared / M226 page_comment)
+  id uuid PRIMARY KEY, user_id uuid NOT NULL, page_id uuid NOT NULL, kind varchar(16) NOT NULL,  -- mention | shared | comment
+  rev_id uuid, actor_id uuid, excerpt varchar(200) NOT NULL DEFAULT '', level varchar(8), at timestamptz NOT NULL, …,
+  thread_id uuid, comment_id uuid                           -- M226 (移行 0146)：comment の開くスレッドと抜粋の元 (消すと抜粋を空に)
 );
 CREATE TABLE wiki_tombstones (page_id uuid PRIMARY KEY, seq bigint NOT NULL, purged_at timestamptz NOT NULL);  -- 30 日
 CREATE TABLE wiki_feed_state (id smallint PRIMARY KEY CHECK (id = 1), purged_through bigint NOT NULL DEFAULT 0);
@@ -1612,6 +1613,37 @@ CREATE TABLE wiki_page_view_days (
   PRIMARY KEY (page_id, day)
 );
 CREATE INDEX wiki_page_view_days_day_idx ON wiki_page_view_days (day);
+-- M226 (移行 0146、docs/WIKI.md §34.11)：ページのコメント。スレッドの最初のコメント (id = thread_id) だけが位置と解決の印を持つ。
+-- 位置は本文の外 (本文はコメントで変わらない)。head が変わるたびサーバが同じトランザクションで未解決のスレッドの位置を付け替える
+CREATE TABLE wiki_comments (
+  id          uuid PRIMARY KEY,
+  page_id     uuid NOT NULL REFERENCES wiki_pages(id) ON DELETE CASCADE,
+  thread_id   uuid NOT NULL,                                -- スレッド (= 最初のコメントの id)
+  author_id   uuid NOT NULL REFERENCES users(id),
+  body        text NOT NULL,                                -- メッセージと同じ書き方 (<@id> のメンション)、4,000 字まで。消すと ''
+  anchor      jsonb,                                        -- 最初のコメントだけ。NULL はページ全体。
+                                                            -- {line_start, line_end, quote (500 字), prefix, suffix (64 字),
+                                                            --  state: ok | orphaned, by: text | lines, rev_id (行がどの版のものか)}
+  resolved_at timestamptz,                                  -- 最初のコメントだけ
+  resolved_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  client_id   uuid NOT NULL,                                -- 再送で 2 つ作らない (書いた人ごと)
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  edited_at   timestamptz,
+  deleted_at  timestamptz,                                  -- 生きたコメントが残る間は「削除されました」。全部消えたスレッドは無い扱い
+  UNIQUE (author_id, client_id),
+  CHECK (char_length(body) <= 4000),
+  CHECK (id = thread_id OR (anchor IS NULL AND resolved_at IS NULL AND resolved_by IS NULL))
+);
+CREATE INDEX wiki_comments_thread_idx ON wiki_comments (page_id, thread_id, created_at);
+CREATE INDEX wiki_comments_open_idx ON wiki_comments (page_id) WHERE id = thread_id AND resolved_at IS NULL;  -- 付け替える相手 (200 まで)
+CREATE INDEX wiki_comments_author_idx ON wiki_comments (author_id);
+-- M226：一人ひとりがそのページのコメントをどこまで読んだか (未読の点。全端末で同じ。前にだけ進む)
+CREATE TABLE wiki_comment_reads (
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  page_id uuid NOT NULL REFERENCES wiki_pages(id) ON DELETE CASCADE,
+  read_at timestamptz NOT NULL,
+  PRIMARY KEY (user_id, page_id)
+);
 CREATE SEQUENCE wiki_rows_seq;    -- wiki.rows.changed の seq
 ALTER TABLE attachments ADD COLUMN page_id uuid REFERENCES wiki_pages(id) ON DELETE SET NULL;
 ```
@@ -1632,6 +1664,10 @@ ALTER TABLE attachments ADD COLUMN page_id uuid REFERENCES wiki_pages(id) ON DEL
 - **閲覧の記録（M224）**：`wiki_page_visits` はその人の「最近」（`GET /wiki/recent`、今読める生きたページだけ）のため。ページの情報
   （`GET /wiki/pages/{id}/info`）は「最後の閲覧が 30 日以内の人の数」と `wiki_page_view_days` の回数だけを返し、**誰が読んだかは
   どの API にも出さない**。MCP の道具と AI の読み取りは数えない。
+- **コメント（M226）**：書けるのはページを読める人すべて（ゲストは名前で共有されたページだけ）。直すのは書いた人、消すのは書いた人と
+  full、解決・再開は edit 以上かスレッドを始めた人。位置は本文の外に持ち、head が変わるすべての所（保存・マージ・版の復元・
+  テンプレート・Notion の取り込みと同期）で同じトランザクションの中で付け替える（`app/core/doctext/anchors.py`）。言葉が消えれば
+  `orphaned`（消さない）。ゴミ箱のページのコメントは読めず、戻すと戻る。完全に消すと CASCADE。ロックしたページにも書ける。
 - **ロック（M157）**：`locked` の間、本文・題名・アイコン・カバー・体裁・テンプレートの印・行の値・移動・ゴミ箱・版の復元は
   409 `wiki_page_locked`（ロック・解除は full、監査 `wiki.lock` / `wiki.unlock`）。データベースではスキーマ・ビュー・既定の
   テンプレートも。行はデータベースがロックされていても変えられる（行自身のロックは別）。

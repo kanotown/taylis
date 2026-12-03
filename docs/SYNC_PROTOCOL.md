@@ -285,6 +285,8 @@
 | `wiki.shared` | user（読める人だけ） | — | `{ page_id, title, level, by_user_id }`（M120）。名前を挙げて共有された |
 | `wiki.rows.changed` | page（送る時点でデータベースを読める人） | — | `{ database_id, seq, schema_version }`（M123）。行・値・題名・ゴミ箱・スキーマ・ビューが変わった。開いている表を読み直す（§17） |
 | `wiki.favorites.updated` | user（本人だけ） | — | `{ page_id, favorite }`（M157、docs/WIKI.md §33）。自分の「お気に入り」が変わった（足した・外した・並べ替えた。ほかの端末から）。`GET /wiki/favorites` を読み直す |
+| `wiki.comments.changed` | page（送る時点でページを読める人） | — | `{ page_id, thread_id, open_count }`（M226、docs/WIKI.md §34.11）。コメントが書かれた・直された・消された・解決・再開された（`thread_id`）、またはページの head が変わってスレッドの位置が動いた（`thread_id: null`）。コメントを出していれば `GET /wiki/pages/{id}/comments` を読み直す |
+| `wiki.commented` | user（読める人だけ） | — | `{ page_id, thread_id, comment_id, title, by_user_id, reason }`（M226）。コメントで新しくメンションされた（`reason: mention`）か、前に書いたスレッドに返信が来た（`thread`）。活動 `page_comment` とプッシュも来る |
 | `drive.changed` | drive（送る時点でその場所を読める人） | — | `{ location_id, folder_ids, seq }`（M160、§18）。名前を載せない。`folder_ids` のフォルダを開いていれば 300 ms まとめて読み直す。ゴミ箱を開いていれば読み直す。CF1：チャンネルにファイルを投稿したときも（「投稿のファイル › 年月」とその上の作ったフォルダ）、メッセージの削除が投稿のファイルをゴミ箱に入れたときも出す |
 | `drive.upload.updated` | user（上げた本人） | — | `{ upload: DriveUploadOut }`（M160、§18）。バックグラウンドで完了した・完了できなかった（`error`）・期限切れになった |
 | `drive.location.updated` | drive（送る時点でその場所を読める人） | — | `{ location_id }`（M162、§18）。場所の設定（容量の上限）が変わった。場所の一覧を読み直す |
@@ -1372,6 +1374,13 @@ base・送られた本文・head を 3-way マージする。
   これらを新しい版で置き換える（古いロックを残さない）。「お気に入り」は `GET /wiki/favorites`（読める生きたページだけ、自分の順）で
   読み、`wiki.favorites.updated`（本人だけ）・`wiki.changed`（読めなくなった・ゴミ箱・戻った）・再接続で読み直す。フィードの
   `removed` に来たページは手元の一覧からもすぐ外す。だれがページにいるかは WS の `wiki_presence`（§5.2、揮発）。
+- **コメント（M226、WIKI.md §34.11）**：コメントは手元に持たない（開いているページの分だけ `GET /wiki/pages/{id}/comments`）。
+  `wiki.comments.changed`（ページを読める人、送る時点で解決）が来たら 150 ms まとめて読み直す。再接続の後も読み直す（イベントは
+  失われうる）。スレッドの位置（`anchor` の行）は本文の外にあり、サーバが head の変更ごとに同じトランザクションで付け替える。
+  `anchor.rev_id` は行がどの版のものか（未解決のスレッドは `CommentsOut.head_rev_id` と同じ）。手元の本文がそれより新しい・古い
+  ときも、端末は `line_start` を含むブロックの中で `quote` を探して印を付けるだけで、見つからなければブロック全体に付ける。新しい
+  スレッドは表示中の `head_rev_id` を `anchor.rev_id` に入れて送る（古ければサーバが今の head へ付け替える）。書き込みは
+  `client_id` で冪等（同じ id の再送は前のコメントを 200 で返す）。未読の点は `PUT /wiki/pages/{id}/comments/read`（前にだけ進む）。
 
 ## 18. ドライブ（M160、docs/DRIVE.md §14）
 
