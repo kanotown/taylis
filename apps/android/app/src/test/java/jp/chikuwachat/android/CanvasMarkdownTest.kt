@@ -149,6 +149,17 @@ class CanvasMarkdownTest {
         assertEquals(emptyList<Int>(), CanvasText.togglesAround(blocks, 5)) // no heading there
     }
 
+    /** M156: the Markdown editor's marker wraps the selection in `==` (and unwraps it), which reads as a highlight. */
+    @Test
+    fun theMarkerButtonWrapsInEqualsSigns() {
+        val on = CanvasText.toggleWrap(CanvasText.Edit("大事な締め切り", 3, 7), "==")
+        assertEquals("大事な==締め切り==", on.text)
+        assertEquals("締め切り", on.text.substring(on.start, on.end))
+        assertEquals("大事な締め切り", CanvasText.toggleWrap(on, "==").text)
+        val line = (parseBlocks(on.text, canvas = true).single() as BodyBlock.Paragraph).lines.single()
+        assertEquals(listOf(jp.chikuwachat.android.ui.BodyToken.Text("大事な"), jp.chikuwachat.android.ui.BodyToken.Highlight("締め切り")), line)
+    }
+
     /** M156: the old app's break (WIKI.md §32.1): an image with a fragment is an image, and counts toward the limit. */
     @Test
     fun anImageWithAFragmentIsCounted() {
