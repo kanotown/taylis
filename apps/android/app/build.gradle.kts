@@ -55,8 +55,8 @@ android {
         targetSdk = 37
         // versionName: what people see (X.Y.Z, raised for a store release). versionCode: an integer Play needs to
         // grow with every upload (any track), raised by one per uploaded build (docs/STORE_RELEASE.md).
-        versionCode = 55
-        versionName = "1.0.46"
+        versionCode = 56
+        versionName = "1.0.47"
     }
 
     signingConfigs {
