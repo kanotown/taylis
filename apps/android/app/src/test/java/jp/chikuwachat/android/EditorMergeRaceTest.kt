@@ -21,7 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Review v0.1.49 #1 (docs/WIKI.md §30.5) and M153c (§30.6): a merge that lands while more typing is still inside the
+ * Review v0.1.49 #1 (docs/WIKI.md §30.5) and M153c (§30.7): a merge that lands while more typing is still inside the
  * WebView. The real CanvasSaver and EditorSession on FakeCanvasServer, with a stand-in for the editor's side of the
  * bridge that keeps BridgeSink's rules (apps/desktop/src/mobileEditor/bridgeEnv.tsx, PageEditor.tsx): an edit is
  * written as `changed` 300 ms after the last keystroke; a `replace` is held while a composition is open or an edit waits

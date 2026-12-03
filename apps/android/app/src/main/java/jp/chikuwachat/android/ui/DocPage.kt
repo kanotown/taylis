@@ -183,7 +183,7 @@ private fun DocPageView(
     var applyingTemplate by remember(pageId) { mutableStateOf(false) }
     var askTopLevel by remember(pageId) { mutableStateOf(false) }
     var usingTemplate by remember(pageId) { mutableStateOf(false) }
-    // M153a / M153c (WIKI.md §30.5 / §30.6): the bundled 見たまま editor, on by default per device (MobileEditor.kt
+    // M153a / M153c (WIKI.md §30.5 / §30.7): the bundled 見たまま editor, on by default per device (MobileEditor.kt
     // WysiwygEditing); its WebView is warmed when the screen opens, so 「編集」 only loads the body. The page's
     // 「見たまま / Markdown」 switch keeps the caret's line (like Desktop's) and, M153c, the keyboard when it was up; a
     // WebView that failed leaves the Markdown editor.

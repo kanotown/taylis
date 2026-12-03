@@ -1477,7 +1477,8 @@ fun MainScreen(controller: AppController) {
                         }
                     }
                 },
-                topBar = { Bar(view, back = if (MainNav.canGoBack(view)) ({ goBack() }) else null, barWidth = windowWidth, open = open) },
+                // M153c: the page editor in landscape with the keyboard up takes the bar's room (AppController.editorWantsRoom).
+                topBar = { if (!(controller.editorWantsRoom && viewTop is Route.DocPage)) Bar(view, back = if (MainNav.canGoBack(view)) ({ goBack() }) else null, barWidth = windowWidth, open = open) },
             ) { padding ->
                 // The scaffold's insets are consumed here (M28c): the panes below add `imePadding()`, which otherwise counted the
                 // navigation bar a second time and left a blank band of its height between the composer and the keyboard.

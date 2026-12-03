@@ -138,7 +138,7 @@ import java.io.ByteArrayInputStream
  * pictures and the links; the page's CanvasSaver saves as for the Markdown editor.
  *
  * Per device (WysiwygEditing, on by default since M153c), and per page the 「見たまま / Markdown」 switch (DocPage.kt).
- * M153a kept the editor's own formatting row and added a thin app row under it (§30.5); M153c (§30.6) has one row, the
+ * M153a kept the editor's own formatting row and added a thin app row under it (§30.5); M153c (§30.7) has one row, the
  * app's, over the keyboard as on iOS (the editor's row hidden, its state from the bridge's `selection`): ＋ (the `/`
  * menu), 「変換」, the marks, @, a page link, a picture, indent, undo / redo and close the keyboard — and a title
  * field above the body (↑ on the first line reaches it). Landscape with the keyboard up keeps the row and the body only.
@@ -195,7 +195,7 @@ object WysiwygEditing {
 }
 
 /**
- * M153c (WIKI.md §30.6): the pictures the editor was served (`/attachment/<id>`, `/emoji/<id>`: type and bytes), for
+ * M153c (WIKI.md §30.7): the pictures the editor was served (`/attachment/<id>`, `/emoji/<id>`: type and bytes), for
  * every page screen of the workspace on screen — reopening a page or moving to the next one fetches nothing again (M153a
  * kept them per screen). An eighth of the memory budget's half, 8 to 32 MB. Keyed by the server too and emptied with the
  * other picture caches when the workspace on screen changes or signs out (WorkspaceImageCaches).
@@ -216,7 +216,7 @@ internal object EditorImages {
 }
 
 /**
- * M153c (WIKI.md §30.6): the caret's last line per page while a page screen is rebuilt (a rotation recreates the
+ * M153c (WIKI.md §30.7): the caret's last line per page while a page screen is rebuilt (a rotation recreates the
  * activity and with it the editor's WebView): the leaving editor's last answer writes it, a little after the screen's
  * own state was saved, and the new editor reads it when it loads. Kept for the process only, a few pages.
  */
@@ -610,7 +610,7 @@ internal fun MobileEditor(
             }
         }
         // `focus` after `load` only when the keyboard is to come back (a switch, a rotation): Android's WebView raises
-        // it for a tap only (the host asks the IME itself), and the bundle keeps the caret `load` placed (M153b, §30.6).
+        // it for a tap only (the host asks the IME itself), and the bundle keeps the caret `load` placed (M153b).
         EditorSession(saver, host::send, env, initialCaretLine = caretLine, autoFocus = bringKeyboard && !readOnly)
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -654,6 +654,9 @@ internal fun MobileEditor(
     LaunchedEffect(controller.appForeground) { if (!controller.appForeground) session.requestBody(flush = true) }
     // M153c: landscape with the keyboard up leaves a strip of the screen: the editor keeps it, with the format row only.
     val tight = editorCompactHeight() && imeShown
+    // The phone's top bar too (Gboard leaves about 44 dp under it on a Pixel 9 in landscape).
+    LaunchedEffect(tight) { controller.editorWantsRoom = tight }
+    DisposableEffect(Unit) { onDispose { controller.editorWantsRoom = false } }
 
     // adjustResize with edge-to-edge: the pane pads itself for the keyboard (MainScreen consumes the scaffold's insets),
     // so the WebView ends above it and the format row sits right over the keyboard.

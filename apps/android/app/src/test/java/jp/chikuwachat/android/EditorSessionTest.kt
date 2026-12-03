@@ -355,7 +355,7 @@ class EditorSessionTest {
         assertEquals(NativeMessage.Blur, h.sent.last())
     }
 
-    // --- M153c (WIKI.md §30.6) ----------------------------------------------------------------------------------------
+    // --- M153c (WIKI.md §30.7) ----------------------------------------------------------------------------------------
 
     /** `needPeople` (each `@` and its filter) sends the directory again only when it changed since it was last sent. */
     @Test fun needPeopleSendsTheDirectoryOnlyWhenItChanged() {

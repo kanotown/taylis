@@ -476,7 +476,7 @@ class AppController(private val app: Application) {
         groupPosts = on
     }
 
-    /** M153a / M153c (WIKI.md §30.5 / §30.6): 「ドキュメントの見たまま編集」, kept on this device, on by default. */
+    /** M153a / M153c (WIKI.md §30.5 / §30.7): 「ドキュメントの見たまま編集」, kept on this device, on by default. */
     var wysiwygEditing by mutableStateOf(jp.chikuwachat.android.ui.WysiwygEditing.read(prefs))
         private set
 
@@ -484,6 +484,12 @@ class AppController(private val app: Application) {
         jp.chikuwachat.android.ui.WysiwygEditing.write(prefs, on)
         wysiwygEditing = on
     }
+
+    /**
+     * M153c (WIKI.md §30.7): the page editor is on screen in landscape with the keyboard up, where the keyboard leaves
+     * a strip: the phone's top bar gives its room to the body (MainScreen), as the page's own bar and title do.
+     */
+    var editorWantsRoom by mutableStateOf(false)
 
     /** Issue #1: 「スワイプで戻る・進む」 (on by default), kept on this device. */
     var swipeNavigation by mutableStateOf(jp.chikuwachat.android.ui.SwipeNavigation.read(prefs))

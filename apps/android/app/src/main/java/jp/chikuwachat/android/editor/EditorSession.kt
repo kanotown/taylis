@@ -42,7 +42,7 @@ interface EditorSessionEnv {
  * reading view) goes back as `replace` ([saverChanged]); `requestBody` fetches what is typed but not yet written
  * (leaving, the background, the switch to Markdown) and carries the caret's line across.
  *
- * M153c (§30.6): the loop takes a merged body and the session hands it over at once, the keyboard up or not — others'
+ * M153c (§30.7): the loop takes a merged body and the session hands it over at once, the keyboard up or not — others'
  * edits show between keystrokes, as on Desktop (M153a kept them back while the editor had the focus, `editorQuiet`).
  * The session leaves the loop's `canReplace` alone (as iOS, M153b): what keeps a merge from taking typing away is the
  * editor's, three rules together —
