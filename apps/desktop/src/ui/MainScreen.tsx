@@ -2149,9 +2149,9 @@ export function MainScreen({ controller }: { controller: AppController }) {
         <DriveUploadPanel controller={controller} />
       </div>
       {switcher && (switcherForTab && tabsOn ? (
-        <QuickSwitcher controller={controller} placeholder={t("tabs.pickerPlaceholder")} onOpen={(id) => pickInNewTab(id)} onOpenCanvas={(canvas) => pickInNewTab(canvas.channel_id, canvas.id)} onClose={() => { setSwitcher(false); setSwitcherForTab(false); }} />
+        <QuickSwitcher controller={controller} placeholder={t("tabs.pickerPlaceholder")} onOpen={(id) => pickInNewTab(id)} onOpenCanvas={(canvas) => pickInNewTab(canvas.channel_id, canvas.id)} onOpenPage={openPageInNewTab ? (pageId) => { setSwitcher(false); setSwitcherForTab(false); openPageInNewTab(pageId, true); } : undefined} docsFirst={view === "docs"} onClose={() => { setSwitcher(false); setSwitcherForTab(false); }} />
       ) : (
-        <QuickSwitcher controller={controller} onOpen={open} onOpenCanvas={(canvas) => openCanvas(canvas.channel_id, canvas.id)} onClose={() => { setSwitcher(false); setSwitcherForTab(false); }} />
+        <QuickSwitcher controller={controller} onOpen={open} onOpenCanvas={(canvas) => openCanvas(canvas.channel_id, canvas.id)} onOpenPage={(pageId) => { setSwitcherForTab(false); openDocsPage(pageId); }} docsFirst={view === "docs"} onClose={() => { setSwitcher(false); setSwitcherForTab(false); }} />
       ))}
       {dialog === "dm" && <NewDmDialog controller={controller} onClose={() => setDialog(null)} onOpen={open} />}
       {dialog === "directory" && <DirectoryDialog controller={controller} onClose={() => setDialog(null)} onOpen={open} />}

@@ -550,6 +550,12 @@ export type PageDuplicateOut = components["schemas"]["PageDuplicateOut"];
 export type PageTemplateApply = components["schemas"]["TemplateApply"];
 // M157 (WIKI.md §33): 「お気に入り」, the page's font, who is on a page.
 export type WikiFavoritesOut = components["schemas"]["FavoritesOut"];
+// M224 (WIKI.md §34.3-6): 「最近」, 「ページの情報」 and 「ページの記録」.
+export type RecentPage = components["schemas"]["RecentPage"];
+export type WikiRecentOut = components["schemas"]["RecentPagesOut"];
+export type PageInfoOut = components["schemas"]["PageInfoOut"];
+export type PageActivityPage = components["schemas"]["PageActivityPage"];
+export type PageActivityItem = components["schemas"]["PageActivityItem"];
 export type PageFont = NonNullable<PageMeta["font"]>;
 /** wiki.favorites.updated (to me only): my 「お気に入り」 changed on some device; read GET /wiki/favorites again. */
 export interface WikiFavoritesUpdated {

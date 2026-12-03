@@ -131,6 +131,8 @@ export interface SyncApi {
   wikiTemplates?: WikiApi["wikiTemplates"];
   /** M157: my 「お気に入り」. */
   wikiFavorites?: WikiApi["wikiFavorites"];
+  /** M224: the pages I opened lately. */
+  wikiRecent?: WikiApi["wikiRecent"];
   /** M65: the AI status and summaries (docs/AI.md §5). Optional (older fakes). */
   aiStatus?: AiApi["aiStatus"];
   createAiSummary?: AiApi["createAiSummary"];
@@ -367,6 +369,7 @@ export class SyncEngine {
             resolveWikiPages: (ids) => api.resolveWikiPages!(ids),
             ...(api.wikiTemplates ? { wikiTemplates: () => api.wikiTemplates!() } : {}),
             ...(api.wikiFavorites ? { wikiFavorites: () => api.wikiFavorites!() } : {}),
+            ...(api.wikiRecent ? { wikiRecent: (limit) => api.wikiRecent!(limit) } : {}),
           }
         : null,
       store: deps.store,

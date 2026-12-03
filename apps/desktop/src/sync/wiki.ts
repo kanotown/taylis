@@ -10,9 +10,11 @@
  *   SQLite in Tauri, memory in the browser).
  * - page titles for `page:` links: from the tree, else `POST /wiki/pages/resolve` (batched); a page that does not come
  *   back is one I cannot read (「アクセスできないページ」).
+ * - M224 (WIKI.md §34.3-6) 「最近」: `GET /wiki/recent` as last read, with the pages opened here since (a screen holding a
+ *   page): the server writes a visit at most once every 10 minutes, so a page opened again goes to the top here at once.
  */
 import { ApiError, isRetryable } from "../api/errors";
-import type { PageContent, PageItem, PageMeta, PageOut, PageRef, PageSaveIn, PageSaveOut, WikiChangesOut, WikiChanged, WikiFavoritesOut, WikiMentioned, WikiPageUpdated, WikiRowsChanged, WikiShared, WikiTemplatesOut, WikiTreeOut } from "../api/types";
+import type { PageContent, PageItem, PageMeta, PageOut, PageRef, PageSaveIn, PageSaveOut, RecentPage, WikiChangesOut, WikiChanged, WikiFavoritesOut, WikiMentioned, WikiPageUpdated, WikiRecentOut, WikiRowsChanged, WikiShared, WikiTemplatesOut, WikiTreeOut } from "../api/types";
 import { CanvasSaver, type CanvasSaverOptions } from "./canvasSave";
 import type { Store } from "./store";
 import { applyChanges, buildTree, type WikiTree } from "./wikiTree";
@@ -27,6 +29,8 @@ export interface WikiApi {
   wikiTemplates?(): Promise<WikiTemplatesOut>;
   /** M157: my 「お気に入り」 (the live pages I can read, in my order). */
   wikiFavorites?(): Promise<WikiFavoritesOut>;
+  /** M224: the pages I opened lately (the live ones I can read now), the newest first. */
+  wikiRecent?(limit: number): Promise<WikiRecentOut>;
 }
 
 /** idle: nothing asked yet; unsupported: a server before M120 (no `wiki` in bootstrap). */
@@ -38,6 +42,10 @@ export type WikiNotice = { kind: "mentioned"; data: WikiMentioned } | { kind: "s
 
 /** How many opened pages this device keeps to read offline (as the phones' 20 recent canvases, M74). */
 export const RECENT_PAGES = 20;
+/** M224: how many of my recent pages are read (「最近」 shows 5 until 「もっと見る」, ⌘K 5). */
+export const RECENT_LIMIT = 20;
+
+const time = (iso: string) => Date.parse(iso) || 0;
 
 export class WikiHub {
   state: WikiTreeState = "idle";
@@ -73,6 +81,14 @@ export class WikiHub {
   favorites: PageItem[] | null = null;
   private favoritesRead: Promise<void> | null = null;
   private favoritesTimer: ReturnType<typeof setTimeout> | null = null;
+  /** M224 (WIKI.md §34.3-6): GET /wiki/recent as last read (null: not read yet). Read again after each wiki.changed (a
+   * page unshared, trashed or restored) and a reconnect, once read. */
+  recent: RecentPage[] | null = null;
+  private recentRead: Promise<void> | null = null;
+  private recentTimer: ReturnType<typeof setTimeout> | null = null;
+  /** M224: pages a screen opened here this session — when, and the page as last known (a row is not in the tree). */
+  private readonly visitedHere = new Map<string, { at: string; page: PageItem | null }>();
+  private lastVisit = 0;
 
   constructor(
     private readonly deps: {
@@ -233,6 +249,8 @@ export class WikiHub {
       const gone = new Set(changes.removed.filter((id) => !this.pagesById.has(id)));
       if (this.favorites.some((page) => gone.has(page.id))) this.favorites = this.favorites.filter((page) => !gone.has(page.id));
     }
+    // M224: so does a recent page (and what this device remembers of it).
+    for (const id of changes.removed) if (!this.pagesById.has(id)) this.forgetVisit(id);
     this.dropGoneSavers(changes.removed);
     this.persistTree();
     this.changed();
@@ -327,6 +345,80 @@ export class WikiHub {
     }, delay);
   }
 
+  // --- recent pages (M224) -----------------------------------------------------------------------
+
+  /**
+   * My recent pages, the newest first: the server's list with the pages opened here since (the later time wins), each
+   * with the tree's newer title and icon. A page opened here that the server did not list yet joins with what is known
+   * of it (the tree, or its last read).
+   */
+  recentPages(limit = RECENT_LIMIT): RecentPage[] {
+    const byId = new Map<string, RecentPage>();
+    for (const page of this.recent ?? []) byId.set(page.id, page);
+    for (const [id, local] of this.visitedHere) {
+      const listed = byId.get(id);
+      if (listed) {
+        if (time(local.at) > time(listed.visited_at)) byId.set(id, { ...listed, visited_at: local.at });
+        continue;
+      }
+      const known = local.page ?? this.pagesById.get(id);
+      if (known && !known.deleted_at) byId.set(id, { ...known, visited_at: local.at });
+    }
+    return [...byId.values()]
+      .map((page) => {
+        const listed = this.pagesById.get(page.id);
+        return listed && listed.version > page.version ? { ...page, ...listed, visited_at: page.visited_at } : page;
+      })
+      .sort((a, b) => time(b.visited_at) - time(a.visited_at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+      .slice(0, limit);
+  }
+
+  /** GET /wiki/recent (one read at a time). */
+  loadRecent(): Promise<void> {
+    const api = this.deps.api;
+    if (!api?.wikiRecent || this.state === "unsupported") return Promise.resolve();
+    if (this.recentRead) return this.recentRead;
+    const read = (async () => {
+      try {
+        const answer = await api.wikiRecent!(RECENT_LIMIT);
+        if (this.stopped) return;
+        this.recent = answer.pages;
+        this.changed();
+      } catch (err) {
+        if (!isRetryable(err)) console.warn("could not read the recent Docs pages", err);
+      } finally {
+        this.recentRead = null;
+      }
+    })();
+    this.recentRead = read;
+    return read;
+  }
+
+  private scheduleRecent(delay = this.deps.options?.feedDelayMs ?? 300): void {
+    if (this.recent === null || this.recentTimer) return;
+    this.recentTimer = setTimeout(() => {
+      this.recentTimer = null;
+      void this.loadRecent();
+    }, delay);
+  }
+
+  /** A screen opened the page: first in 「最近」 at once (the server writes the visit when the page is read). */
+  private visit(pageId: string): void {
+    const known = this.visitedHere.get(pageId)?.page ?? this.pagesById.get(pageId) ?? this.recent?.find((p) => p.id === pageId) ?? itemOf(this.deps.store.cachedPage(pageId));
+    // Later than any page opened here before, even within the same millisecond (the last one opened is first).
+    this.lastVisit = Math.max(Date.now(), this.lastVisit + 1);
+    this.visitedHere.set(pageId, { at: new Date(this.lastVisit).toISOString(), page: known ?? null });
+    this.changed();
+  }
+
+  /** A page I cannot read (any more) or that went to the trash leaves 「最近」 here. */
+  private forgetVisit(pageId: string): void {
+    const had = this.visitedHere.delete(pageId);
+    if (this.recent?.some((page) => page.id === pageId)) this.recent = this.recent.filter((page) => page.id !== pageId);
+    else if (!had) return;
+    this.changed();
+  }
+
   // --- templates (M145) ---------------------------------------------------------------------------
 
   /** The page templates I can read, newest first ([] until read: call loadTemplates). */
@@ -412,6 +504,7 @@ export class WikiHub {
     if (event === "wiki.changed") {
       this.scheduleTemplates();
       this.scheduleFavorites();
+      this.scheduleRecent();
       const seq = (data as WikiChanged).seq;
       if (this.cursor === null) {
         if (this.state !== "unsupported") void this.loadTree();
@@ -429,6 +522,14 @@ export class WikiHub {
 
   /** wiki.page.updated: title, icon, version and counts (its place comes from the feed: `parent_id` there is null). */
   private applyMeta(meta: PageMeta): void {
+    // M224: a recent page (a row is not in the tree) takes the new title and icon too.
+    const recentEntry = this.recent?.find((p) => p.id === meta.id);
+    if (recentEntry && recentEntry.version < meta.version) {
+      this.recent = this.recent!.map((p) => (p.id === meta.id ? { ...p, title: meta.title, icon: meta.icon, version: meta.version, updated_at: meta.updated_at, updated_by: meta.updated_by } : p));
+      this.changed();
+    }
+    const local = this.visitedHere.get(meta.id);
+    if (local?.page && local.page.version < meta.version) local.page = { ...local.page, title: meta.title, icon: meta.icon, version: meta.version };
     const favorite = this.favorites?.find((p) => p.id === meta.id);
     if (favorite && favorite.version < meta.version) {
       this.favorites = this.favorites!.map((p) => (p.id === meta.id ? { ...p, ...meta, parent_id: p.parent_id, position: p.position } : p));
@@ -552,9 +653,14 @@ export class WikiHub {
         {
           getCanvas: async (id, knownVersion) => {
             const level = this.pagesById.get(id)?.my_level ?? store.cachedPage(id)?.my_level;
-            const page = await api.wikiPage(id, knownVersion !== null && level ? `"v${knownVersion}-${level}"` : null);
-            if (page) this.noteRead(page);
-            return page;
+            try {
+              const page = await api.wikiPage(id, knownVersion !== null && level ? `"v${knownVersion}-${level}"` : null);
+              if (page) this.noteRead(page);
+              return page;
+            } catch (err) {
+              if (err instanceof ApiError && err.status === 404) this.forgetVisit(id); // M224: not mine to read now
+              throw err;
+            }
           },
           saveCanvas: async (id, body) => {
             const answer = await api.saveWikiPage(id, body);
@@ -572,6 +678,8 @@ export class WikiHub {
   }
 
   private noteRead(page: PageOut): void {
+    const visited = this.visitedHere.get(page.id);
+    if (visited) visited.page = itemOf(page);
     const index = this.readOrder.indexOf(page.id);
     if (index >= 0) this.readOrder.splice(index, 1);
     this.readOrder.push(page.id);
@@ -601,6 +709,7 @@ export class WikiHub {
   /** A screen shows the page; the returned function lets go (saving what is typed). */
   hold(pageId: string): { saver: PageSaver | null; release: () => void } {
     const saver = this.saver(pageId);
+    if (saver) this.visit(pageId);
     this.holds.set(pageId, (this.holds.get(pageId) ?? 0) + 1);
     let released = false;
     return {
@@ -634,6 +743,7 @@ export class WikiHub {
     for (const saver of this.savers.values()) saver.online();
     for (const set of this.rowListeners.values()) for (const listener of set) listener(null);
     this.scheduleFavorites(0); // M157: changed elsewhere while away
+    this.scheduleRecent(0); // M224: opened elsewhere, or unshared, while away
     for (const [pageId] of this.deps.store.pendingPages()) {
       if (!this.savers.has(pageId)) {
         const saver = this.saver(pageId);
@@ -660,10 +770,17 @@ export class WikiHub {
 
   stop(): void {
     this.stopped = true;
-    for (const timer of [this.catchUpTimer, this.resolveTimer, this.persistTimer, this.templatesTimer, this.favoritesTimer]) if (timer) clearTimeout(timer);
-    this.catchUpTimer = this.resolveTimer = this.persistTimer = this.templatesTimer = this.favoritesTimer = null;
+    for (const timer of [this.catchUpTimer, this.resolveTimer, this.persistTimer, this.templatesTimer, this.favoritesTimer, this.recentTimer]) if (timer) clearTimeout(timer);
+    this.catchUpTimer = this.resolveTimer = this.persistTimer = this.templatesTimer = this.favoritesTimer = this.recentTimer = null;
     for (const saver of this.savers.values()) saver.dispose();
     this.savers.clear();
     this.holds.clear();
   }
+}
+
+/** A page as read, without its body, breadcrumbs and children (what 「最近」 keeps of a page opened here). */
+function itemOf(page: PageOut | PageItem | null | undefined): PageItem | null {
+  if (!page) return null;
+  const { body: _body, breadcrumbs: _crumbs, children: _children, ...item } = page as PageOut;
+  return item;
 }

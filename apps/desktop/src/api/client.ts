@@ -6,7 +6,7 @@ import type { AttendanceAdminSettingsOut, AttendanceBoardOut, AttendanceDelivery
 import type { ActivityFilter, ActivityListOut, ActivitySummaryOut, AckPendingOut, AckRemindOut, AdminUserCreate, AdminUserCreated, AdminUserOut, AdminUserUpdate, AttachmentOut, AuthMethodsOut, BookmarkListOut, BookmarkStateOut, BootstrapOut, LegacyCallOut, CalendarEventCreate, CalendarEventOut, CalendarEventUpdate, CalendarFeedCreated, CalendarFeedOut, CalendarFeedScope, CalendarOccurrenceUpdate, CanvasCreate, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasSaveIn, CanvasSaveOut, CanvasSearchOut, CanvasTemplateCreate, CanvasTemplateOut, CanvasTemplateUpdate, CanvasUpdate, ChannelLinkOut, ChannelOut, ChannelReadStateOut, ChannelUpdate, CustomEmojiOut, CustomEmojiUpdate, DeltaOut, DmCloseStateOut, DmPinStateOut, EmojiPackImportOut, EmojiPackOut, TextEmojiCreate, DraftOut, FavoriteStateOut, FeedBotOut, FeedBotUpdate, FeedCreate, FeedOut, FeedUpdate, FileListOut, GroupCreate, GroupOut, GroupUpdate, HistoryOut, InviteAccept, InviteCreate, InviteCreated, InviteOut, InvitePreviewOut, InviteRecover, ReauthOut, ReauthRequest, SignInMethodsOut, SignInReminderOut, SsoClaim, TicketInfoOut, LabProfileOut, LabProfilePut, LinkPreviewOut, MemberOut, MemberRole, MentionListOut, MessageOut, MessagePreviewsOut, MessageRevisionOut, MyLabProfileUpdate, NotificationLevel, NotificationPreferenceOut, OccurrenceScope, PollAnswersIn, PollCreate, PoolCreate, PoolOut, PoolUpdate, ReadAllScope, ReadStateOut, RecurringPostCreate, RecurringPostOut, RecurringPostUpdate, RecurringRunOut, ReminderCreate, ReminderOut, RolloverApply, RolloverOut, RolloverPreviewOut, ScheduledCreate, ScheduledOut, SearchOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarDefaultOut, SidebarSort, SidebarSectionOut, TemplateCreate, TemplateOut, SubtaskUpdate, TaskColumnCreate, TaskColumnOut, TaskColumnUpdate, TaskCreate, TaskMove, TaskOut, TaskUpdate, TemplateUpdate, TemporaryPasswordOut, ThreadFilter, ThreadListOut, ThreadState, ThreadsReadAllOut, TimesFeedOut, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UnreadSummaryOut, UserMe, UserPublic, UserUpdate, WebhookCreate, WebhookCreated, WebhookOut, WebhookUpdate, AdminWorkspaceSettingsOut, WorkspaceSettingsUpdate, DefaultChannelsApplyOut, WorkflowCreate, WorkflowOut, WorkflowSubmit, WorkflowTemplateOut, WorkflowUpdate, AdminPageOut, PageCreate, PageItem, PageMeta, PageMove, PageOut, PageRef, PageRevisionMeta, PageRevisionOut, PageRevisionPage, PageSaveIn, PageSaveOut, PageSearchOut, PageUpdate, WikiAccessOut, WikiAccessUpdate, WikiChangesOut, WikiMoveOut, WikiTreeOut, DatabaseOut, DbSchemaChange, DbViewIn, DbRowQuery, DbCsvExport, DbRowQueryOut, DbRowCreate, DbRowWithRefs, DbRowMove, DbRowDetail, DbRowRef, WikiTemplatesOut, PageDuplicate, PageDuplicateOut, PageTemplateApply } from "./types";
 import type { AiAgentCreate, AiAgentOut, AiAgentUpdate, AiAskCreate, AiAskTargetOut, AiProviderOut, AiRunOut, AiStatusOut, AiSummaryCreate, AiSummaryTargetOut, AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskUpdate, AiUsageOut, AiVenueOut, KeyProvider, ProviderKeyOut, ProviderKeysOut } from "./ai";
 import type { NotionSyncIn, NotionSyncItemOut, NotionSyncOut, NotionSyncRunOut } from "./types";
-import type { WikiFavoritesOut } from "./types";
+import type { PageActivityPage, PageInfoOut, WikiFavoritesOut, WikiRecentOut } from "./types";
 import type { McpOAuthRedirectOut, McpOAuthRequestOut, McpScope, McpStatusOut, McpTokenCreate, McpTokenCreated, McpTokenOut } from "./types";
 import type { SendOptions } from "../sync/types";
 import type { PresenceUpdate, TestNotificationOut } from "./types";
@@ -895,6 +895,23 @@ export class ApiClient {
 
   unfavoriteWikiPage(pageId: string): Promise<WikiFavoritesOut> {
     return this.request("DELETE", `/api/v1/wiki/pages/${pageId}/favorite`);
+  }
+
+  /** M224 (WIKI.md §34.3-6): the pages I opened lately, the newest first (only the live ones I can read now). */
+  wikiRecent(limit = 20): Promise<WikiRecentOut> {
+    return this.request("GET", `/api/v1/wiki/recent?limit=${Math.min(Math.max(limit, 1), 100)}`);
+  }
+
+  /** M224 「ページの情報」: dates, versions, backlinks, children, authors, people and visits of 30 days (counts only). */
+  wikiPageInfo(pageId: string): Promise<PageInfoOut> {
+    return this.request("GET", `/api/v1/wiki/pages/${pageId}/info`);
+  }
+
+  /** M224 「ページの記録」, the newest first; `cursor` from the previous answer's `next_cursor`. */
+  wikiPageActivity(pageId: string, cursor: string | null = null, limit = 50): Promise<PageActivityPage> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set("cursor", cursor);
+    return this.request("GET", `/api/v1/wiki/pages/${pageId}/activity?${params}`);
   }
 
   /** Move (or with `dry_run` only say who would gain or lose access). */

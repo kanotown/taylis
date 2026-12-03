@@ -6,8 +6,10 @@
  * M145 (WIKI.md §22.3): 「テンプレート」 below them (above the trash) lists the page templates I can read, with ＋ for a new one.
  * M157 (WIKI.md §33): 「お気に入り」 at the top (my starred pages in my order, dragged to reorder), a page renamed in place
  * (double-click or F2: Enter keeps it, Esc goes back, IME-safe), and ⋯ 「お気に入りに追加」 / 「移動先…」.
+ * M224 (WIKI.md §34.3-6): 「最近」 under 「お気に入り」 — the pages I opened lately (5, 「もっと見る」 up to 20), folded and
+ * unfolded with its heading (remembered on this device).
  */
-import { ChevronRight, Copy, FilePlus2, FolderInput, LayoutTemplate, Lock, MoreHorizontal, MoveRight, Pencil, Plus, Star, StarOff, Trash2, Users } from "lucide-react";
+import { ChevronRight, Clock, Copy, FilePlus2, FolderInput, LayoutTemplate, Lock, MoreHorizontal, MoveRight, Pencil, Plus, Star, StarOff, Trash2, Users } from "lucide-react";
 import { type DragEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { PageItem } from "../api/types";
@@ -15,6 +17,7 @@ import type { AppController } from "../state/app";
 import type { WikiHub } from "../sync/wiki";
 import { ancestorIds, dropTarget, type DropZone, type MoveTarget, readExpanded, rootTarget, writeExpanded } from "../sync/wikiTree";
 import { levelRank } from "./docsAccess";
+import { SIDEBAR_RECENT } from "./docsInfo";
 import { moveFavorite, pageTitle, setFavorite, updatePage } from "./docsActions";
 import { clickOrNewTab, middleClickProps, NewTabContextMenu } from "./DesktopTabBar";
 import { isPlainEnter } from "./ime";
@@ -64,6 +67,7 @@ export function DocsTree({ controller, selectedId, onOpen, onCreate, onNewTempla
   const guest = controller.isGuest;
   useEffect(() => { void hub?.loadTemplates(); }, [hub]);
   useEffect(() => { void hub?.loadFavorites(); }, [hub]);
+  useEffect(() => { void hub?.loadRecent(); }, [hub]);
 
   // The open page's branches open (a link or a notification may open a page deep inside).
   const path = useMemo(() => (selectedId ? ancestorIds(pages, selectedId) : []), [pages, selectedId]);
@@ -241,6 +245,7 @@ export function DocsTree({ controller, selectedId, onOpen, onCreate, onNewTempla
     <nav aria-label={t("docs.tree")} className={cn("flex min-h-0 flex-col", className)}>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
         {hub && <Favorites controller={controller} hub={hub} selectedId={selectedId} onOpen={onOpen} />}
+        {hub && <Recent controller={controller} hub={hub} selectedId={selectedId} onOpen={onOpen} onOpenInNewTab={onOpenInNewTab} />}
         {section("shared", t("docs.shared"), <Users size={12} />, tree.shared, guest ? t("docs.sharedEmptyGuest") : t("docs.sharedEmpty"))}
         {section("private", t("docs.private"), <Lock size={12} />, tree.private, t("docs.privateEmpty"))}
         <section aria-label={t("docs.tpl.section")} className="mb-3" data-templates>
@@ -449,6 +454,83 @@ function Favorites({ controller, hub, selectedId, onOpen }: { controller: AppCon
           );
         })}
       </ul>
+    </section>
+  );
+}
+
+const recentOpenKey = (accountKey: string | null) => `chikuwa.docs.recentOpen:${accountKey ?? ""}`;
+
+function readRecentOpen(accountKey: string | null): boolean {
+  try {
+    return localStorage.getItem(recentOpenKey(accountKey)) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function writeRecentOpen(accountKey: string | null, open: boolean): void {
+  try {
+    if (open) localStorage.removeItem(recentOpenKey(accountKey));
+    else localStorage.setItem(recentOpenKey(accountKey), "0");
+  } catch {
+    /* storage refused: it opens again next time */
+  }
+}
+
+/**
+ * M224 (WIKI.md §34.3-6): 「最近」 — the pages I opened lately, the newest first (the server lists only those I can still
+ * read; a page opened here goes to the top at once). 5 until 「もっと見る」; the heading folds it. Shown only when there
+ * is one.
+ */
+function Recent({ controller, hub, selectedId, onOpen, onOpenInNewTab }: { controller: AppController; hub: WikiHub; selectedId: string | null; onOpen: (pageId: string) => void; onOpenInNewTab?: (pageId: string, foreground: boolean) => void }) {
+  const accountKey = controller.accountKey;
+  const [open, setOpen] = useState(() => readRecentOpen(accountKey));
+  const [more, setMore] = useState(false);
+  const pages = hub.recentPages();
+  if (pages.length === 0) return null;
+  const shown = more ? pages : pages.slice(0, SIDEBAR_RECENT);
+  const toggle = () => {
+    setOpen((current) => {
+      writeRecentOpen(accountKey, !current);
+      return !current;
+    });
+  };
+  return (
+    <section aria-label={t("docs.recent.section")} className="mb-3" data-recent="">
+      <button type="button" aria-expanded={open} onClick={toggle} title={open ? t("docs.collapse") : t("docs.expand")}
+        className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-[11px] font-semibold uppercase tracking-wide text-muted hover:bg-panel-2 hover:text-ink">
+        <Clock size={12} />
+        <span className="flex-1">{t("docs.recent.section")}</span>
+        <ChevronRight size={12} className={cn("transition-transform", open && "rotate-90")} />
+      </button>
+      {open && (
+        <ul aria-label={t("docs.recent.section")}>
+          {shown.map((page) => {
+            const newTab = onOpenInNewTab && ((foreground: boolean) => onOpenInNewTab(page.id, foreground));
+            return (
+              <li key={page.id} data-recent-row={page.id}>
+                <NewTabContextMenu onOpenInNewTab={newTab && (() => newTab(true))}>
+                  <button type="button" aria-current={page.id === selectedId ? "page" : undefined}
+                    {...middleClickProps(newTab)}
+                    onClick={(event) => { if (!clickOrNewTab(event, newTab)) onOpen(page.id); }}
+                    className={cn("flex h-8 w-full min-w-0 items-center gap-1.5 rounded-lg pl-2 pr-1 text-left text-[13.5px]", page.id === selectedId ? "bg-accent-soft font-medium text-ink" : "hover:bg-panel-2")}
+                  >
+                    <PageIcon controller={controller} icon={page.icon} kind={page.kind} size={15} />
+                    <span className="truncate">{pageTitle(page, t("docs.untitled"))}</span>
+                  </button>
+                </NewTabContextMenu>
+              </li>
+            );
+          })}
+          {pages.length > SIDEBAR_RECENT && (
+            <li>
+              <button type="button" className="flex h-7 w-full items-center rounded-lg pl-2 text-left text-xs text-muted hover:bg-panel-2 hover:text-ink" onClick={() => setMore(!more)} data-recent-more="">
+                {more ? t("docs.recent.less") : t("docs.recent.more")}
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
     </section>
   );
 }

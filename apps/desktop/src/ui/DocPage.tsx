@@ -14,7 +14,7 @@
  * locked page never opens its editor), ☆ 「お気に入り」, 「移動先…」, who else is on the page (PagePresence.tsx) and
  * 「最終更新」 in the bar while editing.
  */
-import { ChevronRight, CloudOff, Copy, CopyPlus, Download, FilePlus2, History, ImagePlus, LayoutTemplate, Link2, ListTree, Loader2, Lock, LockOpen, MoreHorizontal, MoveRight, Share2, SmilePlus, Star, Table2, Trash2 } from "lucide-react";
+import { ChevronRight, CloudOff, Copy, CopyPlus, Download, FilePlus2, History, ImagePlus, Info, LayoutTemplate, Link2, ListTree, Loader2, Lock, LockOpen, MoreHorizontal, MoveRight, Share2, SmilePlus, Star, Table2, Trash2 } from "lucide-react";
 import { lazy, type MutableRefObject, type ReactNode, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { describeError } from "../api/errors";
@@ -33,6 +33,7 @@ import { pageRights } from "./docsAccess";
 import { DatabaseView } from "./DatabaseView";
 import { applyTemplate, createChildRef, createPage, firstViewId, lookupDatabases, lookupPages, pageTitle, setFavorite, trashPage, updatePage, wikiCall } from "./docsActions";
 import { DuplicateDialog, type DuplicateMode, TemplateBanner, TemplateGallery } from "./DocsTemplates";
+import { PageInfoDialog } from "./DocsPageInfo";
 import { RowProperties } from "./RowProperties";
 import { PageRow } from "./DocsDialogs";
 import { useWikiHub } from "./DocsTree";
@@ -148,6 +149,8 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
     if (hub.favorites === null) void hub.loadFavorites();
   }, [hub]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // M224 (WIKI.md §34.3-6): ⋯ 「ページの情報」.
+  const [infoOpen, setInfoOpen] = useState(false);
   const [conflictOpen, setConflictOpen] = useState(true);
   // M150: 見たまま or Markdown (mine, users.docs_editor_mode); switching keeps the caret's line.
   const me = useSyncExternalStore((listener) => controller.store.subscribe(listener), () => controller.store.me);
@@ -396,6 +399,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
                 <MenuItem onSelect={() => void setFavorite(controller, pageId, !starred)}><Star size={14} /> {starred ? t("docs.favorite.remove") : t("docs.favorite.add")}</MenuItem>
               )}
               <MenuItem onSelect={() => setHistoryOpen(true)}><History size={14} /> {t("canvas.historyMenu")}</MenuItem>
+              {loaded && saver.status !== "gone" && <MenuItem onSelect={() => setInfoOpen(true)} data-page-info-open=""><Info size={14} /> {t("docs.info.menu")}</MenuItem>}
               <MenuItem onSelect={() => void exportMarkdown()}><Download size={14} /> {t("docs.exportMarkdown")}</MenuItem>
               {rights.edit && kind === "page" && !isTemplate && <MenuItem onSelect={() => onAddChild(pageId)}><FilePlus2 size={14} /> {t("docs.addChild")}</MenuItem>}
               {rights.edit && kind === "page" && !isTemplate && <MenuItem onSelect={() => void addDatabase()}><Table2 size={14} /> {t("docs.db.addDatabase")}</MenuItem>}
@@ -534,6 +538,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
           onPick={(choice) => { if (choice.kind !== "blank") void applyTemplate(controller, pageId, choice); }}
         />
       )}
+      {infoOpen && <PageInfoDialog controller={controller} pageId={pageId} title={title} body={text} onClose={() => setInfoOpen(false)} />}
       {historyOpen && history && <DocHistoryDialog controller={controller} source={history} rights={{ edit: rights.edit, erase: rights.manage }} onClose={() => setHistoryOpen(false)} />}
       {conflictOpen && saver.status === "conflict" && saver.conflict && (
         <ConflictDialog controller={controller} saver={saver} tickOnly={!rights.edit} conflicts={saver.conflict.details.conflicts ?? []} timedOut={saver.conflict.details.timed_out ?? false} onClose={() => setConflictOpen(false)} />
