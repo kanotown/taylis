@@ -24,6 +24,9 @@ import { pageHtmlFromPaste } from "../src/ui/pagePaste";
 import { docsEditorModeOf } from "../src/ui/prefs";
 import { FakeWiki, item, uid } from "./wikiFixtures";
 
+// The editor's chunk loads per test: a busy machine needs more than vitest's 5 s.
+vi.setConfig({ testTimeout: 20_000 });
+
 const ME = "0190a2b4-0000-7000-8000-0000000000e1";
 const IMG = "0190a2b4-0000-7000-8000-0000000000aa";
 
@@ -189,9 +192,14 @@ async function openPage(body: string) {
   const dom = await screen.findByRole("textbox", { name: "ページの本文" }, { timeout: 4000 });
   await settle();
   const editor = (dom as unknown as { editor: Editor }).editor;
+  // The next body the page saves (the editor writes after 300 ms, the loop saves after its own pause; a busy machine
+  // takes longer, so this waits for the change rather than a fixed time).
+  let last = body;
   const saved = async () => {
-    await settle(450);
-    return api.bodies.get(pageId);
+    for (let k = 0; k < 80 && api.bodies.get(pageId) === last; k++) await settle(50);
+    await settle(80);
+    last = api.bodies.get(pageId) ?? last;
+    return last;
   };
   return { api, pageId, editor, saved, copied };
 }
