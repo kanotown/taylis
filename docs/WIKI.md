@@ -1485,7 +1485,7 @@ devadmin の表・行のペイン・関係の候補と双方向の表示・読�
 | 段階 | 中身 | 判定 |
 | --- | --- | --- |
 | M153a 試作 | iOS と Android で同梱のエディタを出す最小の試作。日本語の IME（かな漢字・ライブ変換・Gboard・ATOK）、選択のハンドル、キーボードの上のツールバー、10 万字のページ、初回の表示時間、画像の挿入 | 端末ごとに「Markdown の編集より明らかに良い・壊れない」を利用者と確かめる。**満たさない OS は Markdown のまま**（例：Android の WebView の IME が基準に届かなければ iOS だけ先に出す） |
-| M153b iOS | ブリッジ・保存・マージの差し替え・オフライン・写真・メンション・`[[`・ツールバー・設定 | XCTest（ブリッジの形、保存の要求、マージ後の差し替え）、シミュレータと実機で IME |
+| M153b iOS（**実装済み 2026-12-03、§30.6**：見たまま編集を既定に） | ブリッジ・保存・マージの差し替え・オフライン・写真・メンション・`[[`・ツールバー・設定 | XCTest（ブリッジの形、保存の要求、マージ後の差し替え）、シミュレータと実機で IME |
 | M153c Android | 同じ | 単体テストとエミュレータ（ChikuwaChat_Pixel_9）・実機で IME |
 
 ### 22.8 利用者の決定（2026-10-08）
@@ -1515,7 +1515,7 @@ devadmin の表・行のペイン・関係の候補と双方向の表示・読�
 | M150 | 見たまま編集・第 1 段（Desktop / Web）（**実装済み 2026-10-08、§27**） | `users.docs_editor_mode` | `PageEditor.tsx`・`pageMarkdown.ts`、往復の不変条件とコーパスのテスト、`/`・`[[`・`@`、打ち方の変換、画像、マージの差し替え、モードの切り替え（既定は見たまま） | — | 大（1.5〜2 週） |
 | M151 | 見たまま編集・第 2 段（Desktop / Web）（**実装済み 2026-10-08、§28**） | — | ブロックのハンドルとドラッグ、⌘⇧↑↓、＋ でブロック、HTML の貼り付け、表のマスの直接編集、⌘K のページ | — | 中 |
 | M152 | 仕上げ（任意） | カバー画像、データベースの複製 | カバー、日付のメンション、編集中の表示（presence） | カバーの描画 | 小〜中 |
-| M153 | スマホの見たまま編集 | — | 同梱用のエディタの入口（`mobile-editor`）とブリッジの JS、`editor_bridge.json` | §22.7：M153a 試作と判定 → M153b iOS → M153c Android（基準に届かない OS は Markdown のまま） | 中〜大（各 OS 1.5〜3 週） |
+| M153 | スマホの見たまま編集 | — | 同梱用のエディタの入口（`mobile-editor`）とブリッジの JS、`editor_bridge.json` | §22.7：M153a 試作と判定 → M153b iOS（**実装済み 2026-12-03、§30.6**）→ M153c Android（基準に届かない OS は Markdown のまま） | 中〜大（各 OS 1.5〜3 週） |
 
 完了の条件（どれも）：pytest・サーバの型検査と lint・tsc・vitest・vite build・`cargo check`、iOS の xcodebuild のテスト、Android の Gradle の
 ビルドとテスト。M149 は `canvas_markdown.json` の新しいケースが 3 端末で通ること。M150 と M153 は往復のコーパスで 100%（M153 はスマホの
@@ -2808,24 +2808,24 @@ fonts/          KaTeX の woff2 20 個（296 KB）
 | type | 中身 | いつ・何が起きる |
 | --- | --- | --- |
 | `load` | `body`、`title?`、`theme?`（light / dark / system）、`readOnly?`、`caretLine?`（Markdown のエディタから来た行）、`locale?`（ja / en / zh-Hans）、`attachmentUrl?`（`{id}` を含む画像の URL の型）、`gen?`（この本文の世代。`baseGen` で返る） | 新しいエディタ。`ready` の後、`providePeople` / `provideEmoji` の後に（チップの名前と `:name:` のアトムは読むときに決まる） |
-| `replace` | `body`、`gen?` | マージの後の本文。変わったトップレベルのブロックだけ差し替え、履歴に入れない（Desktop の `applyMerge` そのまま）。IME の変換中と書き出し待ちの編集があるあいだは保留（下） |
+| `replace` | `body`、`gen?`、`seq?`（M153b） | マージの後の本文。変わったトップレベルのブロックだけ差し替え、履歴に入れない（Desktop の `applyMerge` そのまま）。IME の変換中と書き出し待ちの編集があるあいだは保留（下）。`seq` がエディタの数より小さければ捨てる（§30.6） |
 | `setTheme` | `theme` | `<html data-theme>` |
 | `setViewport` | `keyboardHeight`（CSS px）、`safeBottom?` | `--keyboard-height` / `--safe-bottom`。書式の行がその上に、本文の下にその分の余白、カーソルを見える所へ |
 | `insertImage` | `attachmentId`、`url?`（その画像だけの URL）、`alt?` | `pickImage` の答え。カーソルの位置に画像のブロック（空の行ならその行に） |
 | `providePeople` | `people: [{id, username, display_name, kind?: user / group, ai?, members?, description?}]` | `@` の候補と `<@id>` の名前。全部を送る（変わるたびに全部） |
 | `providePages` | `query`（`needPages` のもの。null なら木の全部）、`pages: [{id, title, icon?, kind?}]` | `[[`・`@`・⌘K の候補、チップの題名とアイコン。null で送れば以後の検索はエディタの中で済む |
 | `provideEmoji` | `emoji: [{name, url?, label?, kind?, color?, width?, height?}]` | `:name:` をアトムに（画像、または文字のピル） |
-| `focus` / `blur` | | キーボードを出す / しまう（エディタは自分からはフォーカスしない） |
+| `focus` / `blur` | | キーボードを出す / しまう（エディタは自分からはフォーカスしない）。M153b：`focus` は今の選択を保つ |
 | `requestBody` | `id?`（答えに付けて返る） | 今の本文を同じタスクの中で `bodyRequested` で返す（書き出し待ちがあれば今書く。`changed` は出さない） |
-| `command` | `name`（`EDITOR_COMMANDS`：bold・italic・strike・code・h1〜h3・bullet・ordered・task・quote・codeBlock・divider・link・mention・slash・image・table・undo・redo・indent・outdent） | ネイティブのツールバー用。エディタの書式の行と同じ動作 |
+| `command` | `name`（`EDITOR_COMMANDS`：bold・italic・strike・code・h1〜h3・bullet・ordered・task・quote・codeBlock・divider・link・mention・slash・image・table・undo・redo・indent・outdent。M153b：turnInto・pageLink） | ネイティブのツールバー用。エディタの書式の行と同じ動作。`turnInto` は ⌘/ の 「変換」、`pageLink` は `[[` を入れる |
 
 エディタ → ネイティブ（JSON の文字列 1 つ。iOS は `webkit.messageHandlers.taylis.postMessage`、Android は `TaylisBridge.post`）：
 
 | type | 中身 | いつ |
 | --- | --- | --- |
 | `ready` | `version` | ページが立ち上がって聞き始めた（`load` はこの後） |
-| `changed` | `body`、`dirty`（最後の load / replace から変わったか）、`baseGen?`（取り込んだ最後の load / replace の `gen`） | 打鍵が 300 ms 止まった、フォーカスが外れた。保存はネイティブの `CanvasSaver`（待ち・マージ・再送はそのまま） |
-| `bodyRequested` | `body`、`dirty`、`caretLine`、`baseGen?`、`id?`。または `loaded: false`、`id?`（本文なし） | `requestBody` の答え。`load` がまだ無いページ（web プロセスが落ちて読み直したページなど）は `loaded: false` で答え、ネイティブはこれを本文（空の本文）として扱ってはいけない |
+| `changed` | `body`、`dirty`（最後の load / replace から変わったか）、`baseGen?`（取り込んだ最後の load / replace の `gen`）、`seq?`（M153b：`load` から渡した本文の数） | 打鍵が 300 ms 止まった、フォーカスが外れた。保存はネイティブの `CanvasSaver`（待ち・マージ・再送はそのまま） |
+| `bodyRequested` | `body`、`dirty`、`caretLine`、`baseGen?`、`id?`、`seq?`（M153b）。または `loaded: false`、`id?`（本文なし） | `requestBody` の答え。`load` がまだ無いページ（web プロセスが落ちて読み直したページなど）は `loaded: false` で答え、ネイティブはこれを本文（空の本文）として扱ってはいけない |
 | `caret` | `line` | フォーカスが外れたとき（Markdown のエディタに持ち越す行） |
 | `height` | `px` | 文書の高さが変わったとき（1 フレームに 1 回）。中身に合わせて WebView を伸ばすなら |
 | `needPeople` | `query` | `@` が開いた・絞り込みが変わった（送り直すかは任意） |
@@ -2834,6 +2834,7 @@ fonts/          KaTeX の woff2 20 個（296 KB）
 | `openLink` | `url`（`https://…`・`page:<id>`・`attachment:<id>`） | ページのチップ・画像・埋め込みのカードをタップ |
 | `focusTitle` | | 本文の最初の行で ↑（先頭で ←） |
 | `log` | `level`、`message`、`detail?` | ページのエラー、読めなかったメッセージ、断った動作（貼り付けの画像など） |
+| `selection`（M153b） | `active`（ON のコマンド名）、`block`（「変換」 の種類か null）、`canUndo`、`canRedo` | ネイティブの書式の行の状態。変わったとき（1 フレームに 1 回まで）と `load` ごとに 1 回 |
 
 **約束**（テストで固定）
 
@@ -2868,6 +2869,8 @@ fonts/          KaTeX の woff2 20 個（296 KB）
   行）を送り直す。読み直しの間の `requestBody` は送らない。`requestBody` の `id` が待っているものと違う答えは捨てる。
 - `gen`・`id` の無いメッセージ（版 1 の形）も受け付ける（`baseGen` が無ければ今の世代として扱う）。ネイティブは `ready.version` が
   違う束を断るので、アプリと束は同じ版で出す。
+- M153b（2026-12-03、§30.6）は版を上げずに足した（どちらの側も省ける）：`changed.seq` / `bodyRequested.seq` → `replace.seq`、
+  `selection`、`command` の `turnInto`・`pageLink`。あわせて `focus` は選択を保ち、`pointer: coarse` では浮くツールバーを出さない。
 
 **大きさと速さ**（ヘッドレス Chrome 155、390 × 844 のモバイルのエミュレーション、M5 Max の開発機、`vite preview` の本番ビルド、CDP）
 
@@ -2899,8 +2902,9 @@ fonts/          KaTeX の woff2 20 個（296 KB）
 **制限（M153b / M153c へ）**
 
 - ツールバーの状態（`selection`：マークとブロックの種類）は送っていない（`command` はある）。`caret` はフォーカスが外れたときだけ。
+  → M153b で `selection` を足した（§30.6）。
 - ⋮⋮ のハンドルとドラッグはポインタ専用（`pointer: coarse` では隠す）。浮くツールバー（M155）は OS の選択メニューと同じ場所に出る
-  （端末で見て決める）。
+  （端末で見て決める）。→ M153b で `pointer: coarse` では出さないことにした（§30.6 の判断 2）。
 - 自動フォーカスしない（ネイティブの `focus`）。iOS の WKWebView は利用者の操作なしに JS からキーボードを出せないことがある
   （M153b で確かめる）。
 - 絵文字の表（検索語つき、gzip で 90 KB ほど）は丸ごと入れている。名前と字だけに刈ればおよそ 1/4 になるが、コールアウトの
@@ -3002,7 +3006,7 @@ iOS は**基準を満たす**（シミュレータの範囲で、上のデータ
 Android のエミュレータ 0.25 秒）。実機（Release）で測り、超えるなら長いページは見たままを遅らせて開く（読み込み中の表示）か、閲覧の画面の
 まま温めた WebView に先に `load` しておく。M153b（iOS の仕上げ）に進んでよい。利用者の実機での確認が残る。
 
-**制限（M153b へ）**
+**制限（M153b へ）**（M153b の結果は §30.6：1〜6 つ目は直した。残りは §30.6 の「残る制限」）
 
 - フォーカス中は相手の編集がエディタに出ない（キーボードを閉じると出る）。橋の版 2（§30.3）で、捨てられた `replace` があっても
   相手の行は消えなくなったので、`canReplace` を `editorQuiet` から外せば Desktop のように打鍵の合間にも出せる（見た目の変更。
@@ -3164,6 +3168,122 @@ Android は**基準を満たす**（エミュレータの範囲で）。日本�
 - CI：`.github/workflows/ci.yml` の android ジョブは bundle を作らないので、`apps/desktop` で `npm ci && npm run build:mobile-editor` を
   先に走らせる 1 手（または desktop ジョブの成果物を渡す）が要る（この試作では ci.yml を触っていない）。
 - エミュレータ（SwiftShader）の数字で、実機は未計測。Gboard 以外の IME（ATOK・Samsung）も未計測。
+
+### 30.6 M153b の実装（iOS：見たまま編集を既定に、2026-12-03）
+
+利用者の希望（2026-12-03「ドキュメント、Notion の使いやすさをできるだけ再現したい」、2026-10-08「スマホでも見た目のまま編集できるように
+なってほしい（Notion のように）」）を受けて、§30.4 の試作を iOS の既定の編集にした。§30.4 の「制限（M153b へ）」を直し、Notion の
+スマホの道具（＋・変換・ページへのリンク）を書式の行に足した。同梱エディタ（束）の変更は Android と共通で、橋の版は 2 のまま（足した
+ものはどちらの側も省ける）。方言・サーバ・API・保存の状態機械の変更なし。
+
+**既定でオン**
+
+- 設定は 「ドキュメントの見たまま編集」（「（試作）」を外した）。端末ごと、既定はオン。鍵は試作と同じ `chikuwa.docs.wysiwyg`：試作は
+  既定オフで、スイッチを動かしたときだけ値を書くので、鍵が無い人（触っていない人）はオン、試作でオフを選んだ人（`false` が書いてある）は
+  オフのまま。`@AppStorage` の既定は `MobileEditorSettings.enabledByDefault`、読み方は `enabled(in:)`（XCTest で 3 通り）。
+- 編集中の 「見たまま | Markdown」 はそのまま（Markdown が逃げ道。選んだ方は端末に残る）。
+
+**判断 1：フォーカス中もマージを入れる（`canReplace` から `editorQuiet` を外す）**
+
+- M153a は、エディタにフォーカスがある間（と最後の編集から 1 秒）は保存の状態機械がマージ済みの本文を取り込まず、キーボードを閉じると
+  相手の編集が出た。M153b は Desktop と同じく打鍵の合間にも出す：セッションは `saver.canReplace = { true }` にし、保留はエディタ自身の
+  規則（IME の変換中と書き出し待ち（300 ms）の間は `replace` を入れず、先に出た編集が捨てる）だけにした。捨てた `replace` の後の編集は
+  `baseGen`（橋の版 2）で前の世代の版の上に保存され、サーバがもう一度マージするので、相手の行は消えない。Android（M153c）も同じ判断。
+- **外すと開く穴と、その塞ぎ方（`seq`）**：フォーカス中にも `replace` を送ると、エディタの最新の `changed` がアプリへ向かっている間に、
+  それを含まないマージ（保存の答え・相手の版の読み直し）が届くことがある（Desktop は同じ JS の中なので起きない）。エディタは書き出し
+  待ちでも変換中でもないのでそれを入れ、打ったばかりの文字が画面から消える。続けて打つと次の `changed` はマージ済みの本文の上の文字に
+  なり、途中の文字は保存されずに失われる（テストで再現）。直し：エディタは `load` からアプリへ渡した本文の数を `changed.seq` /
+  `bodyRequested.seq` で知らせ、アプリは最後に保存の状態機械へ入れた `seq` を `replace.seq` に付ける。エディタは自分の数より小さい
+  `seq` の `replace` を、編集に捨てられた保留と同じく捨てる（`baseGen` は動かない）。途中の `changed` が届くとアプリはそれを前の世代の
+  版の上に保存し、サーバのマージの後で新しい `seq` の `replace` を送る。
+- フォーカスが外れた 1 秒後の `flush`（`catchUpAfterBlur`）・`editorQuiet`・`editorFocused` は無くした。`detach` は `canReplace` を
+  戻さない（先に開いた Markdown のエディタの規則を消していた）。
+- テスト（`MobileEditorSessionTests`）：束の規則を写した `EditorModel`（変換中・書き出し待ちの保留、編集が捨てる、`seq` の古い
+  `replace` を捨てる、送ったものを届けるまで持つ）と本物の `CanvasSaver` + `FakeCanvasServer` で、§30.4 #1 の場面（変換中にマージが
+  届く → 確定した文字が保留を捨てる → 相手の行も自分の文字も残り、マージ済みの本文がキーボードを出したまま入る）と、`seq` の場面
+  （`seq` を見ない束では途中の 「B」 が失われる、見る束では残る）。レビュー v0.1.49 #1 のテストは「静か」と「フォーカス中」の 2 通り
+  から、常に `replace` を送る 1 通りに。
+
+**判断 2：`pointer: coarse` では浮くツールバーを出さない**
+
+- iOS 26 では OS の選択メニューが浮くツールバー（M155）に重なり（§30.4）、Android では OS のメニューの下に隠れた（§30.5）。選択の下に
+  離して出す案は、選択が画面の下の方だとキーボードの裏に入り、OS のハンドル・拡大鏡とも重なるので採らなかった。束の `mobile.css` で
+  `@media (pointer: coarse) { [data-selection-toolbar] { display: none } }`（Desktop / Web の CSS は変えない）。マークとリンクは
+  ネイティブの書式の行に、「変換」 は新しい `command: turnInto` に。行内の数式（Σ）はスマホでは浮くツールバーから付けられない
+  （`$…$` と打てば変わる）。
+
+**書式の行**（`MobileEditorToolbar`）
+
+- 取り消し・やり直しを左に、画像・キーボードを閉じるを右に固定し、その間の書式だけを横スクロールに（402 pt の幅で固定の 4 つと書式の
+  5 つほどが見える）。書式の順は ＋（`/` のメニュー、`command: slash`）・変換（`turnInto`）・見出し ▾・太字・斜体・取り消し線・コード・
+  箇条書き・番号・チェック・引用・コードブロック・`@`・ページへのリンク（`pageLink`：`[[` を入れてページの候補）・リンク・表・区切り線・
+  インデント・解除。
+- 状態：束が `selection {active, block, canUndo, canRedo}` を送り（1 フレームに 1 回まで、変わったときだけ、`load` ごとに 1 回）、
+  ON のボタンは色の付いた四角（VoiceOver は「選択中」）、取り消し・やり直しはできないとき薄く、変換は `block` が無い（表・画像など）
+  とき押せない。
+- 横向き（`verticalSizeClass == .compact`）：見たままのとき 「見たまま | Markdown」 の段を隠し、行を 44 pt から 36 pt にして右端に
+  「…」（「Markdown で編集」）を置く。段（約 45 pt）と 8 pt の分だけ本文が高くなる（計算：iPhone 17 Pro の横向きでキーボードの上の
+  WebView が 51 pt → 約 104 pt。実機で見る）。
+
+**キーボード**
+
+- Markdown のエディタでキーボードが出ていた状態で 「見たまま」 に切り替えると、`load` の後に `focus` を送る（`focusAfterLoad`）。
+  「セクションを編集」 で見出しの行から開くときも。シミュレータ（iOS 26.5）で、ネイティブから送った JS の `focus` で WebKit の内容の
+  ビューが first responder になり `keyboardWillShow` が来ること（入力の開始を断られない）、カーソルが `load.caretLine` の行のまま
+  （8 行目 → 8 行目）であることを確かめた。見たまま → Markdown は前から `CanvasTextView` がその行でキーボードを出す。
+- 束の `focus`：フォーカスの無いエディタに `focus` が来たら、ProseMirror の `view.focus()`（観測を止めて DOM に焦点を移し、自分の
+  選択を DOM に書く）で今の選択を保ち、カーソルを見える所へ。TipTap の `focus()` はスマホでは DOM に先に焦点を移し、次のフレームで
+  選択を読み直すので、Android の WebView が先頭に置いたカーソルを読んでいた（§30.5）。念のため、次のフレームで選択が文書の先頭に
+  動いていたら元に戻す。
+
+**束（Desktop の成果物）の変更：両方のスマホ向け**（コミット 「Mobile editor bundle: M153b bridge additions for both phones」）
+
+| 変更 | 中身 |
+| --- | --- |
+| `changed.seq`・`bodyRequested.seq` → `replace.seq` | 判断 1。`BridgeSink.seq`・`handOver()`（`bodyRequested` は、アプリがまだ持たない本文のときだけ 1 つ進む）。変換の後に入れる保留も入れる時に `seq` を見る |
+| `selection` | 書式の行の状態。`PageEditorEnv.onSelection(editor)`（Desktop / Web は渡さない）、`bridgeEnv.tsx` の `editorSelectionState`・`selectionReporter` |
+| `command` に `turnInto`・`pageLink`（計 24） | `turnInto` は ⌘/ と同じ 「変換」 の一覧（カーソルのブロック。ページ・コールアウト・トグルの直下の行（段落・見出し・リスト・コード・数式）でなければ何もしない）。`pageLink` はカーソルに `[[` を入れる（ページの候補が開き、`needPages` が来る） |
+| `focus` は選択を保つ | 上の「キーボード」 |
+| `pointer: coarse` で浮くツールバーを出さない | 判断 2 |
+| 空の行の案内を 1 行に | `app.css`：`p.is-empty::before` を `float` + 高さ 0 から `position: absolute; left: 0; right: 0; white-space: nowrap; text-overflow: ellipsis` に。狭い幅で折り返して次のブロックに重なっていた。Desktop / Web でも狭い枠では 「…」 で切れる |
+
+Android（M153c）がこれを使うには：`changed` / `bodyRequested` の `seq` を読み（無ければ何もしない）、`load` を送るたびに忘れ、
+`replace` に最後に保存の状態機械へ入れた `seq` を付ける（`bodyRequested` の `seq` は答えを `edit` に渡したときに取る）。`selection` を
+読む型を足す（知らない型は `refused` のログになるだけ）。`bridge_messages.json` の末尾に native_to_web 2 つ（`seq` 付きの `replace`、
+`command: turnInto`）・web_to_native 3 つ（`seq` 付きの `changed` と `bodyRequested`、`selection`）・refused 1 つ（整数でない
+`replace.seq`）を足したので、件数を数えるテストは 18 / 17 / 8 に。
+
+**計測**（シミュレータ iPhone 17 Pro / iOS 26.5、Debug、M5 Max。ホストはほかのセッションのビルドとシミュレータで混んでいて（load
+average 約 70）数字は揺れる。実機ではない。使い捨ての XCTest（アプリをホストに WKWebView と書式の行を窓に置き、`takeSnapshot` /
+`drawHierarchy` で画像を取る）で測り、コミットしていない）
+
+| 項目 | 結果 |
+| --- | --- |
+| 10 万字（docs の Markdown を 8,000 字ずつつないだ 99,500 字、高さ 95,035 px）の `load` → 2 フレーム後（§30.4 と同じ `timedLoadScript`、ページの中で測る） | 新しいページの最初の `load` 198〜278 ms（9 回。最初の 1 組はホストがさらに混んでいて 380〜384 ms）、同じページの 2 回目以降 133〜245 ms。§30.4 の 651〜669 ms から下がり、§22.7 の目標 300 ms にほぼ入る |
+| 先に 3,000 字の見本を `load` しておいた場合（温めの延長の案） | 見本 53〜83 ms、その後の 10 万字 172〜220 ms。差が 2 割に届かないので入れていない（実機で 300 ms を超えるなら入れる） |
+| ページの立ち上がり（WebView の作成 → `ready`） | 265〜434 ms（§30.4 は 502〜517 ms）。温めで画面を開いたときに済む |
+| Release の構成 | 測っているのはページの中の時間で、同梱の JS は Debug / Release で同じ本番ビルドなので、アプリの構成は効かない。実機の数字は利用者の確認に残す |
+| `focus`（ネイティブから） | 内容のビューが first responder、`keyboardWillShow` 1 回、`document.activeElement` はエディタ、カーソルの行は変わらない |
+| 空の行の案内（402 px） | 1 行（`white-space: nowrap`、末尾 「…」）、段落の高さ 28 px、次のブロックの上端 = 段落の下端（重ならない） |
+| 浮くツールバー | 文字を選ぶと DOM にはあるが `display: none`（WKWebView で `matchMedia('(pointer: coarse)')` は真）。`selection` は `block: "text"` |
+| `command: turnInto` | 「変換」 の一覧が開き、今の種類（テキスト）に ✓ |
+| 書式の行 | 縦 402 pt：固定の 4 つと書式の 5 つ、太字・見出しの ON が四角、やり直しが薄い。横 874 pt：全部と 「…」 が 1 行に入る |
+
+**残る制限（実機で確かめること）**
+
+- 実機（iPhone）の 10 万字の最初の表示・打鍵・メモリ。
+- 日本語の IME：ライブ変換・ATOK など、ハードウェアキーボード、iOS 18 での QWERTY ローマ字（§30.4 のまま）。フォーカス中にマージが
+  入るときの変換中の見え方（保留されるので変わらないはず）。
+- フォーカス中に相手の編集が入るときのカーソル：Desktop の `applyMerge` と同じく変わったブロックだけ差し替える。カーソルのある
+  ブロックを相手が変えたときは、行の中の位置が動きうる。
+- iOS 26 の OS の選択メニューとネイティブの書式の行：浮くツールバーは消えたので重ならないはず。選択したまま行の 「太字」 などを押した
+  ときに選択が保たれるか（行のボタンはフォーカスを取らない）。
+- 横向きの本文の高さは計算の値。
+- VoiceOver で 10 万字のページを読む重さは未計測（シミュレータでは VoiceOver が動かず、XCUITest のアクセシビリティの木の取得は 1 回
+  60 秒以上：§30.4）。
+- 画面全体（`WikiPageDocument` の 見たまま ↔ Markdown・横向きで段を隠す・「…」 の切り替え）は部品ごとに確かめ、ログインしたアプリを
+  通しで操作する確認はしていない。
+- 子ページ・データベース・埋め込みの作成は出ない（橋の契約は変えていない。後の段）。既にある埋め込みはカード。
 
 ## 31. Claude から読む・書く（MCP、M199）
 
