@@ -184,7 +184,7 @@ enum AskRules {
         DriveRules.icon(name: doc.title, contentType: UTType(filenameExtension: (doc.title as NSString).pathExtension)?.preferredMIMEType)
     }
 
-    /// M203: a page's 「9月26日 (金) 更新」 (the day as the timeline's separators say it); nil when the time does not parse.
+    /// M203: a page's or file's 「9月26日 (金) 更新」 (the day as the timeline's separators say it); nil when the time does not parse.
     static func updatedLabel(_ doc: AiDocSourceOut, now: Date = Date(), calendar: Calendar = .current) -> String? {
         guard let date = parseIsoDate(doc.updatedAt) else { return nil }
         return tr("\(Timeline.dayLabel(date, now: now, calendar: calendar)) 更新")

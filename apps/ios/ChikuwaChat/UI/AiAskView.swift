@@ -259,9 +259,9 @@ struct AiAskSheet: View {
         .accessibilityHint(doc.kind == .page ? tr("ページを開きます") : tr("ファイルを開きます"))
     }
 
-    /// 「ドキュメント / 研究室の手引き · 11月2日 (月) 更新」; a file's place alone.
+    /// 「ドキュメント / 研究室の手引き · 11月2日 (月) 更新」; a file's place and date the same way (as on the desktop).
     private func docMeta(_ doc: AiDocSourceOut) -> String {
-        let updated = doc.kind == .page ? AskRules.updatedLabel(doc) : nil
+        let updated = AskRules.updatedLabel(doc)
         return [AskRules.docPath(doc), updated ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
