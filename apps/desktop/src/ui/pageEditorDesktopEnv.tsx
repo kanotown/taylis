@@ -18,7 +18,8 @@ import type { PageEditorEnv } from "./pageEditorEnv";
 import { PageIcon } from "./PageIcon";
 import { PageLinkChip } from "./PageLinkChip";
 
-export function desktopPageEditorEnv(controller: AppController): PageEditorEnv {
+/** `pageId`: the page being edited (M222: the page an embed's page-only view belongs to). */
+export function desktopPageEditorEnv(controller: AppController, pageId: string | null = null): PageEditorEnv {
   const store = controller.store;
   return {
     subscribe: (listener) => store.subscribe(listener),
@@ -35,7 +36,7 @@ export function desktopPageEditorEnv(controller: AppController): PageEditorEnv {
       },
       image: (attachmentId, alt, layout) => <CanvasImage controller={controller} attachmentId={attachmentId} alt={alt} width={layout?.width ?? null} align={layout?.align ?? null} caption={layout?.caption ?? true} />,
       bookmark: (url) => <BookmarkCard controller={controller} url={url} />,
-      embed: (pageId, viewId) => <DatabaseEmbed controller={controller} pageId={pageId} viewId={viewId} />,
+      embed: (databaseId, viewId, setView) => <DatabaseEmbed controller={controller} pageId={databaseId} viewId={viewId} hostPageId={pageId} onView={setView} />,
       calloutIcon: (icon) => (icon ? <span aria-hidden="true">{inline([{ kind: "text", text: icon }], store.users, { customEmoji: store.customEmoji, controller })}</span> : <span className="text-muted" aria-hidden="true">＋</span>),
       pageIcon: (icon, size) => <PageIcon controller={controller} icon={icon} size={size} />,
       emojiPicker: (onPick) => <EmojiPicker controller={controller} custom={[...store.customEmoji.values()]} onPick={onPick} />,

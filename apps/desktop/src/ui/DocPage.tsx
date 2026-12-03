@@ -285,7 +285,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   const title = pageTitle(meta, t("docs.untitled"));
 
   // M153a: the editor sees the app through PageEditorEnv (the same editor is bundled for the phones).
-  const editorEnv = useMemo(() => desktopPageEditorEnv(controller), [controller]);
+  const editorEnv = useMemo(() => desktopPageEditorEnv(controller, pageId), [controller, pageId]);
   const docLinks = useMemo(() => ({
     lookup: (q: string) => lookupPages(controller, q),
     createChild: () => createChildRef(controller, pageId),

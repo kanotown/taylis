@@ -11,7 +11,7 @@
  * - calendar: a month by a date property; a row with a range spans its days, a click on a day adds a row on that day,
  *   a row dragged to another day moves its date (and its end with it). On a narrow screen, the month as an agenda.
  */
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, Eye, EyeOff, FileText, LayoutTemplate, Loader2, Maximize2, MoreHorizontal, Pencil, Plus, Save, Star, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, Eye, EyeOff, FileText, Filter, LayoutTemplate, Loader2, Maximize2, MoreHorizontal, Pencil, Plus, Save, Star, Trash2, X } from "lucide-react";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError } from "../api/errors";
@@ -124,6 +124,10 @@ export function newView(database: DatabaseOut, type: DbViewType): DbViewIn {
  */
 export interface DbEmbed {
   viewId: string | null;
+  /** M222 (WIKI.md §34.3-3): the page holding the embed (its page-only views belong to it). */
+  hostPageId?: string | null;
+  /** M222: points the embed at a view (`#view=<id>`; null: the database's first) — only while the page is edited. */
+  onView?: (viewId: string | null) => void;
   /** The title row (the database's current name and icon, which opens it). */
   header: ReactNode;
   onOpenAll: () => void;
@@ -178,18 +182,20 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
   const canDestroy = rights.canDestroy && !locked;
 
   const embedded = embed !== null;
+  // M222: an embed of a page-only view asks for it by name (the database's own views never list it).
+  const embedViewId = embed?.viewId ?? null;
   const loadDatabase = useCallback(async () => {
     const api = controller.api;
     if (!api) return;
     try {
-      const next = await api.wikiDatabase(databaseId);
+      const next = await api.wikiDatabase(databaseId, embedViewId);
       setDatabase((current) => (current && current.schema_version === next.schema_version && current.row_count === next.row_count && sameTemplates(current, next) ? current : next));
       setFailed(false);
     } catch (error) {
       setFailed(true);
       if (!(error instanceof ApiError && (error.status === 404 || (embedded && error.status === 403)))) controller.setError(error);
     }
-  }, [controller, databaseId, embedded]);
+  }, [controller, databaseId, embedded, embedViewId]);
   useEffect(() => { void loadDatabase(); }, [loadDatabase]);
 
   // The screen's sort / filter / columns start as the view's, and follow it while unchanged here.
@@ -409,10 +415,21 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
       setDatabase(next);
       lastSaved.current = JSON.stringify(body);
       setViewId(id);
-      remember(server, databaseId, id);
+      if (!body.host_page_id) remember(server, databaseId, id);
+      return true;
     } catch (error) {
       controller.setError(error);
+      return false;
     }
+  };
+  /** M222 (WIKI.md §34.3-3): what the embed shows now, as a view of this page only (then edited here), and back. */
+  const makePageView = async () => {
+    if (!draft || !embed?.hostPageId || !embed.onView) return;
+    const id = newViewId();
+    if (await saveView({ ...draft, host_page_id: embed.hostPageId }, id)) embed.onView(id);
+  };
+  const deletePageView = async (id: string) => {
+    if (await deleteView(id)) embed?.onView?.(null);
   };
   const deleteView = async (id: string) => {
     const api = controller.api;
@@ -421,8 +438,10 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
       const next = await api.deleteWikiView(databaseId, id);
       setDatabase(next);
       if (id === view?.id) setViewId(next.views[0]?.id ?? null);
+      return true;
     } catch (error) {
       controller.setError(error);
+      return false;
     }
   };
   const exportCsv = async () => {
@@ -450,6 +469,11 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
     return failed ? <p className="py-6 text-sm text-muted">{t("docs.db.loadFailed")}</p> : <div className="flex justify-center py-8"><Loader2 size={20} className="animate-spin text-muted" /></div>;
   }
 
+  // M222: a page-only view is this page's (saved, renamed, deleted by whoever edits the page) or another page's (a
+  // duplicated page's embed: copied into this page's own before it is changed).
+  const canEditPage = embedded && !!embed?.onView && !!embed?.hostPageId;
+  const pageView = view.host_page_id ? (view.host_page_id === embed?.hostPageId ? "mine" : "other") : null;
+  const canSave = pageView ? pageView === "mine" && canEditPage : canShape;
   const columns = columnsOf(database.properties, draft.columns ?? []);
   const setColumns = (next: Column[]) => setDraft({ ...draft, columns: toViewColumns(next) });
   const differs = viewDiffers(view, draft);
@@ -486,6 +510,11 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
               <ViewTypeIcon type={view.type} />
               {viewName(view)}
             </span>
+            {pageView && (
+              <span data-page-view className="rounded-full border border-line px-1.5 text-xs text-muted" title={t("docs.embed.pageOnlyHint")}>
+                {t("docs.embed.pageOnly")}
+              </span>
+            )}
           </div>
         ) : (
         <div role="tablist" aria-label={t("docs.db.views")} className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
@@ -526,7 +555,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
           {differs && (
             <>
               <Button size="sm" variant="ghost" onClick={() => setDraft(viewBody(view))}>{t("docs.db.reset")}</Button>
-              {canShape && <Button size="sm" onClick={() => void saveView(draft)}><Save size={13} /> {t("docs.db.saveView")}</Button>}
+              {canSave && <Button size="sm" onClick={() => void saveView(draft)}><Save size={13} /> {t("docs.db.saveView")}</Button>}
             </>
           )}
           <Menu>
@@ -536,6 +565,16 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
             <MenuContent align="end">
               <MenuItem onSelect={() => void exportCsv()}><Download size={14} /> {t("docs.db.exportCsv")}</MenuItem>
               {canShape && <MenuItem onSelect={() => setPropDialog({ prop: null })}><Plus size={14} /> {t("docs.db.addProperty")}</MenuItem>}
+              {canEditPage && pageView !== "mine" && (
+                <MenuItem data-make-page-view onSelect={() => void makePageView()}><Filter size={14} /> {t("docs.embed.makePageView")}</MenuItem>
+              )}
+              {canEditPage && pageView === "mine" && (
+                <>
+                  <MenuSeparator />
+                  <MenuItem onSelect={() => setRenaming(view)}><Pencil size={14} /> {t("docs.db.renameView")}</MenuItem>
+                  <MenuItem data-delete-page-view onSelect={() => void deletePageView(view.id)}><Trash2 size={14} /> {t("docs.embed.deletePageView")}</MenuItem>
+                </>
+              )}
             </MenuContent>
           </Menu>
         </div>

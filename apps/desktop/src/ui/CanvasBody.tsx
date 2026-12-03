@@ -205,7 +205,14 @@ function EmbedUnavailable({ pageId }: { pageId: string }) {
  * opens it), editable with my rights there. A page I cannot read is a placeholder; a page that is not a database, its
  * link.
  */
-export function DatabaseEmbed({ controller, pageId, viewId }: { controller: AppController; pageId: string; viewId: string | null }) {
+export function DatabaseEmbed({ controller, pageId, viewId, hostPageId = null, onView }: {
+  controller: AppController;
+  pageId: string;
+  viewId: string | null;
+  /** M222 (WIKI.md §34.3-3): the page holding the embed and, when it is being edited, how to point it at a view. */
+  hostPageId?: string | null;
+  onView?: (viewId: string | null) => void;
+}) {
   const hub = controller.engine?.wiki ?? null;
   useSyncExternalStore((listener) => hub?.subscribe(listener) ?? (() => {}), () => hub?.version ?? 0);
   const compact = useCompact();
@@ -222,6 +229,8 @@ export function DatabaseEmbed({ controller, pageId, viewId }: { controller: AppC
       onOpenRowPage={(rowId) => controller.requestOpenPage(rowId)}
       embed={{
         viewId,
+        hostPageId,
+        onView: hostPageId ? onView : undefined,
         header: <PageLinkChip controller={controller} pageId={pageId} />,
         onOpenAll: () => controller.requestOpenPage(pageId),
         unavailable: <EmbedUnavailable pageId={pageId} />,

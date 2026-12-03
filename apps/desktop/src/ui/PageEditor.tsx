@@ -210,7 +210,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       pageLink: (id, label) => live.current.env.render.pageLink(id, label),
       emoji: (md) => live.current.env.render.emoji(md),
       image: (attachmentId, alt, layout) => live.current.env.render.image(attachmentId, alt, layout),
-      embed: (pageId, viewId) => live.current.env.render.embed(pageId, viewId),
+      embed: (pageId, viewId, setView) => live.current.env.render.embed(pageId, viewId, live.current.env.readOnly() ? undefined : setView),
       bookmark: (url) => live.current.env.render.bookmark(url),
       inlineMath: (tex) => <InlineMathView tex={tex} />,
       math: (tex) => (tex.trim() ? <MathView tex={tex.trim()} display /> : <span className="text-xs text-muted">{t("docs.wysiwyg.mathEmpty")}</span>),
@@ -227,6 +227,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       />
     ),
     toc: () => <EditorToc editor={currentEditor} />,
+    setEmbedView: (getPos, viewId) => setEmbedView(getPos, viewId),
     copyText: (text) => live.current.env.copyText(text),
     mentionLabel: (md) => {
       const people = live.current.env.people();
@@ -715,6 +716,15 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     const node = pos === undefined ? null : editor?.state.doc.nodeAt(pos);
     if (!editor || pos === undefined || node?.type.name !== "image" || live.current.env.readOnly()) return;
     editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...next }));
+  }
+
+  /** M222 (WIKI.md §34.3-3): the embed points at a page-only view (or back at the database's first view). */
+  function setEmbedView(getPos: () => number | undefined, viewId: string | null) {
+    const editor = editorRef.current;
+    const pos = getPos();
+    const node = pos === undefined ? null : editor?.state.doc.nodeAt(pos);
+    if (!editor || pos === undefined || node?.type.name !== "embed" || live.current.env.readOnly() || node.attrs.viewId === viewId) return;
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, viewId }));
   }
 
   /** M156: a callout's colour (`tone=<name>` after its icon; null: the icon's). */

@@ -77,7 +77,8 @@ export interface PageEditorHost {
     emoji(md: string): ReactNode;
     /** M156: `layout` — the width and alignment it is drawn at, and whether its caption (the alt) is drawn under it. */
     image(attachmentId: string, alt: string, layout?: ImageLayout): ReactNode;
-    embed(pageId: string, viewId: string | null): ReactNode;
+    /** M222: `setView` (an editable page) points the embed at another view (`#view=`; null: the database's first). */
+    embed(pageId: string, viewId: string | null, setView?: (viewId: string | null) => void): ReactNode;
     /** M156: a bookmark's card (a URL alone in its paragraph). */
     bookmark(url: string): ReactNode;
     math(tex: string): ReactNode;
@@ -89,6 +90,8 @@ export interface PageEditorHost {
   imageBlock(attrs: ImageAttrs, getPos: () => number | undefined): ReactNode;
   /** M156: the table of contents of the document being edited. */
   toc(): ReactNode;
+  /** M222: an embed's view (`#view=<id>`; null: none, the database's first view), written with the next save. */
+  setEmbedView(getPos: () => number | undefined, viewId: string | null): void;
   /** M156: a code block's text copied (its 「コピー」 button). */
   copyText(text: string): void;
   /** `@name` of a mention (its Markdown: `<@id>`, `<@group:id>`, `<!channel>`). */
@@ -521,7 +524,7 @@ export const PageEmbed = Node.create<{ host: PageEditorHost }>({
   renderText: ({ node }) => `![${node.attrs.label}](page:${node.attrs.pageId}${node.attrs.viewId ? `#view=${node.attrs.viewId}` : ""})`,
   addNodeView() {
     const host = this.options.host;
-    return portalView(host, "div", "pe-atom pe-embed", (node) => host.render.embed(node.attrs.pageId, node.attrs.viewId));
+    return portalView(host, "div", "pe-atom pe-embed", (node, getPos) => host.render.embed(node.attrs.pageId, node.attrs.viewId, (viewId) => host.setEmbedView(getPos, viewId)));
   },
 });
 

@@ -350,6 +350,8 @@ export function viewBody(view: DbView): DbViewIn {
   return {
     name: view.name, type: view.type, columns: view.columns, sort: view.sort, filter: view.filter ?? null, date_prop_id: view.date_prop_id ?? null,
     group_by: view.group_by ?? null, cover: view.cover ?? "body", card_size: view.card_size ?? "medium", calcs: view.calcs ?? {},
+    // M222: a page-only view stays its page's (a server before M222 never sends one, nor is sent the key).
+    ...(view.host_page_id ? { host_page_id: view.host_page_id } : {}),
   };
 }
 

@@ -45,6 +45,7 @@ export function fakeHost(): PageEditorHost {
     render: { pageLink: () => null, emoji: () => null, image: () => null, embed: () => null, bookmark: () => null, math: () => null, inlineMath: () => null, calloutIcon: () => null },
     imageBlock: () => null,
     toc: () => null,
+    setEmbedView: () => {},
     copyText: () => {},
     mentionLabel: (md) => `@${md.slice(2, 6)}`,
     isEmoji: (name) => name === "smile" || name === "party",

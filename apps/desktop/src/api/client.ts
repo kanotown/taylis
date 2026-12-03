@@ -1006,8 +1006,10 @@ export class ApiClient {
 
   // --- databases (M123, WIKI.md §5) ---
 
-  wikiDatabase(databaseId: string): Promise<DatabaseOut> {
-    return this.request("GET", `/api/v1/wiki/databases/${databaseId}`);
+  /** M222 (WIKI.md §34.3-3): `view` names a page-only view (an embed's) to list after the database's own views. */
+  wikiDatabase(databaseId: string, view?: string | null): Promise<DatabaseOut> {
+    const query = view ? `?view=${encodeURIComponent(view)}` : "";
+    return this.request("GET", `/api/v1/wiki/databases/${databaseId}${query}`);
   }
 
   changeWikiSchema(databaseId: string, body: DbSchemaChange): Promise<DatabaseOut> {
