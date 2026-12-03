@@ -117,8 +117,9 @@ def check_allowed(claim: Claim, config: SignInConfig) -> None:
         return
     if not config.google:
         raise not_found("sso_disabled", "Google sign-in is not enabled on this server")
-    if claim.kind == "personal" and not config.personal_google:
-        raise forbidden("domain_not_allowed", "This server takes no personal Google accounts")
+    if not config.identity_usable(claim.provider, claim.kind, claim.hosted_domain):
+        # A personal account while those are off, or a domain no longer allowed.
+        raise forbidden("domain_not_allowed", "This server does not take this Google account")
 
 
 async def link_in_tx(

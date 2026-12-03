@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import AppError, conflict, not_found
+from app.core.errors import AppError, conflict, not_found, unauthorized
 from app.core.security import hash_password, verify_password
 from app.core.settings import Settings
 from app.core.time import utcnow
@@ -173,8 +173,13 @@ async def _lock(db: AsyncSession, who: Who) -> tuple[User, UserSession, str]:
     platform (a claim ticket must come from the same kind of app)."""
     user = await users.get_user(db, who[0], for_update=True)
     session = await auth_repo.get_session(db, who[1], for_update=True)
-    if user is None or session is None:
-        raise not_found("user_not_found", "User not found")
+    if session is None:
+        raise unauthorized("invalid_token", "Invalid session")
+    # Revoked, expired or deactivated meanwhile (a request may lock twice around a commit).
+    if session.revoked_at is not None or user is None or not user.is_active:
+        raise unauthorized("session_revoked", "Session revoked")
+    if session.expires_at <= utcnow():
+        raise unauthorized("session_expired", "Session expired")
     device = await auth_repo.get_device(db, session.device_id)
     return user, session, device.platform if device is not None else ""
 
@@ -190,6 +195,7 @@ async def link(
     claim = await claim_tickets.spend(db, data.ticket, data.verifier, platform, status=422)
     claim_tickets.check_allowed(claim, config)
     user, session, platform = await _lock(db, who)
+    _require_reauth(session, user, await repo.identities_of(db, user.id), config)  # still
     now = utcnow()
     try:
         identity = await claim_tickets.link_in_tx(db, user, claim, "settings", now)
@@ -320,7 +326,9 @@ async def remove_password(
     await notices.send(db, user.id, "password_removed", platform=platform)
 
 
-async def reauth(db: AsyncSession, context: AuthContext, data: ReauthRequest) -> ReauthOut:
+async def reauth(
+    db: AsyncSession, context: AuthContext, data: ReauthRequest, config: SignInConfig
+) -> ReauthOut:
     """POST /auth/reauth: the password (and code), or a claim of an account linked to me, opens
     the 10-minute window on this session. Wrong answers are 422 (the session stays)."""
     who = _who(context)
@@ -338,6 +346,7 @@ async def reauth(db: AsyncSession, context: AuthContext, data: ReauthRequest) ->
         claim = await claim_tickets.spend(
             db, data.sso.ticket, data.sso.verifier, platform, status=422
         )
+        claim_tickets.check_allowed(claim, config)  # the server still takes such an account
         user, session, platform = await _lock(db, who)
         identity = await repo.get_identity(db, claim.provider, claim.subject)
         if identity is None or identity.user_id != user.id:
@@ -403,21 +412,16 @@ async def remind(
 ) -> SignInReminderOut:
     """The rollover's reminder (§5.8): one DM per person who still signs in only with an
     organisation's Google account, each time an administrator presses it."""
-    people = await users.get_users(db, list(dict.fromkeys(user_ids)))
-    identities = await repo.identities_by_user(db, list(people))
+    wanted = list(dict.fromkeys(user_ids))
+    # Decided before any DM: a failed one rolls back, which expires the loaded rows.
+    eligible = [
+        user_id
+        for user_id in await org_google_only_ids(db, wanted, config)
+        if (person := await users.get_user(db, user_id)) is not None and person.is_active
+    ]
     methods = "all" if config.personal_google and config.apple else "password"
-    sent = skipped = 0
-    for user_id in dict.fromkeys(user_ids):
-        person = people.get(user_id)
-        if (
-            person is None
-            or not person.is_active
-            or not organisation_google_only(person, identities.get(user_id, []), config)
-        ):
-            skipped += 1
-            continue
-        if await notices.send(db, user_id, "reminder", methods=methods):
+    sent = 0
+    for user_id in wanted:
+        if user_id in eligible and await notices.send(db, user_id, "reminder", methods=methods):
             sent += 1
-        else:
-            skipped += 1
-    return SignInReminderOut(sent=sent, skipped=skipped)
+    return SignInReminderOut(sent=sent, skipped=len(wanted) - sent)

@@ -253,6 +253,8 @@ async def update_user(
     if data.deactivated is True and user.is_active:
         user.deactivated_at = now
         await auth.revoke_all_sessions(db, user.id, "admin", now)
+        # M214: a recovery link must not come back to life if the account is reactivated.
+        await invites_repo.revoke_recovery_in_tx(db, user.id, now)
     elif data.deactivated is False:
         user.deactivated_at = None
     user.updated_at = now

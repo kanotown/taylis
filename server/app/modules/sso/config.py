@@ -26,8 +26,13 @@ def base_url_ok(settings: Settings) -> bool:
 
 
 def apple_allowed(settings: Settings) -> bool:
-    """Apple could be on: not switched off, and the nonce has an issuer to bind to (§5.3)."""
-    return settings.sso_apple != "off" and base_url_ok(settings)
+    """Apple could be on: not switched off, the nonce has an issuer to bind to (§5.3), and some
+    app's ID tokens are taken (an empty SSO_APPLE_AUDIENCES would refuse every one)."""
+    return (
+        settings.sso_apple != "off"
+        and base_url_ok(settings)
+        and bool(settings.sso_apple_audience_list)
+    )
 
 
 def personal_requested(settings: Settings) -> bool:
@@ -82,17 +87,17 @@ def from_state(state: Any) -> SignInConfig:
 
 def log_problems(settings: Settings) -> None:
     """At startup: a setting that asks for more than the server can do (quiet when unset)."""
+    if settings.sso_apple == "off":
+        why = "SSO_APPLE=off"
+    elif not base_url_ok(settings):
+        why = "PUBLIC_BASE_URL is not set"
+    else:
+        why = "SSO_APPLE_AUDIENCES is empty"
     if settings.sso_google_personal_accounts == "invite" and not apple_allowed(settings):
-        why = "SSO_APPLE=off" if settings.sso_apple == "off" else "PUBLIC_BASE_URL is not set"
         log.warning(
             "personal Google accounts stay off: SSO_GOOGLE_PERSONAL_ACCOUNTS=invite needs Sign in "
             "with Apple next to it (App Store guideline 4.8), and %s",
             why,
         )
-    if settings.sso_apple == "on" and not base_url_ok(settings):
-        log.warning("Sign in with Apple stays disabled: PUBLIC_BASE_URL is not set")
-    if apple_allowed(settings) and (
-        settings.sso_apple == "on" or settings.sso_google_personal_accounts == "invite"
-    ):
-        if not settings.sso_apple_audience_list:
-            log.warning("Sign in with Apple takes no app: SSO_APPLE_AUDIENCES is empty")
+    if settings.sso_apple == "on" and not apple_allowed(settings):
+        log.warning("Sign in with Apple stays disabled: %s", why)

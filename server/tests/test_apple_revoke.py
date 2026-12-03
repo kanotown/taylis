@@ -130,6 +130,8 @@ async def test_a_bad_code_and_apple_failures(client: AsyncClient, apple: FakeApp
     assert (await revoke(client)).status_code == 502
     apple.token = httpx.ConnectError("down")
     assert (await revoke(client)).json() == {"outcome": "failed"}
+    apple.token = httpx.Response(200, json=["not", "an", "object"])
+    assert (await revoke(client)).json() == {"outcome": "failed"}
     apple.token = httpx.Response(200, json={"refresh_token": "r"})
     apple.revoke = httpx.Response(400, json={"error": "invalid_request"})
     assert (await revoke(client)).status_code == 502

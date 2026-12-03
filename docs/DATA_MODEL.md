@@ -899,7 +899,7 @@ CREATE INDEX invites_target_user_idx ON invites (target_user_id) WHERE target_us
 
 - **復帰リンク（M214、移行 0144、docs/SIGN_IN.md §5.6）**：`target_user_id` のある行は、管理者（`users.manage`）が
   `POST /admin/users/{id}/recovery-invite` で作る、その人のログイン方法を設定するためのリンク（回数 1、1〜168 時間、既定 72）。
-  ロール・チャンネル・名簿は使わない（`role` は形だけ `member`）。同じ人の未使用のリンクは新しいものを作ると取り消し、
+  ロール・チャンネル・名簿は使わない（`role` は形だけ `member`）。同じ人の未使用のリンクは新しいものを作ると取り消し、無効化・
   匿名化でも取り消す。`accept` には使えず、ふつうの招待は `recover` に使えない（`409 invite_kind_mismatch`）。
   `GET /admin/invites` の `kind`（`join` / `recover`）と `target_user_id` で一覧に「復帰：@taro」と出す。
 

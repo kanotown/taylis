@@ -122,6 +122,9 @@ def test_google_without_domains_needs_personal_accounts_and_apple() -> None:
     assert sign_in.sign_in_config(off, True).personal_google is False
     no_url = build_settings(sso_google_personal_accounts="invite", sso_apple="on")
     assert sign_in.sign_in_config(no_url, False).apple is False
+    # Apple that would refuse every token (no audience) is no Apple: personal accounts stay off.
+    no_app = build_settings(**base, sso_google_personal_accounts="invite", sso_apple_audiences="")
+    assert sign_in.sign_in_config(no_app, True).personal_google is False
 
 
 # --- personal accounts sign in only when linked ---------------------------------------------
@@ -419,6 +422,12 @@ async def test_reauth_with_a_linked_account_only(
         "/api/v1/auth/reauth", json={"sso": sso(mine, OTHER_VERIFIER)}, headers=bearer(access)
     )
     assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_ticket"
+    # A claim made before personal accounts were switched off proves nothing any more.
+    mine = (await google_ticket(client, google, **personal()))["ticket"]
+    configure(app, sso_google_personal_accounts="off")
+    off = await client.post("/api/v1/auth/reauth", json={"sso": sso(mine)}, headers=bearer(access))
+    assert off.status_code == 403 and off.json()["error"]["code"] == "domain_not_allowed"
+    google = configure(app)
     mine = (await google_ticket(client, google, **personal()))["ticket"]
     ok = await client.post("/api/v1/auth/reauth", json={"sso": sso(mine)}, headers=bearer(access))
     assert ok.status_code == 200, ok.text
@@ -721,14 +730,16 @@ async def test_recovery_links_of_disabled_or_anonymized_people(
     configure(app)
     _, root_token = await admin(db, client)
     grad = await make_user(db, "grad")
-    token = (
-        await client.post(
-            f"/api/v1/admin/users/{grad.id}/recovery-invite", json={}, headers=bearer(root_token)
-        )
-    ).json()["token"]
+    url = f"/api/v1/admin/users/{grad.id}/recovery-invite"
+    token = (await client.post(url, json={}, headers=bearer(root_token))).json()["token"]
     await client.patch(
         f"/api/v1/admin/users/{grad.id}", json={"deactivated": True}, headers=bearer(root_token)
     )
+    # Deactivating revoked it: it does not come back if the account is reactivated.
+    gone = await client.get(f"/api/v1/invites/{token}")
+    assert gone.status_code == 410 and gone.json()["error"]["code"] == "invite_revoked"
+    # A link made while the account is deactivated cannot be used until it is active again.
+    token = (await client.post(url, json={}, headers=bearer(root_token))).json()["token"]
     preview = await client.get(f"/api/v1/invites/{token}")
     assert preview.status_code == 403 and preview.json()["error"]["code"] == "account_disabled"
     used = await client.post(
@@ -740,8 +751,40 @@ async def test_recovery_links_of_disabled_or_anonymized_people(
     grad_id = grad.id
     await client.post(f"/api/v1/admin/users/{grad_id}/anonymize", headers=bearer(root_token))
     db.expire_all()
-    invite = (await db.execute(select(Invite).where(Invite.target_user_id == grad_id))).scalar_one()
-    assert invite.revoked_at is not None
+    invites = (await db.execute(select(Invite).where(Invite.target_user_id == grad_id))).scalars()
+    assert all(invite.revoked_at is not None for invite in invites.all())
+
+
+async def test_a_recovery_link_dies_with_its_issuers_rights(
+    app: FastAPI, client: AsyncClient, db: AsyncSession
+) -> None:
+    configure(app)
+    _, root_token = await admin(db, client)
+    second = await make_user(db, "second", role="admin", password=PASSWORD)
+    second_token = await password_login(client, "second", platform="desktop")
+    grad = await make_user(db, "grad")
+    issued = await client.post(
+        f"/api/v1/admin/users/{grad.id}/recovery-invite", json={}, headers=bearer(second_token)
+    )
+    token = issued.json()["token"]
+    # The administrator who made it is a member now: the link no longer works.
+    demoted = await client.patch(
+        f"/api/v1/admin/users/{second.id}", json={"role": "member"}, headers=bearer(root_token)
+    )
+    assert demoted.status_code == 200, demoted.text
+    preview = await client.get(f"/api/v1/invites/{token}")
+    assert preview.status_code == 410 and preview.json()["error"]["code"] == "invite_revoked"
+    used = await client.post(
+        f"/api/v1/invites/{token}/recover",
+        json={"password": "my-new-password", "device": {"platform": "ios"}},
+    )
+    assert used.status_code == 410
+    # Making a new link audits the one it replaces.
+    await client.post(
+        f"/api/v1/admin/users/{grad.id}/recovery-invite", json={}, headers=bearer(root_token)
+    )
+    revoked = await audit_rows(db, "admin.invite_revoked")
+    assert revoked and revoked[-1].details == {"replaced": True}
 
 
 # --- the rollover's reminder (§5.8) -----------------------------------------------------------

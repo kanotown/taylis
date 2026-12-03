@@ -200,6 +200,17 @@ def _disabled() -> AppError:
     return forbidden("account_disabled", "Account disabled")
 
 
+async def _issuer_may_recover(db: AsyncSession, invite: Invite) -> bool:
+    """A recovery link is a takeover-level credential: it works only while whoever made it is
+    still an active administrator (users.manage)."""
+    issuer = await users.get_user(db, invite.created_by)
+    return issuer is not None and issuer.is_active and has_capability(issuer, "users.manage")
+
+
+def _issuer_gone() -> AppError:
+    return AppError(410, "invite_revoked", "Invite is revoked", details={"status": "revoked"})
+
+
 async def preview(
     db: AsyncSession, token: str, settings: Settings, config: SignInConfig
 ) -> InvitePreviewOut:
@@ -211,6 +222,8 @@ async def preview(
         target = await users.get_user(db, invite.target_user_id)
         if target is None or not target.is_active or target.role == "bot":
             raise _disabled()
+        if not await _issuer_may_recover(db, invite):
+            raise _issuer_gone()
         return InvitePreviewOut(
             invited_by=invited_by,
             role=target.role,
@@ -424,6 +437,9 @@ async def recover(
     if target is None or not target.is_active or target.role == "bot":
         await db.rollback()
         raise _disabled()
+    if not await _issuer_may_recover(db, invite):
+        await db.rollback()
+        raise _issuer_gone()
     method = claim.provider if claim is not None else "password"
     try:
         if password_hash is not None:
@@ -478,11 +494,20 @@ async def create_recovery(
 ) -> tuple[InviteOut, str]:
     """M214: an administrator's recovery link for one account (one use, 1-168 hours). The
     person's earlier unused links are revoked: only the newest works."""
-    target = await users.get_user(db, user_id)
+    # Locked: two links made at once would each revoke only the older ones and both stay live.
+    target = await users.get_user(db, user_id, for_update=True)
     if target is None or target.role == "bot":
         raise not_found("user_not_found", "User not found")
     now = utcnow()
-    await repo.revoke_recovery_in_tx(db, target.id, now)
+    for revoked_id in await repo.revoke_recovery_in_tx(db, target.id, now):
+        await audit.record_in_tx(
+            db,
+            actor_id=actor.id,
+            action="admin.invite_revoked",
+            target_type="invite",
+            target_id=revoked_id,
+            details={"replaced": True},
+        )
     token = secrets.token_urlsafe(32)
     invite = Invite(
         token_hash=hash_token(token),

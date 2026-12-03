@@ -133,7 +133,9 @@ class AppleRevoker:
                 try:
                     body = exchanged.json()
                 except ValueError:
-                    log.warning("apple revoke: Apple's token answer is not JSON")
+                    body = None
+                if not isinstance(body, dict):
+                    log.warning("apple revoke: Apple's token answer is not a JSON object")
                     return "failed"
                 token, hint = body.get("refresh_token"), "refresh_token"
                 if not isinstance(token, str) or not token:
@@ -209,9 +211,12 @@ async def apple_revoke(request: Request) -> JSONResponse:
         limiter = limiters[name]
         if not limiter.try_acquire(key):
             return _answer("rate_limited", 429, limiter.retry_after_seconds(key))
-    raw = await request.body()
-    if len(raw) > MAX_BODY_BYTES:
-        return _answer("invalid_request", 400)
+    # Stop reading past MAX_BODY_BYTES, whatever the proxy in front lets through.
+    raw = b""
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > MAX_BODY_BYTES:
+            return _answer("invalid_request", 400)
     try:
         ask = RevokeRequest.model_validate_json(raw)
     except ValidationError:

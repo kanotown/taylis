@@ -301,7 +301,7 @@ async def reauth(
     if body.password is not None:
         _limit(request, "login_account", user.username.lower())  # the login's guesses
     _no_store(response)
-    return await methods.reauth(db, context, body)
+    return await methods.reauth(db, context, body, _config(request))
 
 
 @router.get("/users/me/sign-in-methods", response_model=SignInMethodsOut)

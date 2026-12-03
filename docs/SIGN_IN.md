@@ -701,12 +701,19 @@ infra/.env.example に説明、infra/docker-compose.yml に `infra/secrets/apple
 3. **古い iOS の制限は結び付けの前**：§5.4 は 1 の中に書いたが、`apple_shown` の無い iOS からの個人の Google は、結び付いていなくても
    `app_update_required` にした（古いアプリには招待・連携の道が無く、`identity_not_linked` の案内に従えないため）。
 4. **`SSO_APPLE=auto` の意味**：「個人の Google が実際に有効なとき」（Google の設定がそろい、`invite`、Apple が使える）。`invite` でも
-   Google の ID・secret が無ければ Apple も出ない。`on` は Google と関係なく出す。
-5. **claim を使う時点でも設定を確かめる**：claim の後で設定が変わったら、個人の Google は `403 domain_not_allowed`、Apple が無効なら
-   `404 apple_sign_in_disabled`、Google が無効なら `404 sso_disabled`。
+   Google の ID・secret が無ければ Apple も出ない。`on` は Google と関係なく出す。「Apple が使える」には `SSO_APPLE_AUDIENCES` が空で
+   ないことも含める（空ではどの ID トークンも断るので、4.8 の不変条件が名ばかりになる）。
+5. **claim を使う時点でも設定を確かめる**（受諾・復帰・連携・再確認のどれでも）：claim の後で設定が変わったら、個人の Google と許可から
+   外れたドメインの組織のアカウントは `403 domain_not_allowed`、Apple が無効なら `404 apple_sign_in_disabled`、Google が無効なら
+   `404 sso_disabled`。連携は、チケットを使った後でセッションが生きていて窓の中かをもう一度確かめる（チケットの commit の間に
+   失効・無効化されたら 401）。
 6. **復帰リンク**：無効化された人のリンクは表示（`GET /invites/{token}`）も `403 account_disabled`（設計は使うときだけ書いていた）。
    ボットには作れない（`404 user_not_found`）。行の `role` は形だけ `member`（使わない）。復帰は 2 要素認証を求めない（リンク自体が
-   管理者の発行した証明。2 要素認証の設定は残る）。ほかのセッションは失効させない。
+   管理者の発行した証明。2 要素認証の設定は残る）。ほかのセッションは失効させない。設計に足した守り（実装の後のレビュー）：
+   作った管理者が無効化された・`users.manage` を失ったリンクは使えない（`410 invite_revoked`。乗っ取りに当たるリンクなので、名簿の
+   プリセットと同じく使うときに発行者の権利を確かめる）。管理者がその人を無効化するとリンクを取り消す（再有効化で生き返らない）。
+   新しいリンクが取り消した前のリンクも `admin.invite_revoked`（`details.replaced`）に残す。作るときは相手の行をロックする
+   （同時に 2 つ作っても生きるのは 1 つ）。
 7. **年度更新**：`graduates_org_only`（提案が卒業の人）に加え、行ごとの `org_google_only` を返す（管理者が行ごとに卒業に変えても画面が
    追える）。案内の口は `POST /lab/rollover/sign-in-reminder {user_ids}` → `{sent, skipped}`。今も組織の Google だけの人にだけ送り、
    ほかは数えて飛ばす（押した回ごとに 1 人 1 通）。
@@ -724,23 +731,28 @@ infra/.env.example に説明、infra/docker-compose.yml に `infra/secrets/apple
     claim チケットと Apple の要求を消す。
 15. **M218 の答え**：`invalid_code`・`failed`・`revoked` のほかに、許可の無い `client_id` は `400 invalid_client`、形の誤りは
     `400 invalid_request`、上限は `429 rate_limited`。鍵が無い・読めないときは Apple に何も送らず `502 failed`（ログに error）。
-    上限は設定で変えられる。
+    上限は設定で変えられる。本文は 4 KB を超えたところで読むのをやめる（前のプロキシの上限に頼らない）。
+
+実装の後、別の目で M214・M218 の差分を点検した（認証の迂回・チケットの使い回し・窓の飛ばし・最後の 1 つ・復帰リンク・
+トランザクション・漏れ・移行）。重大なものは無く、見つかった中・小の 7 件（年度更新の案内が途中で失敗しうる、連携の 2 度目のロックで
+セッションを確かめ直していない、復帰リンクの同時作成と発行者の権利、再確認の claim の設定の確かめ、空の `aud`、中継の答えの形と本文の
+大きさ）は上の 4〜6・15 と年度更新の案内（送る相手を DM の前に決める）で直した。
 
 ### 14.6 テスト
 
-- `server/tests/test_sign_in.py`（26）：設定（4.8 の不変条件、ドメインの無い Google）、個人のアカウントをメール・自動作成で
+- `server/tests/test_sign_in.py`（27）：設定（4.8 の不変条件、ドメインの無い Google）、個人のアカウントをメール・自動作成で
   結び付けない、古い iOS、claim チケット（`ticket-info`、交換が断る、verifier・`platform`・期限・1 回）、個人・組織の Google での参加、
   ほかの人に結び付いたアカウント、招待の使い回し、ゲストの招待、個人の Google を `off` にした後の claim、連携・解除と再確認の窓
   （窓の外の `reauth_required`、パスワード・外部アカウントでの再確認、ほかの人の外部アカウントでは `identity_not_linked`、Bearer の口の
   誤りは 422）、最後の 1 つ、ドメインが外れた組織のアカウントは数えない、5 つまで、無効化された人と失効したセッション、管理者の一覧・
   閲覧・解除（運営には出さない）、復帰リンク（作成・前のリンクの取り消し・取り違え・パスワード・Google・仮パスワードの消去・
-  無効化・匿名化）、年度更新の案内、本人への DM と監査。
+  無効化・匿名化・発行者の権利）、年度更新の案内、本人への DM と監査。
 - `server/tests/test_sign_in_apple.py`（10）：ID トークンの署名・`iss`・`aud`・期限・`sub`、別のサーバに結んだ nonce、要求の 1 回・期限・
   Google の state との取り違え、結び付いていない Apple のログイン、Apple で参加してログイン、Apple の `subject` は本人の一覧だけ、
   Apple を無効にしたときの `usable`、無効化された人、設定からの連携と Apple での再確認、別の端末の種類の claim。
 - `server/tests/test_apple_revoke.py`（8）：PUSH_RELAY.md §6 の表。
 - 既存の `test_sso.py` は `GET /auth/methods` の新しい項目と、パスワードの無い人のパスワードの設定に合わせて直した。
-- サーバ全体：pytest 2236（`-n auto`）、ruff・mypy。Desktop：型を作り直し（`npm run gen:api`）、テストの固定値に新しい項目を足して `tsc` と
+- サーバ全体：pytest 2237（`-n auto`）、ruff・mypy。Desktop：型を作り直し（`npm run gen:api`）、テストの固定値に新しい項目を足して `tsc` と
   vitest（4199）。iOS・Android はエラーの表を作り直しただけ（ビルドはクライアントのマイルストーンで）。
 - 本物の Google（個人のアカウント）と Apple（M216 のアプリ、中継の鍵）での確かめはまだ。
 
