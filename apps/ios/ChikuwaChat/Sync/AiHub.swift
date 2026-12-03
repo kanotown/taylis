@@ -71,6 +71,11 @@ final class AiHub {
     /// Runs heard of (events) before the POST that made them answered.
     @ObservationIgnored private var early: [String: AiRunOut] = [:]
     @ObservationIgnored private var earlyAsk: [String: AiRunOut] = [:]
+    /// M209 (docs/RECORDING.md §5): the minutes this device asked for (POST /ai/minutes), followed until they finish;
+    /// a failure is said once (`onMinutesFailed`), since the bot's reply in the thread is all a success shows.
+    @ObservationIgnored private var minutes: [String: AiRunOut] = [:]
+    @ObservationIgnored private var earlyMinutes: [String: AiRunOut] = [:]
+    @ObservationIgnored var onMinutesFailed: ((String) -> Void)?
     @ObservationIgnored private let api: AiApi?
 
     init(api: AiApi?) {
@@ -121,6 +126,7 @@ final class AiHub {
     func resync() async {
         if let run = summary?.run, !run.isFinished { await reread(run.id) }
         if let run = ask?.run, !run.isFinished { await rereadAsk(run.id) }
+        for id in minutes.keys { await rereadMinutes(id) }
         await refreshStatus()
     }
 
@@ -179,6 +185,10 @@ final class AiHub {
         guard let run = try? data.decode(Payload.self).run else { return }
         if run.kind == "ask" {
             applyAsk(run)
+            return
+        }
+        if run.kind == "minutes" {  // M209
+            applyMinutes(run)
             return
         }
         guard run.kind == "summary" else { return }
@@ -281,6 +291,36 @@ final class AiHub {
         ask?.run = Self.newer(current, run)
     }
 
+    // MARK: minutes (M209, docs/RECORDING.md §2)
+
+    /// POST /ai/minutes answered with `run`: followed until it is done (nothing to say: the bot replies in the thread)
+    /// or failed (said once).
+    func followMinutes(_ run: AiRunOut) {
+        settleMinutes(Self.newer(run, earlyMinutes.removeValue(forKey: run.id)))
+    }
+
+    private func applyMinutes(_ run: AiRunOut) {
+        if let current = minutes[run.id] {
+            settleMinutes(Self.newer(current, run))
+        } else {
+            earlyMinutes[run.id] = Self.newer(run, earlyMinutes[run.id])  // before the POST answered (or another device's)
+        }
+    }
+
+    private func settleMinutes(_ run: AiRunOut) {
+        guard run.isFinished else {
+            minutes[run.id] = run
+            return
+        }
+        minutes[run.id] = nil
+        if run.status == "failed" { onMinutesFailed?(RecordingRules.minutesFailureText(run.error)) }
+    }
+
+    private func rereadMinutes(_ id: String) async {
+        guard let api, let run = try? await api.aiRun(id: id), let current = minutes[id] else { return }
+        settleMinutes(Self.newer(current, run))
+    }
+
     /// The later of two copies of one run: a state never goes back.
     static func newer(_ a: AiRunOut, _ b: AiRunOut?) -> AiRunOut {
         guard let b, b.id == a.id else { return a }
@@ -306,6 +346,8 @@ enum AiRules {
         "ai_budget_exceeded": tr("今月の AI の予算の上限に達しました。来月まで要約は使えません"),
         "ai_daily_limit": tr("今日の AI の利用回数の上限に達しました。明日またお試しください"),
         "ai_run_not_found": tr("要約が見つかりません"),
+        // M209 (docs/RECORDING.md §2): POST /ai/minutes in a conversation without an AI bot.
+        "ai_no_bot_in_channel": tr("この会話には AI のボットがいません"),
     ] }
 
     static func errorText(_ error: Error) -> String {

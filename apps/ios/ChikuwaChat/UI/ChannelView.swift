@@ -1922,6 +1922,8 @@ struct ComposerView: View {
     @State private var customSendAt = Date().addingTimeInterval(3600)
     /// CF5: files over the attachment limit waiting for 「ドライブにアップロードしてリンクを投稿」.
     @State private var driveOffer: ComposerDriveOffer?
+    /// M209: a transcript left from before in this conversation, asked about before a new recording starts.
+    @State private var recordingRestore: RecordingBackup?
     /// M15e: priority and "ask for acknowledgement" for a top-level post; cleared after each send.
     @State private var priority: String?
     @State private var ackRequested = false
@@ -2158,6 +2160,7 @@ struct ComposerView: View {
             Button("写真ライブラリ", systemImage: "photo.on.rectangle") { showPhotoPicker = true }
             if cameraAvailable { Button("カメラ", systemImage: "camera") { showCamera = true } }
             Button("ファイル", systemImage: "folder") { showFileImporter = true }
+            recordingItem  // M209
             Button("アンケート", systemImage: "chart.bar.doc.horizontal") { showPollForm = true }
             Button("日程調整", systemImage: "calendar.badge.clock") { scheduleForm = ScheduleFormInitial() }
             if offersWorkflows { Button("ワークフロー", systemImage: "bolt") { showWorkflows = true } }  // M95
@@ -2448,6 +2451,67 @@ struct ComposerView: View {
         } message: { offer in
             Text(offer.message)
         }
+        // M209 (docs/RECORDING.md §5): the recording screen, held by the controller (it goes on wherever the app is; the
+        // 「録音中」 bar raises it again here).
+        .fullScreenCover(isPresented: recordingShown) {
+            if let controller, let session = controller.recording { RecordingScreen(controller: controller, session: session) }
+        }
+        .confirmationDialog("前回の録音の文字起こしが残っています", isPresented: recordingRestoreShown, titleVisibility: .visible,
+                            presenting: recordingRestore) { backup in
+            Button("確かめて投稿する") { controller?.openRecording(channelId, restoring: backup) }
+            Button("削除して新しく録音する", role: .destructive) {
+                controller?.recordingBackups?.remove(channelId)
+                controller?.openRecording(channelId)
+            }
+            Button("キャンセル", role: .cancel) {}
+        } message: { backup in
+            Text(RecordingRules.title(start: backup.startedAt, duration: backup.duration))
+        }
+        .task {
+            if parentId == nil { await controller?.probeRecording() }
+        }
+    }
+
+    // MARK: 録音して文字起こし (M209)
+
+    private var recordingEntry: RecordingRules.Entry {
+        controller?.recordingEntry(channelId: channelId, parentId: parentId) ?? .hidden
+    }
+
+    @ViewBuilder private var recordingItem: some View {
+        switch recordingEntry {
+        case .available:
+            Button("録音して文字起こし", systemImage: "waveform.and.mic") { openRecording() }
+        case .needsPermission(let reason):
+            // A refused permission: the row says where to allow it, and opens the Settings.
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            } label: {
+                Label("録音して文字起こし", systemImage: "mic.slash")
+                Text(reason)
+            }
+        case .hidden:
+            EmptyView()
+        }
+    }
+
+    private func openRecording() {
+        guard let controller else { return }
+        if let backup = controller.recordingBackup(channelId) {
+            recordingRestore = backup
+            return
+        }
+        focused = false
+        controller.openRecording(channelId)
+    }
+
+    private var recordingShown: Binding<Bool> {
+        Binding(get: { parentId == nil && controller?.recordingRaised == true && controller?.recording?.channelId == channelId },
+                set: { if !$0 { controller?.recordingRaised = false } })
+    }
+
+    private var recordingRestoreShown: Binding<Bool> {
+        Binding(get: { recordingRestore != nil }, set: { if !$0 { recordingRestore = nil } })
     }
 }
 

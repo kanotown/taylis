@@ -38,6 +38,30 @@
         }
       }
     },
+    "NSMicrophoneUsageDescription" : {
+      "comment" : "Privacy - Microphone Usage Description",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used to record meetings and turn what is said into text on this device. The audio is neither saved nor sent."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "会議などを録音して、話した内容をこの端末の中で文字にするために使います。音声は保存も送信もしません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用于录制会议等，并在本设备上将所说的内容转为文字。音频既不保存也不发送。"
+          }
+        }
+      }
+    },
     "NSPhotoLibraryAddUsageDescription" : {
       "comment" : "Privacy - Photo Library Additions Usage Description",
       "extractionState" : "extracted_with_value",
@@ -58,6 +82,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用于将消息和相册中的照片和视频保存到照片图库。"
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "comment" : "Privacy - Speech Recognition Usage Description",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used to turn recorded speech into text on this device. The audio is never sent to a server."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "録音した話をこの端末の中で文字にするために使います。音声をサーバに送ることはありません"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用于在本设备上将录制的讲话转为文字。音频绝不会发送到服务器。"
           }
         }
       }

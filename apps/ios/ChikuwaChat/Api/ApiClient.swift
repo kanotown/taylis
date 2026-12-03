@@ -46,7 +46,8 @@ extension ErrorMessages {
 
 /// Thin HTTP client: bearer auth, single-flight refresh on token_expired, structured errors.
 @MainActor
-final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasApi, MyCanvasesApi, WikiApi, CalendarApi, CalendarFeedApi, TaskApi, RecurringApi, AiApi, WorkflowApi, ReservationsApi {
+final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasApi, MyCanvasesApi, WikiApi, CalendarApi, CalendarFeedApi, TaskApi, RecurringApi, AiApi, WorkflowApi, ReservationsApi,
+                       RecordingApi {
     let baseUrl: URL
     private var sessionVersion = 0
     var accessToken: String?
@@ -1365,6 +1366,18 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
     /// M71: my recent runs of one kind (20, newest first).
     func aiRuns(kind: String) async throws -> [AiRunOut] {
         try await request("GET", Self.pathWithQuery("/api/v1/ai/runs", [URLQueryItem(name: "kind", value: kind)]))
+    }
+
+    /// M209 (docs/RECORDING.md §2): whether a recording posted here can get the AI minutes, and where they would go
+    /// (404 on a server before M208).
+    func minutesTarget(channelId: String) async throws -> AiMinutesTargetOut {
+        try await request("GET", Self.pathWithQuery("/api/v1/ai/minutes/target", [URLQueryItem(name: "channel_id", value: channelId)]))
+    }
+
+    /// M209: the minutes of my posted recording, replied in its thread by the conversation's bot. 202 with the run
+    /// (kind "minutes"); its states follow as ai.run_updated.
+    func requestMinutes(messageId: String) async throws -> AiRunOut {
+        try await request("POST", "/api/v1/ai/minutes", body: .object(["message_id": .string(messageId)]))
     }
 
     // MARK: workflows (M95, WORKFLOWS.md §4 and §8: running them only)

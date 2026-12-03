@@ -418,6 +418,76 @@
         }
       }
     },
+    "%lld分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld分钟"
+          }
+        }
+      }
+    },
+    "%lld時間" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld h"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld小时"
+          }
+        }
+      }
+    },
+    "%lld時間%lld分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld h %2$lld min"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld時間%2$lld分"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld小时%2$lld分钟"
+          }
+        }
+      }
+    },
+    "1分未満" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "under 1 min"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不到1分钟"
+          }
+        }
+      }
+    },
     "4 時間" : {
       "localizations" : {
         "en" : {
@@ -430,6 +500,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "4 小时"
+          }
+        }
+      }
+    },
+    "AI で要約をスレッドに付ける" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add an AI summary in the thread"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在话题中添加 AI 摘要"
+          }
+        }
+      }
+    },
+    "AI の要約は頼めませんでした：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't ask for the AI summary: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法请求 AI 摘要：%@"
+          }
+        }
+      }
+    },
+    "AI の要約を付けられませんでした" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The AI summary couldn't be added"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加 AI 摘要"
+          }
+        }
+      }
+    },
+    "AI の要約を付けられませんでした：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The AI summary couldn't be added: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加 AI 摘要：%@"
           }
         }
       }
@@ -842,6 +976,22 @@
         }
       }
     },
+    "この会話には AI のボットがいません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There's no AI bot in this conversation."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此会话中没有 AI 机器人。"
+          }
+        }
+      }
+    },
     "この値は自動で決まります" : {
       "localizations" : {
         "en" : {
@@ -950,6 +1100,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此名额仅接受预约"
+          }
+        }
+      }
+    },
+    "この端末では、この言語の音声を端末の中で文字にできません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device can't turn speech in this language into text on the device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此设备无法在本机将该语言的语音转为文字。"
           }
         }
       }
@@ -1110,6 +1276,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "其他人看到你是离线"
+          }
+        }
+      }
+    },
+    "ほかの会話で録音しています。先にそちらを終えてください" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You're recording in another conversation. Finish that recording first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在另一个会话中录音。请先结束那边的录音。"
           }
         }
       }
@@ -1738,6 +1920,54 @@
         }
       }
     },
+    "マイクが見つかりません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No microphone found."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到麦克风。"
+          }
+        }
+      }
+    },
+    "マイクが許可されていません。設定の Taylis で「マイク」をオンにしてください" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microphone access is off. Turn on Microphone for Taylis in Settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未允许使用麦克风。请在“设置”的 Taylis 中打开“麦克风”。"
+          }
+        }
+      }
+    },
+    "マイクを使い始められませんでした。ほかのアプリが使っていないか確かめてください" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't start the microphone. Check that no other app is using it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法启动麦克风。请确认没有其他应用正在使用。"
+          }
+        }
+      }
+    },
     "マルチセレクト" : {
       "localizations" : {
         "en" : {
@@ -1926,6 +2156,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "镜头盖不见了"
+          }
+        }
+      }
+    },
+    "一時停止中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暂停"
           }
         }
       }
@@ -2570,6 +2816,22 @@
         }
       }
     },
+    "全文は「%@」として添付され、本文には題名と最初の数行が入ります" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The full text is attached as “%@”; the message shows the title and the first few lines."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全文将作为“%@”附加，消息正文为标题和前几行。"
+          }
+        }
+      }
+    },
     "内容" : {
       "localizations" : {
         "en" : {
@@ -2662,6 +2924,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已删除的消息"
+          }
+        }
+      }
+    },
+    "削除して新しく録音する" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete it and record again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除并重新录音"
+          }
+        }
+      }
+    },
+    "前回の録音の文字起こしが残っています" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transcript of your last recording is still here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次录音的文字记录还在"
+          }
+        }
+      }
+    },
+    "参加している人に録音していることを伝えてください" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tell the people taking part that you're recording"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请告知在场的人正在录音"
           }
         }
       }
@@ -3306,6 +3616,22 @@
         }
       }
     },
+    "投稿のあと、会話の AI のボットが要点・決まったこと・宿題をスレッドに返信します（全員に見えます）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After posting, the conversation's AI bot replies in the thread with the key points, decisions and action items (everyone can see it)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发布后，会话中的 AI 机器人会在话题中回复要点、决定事项和待办（所有人可见）。"
+          }
+        }
+      }
+    },
     "教員が「許可していない」とした貸し出しは延長できません。返却して相談してください。" : {
       "localizations" : {
         "en" : {
@@ -3478,6 +3804,92 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在场内（校内、公司内）"
+          }
+        }
+      }
+    },
+    "文字にした内容も消えます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The text made from it is deleted too."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "转成的文字也会被删除。"
+          }
+        }
+      }
+    },
+    "文字起こし" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcript"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字记录"
+          }
+        }
+      }
+    },
+    "文字起こしは %@ に送られます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transcript goes to %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字记录将发送给 %@"
+          }
+        }
+      }
+    },
+    "文字起こしは %@（%@）に送られます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transcript goes to %1$@ (%2$@)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "文字起こしは %1$@（%2$@）に送られます"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字记录将发送给 %1$@（%2$@）"
+          }
+        }
+      }
+    },
+    "文字起こしを仕上げています…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finishing the transcript…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在完成文字记录…"
           }
         }
       }
@@ -4042,6 +4454,22 @@
         }
       }
     },
+    "確かめて投稿する" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review and post"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看并发布"
+          }
+        }
+      }
+    },
     "確認した" : {
       "localizations" : {
         "en" : {
@@ -4134,6 +4562,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "内置"
+          }
+        }
+      }
+    },
+    "経過時間 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elapsed %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已用时间 %@"
           }
         }
       }
@@ -4474,6 +4918,22 @@
         }
       }
     },
+    "要約をもう一度頼む" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask for the summary again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再次请求摘要"
+          }
+        }
+      }
+    },
     "親のページを編集できないため、隣には置けません。写しをドキュメントの最上位に作ります。" : {
       "localizations" : {
         "en" : {
@@ -4534,6 +4994,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "记录人"
+          }
+        }
+      }
+    },
+    "設定を開く" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开设置"
           }
         }
       }
@@ -4602,6 +5078,38 @@
         }
       }
     },
+    "話した内容がここに文字で出ます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's said shows here as text"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所说的内容会以文字显示在这里"
+          }
+        }
+      }
+    },
+    "話した内容をこの端末の中で文字にします。音声は保存も送信もしません。投稿するのは文字だけです。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's said is turned into text on this device. The audio is neither saved nor sent; only the text is posted."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所说的内容会在本设备上转为文字。音频既不保存也不发送，只发布文字。"
+          }
+        }
+      }
+    },
     "該当する備品はありません" : {
       "localizations" : {
         "en" : {
@@ -4614,6 +5122,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有符合条件的设备"
+          }
+        }
+      }
+    },
+    "認識する言語" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recognition language"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "识别语言"
           }
         }
       }
@@ -4998,6 +5522,268 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有选项（拥有完全访问权限的人可在电脑上添加）"
+          }
+        }
+      }
+    },
+    "録音 %@ %@（%@）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording %1$@ %2$@ (%3$@)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "録音 %1$@ %2$@（%3$@）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录音 %1$@ %2$@（%3$@）"
+          }
+        }
+      }
+    },
+    "録音 %@.md" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording %@.md"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录音 %@.md"
+          }
+        }
+      }
+    },
+    "録音して文字起こし" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record and transcribe"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录音并转文字"
+          }
+        }
+      }
+    },
+    "録音の文字起こしを確かめる" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review the transcript"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看录音的文字记录"
+          }
+        }
+      }
+    },
+    "録音の画面に戻ります" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes back to the recording screen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回录音界面"
+          }
+        }
+      }
+    },
+    "録音を投稿しました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording posted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已发布录音"
+          }
+        }
+      }
+    },
+    "録音を破棄しますか？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard the recording?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要放弃录音吗？"
+          }
+        }
+      }
+    },
+    "録音を確かめる" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review recording"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看录音"
+          }
+        }
+      }
+    },
+    "録音を終了" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finish"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "结束"
+          }
+        }
+      }
+    },
+    "録音を開始" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start recording"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始录音"
+          }
+        }
+      }
+    },
+    "録音中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录音中"
+          }
+        }
+      }
+    },
+    "電話などで録音が止まりました。「再開」で続けます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording stopped (a call or another app). Tap Resume to go on."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "录音因来电等原因已停止。点按“恢复”继续。"
+          }
+        }
+      }
+    },
+    "音声認識が止まりました。ここまでの文字は残っています" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech recognition stopped. The text so far is kept."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "语音识别已停止。目前为止的文字已保留。"
+          }
+        }
+      }
+    },
+    "音声認識が許可されていません。設定の Taylis で「音声認識」をオンにしてください" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speech recognition is off. Turn on Speech Recognition for Taylis in Settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未允许语音识别。请在“设置”的 Taylis 中打开“语音识别”。"
+          }
+        }
+      }
+    },
+    "音声認識のデータをダウンロードしています…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading speech recognition data…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在下载语音识别数据…"
+          }
+        }
+      }
+    },
+    "音声認識のデータをダウンロードできませんでした。ネットワークを確かめて、もう一度お試しください" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't download the speech recognition data. Check the network and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法下载语音识别数据。请检查网络后重试。"
           }
         }
       }

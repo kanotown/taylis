@@ -10,6 +10,8 @@
   conversations, attachment limits and UI language). File sizes are read for uploads (fileSizeKey, not a timestamp);
   no file timestamps, boot time, disk space or keyboard APIs. Update this file (and
   ShareExtension/PrivacyInfo.xcprivacy) when adding one of those.
+  M209 (docs/RECORDING.md): the microphone's audio is turned into text on the device and kept nowhere (not collected);
+  the transcript the user posts is a message and its attachment (the message and user content types below).
 -->
 <plist version="1.0">
 <dict>

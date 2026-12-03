@@ -179,6 +179,10 @@ struct AiSummaryTargetOut: Decodable, Equatable {
 /// GET /ai/ask/target?q=&channel_id= (M71, docs/AI.md §13.5): the same shape and reasons as the summary's target.
 typealias AiAskTargetOut = AiSummaryTargetOut
 
+/// GET /ai/minutes/target?channel_id= (M208, docs/RECORDING.md §2): the same shape again (`ai_no_bot_in_channel` among
+/// the reasons).
+typealias AiMinutesTargetOut = AiSummaryTargetOut
+
 /// M71 (docs/AI.md §13.3): a message a question's answer cites as [n]. Lenient: only `n` and `message_id` are needed.
 struct AiSourceOut: Decodable, Equatable {
     var n: Int

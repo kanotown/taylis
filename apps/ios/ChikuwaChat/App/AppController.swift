@@ -74,6 +74,15 @@ final class AppController {
     @ObservationIgnored var workflowLists: [String: (at: Date, list: [WorkflowOut])] = [:]
     /// M117: the call each conversation is starting, kept for a retry (CallKeys).
     @ObservationIgnored var callKeys = CallKeys()
+    /// M209 (docs/RECORDING.md §5): the recording going on (one at a time), held here so it goes on whatever the app
+    /// shows; its conversation's composer shows its screen while `recordingRaised` (AppController+Recording.swift).
+    var recording: RecordingSession?
+    /// The recording screen is wanted (set when it starts, and by MainView's 「録音中」 bar).
+    var recordingRaised = false
+    /// The recording screen is on screen (else MainView shows the 「録音中」 bar that leads back to it).
+    var recordingOnScreen = false
+    /// What this device can do for the recording entry (nil until read; the permissions again on each return).
+    var recordingCapability: RecordingRules.Capability?
     /// A top-level post of mine went into `channelId` (SyncEngine.onPostedHere). A conversation showing a message's
     /// surroundings (a pin, a search hit, a permalink) leaves them for its newest rows, as Slack does: the window around
     /// the message never shows the post (user report 2026-10-10: sent from a pinned message's surroundings, the post did
@@ -415,6 +424,7 @@ final class AppController {
         driveViewer = nil
         workflowRun = nil
         workflowLists = [:]
+        closeRecording()  // M209: the microphone stops; the transcript's copy stays on the device (gone at sign-out)
         timesFeed = TimesFeedModel()
         pinLists = PinLists()
         previewLoads = [:]
@@ -732,6 +742,11 @@ final class AppController {
             guard let self, self.engine === engine else { return } // a signed-out engine's late tasks leave the badge alone (§11)
             self.activeBadgeChanged(count)
         }
+        // M209: the AI minutes of a recording posted from here could not be written (the bot's reply never comes).
+        engine.ai.onMinutesFailed = { [weak self, weak engine] text in
+            guard let self, self.engine === engine else { return }
+            self.error = text
+        }
         // docs/DRIVE.md §29: drive uploads waiting for the network go on once the connection is back.
         engine.drive.onReconnect = { Task { await DriveUploadCenter.shared.online() } }
         // M193: custom emoji and thumbnails that could not be had while the connection was down.
@@ -772,6 +787,7 @@ final class AppController {
         // reconnect does it (SyncEngine.onOnline).
         if engine?.status == .online { connectionCameBack() }
         refreshDeadlines() // M86: a deadline may have been added while away (offline: the reconnect reads it)
+        refreshRecordingPermissions() // M209: a permission may have been allowed in the Settings meanwhile
         guard booted else { return }
         Task {
             await uploadPushTokens()
@@ -2579,6 +2595,7 @@ final class AppController {
         SharedContainer.forget(account: workspace.account) // MOBILE_UI.md §21: the share sheet's cache of it
         forgetAttendanceWidget(account: workspace.account) // the 在室状況 widget's snapshot of it (and the other widgets')
         SQLitePersistence.destroy(profile: workspace.account)
+        RecordingBackupStore(account: workspace.account)?.removeAll() // M209: transcripts not posted yet
         EmojiImageCache.remove(server: serverUrl) // its custom emoji pictures (docs/EMOJI.md §10)
         DriveFiles.forget(server: serverUrl) // its drive originals and album photos kept on this device
         RecentSearches.clear(key: RecentSearches.key(account: workspace.account))

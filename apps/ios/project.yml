@@ -78,6 +78,12 @@ targets:
         NSCameraUsageDescription: 撮った写真をメッセージに添付するために使います
         # Saving a photo or a video from a message (the share button's 「画像を保存」/「ビデオを保存」) or an album (ALBUMS.md §12).
         NSPhotoLibraryAddUsageDescription: メッセージやアルバムの写真・動画を写真ライブラリに保存するために使います
+        # M209 (docs/RECORDING.md §5): 「録音して文字起こし」. The speech is turned into text on the device (SpeechAnalyzer on
+        # iOS 26, else SFSpeechRecognizer with on-device recognition only); the audio is neither kept nor sent.
+        NSMicrophoneUsageDescription: 会議などを録音して、話した内容をこの端末の中で文字にするために使います。音声は保存も送信もしません
+        NSSpeechRecognitionUsageDescription: 録音した話をこの端末の中で文字にするために使います。音声をサーバに送ることはありません
+        # R3: the recording goes on with the screen off (an active .record audio session).
+        UIBackgroundModes: [audio]
         # Only HTTPS through the system (exempt): App Store Connect then skips the export compliance question.
         ITSAppUsesNonExemptEncryption: false
         # PUSH_NOTIFICATIONS.md §16: the extension donates INSendMessageIntent for communication notifications.
