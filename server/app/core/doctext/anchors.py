@@ -48,6 +48,9 @@ MAX_CONTEXT = 64
 WINDOW = 2
 # More hits than this in the whole body: too common to tell where it went.
 MAX_HITS = 200
+# Aligning the old lines with the new (off the event loop, in the transaction of the new head): more
+# than a merge's 0.2 s, so a busy server does not fall back to the quotes alone on long bodies.
+BUDGET_SECONDS = 1.0
 
 State = Literal["ok", "orphaned"]
 By = Literal["text", "lines"]
@@ -260,7 +263,7 @@ def reanchor(
     new_body: str,
     *,
     names: Mapping[str, str] | None = None,
-    budget_seconds: float = merge.DEFAULT_BUDGET_SECONDS,
+    budget_seconds: float = BUDGET_SECONDS,
 ) -> list[Anchor]:
     """The anchors (made on `old_body`) moved to `new_body` (the module's rules 1-5)."""
     if old_body == new_body or not anchors:

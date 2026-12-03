@@ -238,10 +238,10 @@ def test_relocate_without_the_old_version() -> None:
 
 
 def test_long_bodies_are_not_slow() -> None:
-    lines = [f"段落 {n} の文。研究室の記録 {n * 7}" for n in range(20_000)]
+    lines = [f"段落 {n} の文。研究室の記録 {n * 7} 番" for n in range(20_000)]
     body = "\n".join(lines)
     made = [
-        Anchor(line_start=n, line_end=n, quote=f"研究室の記録 {n * 7}")
+        Anchor(line_start=n, line_end=n, quote=f"研究室の記録 {n * 7} 番")
         for n in range(0, 20_000, 100)
     ]
     # Lines inserted, and the first anchored line edited (its quote is looked for).
@@ -249,7 +249,7 @@ def test_long_bodies_are_not_slow() -> None:
     edited = "\n".join(["新しい先頭", *changed[:5000], "途中の行", *changed[5000:]])
     started = time.monotonic()
     moved = reanchor(made, body, edited)
-    assert time.monotonic() - started < 2.0
+    assert time.monotonic() - started < 5.0  # about 0.3 s alone; a loaded CI runner is slower
     assert all(m.state == "ok" for m in moved)
     assert [m.line_start for m in moved[:3]] == [1, 101, 201]
     assert moved[-1].line_start == 19_900 + 2

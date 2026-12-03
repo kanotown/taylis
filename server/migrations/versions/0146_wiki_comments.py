@@ -24,7 +24,7 @@ from collections.abc import Sequence
 from alembic import op
 
 revision: str = "0146"
-down_revision: str | None = "0144"  # TEMP: 0145 in the final commit
+down_revision: str | None = "0145"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
