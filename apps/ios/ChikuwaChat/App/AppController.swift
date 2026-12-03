@@ -171,6 +171,7 @@ final class AppController {
     @ObservationIgnored var appleCredentialChecker: AppleCredentialChecker = SystemAppleCredentialChecker()
     @ObservationIgnored var appleRevoker: AppleRevoker = RelayAppleRevoker()
     @ObservationIgnored var appleRevokedObserver: NSObjectProtocol?
+    @ObservationIgnored var checkingAppleCredentials = false
     /// Something to read after the screen changed under it (Apple's grant ended §6.5, the deletion's manual-stop
     /// guidance §6.4): RootView shows it as an alert.
     var signInNotice: SignInNotice?
@@ -2757,6 +2758,9 @@ final class AppController {
     /// state that cannot be told change nothing. Run at start, when the app comes to the front and on
     /// `credentialRevokedNotification`.
     func checkAppleCredentials() async {
+        guard !checkingAppleCredentials else { return } // start and the foreground can ask at once
+        checkingAppleCredentials = true
+        defer { checkingAppleCredentials = false }
         var ended: [Workspace] = []
         for workspace in workspaces where workspace.isSignedIn {
             guard let user = AppleSessions.user(account: workspace.account) else { continue }

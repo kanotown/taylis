@@ -23,7 +23,9 @@ Settings, outside the repository (the environment wins over the files):
   ~/.config/taylis/release.env (TAYLIS_RELEASE_ENV): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (the .p8 key, never printed)
   ~/.config/taylis/asc-review.env (TAYLIS_ASC_REVIEW_ENV): the App Review contact and demo account:
       ASC_REVIEW_FIRST, ASC_REVIEW_LAST, ASC_REVIEW_EMAIL (override the JSON), ASC_REVIEW_PHONE,
-      ASC_REVIEW_DEMO_USER, ASC_REVIEW_DEMO_PASSWORD, ASC_REVIEW_SERVER_URL (fills {server_url} in the notes)
+      ASC_REVIEW_DEMO_USER, ASC_REVIEW_DEMO_PASSWORD, ASC_REVIEW_SERVER_URL (fills {server_url} in the notes),
+      ASC_REVIEW_INVITE_URL (fills {invite_url}: the review server's invite link for Sign in with Apple, M216,
+      docs/SIGN_IN.md §8; made again for each submission)
   A missing value is skipped with a warning (the field keeps what App Store Connect has).
 
 Not possible through the API (the script prints a reminder): App Privacy (the nutrition labels), price and
@@ -547,13 +549,22 @@ class Run:
                 review[field] = None
         notes = review.get("notes")
         if isinstance(notes, str):
-            fills = {"{server_url}": env.get("ASC_REVIEW_SERVER_URL"), "{demo_user}": review.get("demoAccountName")}
+            fills = {
+                "{server_url}": env.get("ASC_REVIEW_SERVER_URL"),
+                "{demo_user}": review.get("demoAccountName"),
+                "{invite_url}": env.get("ASC_REVIEW_INVITE_URL"),
+            }
+            names = {
+                "{server_url}": "ASC_REVIEW_SERVER_URL",
+                "{demo_user}": "ASC_REVIEW_DEMO_USER",
+                "{invite_url}": "ASC_REVIEW_INVITE_URL",
+            }
             for placeholder, value in fills.items():
                 if placeholder in notes:
                     if value:
                         notes = notes.replace(placeholder, value)
                     else:
-                        var = "ASC_REVIEW_SERVER_URL" if placeholder == "{server_url}" else "ASC_REVIEW_DEMO_USER"
+                        var = names[placeholder]
                         self.r.warn(f"{var} is not set: the review notes ({placeholder}) are not written")
                         notes = None
                         break
