@@ -12,7 +12,7 @@ import { describeError } from "../api/errors";
 import type { AppController } from "../state/app";
 import type { CanvasSaver, CanvasSaveStatus, SavedDoc } from "../sync/canvasSave";
 import type { ChannelState } from "../sync/types";
-import { CanvasBody, headingAnchor } from "./CanvasBody";
+import { CanvasBody, jumpToHeading } from "./CanvasBody";
 import { Avatar } from "./Avatar";
 import { stripTaskMarkers } from "./canvasMarkers";
 import { canvasTaskInit } from "./canvasTasks";
@@ -380,7 +380,7 @@ function CanvasView({ controller, channel, canvasId, list, onSelect, onNew, onTr
                   key={entry.line}
                   type="button"
                   className={cn("block w-full truncate rounded px-2 py-1 text-left text-muted hover:bg-panel hover:text-ink", entry.level === 2 && "pl-4", entry.level === 3 && "pl-6", entry.level === 4 && "pl-8")}
-                  onClick={() => document.getElementById(headingAnchor(entry.line))?.scrollIntoView({ block: "start", behavior: "smooth" })}
+                  onClick={() => jumpToHeading(entry.line)}
                 >
                   {entry.text}
                 </button>

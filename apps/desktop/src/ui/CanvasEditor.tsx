@@ -9,7 +9,7 @@
  */
 import { ATTACHMENT_MAX_BYTES, forEachPicked, isPickBusy, refusePicked, takePicked } from "../platform/pickedFiles";
 import { withUploadNames } from "../platform/uploadNames";
-import { AtSign, Bold, Code, Heading1, Heading2, Heading3, Heading4, ImagePlus, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Loader2, Minus, Strikethrough, Table as TableIcon, TextQuote } from "lucide-react";
+import { AtSign, Bold, Code, Heading1, Heading2, Heading3, Heading4, Highlighter, ImagePlus, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Loader2, Minus, Strikethrough, Table as TableIcon, TextQuote } from "lucide-react";
 import { type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MutableRefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ApiError } from "../api/errors";
@@ -469,6 +469,8 @@ export function CanvasEditor({ controller, saver, className, style, autoFocus = 
     { group: true, icon: <Bold size={16} />, label: t("composer.format.boldKey", { key: `${modKey()}+B` }), run: () => edit((s) => toggleWrap(s, "**")) },
     { icon: <Italic size={16} />, label: t("composer.format.italicKey", { key: `${modKey()}+I` }), run: () => edit((s) => toggleWrap(s, "_")) },
     { icon: <Strikethrough size={16} />, label: t("composer.syntax.strike"), run: () => edit((s) => toggleWrap(s, "~~")) },
+    // M156: `==text==`, the canvas dialect's highlight.
+    { icon: <Highlighter size={16} />, label: t("docs.wysiwyg.highlightKey", { key: `${modKey()}+Shift+H` }), run: () => edit((s) => toggleWrap(s, "==")) },
     { group: true, icon: <List size={16} />, label: t("composer.format.bullets"), run: () => edit((s) => toggleLinePrefix(s, "- ")) },
     { icon: <ListOrdered size={16} />, label: t("composer.format.numbered"), run: () => edit((s) => toggleLinePrefix(s, (i) => `${i + 1}. `)) },
     { icon: <ListChecks size={16} />, label: t("canvasEditor.checklist"), run: () => edit(toggleTasks) },
@@ -535,6 +537,11 @@ export function CanvasEditor({ controller, saver, className, style, autoFocus = 
       return;
     }
     const mod = event.metaKey || event.ctrlKey;
+    // M156: ⌘⇧H wraps the selection in `==` (a highlight), as in the 見たまま editor.
+    if (mod && event.shiftKey && !event.altKey && event.key.toLowerCase() === "h") {
+      if (edit((s) => toggleWrap(s, "=="))) event.preventDefault();
+      return;
+    }
     if (mod && !event.altKey && !event.shiftKey) {
       const key = event.key.toLowerCase();
       if (key === "b" && edit((s) => toggleWrap(s, "**"))) event.preventDefault();

@@ -15,6 +15,9 @@
  * - Notion's callouts (`<aside>`, the HTML export's `<figure class="callout">` with its `.icon`, a block whose class
  *   names a callout) become callouts with their emoji; `<details><summary>` (Notion's toggles, any page) toggles. One
  *   inside another two deep at most (deeper ones give up their frame, keeping their blocks).
+ * - M156 (WIKI.md §32): a callout's Notion colour (`block-color-*`) is its `tone=`; a summary holding a heading (or with
+ *   Notion's heading sizes) makes a toggle heading; `<mark>` and Notion's `highlight-*_background` are highlights (the
+ *   mark's own parse rules, pageEditorSchema.ts Highlight).
  *
  * Pure DOM work (no editor): tests run it on the clipboard HTML of each source (tests/fixtures/paste/).
  */
@@ -379,6 +382,9 @@ function calloutOf(doc: Document, el: Element): void {
   const callout = doc.createElement("div");
   callout.setAttribute("data-callout", "");
   callout.setAttribute("data-icon", icon ?? "💡");
+  // M156: Notion's colour (`block-color-blue_background`, `block-color-red`) as the callout's.
+  const color = colorOf(el);
+  if (color) callout.setAttribute("data-color", color);
   const inner = doc.createElement("div");
   inner.setAttribute("data-callout-body", "");
   inner.append(...blocksOf(doc, content));
@@ -386,10 +392,34 @@ function calloutOf(doc: Document, el: Element): void {
   el.replaceWith(callout);
 }
 
+/** M156: the colours a callout may have (canvas_markdown.json `m156.tones`). */
+const CALLOUT_COLORS = new Set(["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]);
+
+/** M156: a Notion block's colour from its class (`block-color-blue_background`, `block-color-red`), else null. */
+function colorOf(el: Element): string | null {
+  const match = /(?:^|\s)block-color-([a-z]+?)(?:_background)?(?:\s|$)/.exec(typeof el.className === "string" ? el.className : "");
+  return match && CALLOUT_COLORS.has(match[1]!) ? match[1]! : null;
+}
+
+/**
+ * M156: a toggle heading's level from its summary: a heading element in it (`<summary><h2>`), or Notion's export's
+ * heading sizes on the summary itself (1.875em, 1.5em, 1.25em). Null for a plain toggle.
+ */
+function summaryHeading(summary: Element): number | null {
+  const heading = summary.querySelector(":scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > h6");
+  if (heading) return Math.min(Number(heading.tagName.slice(1)), 3);
+  const size = /font-size:\s*([\d.]+)em/i.exec(summary.getAttribute("style") ?? "");
+  if (!size) return null;
+  const em = Number(size[1]);
+  return em >= 1.75 ? 1 : em >= 1.4 ? 2 : em >= 1.2 ? 3 : null;
+}
+
 function toggleOf(doc: Document, el: Element): void {
   const summary = el.querySelector(":scope > summary");
   const toggle = doc.createElement("div");
   toggle.setAttribute("data-toggle", "");
+  const level = summary ? summaryHeading(summary) : null;
+  if (level) toggle.setAttribute("data-heading", String(level));
   const title = doc.createElement("div");
   title.setAttribute("data-toggle-title", "");
   if (summary) {

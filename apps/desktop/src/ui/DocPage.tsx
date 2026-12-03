@@ -22,7 +22,7 @@ import type { PageContent, PageFont, PageItem, PageOut } from "../api/types";
 import type { AppController } from "../state/app";
 import type { PageSaver } from "../sync/wiki";
 import { isPlainEnter } from "./ime";
-import { CanvasBody, headingAnchor } from "./CanvasBody";
+import { CanvasBody, jumpToHeading } from "./CanvasBody";
 import { CanvasEditor } from "./CanvasEditor";
 import { DocHistoryDialog, type HistorySource } from "./CanvasHistory";
 import { ConflictDialog, ExpiredDialog, SaveState } from "./CanvasPane";
@@ -517,7 +517,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
                   key={entry.line}
                   type="button"
                   className={cn("block w-full truncate rounded px-2 py-1 text-left text-muted hover:bg-panel hover:text-ink", entry.level === 2 && "pl-4", entry.level === 3 && "pl-6", entry.level === 4 && "pl-8")}
-                  onClick={() => document.getElementById(headingAnchor(entry.line))?.scrollIntoView({ block: "start", behavior: "smooth" })}
+                  onClick={() => jumpToHeading(entry.line)}
                 >
                   {entry.text}
                 </button>
