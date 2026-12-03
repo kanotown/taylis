@@ -702,10 +702,22 @@ export class AppController {
 
   /** The browser build: the claim the tab came back with, if `wanted` is its purpose; taken once. */
   takeClaimReturn(wanted: (use: ClaimUse) => boolean): ClaimOutcome | null {
-    const found = this.claimReturn;
-    if (!found || !wanted(found.use)) return null;
-    this.claimReturn = null;
+    const found = this.peekClaimReturn(wanted);
+    if (found) this.claimReturn = null;
     return found;
+  }
+
+  /**
+   * The same, left in place: the invite screen reads it on each look-up of its link (`ticket-info` does not spend the
+   * ticket) and drops it once the ticket is used or set aside (`dropClaimReturn`).
+   */
+  peekClaimReturn(wanted: (use: ClaimUse) => boolean): ClaimOutcome | null {
+    const found = this.claimReturn;
+    return found && wanted(found.use) ? found : null;
+  }
+
+  dropClaimReturn(): void {
+    this.claimReturn = null;
   }
 
   // --- 「ログイン方法」 (M215, docs/SIGN_IN.md §5.7 and §9.3) -------------------------------------------

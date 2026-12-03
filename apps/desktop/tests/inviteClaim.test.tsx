@@ -7,7 +7,7 @@
  * The browser build leaves the tab and comes back through `#sso_ticket=`; the Tauri app waits for `chikuwachat://sso`.
  */
 import { createHash } from "node:crypto";
-import { useSyncExternalStore } from "react";
+import { StrictMode, useSyncExternalStore } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -67,7 +67,7 @@ const GMAIL: TicketInfoOut = { provider: "google", kind: "personal", email: "tar
 type Call = { method: string; url: string; path: string; body: Record<string, unknown> | undefined };
 
 /** The server: each route answers as given (any other path 404); every request recorded. */
-function serve(routes: Record<string, (body: Record<string, unknown> | undefined) => Response>): Call[] {
+function serve(routes: Record<string, (body: Record<string, unknown> | undefined) => Response | Promise<Response>>): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input);
@@ -78,6 +78,16 @@ function serve(routes: Record<string, (body: Record<string, unknown> | undefined
     return route ? route(body) : apiError("not_found", 404);
   }));
   return calls;
+}
+
+/** The first answer at once, the later ones a little later (a second look-up that finishes after the first one). */
+function slowerLater(answer: () => Response): () => Promise<Response> {
+  let count = 0;
+  return async () => {
+    count += 1;
+    if (count > 1) await new Promise((resolve) => setTimeout(resolve, 20));
+    return answer();
+  };
 }
 
 function routes(preview: InvitePreviewOut, extra: Record<string, (body: Record<string, unknown> | undefined) => Response> = {}, methods: AuthMethodsOut = PERSONAL) {
@@ -144,7 +154,10 @@ describe("the browser build", () => {
   it("back from Google: no sign-in; the invite screen shows whose account it is, prefills the name and joins with `sso`", async () => {
     saveSsoPending({ serverUrl: location.origin, verifier: "the-verifier", claim: { kind: "invite", token: TOKEN } });
     history.replaceState(null, "", "/#sso_ticket=CLAIM_1");
-    const calls = serve(routes(JOIN, { [`POST /api/v1/invites/${TOKEN}/accept`]: () => json(tokens("web", { ...ME, username: "taro-g" }), 201) }));
+    const calls = serve(routes(JOIN, {
+      [`GET /api/v1/invites/${TOKEN}`]: slowerLater(() => json(JOIN)),
+      [`POST /api/v1/invites/${TOKEN}/accept`]: () => json(tokens("web", { ...ME, username: "taro-g" }), 201),
+    }));
     const controller = new AppController();
     await controller.boot();
     expect(location.hash).toBe("");
@@ -155,8 +168,11 @@ describe("the browser build", () => {
 
     const enter = enterSpy(controller);
     const done = vi.fn();
-    render(<Invite controller={controller} link={inviteLink(controller.serverUrl, controller.entryInvite!)} onDone={done} />);
-    await flush();
+    // StrictMode (the dev build) looks the link up twice, the second answer later: the returned claim must survive
+    // the first look-up, and the later one must not put the choice back.
+    render(<StrictMode><Invite controller={controller} link={inviteLink(controller.serverUrl, controller.entryInvite!)} onDone={done} /></StrictMode>);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 80)); });
+    expect(calls.filter((c) => c.path === `/api/v1/invites/${TOKEN}`)).toHaveLength(2);
     const info = calls.find((c) => c.path === "/api/v1/auth/sso/ticket-info")!;
     expect(info.body).toEqual({ ticket: "CLAIM_1", verifier: "the-verifier" });
     expect(screen.getByText("Google（taro@gmail.com）で参加します")).toBeTruthy();

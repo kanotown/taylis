@@ -1,5 +1,5 @@
 import { ArrowLeft, KeyRound, Loader2, Ticket } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { InvitePreviewOut, SsoClaim, TicketInfoOut } from "../api/types";
 import { isWeb } from "../platform/env";
@@ -70,7 +70,11 @@ export function InviteScreen({ controller, onBack, onDone, initialLink }: { cont
       void lookUp({ server, token: parsed.token });
     });
   };
+  // Only the latest look-up shows its answer (a link checked twice; React's development double mount).
+  const lookUps = useRef(0);
   const lookUp = async (found: { server: string; token: string }) => {
+    const seq = ++lookUps.current;
+    const latest = () => seq === lookUps.current;
     setBusy(true);
     setError(null);
     try {
@@ -81,37 +85,62 @@ export function InviteScreen({ controller, onBack, onDone, initialLink }: { cont
         const methods = await controller.authMethods(found.server);
         button = googleContinueText(methods?.google ?? null);
       }
+      // The browser build came back from Google for this link: the ticket (or why not) is used here. Read, not
+      // taken: `ticket-info` leaves the ticket usable, and it is dropped once used or set aside.
+      const returned = controller.peekClaimReturn((use) => use.kind === "invite" && use.token === found.token);
+      const claimed = returned ? await readClaim(found.server, returned) : null;
+      if (!latest()) return;
       setPreview(shown);
       setTarget(found);
       setGoogle(button);
-      setMethod({ kind: button ? "choose" : "password" });
-      // The browser build came back from Google for this link: the ticket (or why not) is used here.
-      const returned = controller.takeClaimReturn((use) => use.kind === "invite" && use.token === found.token);
-      if (returned) await applyClaim(found.server, returned);
+      if (claimed && "info" in claimed) {
+        setMethod({ kind: "google", claim: claimed.claim, info: claimed.info });
+        if (claimed.info.name) setDisplayName((current) => current || claimed.info.name!.slice(0, 80));
+      } else {
+        setMethod({ kind: button ? "choose" : "password" });
+        if (claimed) {
+          controller.dropClaimReturn();
+          setError(claimed.error);
+        }
+      }
     } catch (err) {
-      setError(inviteErrorText(err));
+      if (latest()) setError(inviteErrorText(err));
     } finally {
-      setBusy(false);
+      if (latest()) setBusy(false);
     }
   };
 
-  /** The claim's answer: which Google account it proves (the ticket stays usable), and its name as the display name. */
+  /** A claim's answer: which Google account it proves (the ticket stays usable), or why there is none. */
+  const readClaim = async (server: string, outcome: ClaimOutcome): Promise<{ claim: SsoClaim; info: TicketInfoOut } | { error: string }> => {
+    if (outcome.kind === "error") return { error: outcome.message };
+    try {
+      return { claim: outcome.claim, info: await controller.ticketInfo(server, outcome.claim) };
+    } catch (err) {
+      return { error: inviteErrorText(err) };
+    }
+  };
+
+  /** The claim chosen here (the Tauri app): its account and name as the display name's first value. */
   const applyClaim = async (server: string, outcome: ClaimOutcome) => {
-    if (outcome.kind === "error") {
-      setError(outcome.message);
+    const claimed = await readClaim(server, outcome);
+    if ("error" in claimed) {
+      setError(claimed.error);
       return;
     }
-    try {
-      const info = await controller.ticketInfo(server, outcome.claim);
-      setMethod({ kind: "google", claim: outcome.claim, info });
-      if (info.name) setDisplayName((current) => current || info.name!.slice(0, 80));
-    } catch (err) {
-      setError(inviteErrorText(err));
-    }
+    setMethod({ kind: "google", claim: claimed.claim, info: claimed.info });
+    if (claimed.info.name) setDisplayName((current) => current || claimed.info.name!.slice(0, 80));
+  };
+
+  /** Another way chosen, another link, or the claim used: the browser build's returned ticket is done with. */
+  const choose = (next: Method) => {
+    controller.dropClaimReturn();
+    setMethod(next);
+    setError(null);
   };
 
   const continueWithGoogle = async () => {
     if (!target) return;
+    controller.dropClaimReturn();
     setError(null);
     setLeaving(true);
     const outcome = await controller.startGoogleClaim(target.server, { kind: "invite", token: target.token });
@@ -134,6 +163,7 @@ export function InviteScreen({ controller, onBack, onDone, initialLink }: { cont
     setError(null);
     const name = { username: username.trim(), display_name: displayName.trim() };
     const how = method.kind === "google" ? { sso: method.claim } : { password };
+    if (method.kind === "google") controller.dropClaimReturn(); // spent by this use, whatever the answer
     const failure = recover
       ? await controller.recoverWithInvite(target.server, target.token, how)
       : await controller.acceptInvite(target.server, target.token, { ...name, ...how });
@@ -148,14 +178,15 @@ export function InviteScreen({ controller, onBack, onDone, initialLink }: { cont
   };
 
   const startOver = () => {
+    lookUps.current += 1;
     setTarget(null);
     setPreview(null);
     setGoogle(null);
-    setMethod({ kind: "choose" });
-    setError(null);
+    setBusy(false);
+    choose({ kind: "choose" });
   };
 
-  const backToChoice = google && method.kind !== "choose" ? () => { setMethod({ kind: "choose" }); setError(null); } : null;
+  const backToChoice = google && method.kind !== "choose" ? () => choose({ kind: "choose" }) : null;
 
   let body: ReactNode = null;
   if (target && preview) {
@@ -168,7 +199,7 @@ export function InviteScreen({ controller, onBack, onDone, initialLink }: { cont
           ) : (
             <>
               {google && <GoogleButton text={google} busy={leaving} disabled={busy} onClick={() => void continueWithGoogle()} />}
-              <Button type="button" variant="secondary" className="w-full" disabled={busy || leaving} onClick={() => { setMethod({ kind: "password" }); setError(null); }}>
+              <Button type="button" variant="secondary" className="w-full" disabled={busy || leaving} onClick={() => choose({ kind: "password" })}>
                 <KeyRound size={16} className="shrink-0 text-muted" />
                 {recover ? t("inviteScreen.choosePasswordRecover") : t("inviteScreen.choosePassword")}
               </Button>
