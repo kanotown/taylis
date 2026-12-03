@@ -1147,6 +1147,67 @@ class ApiClient(
     /** M224 (docs/WIKI.md §34.3-6): the pages I opened lately, newest first (`limit` 1…100). */
     override suspend fun wikiRecent(limit: Int): RecentPagesOut = request("GET", "/api/v1/wiki/recent?limit=${limit.coerceIn(1, 100)}")
 
+    // --- M225 (docs/WIKI.md §34.3-7): history, trash, move, sharing (read), icon, page info --------------------------
+
+    /** The versions, newest first (no side versions, no bodies); everyone who reads the page. */
+    suspend fun wikiRevisions(pageId: String, cursor: String? = null): jp.chikuwachat.android.api.PageRevisionPage =
+        request("GET", "/api/v1/wiki/pages/$pageId/revisions" + (cursor?.let { "?cursor=" + URLEncoder.encode(it, "UTF-8") } ?: ""))
+
+    suspend fun wikiRevision(pageId: String, revisionId: String): jp.chikuwachat.android.api.PageRevisionOut =
+        request("GET", "/api/v1/wiki/pages/$pageId/revisions/$revisionId")
+
+    /** That version's body as a new version (edit; 409 wiki_page_locked on a locked page). One key per restore. */
+    suspend fun restoreWikiRevision(pageId: String, revisionId: String, clientSaveId: String): PageOut =
+        request("POST", "/api/v1/wiki/pages/$pageId/revisions/$revisionId/restore", buildJsonObject { put("client_save_id", clientSaveId) })
+
+    /** A version's name; null takes it off (edit). */
+    suspend fun labelWikiRevision(pageId: String, revisionId: String, label: String?): jp.chikuwachat.android.api.PageRevisionMeta =
+        request("PATCH", "/api/v1/wiki/pages/$pageId/revisions/$revisionId", buildJsonObject { put("label", label?.let { JsonPrimitive(it) } ?: JsonNull) })
+
+    /** A version's body erased (full; audited). */
+    suspend fun eraseWikiRevision(pageId: String, revisionId: String): jp.chikuwachat.android.api.PageRevisionMeta =
+        request("DELETE", "/api/v1/wiki/pages/$pageId/revisions/$revisionId")
+
+    /** The trash: the roots of what went there together that I may bring back. */
+    suspend fun wikiTrash(): List<PageItem> = request("GET", "/api/v1/wiki/trash")
+
+    /** To the trash with everything below it (full; a row: edit). 204. */
+    suspend fun trashWikiPage(pageId: String) {
+        requestRaw("DELETE", "/api/v1/wiki/pages/$pageId", null, auth = true, retry401 = true)
+    }
+
+    suspend fun restoreWikiPage(pageId: String): PageOut = request("POST", "/api/v1/wiki/pages/$pageId/restore", buildJsonObject {})
+
+    /** An administrator deletes a page in the trash for good (audited). 204. */
+    suspend fun purgeWikiPage(pageId: String) {
+        requestRaw("DELETE", "/api/v1/admin/wiki/pages/$pageId", null, auth = true, retry401 = true)
+    }
+
+    /** POST …/move ([jp.chikuwachat.android.sync.WikiManage.moveBody]): with `dry_run` only says whose access would change. */
+    suspend fun moveWikiPage(pageId: String, body: JsonObject): jp.chikuwachat.android.api.WikiMoveOut =
+        request("POST", "/api/v1/wiki/pages/$pageId/move", body)
+
+    /** Who has access (anyone who reads the page sees it; changing it stays on a computer). */
+    suspend fun wikiAccess(pageId: String): jp.chikuwachat.android.api.WikiAccessOut = request("GET", "/api/v1/wiki/pages/$pageId/access")
+
+    /** The page's icon: an emoji or `:custom:`, null takes it off (edit; 409 wiki_page_locked). */
+    suspend fun setWikiPageIcon(pageId: String, icon: String?): PageOut =
+        request("PATCH", "/api/v1/wiki/pages/$pageId", buildJsonObject { put("icon", icon?.let { JsonPrimitive(it) } ?: JsonNull) })
+
+    /** M224: 「ページの情報」's counts and dates. */
+    suspend fun wikiPageInfo(pageId: String): jp.chikuwachat.android.api.PageInfoOut = request("GET", "/api/v1/wiki/pages/$pageId/info")
+
+    /** M224: 「ページの記録」, the newest first, 50 at a time. */
+    suspend fun wikiPageActivity(pageId: String, cursor: String? = null): jp.chikuwachat.android.api.PageActivityPage =
+        request("GET", "/api/v1/wiki/pages/$pageId/activity" + (cursor?.let { "?cursor=" + URLEncoder.encode(it, "UTF-8") } ?: ""))
+
+    /** M225: the database as the server has it, untyped (a view saved from the phone keeps every key it does not know). */
+    suspend fun wikiDatabaseRaw(databaseId: String): JsonObject = request("GET", "/api/v1/wiki/databases/$databaseId")
+
+    /** M225: 「ビューを保存」 (edit; 409 wiki_page_locked on a locked database). */
+    suspend fun putDatabaseView(databaseId: String, viewId: String, view: JsonObject): DatabaseOut =
+        request("PUT", "/api/v1/wiki/databases/$databaseId/views/$viewId", view)
+
     override suspend fun searchPages(q: String, limit: Int, offset: Int): PageSearchOut {
         val tzOffset = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
         return request("GET", "/api/v1/search/pages?q=" + Enc.encode(q, "UTF-8") + "&tz_offset_minutes=$tzOffset&limit=$limit&offset=$offset")

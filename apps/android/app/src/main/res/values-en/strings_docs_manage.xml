@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M225 (docs/WIKI.md §34.3-7): what the phone was missing (history, trash, move, sharing, icon, database filters, find in page, page info). -->
+<resources>
+    <!-- History -->
+    <string name="docs_history_menu">History…</string>
+    <string name="docs_history_kind_import">Imported</string>
+    <string name="docs_history_kind_props">Properties</string>
+    <string name="docs_history_restored">Restored the earlier version</string>
+    <string name="docs_history_locked_note">A locked page can\'t go back to an earlier version (unlock it first)</string>
+
+    <!-- Trash -->
+    <string name="docs_trash">Trash</string>
+    <string name="docs_trash_move">Move to trash</string>
+    <string name="docs_trash_row">Move row to trash</string>
+    <string name="docs_trash_confirm_title">Move to the trash?</string>
+    <string name="docs_trash_confirm_text">“%1$s” and every page inside it go to the trash. You can restore them for 30 days.</string>
+    <string name="docs_trashed">Moved “%1$s” to the trash (with the pages inside it)</string>
+    <string name="docs_row_trashed">Moved the row to the trash</string>
+    <string name="docs_trash_title">Docs trash</string>
+    <string name="docs_trash_description">Pages you have full access to. Restoring one brings back the pages inside it too. They are deleted for good after 30 days.</string>
+    <string name="docs_trash_empty">The trash is empty</string>
+    <string name="docs_trash_deleted_at">Deleted %1$s</string>
+    <string name="docs_trash_restore">Restore</string>
+    <string name="docs_trash_restored">Restored “%1$s” from the trash</string>
+    <string name="docs_trash_purge">Delete for good</string>
+    <string name="docs_trash_purge_title">Delete for good?</string>
+    <string name="docs_trash_purge_note">“%1$s”, the pages inside it, their history and images are deleted for good. This cannot be undone and is written to the audit log.</string>
+    <string name="docs_trash_purged">Deleted for good</string>
+
+    <!-- Move -->
+    <string name="docs_move_to_menu">Move to…</string>
+    <string name="docs_move_to_title">Move “%1$s” to</string>
+    <string name="docs_move_to_search">Search for a page</string>
+    <string name="docs_move_to_top">Top level</string>
+    <string name="docs_move_to_top_hint">Shared or private follows its sharing settings.</string>
+    <string name="docs_move_to_empty">No page to move it to.</string>
+    <string name="docs_move_title">Move “%1$s”</string>
+    <string name="docs_move_description">To: %1$s. Taking the new place\'s sharing changes who can see it.</string>
+    <string name="docs_move_gains">Who gains access</string>
+    <string name="docs_move_losses">Who loses access</string>
+    <string name="docs_move_manager_lost">Taking the new place\'s sharing would leave nobody with full access. Move it with its current sharing.</string>
+    <string name="docs_move_how">How to move</string>
+    <string name="docs_move_inherit">Use the new place\'s sharing</string>
+    <string name="docs_move_inherit_note">It inherits from its new parent (the usual choice)</string>
+    <string name="docs_move_keep">Keep its current sharing</string>
+    <string name="docs_move_keep_note">Nobody gains or loses access; it stops inheriting from its parent</string>
+    <string name="docs_move_confirm">Move</string>
+    <string name="docs_moved">Page moved</string>
+    <string name="docs_level_none">No access</string>
+    <string name="docs_level_change">%1$s → %2$s</string>
+
+    <!-- Sharing (read only) -->
+    <string name="docs_share_menu">Share</string>
+    <string name="docs_share_title">Share “%1$s”</string>
+    <string name="docs_share_list">Who has access</string>
+    <string name="docs_share_computer_note">Sharing is changed on a computer (the desktop app or the web). On a phone you can only see it.</string>
+    <string name="docs_share_inheriting">Inherits its parent page\'s sharing</string>
+    <string name="docs_share_not_inheriting">Doesn\'t inherit from its parent page</string>
+    <string name="docs_share_from">From “%1$s”</string>
+    <string name="docs_share_from_above">From a page above</string>
+    <string name="docs_share_own">Shared on this page</string>
+    <string name="docs_share_guest">Guest</string>
+    <string name="docs_share_guest_note">Guests only see pages shared with them by name (sharing with everyone or a group doesn\'t include guests).</string>
+    <string name="docs_share_load_failed">Couldn\'t load the sharing</string>
+    <string name="docs_everyone">Everyone in the workspace</string>
+    <string name="docs_unknown_group">Group</string>
+
+    <!-- Icon -->
+    <string name="docs_icon_add">Add an icon</string>
+    <string name="docs_icon_change">Change the icon</string>
+    <string name="docs_icon_remove">Remove the icon</string>
+
+    <!-- Find in page -->
+    <string name="docs_find_in_page">Find in page</string>
+    <string name="docs_find_count">%1$d of %2$d</string>
+    <string name="docs_find_none">No matches</string>
+    <string name="docs_find_prev">Previous match</string>
+    <string name="docs_find_next">Next match</string>
+    <string name="docs_find_close">Close find</string>
+
+    <!-- Page info -->
+    <string name="docs_info_menu">Page info</string>
+    <string name="docs_info_chars">Characters</string>
+    <string name="docs_info_words">Words</string>
+    <string name="docs_info_counts_note">Counts the text as it shows (without spaces and Markdown signs)</string>
+    <string name="docs_info_created">Created</string>
+    <string name="docs_info_updated">Last updated</string>
+    <string name="docs_info_by_when">%1$s · %2$s</string>
+    <string name="docs_info_versions">Versions</string>
+    <string name="docs_info_backlinks">Links to this page</string>
+    <string name="docs_info_children">Subpages</string>
+    <string name="docs_info_views">Views (last %1$d days)</string>
+    <string name="docs_info_views_value">%1$s people · %2$s views</string>
+    <string name="docs_info_views_note">Only how many — who read it is never shown</string>
+    <string name="docs_info_editors">Edited by</string>
+    <plurals name="docs_info_editor_versions">
+        <item quantity="one">%1$d version · %2$s</item>
+        <item quantity="other">%1$d versions · %2$s</item>
+    </plurals>
+    <string name="docs_info_activity">Activity</string>
+    <string name="docs_info_more">Show more</string>
+    <string name="docs_info_load_failed">Could not load</string>
+    <string name="docs_activity_created">%1$s created the page</string>
+    <string name="docs_activity_edited">%1$s edited</string>
+    <string name="docs_activity_edited_many">%1$s edited (%2$d versions)</string>
+    <string name="docs_activity_imported">%1$s imported</string>
+    <string name="docs_activity_version_restored">%1$s restored an earlier version</string>
+    <string name="docs_activity_revision_erased">%1$s erased a version’s text</string>
+    <string name="docs_activity_renamed">%1$s renamed it from “%2$s” to “%3$s”</string>
+    <string name="docs_activity_icon_changed">%1$s changed the icon</string>
+    <string name="docs_activity_moved">%1$s moved it from “%2$s” to “%3$s”</string>
+    <string name="docs_activity_top_level">the top level</string>
+    <string name="docs_activity_trashed">%1$s moved it to the trash</string>
+    <string name="docs_activity_trashed_many">%1$s moved it to the trash (%2$d pages with those below)</string>
+    <string name="docs_activity_restored">%1$s restored it from the trash</string>
+    <string name="docs_activity_locked">%1$s locked it</string>
+    <string name="docs_activity_unlocked">%1$s unlocked it</string>
+    <string name="docs_activity_access_changed">%1$s changed the sharing</string>
+    <string name="docs_activity_schema_changed">%1$s changed the properties</string>
+    <string name="docs_activity_view_changed">%1$s changed the views</string>
+
+    <!-- A database's filter, sort and search on the spot -->
+    <string name="docs_db_filter">Filter</string>
+    <string name="docs_db_filter_count">Filter %1$d</string>
+    <string name="docs_db_sort">Sort</string>
+    <string name="docs_db_sort_count">Sort %1$d</string>
+    <string name="docs_db_no_filter">No filters</string>
+    <string name="docs_db_no_sort">No sort (in the order they were added)</string>
+    <string name="docs_db_add_filter">Add a filter</string>
+    <string name="docs_db_add_sort">Add a sort</string>
+    <string name="docs_db_add_filter_group">Add a filter group</string>
+    <string name="docs_db_filter_group">Group</string>
+    <string name="docs_db_remove_filter_group">Remove the group</string>
+    <string name="docs_db_remove_condition">Remove the condition</string>
+    <string name="docs_db_remove_sort">Remove the sort</string>
+    <string name="docs_db_filter_limit">At most %1$d conditions in all</string>
+    <string name="docs_db_match_all">All of these</string>
+    <string name="docs_db_match_any">Any of these</string>
+    <string name="docs_db_filter_prop">Property</string>
+    <string name="docs_db_filter_op">Condition</string>
+    <string name="docs_db_filter_value">Value</string>
+    <string name="docs_db_sort_by">Sort by</string>
+    <string name="docs_db_asc">Ascending</string>
+    <string name="docs_db_desc">Descending</string>
+    <string name="docs_db_me">Me</string>
+    <string name="docs_db_save_view">Save view</string>
+    <string name="docs_db_view_saved">View saved</string>
+    <string name="docs_db_reset">Reset</string>
+    <string name="docs_db_not_saved">Filter and sort on this device only (not saved)</string>
+    <string name="docs_db_search">Search this view</string>
+    <string name="docs_db_search_placeholder">Search…</string>
+    <string name="docs_db_clear_search">Clear the search</string>
+    <string name="docs_db_choose">Choose</string>
+    <string name="docs_db_op_contains">contains</string>
+    <string name="docs_db_op_not_contains">does not contain</string>
+    <string name="docs_db_op_equals">is</string>
+    <string name="docs_db_op_not_equals">is not</string>
+    <string name="docs_db_op_starts_with">starts with</string>
+    <string name="docs_db_op_is_empty">is empty</string>
+    <string name="docs_db_op_is_not_empty">is not empty</string>
+    <string name="docs_db_op_gt">&gt;</string>
+    <string name="docs_db_op_gte">≥</string>
+    <string name="docs_db_op_lt">&lt;</string>
+    <string name="docs_db_op_lte">≤</string>
+    <string name="docs_db_op_before">is before</string>
+    <string name="docs_db_op_after">is after</string>
+    <string name="docs_db_op_on_or_before">is on or before</string>
+    <string name="docs_db_op_on_or_after">is on or after</string>
+    <string name="docs_db_op_between">is between</string>
+    <string name="docs_db_rel_exact">Exact date</string>
+    <string name="docs_db_rel_today">Today</string>
+    <string name="docs_db_rel_tomorrow">Tomorrow</string>
+    <string name="docs_db_rel_yesterday">Yesterday</string>
+    <string name="docs_db_rel_this_week">This week</string>
+    <string name="docs_db_rel_last_week">Last week</string>
+    <string name="docs_db_rel_next_week">Next week</string>
+    <string name="docs_db_rel_this_month">This month</string>
+    <string name="docs_db_rel_last_month">Last month</string>
+    <string name="docs_db_rel_next_month">Next month</string>
+    <string name="docs_db_rel_this_year">This year</string>
+    <string name="docs_db_rel_last_year">Last year</string>
+    <string name="docs_db_rel_next_year">Next year</string>
+    <string name="docs_db_rel_past_days">Past n days</string>
+    <string name="docs_db_rel_next_days">Next n days</string>
+    <string name="docs_db_rel_past_n">Past %1$d days</string>
+    <string name="docs_db_rel_next_n">Next %1$d days</string>
+    <string name="docs_db_rel_days">Days</string>
+    <string name="docs_db_range_start">From</string>
+    <string name="docs_db_range_end">To</string>
+    <plurals name="docs_db_calc_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="docs_db_calc_line">%1$s: %2$s %3$s</string>
+    <string name="docs_db_calc_short_count_all">Count</string>
+    <string name="docs_db_calc_short_count_values">Values</string>
+    <string name="docs_db_calc_short_count_empty">Empty</string>
+    <string name="docs_db_calc_short_count_not_empty">Not empty</string>
+    <string name="docs_db_calc_short_count_unique">Unique</string>
+    <string name="docs_db_calc_short_percent_empty">Empty</string>
+    <string name="docs_db_calc_short_percent_not_empty">Not empty</string>
+    <string name="docs_db_calc_short_sum">Sum</string>
+    <string name="docs_db_calc_short_average">Average</string>
+    <string name="docs_db_calc_short_median">Median</string>
+    <string name="docs_db_calc_short_min">Min</string>
+    <string name="docs_db_calc_short_max">Max</string>
+    <string name="docs_db_calc_short_range">Range</string>
+    <string name="docs_db_calc_short_earliest">Earliest</string>
+    <string name="docs_db_calc_short_latest">Latest</string>
+    <string name="docs_db_calc_short_date_range">Range</string>
+    <string name="docs_db_calc_short_checked">Checked</string>
+    <string name="docs_db_calc_short_unchecked">Unchecked</string>
+    <string name="docs_db_calc_short_percent_checked">Checked</string>
+</resources>

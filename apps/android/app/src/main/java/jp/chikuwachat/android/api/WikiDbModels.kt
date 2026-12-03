@@ -43,8 +43,21 @@ data class DbSortKey(val propId: String, val direction: String = "asc")
 @Serializable
 data class DbFilterCondition(val propId: String, val op: String, val value: JsonElement? = null)
 
+/** M221 (WIKI.md §34.9.1): a group of conditions inside a filter (one level deep). */
 @Serializable
-data class DbFilterGroup(val combinator: String = "and", val conditions: List<DbFilterCondition> = emptyList())
+data class DbFilterSubGroup(val combinator: String = "and", val conditions: List<DbFilterCondition> = emptyList())
+
+/** A view's filter: its conditions and (M221) its groups, all joined by `combinator`. */
+@Serializable
+data class DbFilterGroup(
+    val combinator: String = "and",
+    val conditions: List<DbFilterCondition> = emptyList(),
+    val groups: List<DbFilterSubGroup> = emptyList(),
+)
+
+/** M221: a column's calculation over every row that matches (`value`: a count, a fraction, a number, a date or days). */
+@Serializable
+data class DbAggregate(val fn: String, val value: JsonElement? = null)
 
 /**
  * M147 (WIKI.md §25.1): rows in groups by one property. A key is an option id, a user id, "true" / "false", a day
@@ -77,6 +90,8 @@ data class DbView(
     val cover: String = "body",
     /** M147, a gallery's card size: small | medium | large (the phone always shows 2 columns). */
     val cardSize: String = "medium",
+    /** M221: the saved calculations by property id (the phone shows the answer's `aggregates`, M225). */
+    val calcs: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -151,6 +166,8 @@ data class DbRowQueryOut(
     val groups: List<DbRowGroup>? = null,
     /** M147: the group of each of `rows` (as long as `rows`; a row with several values is once in each of its groups). */
     val rowGroups: List<String>? = null,
+    /** M221: the view's calculations over every matching row, by property id (null: none). */
+    val aggregates: Map<String, DbAggregate>? = null,
 )
 
 @Serializable

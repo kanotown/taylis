@@ -241,3 +241,143 @@ data class WikiTemplatesOut(val pages: List<PageItem> = emptyList(), val builtin
 /** M146: POST /wiki/pages/{id}/duplicate — the copy, and for a row its cells. */
 @Serializable
 data class PageDuplicateOut(val page: PageOut, val row: DbRowWithRefs? = null)
+
+// --- M225 (docs/WIKI.md §34.3-7): the phone's history, trash, move, sharing (read only) and page info ---------------
+
+/** GET /wiki/pages/{id}/revisions: a version of a page (as the canvas's, with `page_id`). `props`: a row's cells, `import`: Notion. */
+@Serializable
+data class PageRevisionMeta(
+    val id: String,
+    val pageId: String = "",
+    val version: Long? = null,
+    /** create | save | merge | side | restore | erased | props | import. */
+    val kind: String,
+    val parentRevId: String? = null,
+    val authorId: String,
+    val title: String = "",
+    val label: String? = null,
+    val linesAdded: Int = 0,
+    val linesRemoved: Int = 0,
+    val createdAt: String,
+) {
+    /** The history screen is the canvas's ([jp.chikuwachat.android.ui.HistoryDialog]): the same fields under its names. */
+    fun toCanvas(): CanvasRevisionMeta = CanvasRevisionMeta(
+        id = id, canvasId = pageId, version = version, kind = kind, parentRevId = parentRevId, authorId = authorId, title = title,
+        label = label, linesAdded = linesAdded, linesRemoved = linesRemoved, createdAt = createdAt,
+    )
+}
+
+@Serializable
+data class PageRevisionPage(val items: List<PageRevisionMeta> = emptyList(), val nextCursor: String? = null) {
+    fun toCanvas(): CanvasRevisionPage = CanvasRevisionPage(items.map { it.toCanvas() }, nextCursor)
+}
+
+/** GET /wiki/pages/{id}/revisions/{rev}: a version with its body. */
+@Serializable
+data class PageRevisionOut(
+    val id: String,
+    val pageId: String = "",
+    val version: Long? = null,
+    val kind: String,
+    val authorId: String,
+    val title: String = "",
+    val label: String? = null,
+    val createdAt: String,
+    val body: String = "",
+) {
+    fun toCanvas(): CanvasRevisionOut = CanvasRevisionOut(id, pageId, version, kind, authorId, title, label, createdAt, body)
+}
+
+/** A principal whose level on a moved page would change (POST /wiki/pages/{id}/move). */
+@Serializable
+data class WikiAccessChange(
+    /** workspace | group | user. */
+    val principalType: String,
+    val principalId: String? = null,
+    /** view | edit | full; null: none. */
+    val before: String? = null,
+    val after: String? = null,
+)
+
+/** POST /wiki/pages/{id}/move's answer: who would gain or lose access (a dry run), or the page after the move. */
+@Serializable
+data class WikiMoveOut(
+    val dryRun: Boolean = false,
+    val page: PageItem? = null,
+    val changes: List<WikiAccessChange> = emptyList(),
+    /** Nobody could manage the page there: only a move that keeps its access (keep_access) is possible. */
+    val managerLost: Boolean = false,
+)
+
+/** An own entry of GET /wiki/pages/{id}/access. */
+@Serializable
+data class WikiGrant(val principalType: String, val principalId: String? = null, val level: String = "view")
+
+/** An effective entry of GET /wiki/pages/{id}/access, with where it comes from. */
+@Serializable
+data class WikiEffectiveGrant(
+    val principalType: String,
+    val principalId: String? = null,
+    val level: String = "view",
+    /** The page whose own entry gives it (this one or an ancestor); null: an ancestor I cannot read. */
+    val sourcePageId: String? = null,
+    val inherited: Boolean = false,
+    /** The ancestor's title when I can read it (「〇〇から」). */
+    val sourceTitle: String? = null,
+)
+
+@Serializable
+data class WikiAccessOut(
+    val pageId: String,
+    val inheritAccess: Boolean = true,
+    val own: List<WikiGrant> = emptyList(),
+    val effective: List<WikiEffectiveGrant> = emptyList(),
+    val myLevel: String = "view",
+)
+
+/** M224 (WIKI.md §34.10): an author of a page's versions (GET /wiki/pages/{id}/info). */
+@Serializable
+data class PageEditorOut(val userId: String, val versions: Int = 0, val lastEditedAt: String = "")
+
+/** M224: how many people opened the page in the last `days` days and how often (never who). */
+@Serializable
+data class PageViewsOut(val days: Int = 30, val viewers: Int = 0, val views: Int = 0)
+
+/** M224: GET /wiki/pages/{id}/info — counts and dates for whoever can read the page. */
+@Serializable
+data class PageInfoOut(
+    val pageId: String,
+    val createdAt: String = "",
+    val createdBy: String = "",
+    val updatedAt: String = "",
+    val updatedBy: String = "",
+    val versions: Int = 0,
+    val backlinks: Int = 0,
+    val children: Int = 0,
+    val editors: List<PageEditorOut> = emptyList(),
+    val views: PageViewsOut = PageViewsOut(),
+)
+
+/**
+ * M224: one entry of 「ページの記録」 (GET /wiki/pages/{id}/activity). `kind`: created | edited | imported | version_restored |
+ * revision_erased | renamed | icon_changed | moved | trashed | restored | locked | unlocked | access_changed |
+ * schema_changed | view_changed (an unknown one shows its actor only).
+ */
+@Serializable
+data class PageActivityItem(
+    val kind: String,
+    val at: String = "",
+    val actorId: String? = null,
+    val count: Int = 1,
+    val since: String? = null,
+    val titleBefore: String? = null,
+    val titleAfter: String? = null,
+    val iconBefore: String? = null,
+    val iconAfter: String? = null,
+    /** null: the top level; a page I cannot read now has no id or title (「…」). */
+    val fromParent: PageCrumb? = null,
+    val toParent: PageCrumb? = null,
+)
+
+@Serializable
+data class PageActivityPage(val items: List<PageActivityItem> = emptyList(), val nextCursor: String? = null)

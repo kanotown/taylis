@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M225 (docs/WIKI.md §34.3-7): what the phone was missing — history and restore, the trash, moving, who has access (read only), the icon, a database's filter / sort / search on the spot, find in page and page info. Japanese, the default; values-en / values-b+zh+Hans translate it. The wording is the desktop's (canvas.history*, docs.trash*, docs.moveTo.*, docs.move.*, docs.share.*, docs.find.*, docs.info.*, docs.activity.*, docs.db.*). -->
+<resources>
+    <!-- History -->
+    <string name="docs_history_menu">履歴…</string>
+    <string name="docs_history_kind_import">取り込み</string>
+    <string name="docs_history_kind_props">プロパティ</string>
+    <string name="docs_history_restored">前の版に戻しました</string>
+    <string name="docs_history_locked_note">ロック中のページは前の版に戻せません（ロックを解除すると戻せます）</string>
+
+    <!-- Trash -->
+    <string name="docs_trash">ゴミ箱</string>
+    <string name="docs_trash_move">ゴミ箱に移す</string>
+    <string name="docs_trash_row">行をゴミ箱へ</string>
+    <string name="docs_trash_confirm_title">ゴミ箱に移しますか？</string>
+    <string name="docs_trash_confirm_text">「%1$s」と、その下のページがすべてゴミ箱に移ります。30 日間は元に戻せます。</string>
+    <string name="docs_trashed">「%1$s」をゴミ箱に移しました（下のページも一緒です）</string>
+    <string name="docs_row_trashed">行をゴミ箱に入れました</string>
+    <string name="docs_trash_title">ドキュメントのゴミ箱</string>
+    <string name="docs_trash_description">自分がフルアクセスを持つページです。戻すと、下のページも一緒に戻ります。30 日で完全に削除されます。</string>
+    <string name="docs_trash_empty">ゴミ箱は空です</string>
+    <string name="docs_trash_deleted_at">削除：%1$s</string>
+    <string name="docs_trash_restore">戻す</string>
+    <string name="docs_trash_restored">「%1$s」をゴミ箱から戻しました</string>
+    <string name="docs_trash_purge">完全に削除</string>
+    <string name="docs_trash_purge_title">完全に削除しますか？</string>
+    <string name="docs_trash_purge_note">「%1$s」と下のページ・履歴・画像を完全に削除します。元に戻せません。この操作は監査ログに残ります。</string>
+    <string name="docs_trash_purged">完全に削除しました</string>
+
+    <!-- Move -->
+    <string name="docs_move_to_menu">移動先…</string>
+    <string name="docs_move_to_title">「%1$s」の移動先</string>
+    <string name="docs_move_to_search">移動先のページを検索</string>
+    <string name="docs_move_to_top">最上位</string>
+    <string name="docs_move_to_top_hint">共有かプライベートかは、共有の設定で決まります</string>
+    <string name="docs_move_to_empty">移動できるページが見つかりません</string>
+    <string name="docs_move_title">「%1$s」を移動</string>
+    <string name="docs_move_description">移動先：%1$s。移動先の共有を受け継ぐと、見られる人が変わります。</string>
+    <string name="docs_move_gains">見られるようになる人</string>
+    <string name="docs_move_losses">見られなくなる人</string>
+    <string name="docs_move_manager_lost">移動先の共有に合わせると、フルアクセスの人が誰もいなくなります。今の共有のまま移動してください。</string>
+    <string name="docs_move_how">移動のしかた</string>
+    <string name="docs_move_inherit">移動先の共有に合わせる</string>
+    <string name="docs_move_inherit_note">親ページから受け継ぎます（ふつうはこちら）</string>
+    <string name="docs_move_keep">今の共有のまま移動する</string>
+    <string name="docs_move_keep_note">見られる人は変わりません。親からの受け継ぎは止まります</string>
+    <string name="docs_move_confirm">移動</string>
+    <string name="docs_moved">ページを移動しました</string>
+    <string name="docs_level_none">なし</string>
+    <string name="docs_level_change">%1$s → %2$s</string>
+
+    <!-- Sharing (read only) -->
+    <string name="docs_share_menu">共有</string>
+    <string name="docs_share_title">「%1$s」の共有</string>
+    <string name="docs_share_list">見られる人</string>
+    <string name="docs_share_computer_note">共有の設定はパソコン（デスクトップ版・Web 版）で変えられます。スマホでは見るだけです。</string>
+    <string name="docs_share_inheriting">親ページの共有を受け継いでいます</string>
+    <string name="docs_share_not_inheriting">親ページから受け継いでいません</string>
+    <string name="docs_share_from">「%1$s」から</string>
+    <string name="docs_share_from_above">上位のページから</string>
+    <string name="docs_share_own">このページで共有</string>
+    <string name="docs_share_guest">ゲスト</string>
+    <string name="docs_share_guest_note">ゲストは、名前を挙げて共有したページだけを見られます（全員・グループの共有はゲストに効きません）。</string>
+    <string name="docs_share_load_failed">共有の設定を読み込めませんでした</string>
+    <string name="docs_everyone">ワークスペースの全員</string>
+    <string name="docs_unknown_group">グループ</string>
+
+    <!-- Icon -->
+    <string name="docs_icon_add">アイコンを付ける</string>
+    <string name="docs_icon_change">アイコンを変える</string>
+    <string name="docs_icon_remove">アイコンを外す</string>
+
+    <!-- Find in page -->
+    <string name="docs_find_in_page">ページ内を検索</string>
+    <string name="docs_find_count">%1$d / %2$d</string>
+    <string name="docs_find_none">0 件</string>
+    <string name="docs_find_prev">前の一致</string>
+    <string name="docs_find_next">次の一致</string>
+    <string name="docs_find_close">検索を閉じる</string>
+
+    <!-- Page info -->
+    <string name="docs_info_menu">ページの情報</string>
+    <string name="docs_info_chars">文字数</string>
+    <string name="docs_info_words">単語数</string>
+    <string name="docs_info_counts_note">見えている本文を数えます（空白と記号を除く）</string>
+    <string name="docs_info_created">作成</string>
+    <string name="docs_info_updated">最終更新</string>
+    <string name="docs_info_by_when">%1$s · %2$s</string>
+    <string name="docs_info_versions">版</string>
+    <string name="docs_info_backlinks">このページへのリンク</string>
+    <string name="docs_info_children">子ページ</string>
+    <string name="docs_info_views">閲覧（直近 %1$d 日）</string>
+    <string name="docs_info_views_value">%1$s 人・%2$s 回</string>
+    <string name="docs_info_views_note">人数と回数だけで、誰が読んだかは表示しません</string>
+    <string name="docs_info_editors">編集した人</string>
+    <plurals name="docs_info_editor_versions">
+        <item quantity="other">%1$d 版 · %2$s</item>
+    </plurals>
+    <string name="docs_info_activity">ページの記録</string>
+    <string name="docs_info_more">さらに表示</string>
+    <string name="docs_info_load_failed">読み込めませんでした</string>
+    <string name="docs_activity_created">%1$s がページを作成</string>
+    <string name="docs_activity_edited">%1$s が編集</string>
+    <string name="docs_activity_edited_many">%1$s が編集（%2$d 版）</string>
+    <string name="docs_activity_imported">%1$s が取り込み</string>
+    <string name="docs_activity_version_restored">%1$s が前の版に戻した</string>
+    <string name="docs_activity_revision_erased">%1$s が版の本文を消去</string>
+    <string name="docs_activity_renamed">%1$s が題名を「%2$s」から「%3$s」に変更</string>
+    <string name="docs_activity_icon_changed">%1$s がアイコンを変更</string>
+    <string name="docs_activity_moved">%1$s が「%2$s」から「%3$s」へ移動</string>
+    <string name="docs_activity_top_level">最上位</string>
+    <string name="docs_activity_trashed">%1$s がゴミ箱に移動</string>
+    <string name="docs_activity_trashed_many">%1$s がゴミ箱に移動（下のページを含めて %2$d ページ）</string>
+    <string name="docs_activity_restored">%1$s がゴミ箱から戻した</string>
+    <string name="docs_activity_locked">%1$s がロック</string>
+    <string name="docs_activity_unlocked">%1$s がロックを解除</string>
+    <string name="docs_activity_access_changed">%1$s が共有の設定を変更</string>
+    <string name="docs_activity_schema_changed">%1$s がプロパティを変更</string>
+    <string name="docs_activity_view_changed">%1$s がビューを変更</string>
+
+    <!-- A database's filter, sort and search on the spot -->
+    <string name="docs_db_filter">絞り込み</string>
+    <string name="docs_db_filter_count">絞り込み %1$d</string>
+    <string name="docs_db_sort">並べ替え</string>
+    <string name="docs_db_sort_count">並べ替え %1$d</string>
+    <string name="docs_db_no_filter">絞り込みはありません</string>
+    <string name="docs_db_no_sort">並べ替えはありません（作った順）</string>
+    <string name="docs_db_add_filter">絞り込みを追加</string>
+    <string name="docs_db_add_sort">並べ替えを追加</string>
+    <string name="docs_db_add_filter_group">グループを追加</string>
+    <string name="docs_db_filter_group">グループ</string>
+    <string name="docs_db_remove_filter_group">グループを削除</string>
+    <string name="docs_db_remove_condition">条件を外す</string>
+    <string name="docs_db_remove_sort">並べ替えを外す</string>
+    <string name="docs_db_filter_limit">条件は全部で %1$d 個までです</string>
+    <string name="docs_db_match_all">すべてに当てはまる</string>
+    <string name="docs_db_match_any">どれかに当てはまる</string>
+    <string name="docs_db_filter_prop">絞り込むプロパティ</string>
+    <string name="docs_db_filter_op">条件の種類</string>
+    <string name="docs_db_filter_value">値</string>
+    <string name="docs_db_sort_by">並べ替えるプロパティ</string>
+    <string name="docs_db_asc">昇順</string>
+    <string name="docs_db_desc">降順</string>
+    <string name="docs_db_me">自分</string>
+    <string name="docs_db_save_view">ビューを保存</string>
+    <string name="docs_db_view_saved">ビューを保存しました</string>
+    <string name="docs_db_reset">元に戻す</string>
+    <string name="docs_db_not_saved">この端末だけの絞り込み・並べ替えです（保存されていません）</string>
+    <string name="docs_db_search">このビューを検索</string>
+    <string name="docs_db_search_placeholder">検索…</string>
+    <string name="docs_db_clear_search">検索を消す</string>
+    <string name="docs_db_choose">選ぶ</string>
+    <string name="docs_db_op_contains">含む</string>
+    <string name="docs_db_op_not_contains">含まない</string>
+    <string name="docs_db_op_equals">等しい</string>
+    <string name="docs_db_op_not_equals">等しくない</string>
+    <string name="docs_db_op_starts_with">で始まる</string>
+    <string name="docs_db_op_is_empty">空</string>
+    <string name="docs_db_op_is_not_empty">空でない</string>
+    <string name="docs_db_op_gt">より大きい</string>
+    <string name="docs_db_op_gte">以上</string>
+    <string name="docs_db_op_lt">より小さい</string>
+    <string name="docs_db_op_lte">以下</string>
+    <string name="docs_db_op_before">より前</string>
+    <string name="docs_db_op_after">より後</string>
+    <string name="docs_db_op_on_or_before">以前</string>
+    <string name="docs_db_op_on_or_after">以降</string>
+    <string name="docs_db_op_between">期間</string>
+    <string name="docs_db_rel_exact">日付を指定</string>
+    <string name="docs_db_rel_today">今日</string>
+    <string name="docs_db_rel_tomorrow">明日</string>
+    <string name="docs_db_rel_yesterday">昨日</string>
+    <string name="docs_db_rel_this_week">今週</string>
+    <string name="docs_db_rel_last_week">先週</string>
+    <string name="docs_db_rel_next_week">来週</string>
+    <string name="docs_db_rel_this_month">今月</string>
+    <string name="docs_db_rel_last_month">先月</string>
+    <string name="docs_db_rel_next_month">来月</string>
+    <string name="docs_db_rel_this_year">今年</string>
+    <string name="docs_db_rel_last_year">去年</string>
+    <string name="docs_db_rel_next_year">来年</string>
+    <string name="docs_db_rel_past_days">過去 n 日</string>
+    <string name="docs_db_rel_next_days">今後 n 日</string>
+    <string name="docs_db_rel_past_n">過去 %1$d 日</string>
+    <string name="docs_db_rel_next_n">今後 %1$d 日</string>
+    <string name="docs_db_rel_days">日数</string>
+    <string name="docs_db_range_start">から</string>
+    <string name="docs_db_range_end">まで</string>
+    <plurals name="docs_db_calc_days">
+        <item quantity="other">%1$d 日</item>
+    </plurals>
+    <string name="docs_db_calc_line">%1$s：%2$s %3$s</string>
+    <string name="docs_db_calc_short_count_all">件数</string>
+    <string name="docs_db_calc_short_count_values">値</string>
+    <string name="docs_db_calc_short_count_empty">空</string>
+    <string name="docs_db_calc_short_count_not_empty">空でない</string>
+    <string name="docs_db_calc_short_count_unique">一意</string>
+    <string name="docs_db_calc_short_percent_empty">空</string>
+    <string name="docs_db_calc_short_percent_not_empty">空でない</string>
+    <string name="docs_db_calc_short_sum">合計</string>
+    <string name="docs_db_calc_short_average">平均</string>
+    <string name="docs_db_calc_short_median">中央値</string>
+    <string name="docs_db_calc_short_min">最小</string>
+    <string name="docs_db_calc_short_max">最大</string>
+    <string name="docs_db_calc_short_range">範囲</string>
+    <string name="docs_db_calc_short_earliest">最も早い</string>
+    <string name="docs_db_calc_short_latest">最も遅い</string>
+    <string name="docs_db_calc_short_date_range">範囲</string>
+    <string name="docs_db_calc_short_checked">オン</string>
+    <string name="docs_db_calc_short_unchecked">オフ</string>
+    <string name="docs_db_calc_short_percent_checked">オン</string>
+</resources>

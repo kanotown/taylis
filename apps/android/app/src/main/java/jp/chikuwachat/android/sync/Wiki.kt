@@ -293,6 +293,38 @@ class WikiHub(
         if (available) sync(tree = true)
     }
 
+    /** M225: after a move or a restore from here: the feed at once (the siblings' places, the subtree's access). */
+    fun catchUp() {
+        if (available) sync(tree = false)
+    }
+
+    /**
+     * M225: a page this device moved to the trash leaves the tree at once with everything below it (the feed says the
+     * same a moment later); the favorites and the recent pages lose it too.
+     */
+    fun removeLocal(pageId: String) {
+        val gone = WikiTree.descendants(pages, pageId) + pageId
+        if (pages.keys.none { it in gone } && favorites?.none { it.id in gone } != false && recent?.none { it.id in gone } != false) return
+        pages = pages - gone
+        gone.forEach { refs.remove(it) }
+        favorites = WikiLook.withoutRemoved(favorites, gone)
+        recent = WikiRecent.withoutRemoved(recent, gone)
+        if (cursor != null) persist()
+        emit()
+    }
+
+    /**
+     * M225: a page whose meta this device changed (a move's answer): the tree's row takes all of it, its place too (the
+     * feed's next read confirms the siblings').
+     */
+    fun noteMoved(item: PageItem) {
+        if (item.kind == "row" || cursor == null) return
+        pages = pages + (item.id to item)
+        sources[item.id]?.applyMeta(item)
+        persist()
+        emit()
+    }
+
     /** Reads the feed (or the tree), one read at a time; a request while one runs reads again after it. */
     private fun sync(tree: Boolean) {
         val api = api ?: return

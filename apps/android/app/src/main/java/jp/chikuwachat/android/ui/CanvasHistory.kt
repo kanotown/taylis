@@ -103,6 +103,8 @@ private val KIND_LABELS get() = mapOf(
     "restore" to L10n.str(R.string.canvas_history_restore),
     "erased" to L10n.str(R.string.canvas_history_erase_text),
     "task" to L10n.str(R.string.canvas_history_linked_to_tasks), // M83 (CANVAS.md §22): the server ticked an item, or tied it to a task
+    "import" to L10n.str(R.string.docs_history_kind_import), // M225: a Docs page brought in by an import (Notion)
+    "props" to L10n.str(R.string.docs_history_kind_props), // M225: a database row's properties
 )
 
 /** The kind of a version as the history names it. */
@@ -116,25 +118,63 @@ private val WIDE = 840.dp
 private val ADDED = Color(0xFF2E9E5B)
 private val REMOVED = Color(0xFFD14343)
 
+/**
+ * M225 (docs/WIKI.md §34.3-7): what the history screen reads and changes — a canvas's versions, or a Docs page's
+ * (the desktop's `HistorySource`). The page's versions come in the canvas's shape ([jp.chikuwachat.android.api.PageRevisionMeta.toCanvas]).
+ */
+interface HistorySource {
+    val id: String
+    val title: String
+    val headRevId: String
+    suspend fun list(cursor: String?): jp.chikuwachat.android.api.CanvasRevisionPage?
+    suspend fun get(revisionId: String): jp.chikuwachat.android.api.CanvasRevisionOut?
+    /** The new current version's id; null when it was refused (said by the controller). */
+    suspend fun restore(revisionId: String): String?
+    suspend fun label(revisionId: String, label: String?): CanvasRevisionMeta?
+    suspend fun erase(revisionId: String): CanvasRevisionMeta?
+}
+
+/** What the reader may do in the history: name a version, make one current again, erase one's body; `note` says why not. */
+data class HistoryRights(val label: Boolean, val restore: Boolean, val erase: Boolean, val note: String? = null)
+
 @Composable
 fun CanvasHistoryDialog(controller: AppController, canvas: CanvasMeta, rights: CanvasRights, onDismiss: () -> Unit) {
+    val source = remember(canvas.id, canvas.headRevId, canvas.title) {
+        object : HistorySource {
+            override val id = canvas.id
+            override val title = canvas.title
+            override val headRevId = canvas.headRevId
+            override suspend fun list(cursor: String?) = controller.canvasRevisions(canvas.id, cursor)
+            override suspend fun get(revisionId: String) = controller.canvasRevision(canvas.id, revisionId)
+            override suspend fun restore(revisionId: String) = controller.restoreCanvasRevision(canvas.id, revisionId)?.headRevId
+            override suspend fun label(revisionId: String, label: String?) = controller.labelCanvasRevision(canvas.id, revisionId, label)
+            override suspend fun erase(revisionId: String) = controller.eraseCanvasRevision(canvas.id, revisionId)
+        }
+    }
+    HistoryDialog(controller, source, HistoryRights(label = rights.edit, restore = rights.edit, erase = rights.erase), onDismiss)
+}
+
+/** The history screen of a canvas or (M225) a Docs page. */
+@Composable
+fun HistoryDialog(controller: AppController, source: HistorySource, rights: HistoryRights, onDismiss: () -> Unit) {
     val store = controller.store
     val scope = rememberCoroutineScope()
-    var items by remember(canvas.id) { mutableStateOf<List<CanvasRevisionMeta>?>(null) }
-    var cursor by remember(canvas.id) { mutableStateOf<String?>(null) }
-    var failed by remember(canvas.id) { mutableStateOf(false) }
-    var tries by remember(canvas.id) { mutableIntStateOf(0) }
-    var selectedId by rememberSaveable(canvas.id) { mutableStateOf<String?>(null) }
-    var view by rememberSaveable(canvas.id) { mutableStateOf(VIEW_PREVIOUS) }
-    val bodies = remember(canvas.id) { mutableStateMapOf<String, String>() }
+    val sourceId = source.id
+    var items by remember(sourceId) { mutableStateOf<List<CanvasRevisionMeta>?>(null) }
+    var cursor by remember(sourceId) { mutableStateOf<String?>(null) }
+    var failed by remember(sourceId) { mutableStateOf(false) }
+    var tries by remember(sourceId) { mutableIntStateOf(0) }
+    var selectedId by rememberSaveable(sourceId) { mutableStateOf<String?>(null) }
+    var view by rememberSaveable(sourceId) { mutableStateOf(VIEW_PREVIOUS) }
+    val bodies = remember(sourceId) { mutableStateMapOf<String, String>() }
     var confirmRestore by remember { mutableStateOf<CanvasRevisionMeta?>(null) }
     var confirmErase by remember { mutableStateOf<CanvasRevisionMeta?>(null) }
     var labelling by remember { mutableStateOf<CanvasRevisionMeta?>(null) }
     var busy by remember { mutableStateOf(false) }
-    val headId = canvas.headRevId
+    val headId = source.headRevId
 
     suspend fun load(more: Boolean) {
-        val page = controller.canvasRevisions(canvas.id, if (more) cursor else null)
+        val page = source.list(if (more) cursor else null)
         if (page == null) {
             if (!more) failed = true
             return
@@ -144,7 +184,7 @@ fun CanvasHistoryDialog(controller: AppController, canvas: CanvasMeta, rights: C
         cursor = page.nextCursor
     }
     // Read again when the canvas gets a new version (a restore here, someone's save meanwhile).
-    LaunchedEffect(canvas.id, headId, tries) { load(false) }
+    LaunchedEffect(sourceId, headId, tries) { load(false) }
 
     val list = items ?: emptyList()
     val index = list.indexOfFirst { it.id == selectedId }
@@ -160,7 +200,7 @@ fun CanvasHistoryDialog(controller: AppController, canvas: CanvasMeta, rights: C
         if (selected == null || selected.kind == "erased") return@LaunchedEffect
         for (id in listOfNotNull(selected.id, otherId)) {
             if (bodies.containsKey(id) || list.firstOrNull { it.id == id }?.kind == "erased") continue
-            controller.canvasRevision(canvas.id, id)?.let { bodies[id] = it.body }
+            source.get(id)?.let { bodies[id] = it.body }
         }
     }
     val selectedBody = selected?.let { bodies[it.id] }
@@ -201,7 +241,7 @@ fun CanvasHistoryDialog(controller: AppController, canvas: CanvasMeta, rights: C
                         }
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.common_history), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-                            Text(canvas.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(source.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     HorizontalDivider()
@@ -252,12 +292,12 @@ fun CanvasHistoryDialog(controller: AppController, canvas: CanvasMeta, rights: C
                     Button(enabled = !busy, onClick = {
                         busy = true
                         scope.launch {
-                            val restored = controller.restoreCanvasRevision(canvas.id, revision.id)
+                            val restored = source.restore(revision.id)
                             busy = false
                             confirmRestore = null
                             if (restored != null) {
                                 controller.notice = L10n.str(R.string.canvas_history_version_restored)
-                                selectedId = restored.headRevId
+                                selectedId = restored
                                 view = VIEW_PREVIOUS
                             }
                         }
@@ -275,7 +315,7 @@ fun CanvasHistoryDialog(controller: AppController, canvas: CanvasMeta, rights: C
                     TextButton(enabled = !busy, onClick = {
                         busy = true
                         scope.launch {
-                            val erased = controller.eraseCanvasRevision(canvas.id, revision.id)
+                            val erased = source.erase(revision.id)
                             busy = false
                             confirmErase = null
                             if (erased != null) {
@@ -292,7 +332,7 @@ fun CanvasHistoryDialog(controller: AppController, canvas: CanvasMeta, rights: C
             LabelDialog(revision, busy, onDismiss = { labelling = null }) { label ->
                 busy = true
                 scope.launch {
-                    val named = controller.labelCanvasRevision(canvas.id, revision.id, label)
+                    val named = source.label(revision.id, label)
                     busy = false
                     if (named != null) {
                         labelling = null
@@ -385,7 +425,7 @@ private fun RevisionList(
 
 @Composable
 private fun RevisionDetail(
-    controller: AppController, revision: CanvasRevisionMeta, current: Boolean, rights: CanvasRights, view: String, onView: (String) -> Unit,
+    controller: AppController, revision: CanvasRevisionMeta, current: Boolean, rights: HistoryRights, view: String, onView: (String) -> Unit,
     body: String?, rows: List<CanvasDiff.Row>?, otherErased: Boolean, busy: Boolean,
     onLabel: () -> Unit, onErase: () -> Unit, onRestore: () -> Unit,
 ) {
@@ -398,9 +438,9 @@ private fun RevisionDetail(
                 }
             }
         }
-        if (!erased && (rights.edit || rights.erase)) {
+        if (!erased && (rights.label || rights.restore || rights.erase)) {
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (rights.edit) OutlinedButton(onClick = onLabel, enabled = !busy) {
+                if (rights.label) OutlinedButton(onClick = onLabel, enabled = !busy) {
                     Icon(Icons.AutoMirrored.Outlined.Label, null, modifier = Modifier.size(16.dp))
                     Text(if (revision.label != null) stringResource(R.string.canvas_history_rename) else stringResource(R.string.canvas_history_name_it))
                 }
@@ -408,11 +448,15 @@ private fun RevisionDetail(
                     Icon(Icons.Outlined.Delete, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
                     Text(stringResource(R.string.canvas_history_erase_text_2), color = MaterialTheme.colorScheme.error)
                 }
-                if (rights.edit && !current) Button(onClick = onRestore, enabled = !busy) {
+                if (rights.restore && !current) Button(onClick = onRestore, enabled = !busy) {
                     Icon(Icons.Outlined.Restore, null, modifier = Modifier.size(16.dp))
                     Text(stringResource(R.string.canvas_history_restore_this_version_3))
                 }
             }
+        }
+        // M225: why a version cannot be made current here (a locked page).
+        if (!erased && !current && !rights.restore && rights.note != null) {
+            Text(rights.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
         HorizontalDivider(Modifier.padding(top = 8.dp))
         val muted = MaterialTheme.colorScheme.onSurfaceVariant

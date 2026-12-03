@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.StarOutline
@@ -173,6 +174,9 @@ fun DocsPane(
             onOpen(page.id)
         }
     }
+    // M225: the Docs trash (戻す; an administrator's 完全に削除); a restored page opens.
+    var trashOpen by rememberSaveable { mutableStateOf(false) }
+    if (trashOpen) DocsTrashDialog(controller, onDismiss = { trashOpen = false }, onOpen = onOpen)
 
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -264,6 +268,18 @@ fun DocsPane(
                 if (privateRows.isEmpty()) item(key = "e:private") { EmptyLine(stringResource(R.string.docs_empty_private)) }
                 items(privateRows, key = { "p:" + it.page.id }) { row ->
                     PageRow(controller, version, row.page, row.depth, row.hasChildren, row.expanded, null, onToggle = { toggle(row.page.id) }, onOpen = { onOpen(row.page.id) }, spoken = DocsText.spoken(row, row.depth == 0))
+                }
+                // M225 (WIKI.md §34.3-7): the Docs trash, at the end of the tree as on the desktop's sidebar.
+                if (hub.available) item(key = "trash") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp).clickable(onClickLabel = stringResource(R.string.docs_trash_title)) { trashOpen = true }
+                            .heightIn(min = 44.dp).padding(start = 20.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Outlined.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(R.string.docs_trash), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 item(key = "end") { Spacer(Modifier.heightIn(min = 48.dp)) }
             }

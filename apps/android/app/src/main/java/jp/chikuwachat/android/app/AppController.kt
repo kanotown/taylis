@@ -3194,6 +3194,149 @@ class AppController(private val app: Application) {
         return attempt { api.wikiBacklinks(pageId) }.getOrNull()
     }
 
+    // --- M225 (docs/WIKI.md §34.3-7): history, trash, move, sharing (read), icon, page info, a database's view ---------
+
+    /** A page's versions in the history screen's (the canvas's) shape; null: could not be read (said). */
+    suspend fun wikiRevisions(pageId: String, cursor: String? = null): jp.chikuwachat.android.api.CanvasRevisionPage? {
+        val api = api ?: return null
+        return attempt { api.wikiRevisions(pageId, cursor).toCanvas() }.onFailure { report(it) }.getOrNull()
+    }
+
+    suspend fun wikiRevision(pageId: String, revisionId: String): jp.chikuwachat.android.api.CanvasRevisionOut? {
+        val api = api ?: return null
+        return attempt { api.wikiRevision(pageId, revisionId).toCanvas() }.onFailure { report(it) }.getOrNull()
+    }
+
+    /**
+     * That version's body as a new version (edit, not locked). What is typed here goes out first (it stays in the
+     * history); a failure on the network is sent again with the same key (one new version, never two).
+     */
+    suspend fun restoreWikiRevision(pageId: String, revisionId: String): jp.chikuwachat.android.api.PageOut? {
+        val api = api ?: return null
+        val saver = engine?.wiki?.current(pageId)
+        saver?.flush()
+        saver?.settled()
+        return attempt {
+            jp.chikuwachat.android.sync.CanvasRequests.sameKey(UUID.randomUUID().toString()) { key -> api.restoreWikiRevision(pageId, revisionId, key) }
+        }.onSuccess { page ->
+            engine?.wiki?.noteItem(page.item)
+            saver?.remoteVersion(page.version)
+        }.onFailure { report(it) }.getOrNull()
+    }
+
+    suspend fun labelWikiRevision(pageId: String, revisionId: String, label: String?): jp.chikuwachat.android.api.CanvasRevisionMeta? {
+        val api = api ?: return null
+        return attempt { api.labelWikiRevision(pageId, revisionId, label).toCanvas() }.onFailure { report(it) }.getOrNull()
+    }
+
+    suspend fun eraseWikiRevision(pageId: String, revisionId: String): jp.chikuwachat.android.api.CanvasRevisionMeta? {
+        val api = api ?: return null
+        return attempt { api.eraseWikiRevision(pageId, revisionId).toCanvas() }.onFailure { report(it) }.getOrNull()
+    }
+
+    /** The Docs trash (the roots I may bring back), newest first. */
+    suspend fun wikiTrash(): Result<List<jp.chikuwachat.android.api.PageItem>> {
+        val api = api ?: return Result.failure(IllegalStateException("signed out"))
+        return attempt { api.wikiTrash() }
+    }
+
+    /**
+     * ⋯ 「ゴミ箱に移す」: what is typed goes out first; the page (and everything below it) leaves the tree at once. A row's
+     * database reads its rows again.
+     */
+    suspend fun trashWikiPage(pageId: String, title: String, kind: String, databaseId: String? = null): Boolean {
+        val api = api ?: return false
+        val saver = engine?.wiki?.current(pageId)
+        saver?.flush()
+        saver?.settled()
+        return attempt { api.trashWikiPage(pageId) }.onSuccess {
+            engine?.wiki?.removeLocal(pageId)
+            if (kind == "row") {
+                databaseId?.let { engine?.wiki?.rowsChanged(it) }
+                notice = L10n.str(R.string.docs_row_trashed)
+            } else notice = L10n.str(R.string.docs_trashed, title.ifBlank { L10n.str(R.string.docs_untitled) })
+        }.onFailure { report(it) }.isSuccess
+    }
+
+    /** The trash's 「戻す」: back with what went with it (under its parent when that is still there). */
+    suspend fun restoreWikiPage(pageId: String, title: String): jp.chikuwachat.android.api.PageOut? {
+        val api = api ?: return null
+        return attempt { api.restoreWikiPage(pageId) }.onSuccess { page ->
+            engine?.wiki?.noteItem(page.item)
+            engine?.wiki?.catchUp()
+            if (page.kind == "row") page.parentId?.let { engine?.wiki?.rowsChanged(it) }
+            notice = L10n.str(R.string.docs_trash_restored, title.ifBlank { L10n.str(R.string.docs_untitled) })
+        }.onFailure { report(it) }.getOrNull()
+    }
+
+    /** The trash's 「完全に削除」 (administrators; audited). */
+    suspend fun purgeWikiPage(pageId: String): Boolean {
+        val api = api ?: return false
+        return attempt { api.purgeWikiPage(pageId) }.onSuccess { notice = L10n.str(R.string.docs_trash_purged) }.onFailure { report(it) }.isSuccess
+    }
+
+    /** 「移動先」's dry run: whose access the move would change (nothing moves). */
+    suspend fun moveWikiPageDryRun(pageId: String, target: jp.chikuwachat.android.sync.MoveTarget): jp.chikuwachat.android.api.WikiMoveOut? {
+        val api = api ?: return null
+        return attempt { api.moveWikiPage(pageId, jp.chikuwachat.android.sync.WikiManage.moveBody(target, keepAccess = false, dryRun = true)) }
+            .onFailure { report(it) }.getOrNull()
+    }
+
+    /** The move (keep_access: today's sharing becomes the page's own); the tree takes the answer and the feed at once. */
+    suspend fun moveWikiPage(pageId: String, target: jp.chikuwachat.android.sync.MoveTarget, keepAccess: Boolean): Boolean {
+        val api = api ?: return false
+        return attempt { api.moveWikiPage(pageId, jp.chikuwachat.android.sync.WikiManage.moveBody(target, keepAccess, dryRun = false)) }
+            .onSuccess { moved ->
+                moved.page?.let { engine?.wiki?.noteMoved(it) }
+                engine?.wiki?.catchUp()
+                engine?.wiki?.current(pageId)?.online() // the breadcrumbs are the page's answer: read it again
+                notice = L10n.str(R.string.docs_moved)
+            }.onFailure { report(it) }.isSuccess
+    }
+
+    /** ⋯ 「共有」: who has access (seen only; it is changed on a computer). */
+    suspend fun wikiAccess(pageId: String): Result<jp.chikuwachat.android.api.WikiAccessOut> {
+        val api = api ?: return Result.failure(IllegalStateException("signed out"))
+        return attempt { api.wikiAccess(pageId) }
+    }
+
+    /** ⋯ 「アイコンを変える / 外す」 (edit, not locked): the tree and the open page take the answer at once. */
+    suspend fun setWikiPageIcon(pageId: String, icon: String?): Boolean {
+        val api = api ?: return false
+        return attempt { api.setWikiPageIcon(pageId, icon) }.onSuccess { page ->
+            engine?.wiki?.noteItem(page.item)
+            engine?.wiki?.noteMeta(page)
+        }.onFailure { report(it) }.isSuccess
+    }
+
+    /** 「ページの情報」's counts and dates (M224). */
+    suspend fun wikiPageInfo(pageId: String): Result<jp.chikuwachat.android.api.PageInfoOut> {
+        val api = api ?: return Result.failure(IllegalStateException("signed out"))
+        return attempt { api.wikiPageInfo(pageId) }
+    }
+
+    /** 「ページの記録」, 50 at a time (M224); null: could not be read. */
+    suspend fun wikiPageActivity(pageId: String, cursor: String? = null): jp.chikuwachat.android.api.PageActivityPage? {
+        val api = api ?: return null
+        return attempt { api.wikiPageActivity(pageId, cursor) }.getOrNull()
+    }
+
+    /**
+     * 「ビューを保存」 (an editor; not a locked database): the view as the server has it now, with the draft's filter and
+     * sort ([jp.chikuwachat.android.sync.WikiDbQuery.viewForSave]). Throws what the server said.
+     */
+    suspend fun saveDatabaseView(databaseId: String, viewId: String, draft: jp.chikuwachat.android.sync.DbDraft): jp.chikuwachat.android.api.DatabaseOut {
+        val api = api ?: throw IllegalStateException("signed out")
+        val raw = api.wikiDatabaseRaw(databaseId)
+        val saved = (raw["views"] as? kotlinx.serialization.json.JsonArray)
+            ?.firstOrNull { ((it as? kotlinx.serialization.json.JsonObject)?.get("id") as? kotlinx.serialization.json.JsonPrimitive)?.content == viewId }
+            as? kotlinx.serialization.json.JsonObject
+            ?: throw ApiException.Api(404, "wiki_view_not_found", "View not found")
+        return api.putDatabaseView(databaseId, viewId, jp.chikuwachat.android.sync.WikiDbQuery.viewForSave(saved, draft)).also {
+            notice = L10n.str(R.string.docs_db_view_saved)
+        }
+    }
+
     /** The search's 「ドキュメント」 tab (GET /search/pages): only pages I can read come back. */
     suspend fun searchPages(q: String, offset: Int = 0): Result<jp.chikuwachat.android.api.PageSearchOut> =
         attempt { api!!.searchPages(q, limit = 20, offset = offset) }.onFailure { error = describe(it) }

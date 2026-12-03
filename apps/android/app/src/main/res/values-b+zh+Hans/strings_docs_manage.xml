@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M225 (docs/WIKI.md §34.3-7): 手机上缺少的功能（历史、回收站、移动、共享、图标、数据库筛选、页内查找、页面信息）。 -->
+<resources>
+    <!-- History -->
+    <string name="docs_history_menu">历史…</string>
+    <string name="docs_history_kind_import">导入</string>
+    <string name="docs_history_kind_props">属性</string>
+    <string name="docs_history_restored">已恢复到以前的版本</string>
+    <string name="docs_history_locked_note">已锁定的页面无法恢复到以前的版本（请先解除锁定）</string>
+
+    <!-- Trash -->
+    <string name="docs_trash">回收站</string>
+    <string name="docs_trash_move">移至回收站</string>
+    <string name="docs_trash_row">将行移到回收站</string>
+    <string name="docs_trash_confirm_title">移到回收站？</string>
+    <string name="docs_trash_confirm_text">“%1$s”及其中的所有页面将移到回收站。30 天内可以恢复。</string>
+    <string name="docs_trashed">已将“%1$s”移到回收站（包括其中的页面）</string>
+    <string name="docs_row_trashed">已将行移到回收站</string>
+    <string name="docs_trash_title">文档回收站</string>
+    <string name="docs_trash_description">你拥有完全访问权限的页面。恢复时其中的页面也会一起恢复。30 天后将被永久删除。</string>
+    <string name="docs_trash_empty">回收站是空的</string>
+    <string name="docs_trash_deleted_at">删除于：%1$s</string>
+    <string name="docs_trash_restore">恢复</string>
+    <string name="docs_trash_restored">已从回收站恢复“%1$s”</string>
+    <string name="docs_trash_purge">永久删除</string>
+    <string name="docs_trash_purge_title">永久删除？</string>
+    <string name="docs_trash_purge_note">将永久删除“%1$s”及其中的页面、历史和图片。无法撤销，此操作会记录在审计日志中。</string>
+    <string name="docs_trash_purged">已永久删除</string>
+
+    <!-- Move -->
+    <string name="docs_move_to_menu">移动到…</string>
+    <string name="docs_move_to_title">将“%1$s”移动到</string>
+    <string name="docs_move_to_search">搜索目标页面</string>
+    <string name="docs_move_to_top">最上层</string>
+    <string name="docs_move_to_top_hint">共享或私有取决于其共享设置。</string>
+    <string name="docs_move_to_empty">没有可移动到的页面。</string>
+    <string name="docs_move_title">移动“%1$s”</string>
+    <string name="docs_move_description">移到：%1$s。继承新位置的共享设置会改变可查看的人。</string>
+    <string name="docs_move_gains">将获得访问权限的人</string>
+    <string name="docs_move_losses">将失去访问权限的人</string>
+    <string name="docs_move_manager_lost">如果继承新位置的共享设置，将没有人拥有完全访问权限。请保留当前共享设置移动。</string>
+    <string name="docs_move_how">移动方式</string>
+    <string name="docs_move_inherit">使用新位置的共享设置</string>
+    <string name="docs_move_inherit_note">从新的上级页面继承（通常选这个）</string>
+    <string name="docs_move_keep">保留当前共享设置</string>
+    <string name="docs_move_keep_note">可查看的人不变；将不再从上级页面继承</string>
+    <string name="docs_move_confirm">移动</string>
+    <string name="docs_moved">页面已移动</string>
+    <string name="docs_level_none">无</string>
+    <string name="docs_level_change">%1$s → %2$s</string>
+
+    <!-- Sharing (read only) -->
+    <string name="docs_share_menu">共享</string>
+    <string name="docs_share_title">共享“%1$s”</string>
+    <string name="docs_share_list">有访问权限的人</string>
+    <string name="docs_share_computer_note">共享设置需在电脑（桌面版或网页版）上更改。手机上只能查看。</string>
+    <string name="docs_share_inheriting">继承上级页面的共享设置</string>
+    <string name="docs_share_not_inheriting">不继承上级页面的共享设置</string>
+    <string name="docs_share_from">来自“%1$s”</string>
+    <string name="docs_share_from_above">来自上层页面</string>
+    <string name="docs_share_own">在此页面共享</string>
+    <string name="docs_share_guest">访客</string>
+    <string name="docs_share_guest_note">访客只能看到按名字共享给他们的页面（共享给所有人或群组不包括访客）。</string>
+    <string name="docs_share_load_failed">无法加载共享设置</string>
+    <string name="docs_everyone">工作区所有人</string>
+    <string name="docs_unknown_group">群组</string>
+
+    <!-- Icon -->
+    <string name="docs_icon_add">添加图标</string>
+    <string name="docs_icon_change">更换图标</string>
+    <string name="docs_icon_remove">移除图标</string>
+
+    <!-- Find in page -->
+    <string name="docs_find_in_page">在页面中查找</string>
+    <string name="docs_find_count">%1$d / %2$d</string>
+    <string name="docs_find_none">无匹配</string>
+    <string name="docs_find_prev">上一个</string>
+    <string name="docs_find_next">下一个</string>
+    <string name="docs_find_close">关闭查找</string>
+
+    <!-- Page info -->
+    <string name="docs_info_menu">页面信息</string>
+    <string name="docs_info_chars">字数</string>
+    <string name="docs_info_words">词数</string>
+    <string name="docs_info_counts_note">统计显示出的正文（不含空格和标记符号）</string>
+    <string name="docs_info_created">创建</string>
+    <string name="docs_info_updated">最后更新</string>
+    <string name="docs_info_by_when">%1$s · %2$s</string>
+    <string name="docs_info_versions">版本</string>
+    <string name="docs_info_backlinks">链接到此页面</string>
+    <string name="docs_info_children">子页面</string>
+    <string name="docs_info_views">浏览（最近 %1$d 天）</string>
+    <string name="docs_info_views_value">%1$s 人 · %2$s 次</string>
+    <string name="docs_info_views_note">只显示人数和次数，不显示是谁阅读的</string>
+    <string name="docs_info_editors">编辑者</string>
+    <plurals name="docs_info_editor_versions">
+        <item quantity="other">%1$d 个版本 · %2$s</item>
+    </plurals>
+    <string name="docs_info_activity">页面记录</string>
+    <string name="docs_info_more">显示更多</string>
+    <string name="docs_info_load_failed">无法加载</string>
+    <string name="docs_activity_created">%1$s 创建了页面</string>
+    <string name="docs_activity_edited">%1$s 进行了编辑</string>
+    <string name="docs_activity_edited_many">%1$s 进行了编辑（%2$d 个版本）</string>
+    <string name="docs_activity_imported">%1$s 导入了内容</string>
+    <string name="docs_activity_version_restored">%1$s 恢复了以前的版本</string>
+    <string name="docs_activity_revision_erased">%1$s 清除了一个版本的正文</string>
+    <string name="docs_activity_renamed">%1$s 将标题从“%2$s”改为“%3$s”</string>
+    <string name="docs_activity_icon_changed">%1$s 更改了图标</string>
+    <string name="docs_activity_moved">%1$s 将其从“%2$s”移到“%3$s”</string>
+    <string name="docs_activity_top_level">顶层</string>
+    <string name="docs_activity_trashed">%1$s 将其移到了回收站</string>
+    <string name="docs_activity_trashed_many">%1$s 将其移到了回收站（连同下级页面共 %2$d 页）</string>
+    <string name="docs_activity_restored">%1$s 从回收站恢复了它</string>
+    <string name="docs_activity_locked">%1$s 锁定了它</string>
+    <string name="docs_activity_unlocked">%1$s 解除了锁定</string>
+    <string name="docs_activity_access_changed">%1$s 更改了共享设置</string>
+    <string name="docs_activity_schema_changed">%1$s 更改了属性</string>
+    <string name="docs_activity_view_changed">%1$s 更改了视图</string>
+
+    <!-- A database's filter, sort and search on the spot -->
+    <string name="docs_db_filter">筛选</string>
+    <string name="docs_db_filter_count">筛选 %1$d</string>
+    <string name="docs_db_sort">排序</string>
+    <string name="docs_db_sort_count">排序 %1$d</string>
+    <string name="docs_db_no_filter">无筛选条件</string>
+    <string name="docs_db_no_sort">未排序（按添加顺序）</string>
+    <string name="docs_db_add_filter">添加筛选</string>
+    <string name="docs_db_add_sort">添加排序</string>
+    <string name="docs_db_add_filter_group">添加筛选组</string>
+    <string name="docs_db_filter_group">筛选组</string>
+    <string name="docs_db_remove_filter_group">删除筛选组</string>
+    <string name="docs_db_remove_condition">移除条件</string>
+    <string name="docs_db_remove_sort">移除排序</string>
+    <string name="docs_db_filter_limit">条件总共最多 %1$d 个</string>
+    <string name="docs_db_match_all">满足全部</string>
+    <string name="docs_db_match_any">满足任一</string>
+    <string name="docs_db_filter_prop">属性</string>
+    <string name="docs_db_filter_op">条件</string>
+    <string name="docs_db_filter_value">值</string>
+    <string name="docs_db_sort_by">排序依据</string>
+    <string name="docs_db_asc">升序</string>
+    <string name="docs_db_desc">降序</string>
+    <string name="docs_db_me">我</string>
+    <string name="docs_db_save_view">保存视图</string>
+    <string name="docs_db_view_saved">视图已保存</string>
+    <string name="docs_db_reset">还原</string>
+    <string name="docs_db_not_saved">仅在此设备上的筛选和排序（未保存）</string>
+    <string name="docs_db_search">搜索此视图</string>
+    <string name="docs_db_search_placeholder">搜索…</string>
+    <string name="docs_db_clear_search">清除搜索</string>
+    <string name="docs_db_choose">选择</string>
+    <string name="docs_db_op_contains">包含</string>
+    <string name="docs_db_op_not_contains">不包含</string>
+    <string name="docs_db_op_equals">等于</string>
+    <string name="docs_db_op_not_equals">不等于</string>
+    <string name="docs_db_op_starts_with">开头是</string>
+    <string name="docs_db_op_is_empty">为空</string>
+    <string name="docs_db_op_is_not_empty">不为空</string>
+    <string name="docs_db_op_gt">大于</string>
+    <string name="docs_db_op_gte">大于等于</string>
+    <string name="docs_db_op_lt">小于</string>
+    <string name="docs_db_op_lte">小于等于</string>
+    <string name="docs_db_op_before">早于</string>
+    <string name="docs_db_op_after">晚于</string>
+    <string name="docs_db_op_on_or_before">不晚于</string>
+    <string name="docs_db_op_on_or_after">不早于</string>
+    <string name="docs_db_op_between">介于</string>
+    <string name="docs_db_rel_exact">指定日期</string>
+    <string name="docs_db_rel_today">今天</string>
+    <string name="docs_db_rel_tomorrow">明天</string>
+    <string name="docs_db_rel_yesterday">昨天</string>
+    <string name="docs_db_rel_this_week">本周</string>
+    <string name="docs_db_rel_last_week">上周</string>
+    <string name="docs_db_rel_next_week">下周</string>
+    <string name="docs_db_rel_this_month">本月</string>
+    <string name="docs_db_rel_last_month">上月</string>
+    <string name="docs_db_rel_next_month">下月</string>
+    <string name="docs_db_rel_this_year">今年</string>
+    <string name="docs_db_rel_last_year">去年</string>
+    <string name="docs_db_rel_next_year">明年</string>
+    <string name="docs_db_rel_past_days">过去 n 天</string>
+    <string name="docs_db_rel_next_days">未来 n 天</string>
+    <string name="docs_db_rel_past_n">过去 %1$d 天</string>
+    <string name="docs_db_rel_next_n">未来 %1$d 天</string>
+    <string name="docs_db_rel_days">天数</string>
+    <string name="docs_db_range_start">从</string>
+    <string name="docs_db_range_end">到</string>
+    <plurals name="docs_db_calc_days">
+        <item quantity="other">%1$d 天</item>
+    </plurals>
+    <string name="docs_db_calc_line">%1$s：%2$s %3$s</string>
+    <string name="docs_db_calc_short_count_all">计数</string>
+    <string name="docs_db_calc_short_count_values">值</string>
+    <string name="docs_db_calc_short_count_empty">空</string>
+    <string name="docs_db_calc_short_count_not_empty">非空</string>
+    <string name="docs_db_calc_short_count_unique">唯一</string>
+    <string name="docs_db_calc_short_percent_empty">空</string>
+    <string name="docs_db_calc_short_percent_not_empty">非空</string>
+    <string name="docs_db_calc_short_sum">总和</string>
+    <string name="docs_db_calc_short_average">平均</string>
+    <string name="docs_db_calc_short_median">中位数</string>
+    <string name="docs_db_calc_short_min">最小</string>
+    <string name="docs_db_calc_short_max">最大</string>
+    <string name="docs_db_calc_short_range">范围</string>
+    <string name="docs_db_calc_short_earliest">最早</string>
+    <string name="docs_db_calc_short_latest">最晚</string>
+    <string name="docs_db_calc_short_date_range">范围</string>
+    <string name="docs_db_calc_short_checked">已勾选</string>
+    <string name="docs_db_calc_short_unchecked">未勾选</string>
+    <string name="docs_db_calc_short_percent_checked">已勾选</string>
+</resources>

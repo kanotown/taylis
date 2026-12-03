@@ -1186,6 +1186,8 @@ fun MainScreen(controller: AppController) {
                             controller, pane.id,
                             onOpenPage = { id -> focusManager.clearFocus(); stack = MainNav.openPage(stack, id) },
                             onOpenCrumb = { id -> focusManager.clearFocus(); stack = MainNav.openCrumb(stack, id) },
+                            // M225: a page moved to the trash from here closes (back to what it was opened from).
+                            onClose = { if ((MainNav.top(stack) as? Route.DocPage)?.id == pane.id) stack = MainNav.back(stack) },
                         )
                     }
                 } else if (pane is Route.Drive) {

@@ -23,8 +23,19 @@ import java.time.format.DateTimeFormatter
  * under headers. A section folds on this device only (not saved). The view's settings are only read (§25.4).
  */
 
-/** What a query asks besides the view (M147): groups, gallery pictures, the zone of the days of a time. */
-data class DbQueryOptions(val grouped: Boolean? = null, val covers: Boolean = false, val tz: String? = null)
+/**
+ * What a query asks besides the view (M147): groups, gallery pictures, the zone of the days of a time. M225 (WIKI.md
+ * §34.3-7): a filter and a sort not saved (sent only when they differ from the view's; an empty filter object is "no
+ * filter"), and the search `q`.
+ */
+data class DbQueryOptions(
+    val grouped: Boolean? = null,
+    val covers: Boolean = false,
+    val tz: String? = null,
+    val filter: JsonObject? = null,
+    val sort: kotlinx.serialization.json.JsonArray? = null,
+    val q: String? = null,
+)
 
 /** The words for a view without a name, by its type. */
 data class DbViewWords(val table: String, val board: String, val list: String, val gallery: String, val calendar: String)
@@ -93,6 +104,9 @@ object WikiDbViews {
         options.grouped?.let { put("grouped", it) }
         if (options.covers) put("covers", true)
         options.tz?.let { put("tz", it) }
+        options.filter?.let { put("filter", it) }
+        options.sort?.let { put("sort", it) }
+        options.q?.let { put("q", it) }
     }
 
     /** POST /wiki/rows/{id}/move's body: the cells only (the server keeps the row's place); the same id on a retry. */

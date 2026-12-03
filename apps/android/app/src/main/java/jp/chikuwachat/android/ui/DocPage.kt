@@ -42,6 +42,14 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.EmojiEmotions
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.HideImage
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -97,6 +105,7 @@ import jp.chikuwachat.android.sync.WikiHub
 import jp.chikuwachat.android.sync.WikiLevels
 import jp.chikuwachat.android.sync.WikiLinks
 import jp.chikuwachat.android.sync.WikiLook
+import jp.chikuwachat.android.sync.WikiManage
 import jp.chikuwachat.android.sync.WikiPresenceState
 import jp.chikuwachat.android.sync.WikiPageSource
 import jp.chikuwachat.android.sync.WikiTree
@@ -112,7 +121,9 @@ import kotlinx.coroutines.launch
  * tick), its subpages and the pages linking to it. Reading is the default; 「編集」 (edit / full only) is the canvas's
  * Markdown editor, its sections editable from their headings, saved by the canvas's loop on the /wiki endpoints
  * (autosave, merge, the conflict choices, offline copies). A view-only reader sees no edit controls and cannot tick.
- * Sharing, moving and the trash stay on the computer (§9.2).
+ * M225 (§34.3-7, §34.6 U7): ⋯ also has the history (restore with edit, not locked), 「ページ内を検索」, 「ページの情報」,
+ * 「共有」 (who has access — changed on a computer), 「移動先…」 and 「ゴミ箱に移す」 (full access, not locked), and the icon
+ * (edit, not locked).
  */
 
 /** As a canvas: from this width the editor and the preview (and the reading view and the outline) sit side by side. */
@@ -163,6 +174,8 @@ fun DocPagePane(
     pageId: String,
     onOpenPage: (String) -> Unit,
     onOpenCrumb: (String) -> Unit,
+    /** M225: the page went to the trash from here — the screen closes (null: it stays, saying the page is gone). */
+    onClose: (() -> Unit)? = null,
 ) {
     val hub = controller.wiki ?: return CanvasEmpty(stringResource(R.string.common_loading), null, loading = true)
     var held by remember(pageId) { mutableStateOf<Pair<CanvasSaver, WikiPageSource>?>(null) }
@@ -173,13 +186,13 @@ fun DocPagePane(
         onDispose { release() }
     }
     val (saver, source) = held ?: return CanvasEmpty(stringResource(R.string.common_loading), null, loading = true)
-    DocPageView(controller, hub, pageId, saver, source, onOpenPage, onOpenCrumb)
+    DocPageView(controller, hub, pageId, saver, source, onOpenPage, onOpenCrumb, onClose)
 }
 
 @Composable
 private fun DocPageView(
     controller: AppController, hub: WikiHub, pageId: String, saver: CanvasSaver, source: WikiPageSource,
-    onOpenPage: (String) -> Unit, onOpenCrumb: (String) -> Unit,
+    onOpenPage: (String) -> Unit, onOpenCrumb: (String) -> Unit, onClose: (() -> Unit)?,
 ) {
     val revision by saver.revision.collectAsState()
     val page by source.page.collectAsState()
@@ -315,6 +328,17 @@ private fun DocPageView(
     var addingRow by remember(pageId) { mutableStateOf(false) }
     var refreshing by remember(pageId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // M225 (WIKI.md §34.3-7): the history, page info, sharing (read), 「移動先」, the trash's question, the icon, find.
+    var historyOpen by remember(pageId) { mutableStateOf(false) }
+    var infoOpen by remember(pageId) { mutableStateOf(false) }
+    var sharingOpen by remember(pageId) { mutableStateOf(false) }
+    var movingOpen by remember(pageId) { mutableStateOf(false) }
+    var trashAsking by remember(pageId) { mutableStateOf(false) }
+    var trashBusy by remember(pageId) { mutableStateOf(false) }
+    var pickingIcon by remember(pageId) { mutableStateOf(false) }
+    val find = remember(pageId) { PageFindState() }
+    val pageItem = treeItem ?: page?.item
+    val isTemplate = page?.isTemplate ?: treeItem?.isTemplate ?: false
     fun lock(next: Boolean) {
         scope.launch {
             if (next) saver.flush() // what is typed goes out before the lock
@@ -372,6 +396,18 @@ private fun DocPageView(
                             }
                         }
                     }) else null,
+                    extras = PageMenuExtras(
+                        onHistory = if (!gone && loadError == null) ({ historyOpen = true }) else null,
+                        onFind = if (usable && !editing) ({ find.open = true }) else null,
+                        onInfo = if (usable) ({ infoOpen = true }) else null,
+                        onShare = if (usable && kind != "row") ({ sharingOpen = true }) else null,
+                        onMove = if (usable && pageItem != null && WikiManage.canMove(level, locked, kind, isTemplate)) ({ movingOpen = true }) else null,
+                        icon = if (usable && WikiManage.canChangeIcon(level, locked)) icon.orEmpty() else null,
+                        onIcon = { pickingIcon = true },
+                        onRemoveIcon = { scope.launch { controller.setWikiPageIcon(pageId, null) } },
+                        trashRow = kind == "row",
+                        onTrash = if (usable && WikiManage.canTrash(level, locked, kind)) ({ trashAsking = true }) else null,
+                    ),
                 )
             }
             if (!oneRow && !tight) {
@@ -384,6 +420,8 @@ private fun DocPageView(
                     if (editing && wysiwygEnabled && host != null && host.failed == null) EditorChoiceSwitch(wysiwyg, ::switchEditor)
                 }
             }
+            // M225: 「ページ内を検索」 under the bar while reading.
+            if (find.open && !editing) PageFindBar(find)
             if (!tight) HorizontalDivider()
             val offlineSince = remember(revision) { saver.cachedAt?.takeIf { saver.unreachable } }
             if (offlineSince != null && loadError == null) OfflineCopyNotice(offlineSince) { saver.online() }
@@ -448,6 +486,7 @@ private fun DocPageView(
                             { databaseItems(controller, session, dbVersion, version, selectedRow.takeIf { sideBySide }, openRow) { addingRow = true } }
                         },
                         onRefresh = onRefresh, refreshing = refreshing, navigator = navigator,
+                        find = find.takeIf { it.open },
                     )
                     if (addingRow && dbSession != null) {
                         NewRowDialog(
@@ -466,7 +505,7 @@ private fun DocPageView(
                         VerticalDivider()
                         Box(Modifier.weight(1f).fillMaxHeight()) {
                             val open = selectedRow
-                            if (open != null) key(open) { DocPagePane(controller, open, onOpenPage, onOpenCrumb) }
+                            if (open != null) key(open) { DocPagePane(controller, open, onOpenPage, onOpenCrumb, onClose = { selectedRow = null }) }
                             else CanvasEmpty(stringResource(R.string.docs_db_select_row), null)
                         }
                     } else if (wide && headings.size >= 3) {
@@ -503,6 +542,59 @@ private fun DocPageView(
         )
     }
     if (askTopLevel) TopLevelDuplicateDialog(controller, pageId, kind, onDismiss = { askTopLevel = false }, onOpenPage = onOpenPage)
+    // M225 (WIKI.md §34.3-7): find closes when the page is edited (it marks the reader only).
+    LaunchedEffect(editing, section != null) { if (editing || section != null) find.close() }
+    if (historyOpen) {
+        val head = page?.headRevId ?: treeItem?.headRevId ?: ""
+        val shownTitle = title
+        val history = remember(pageId, head, shownTitle) {
+            object : HistorySource {
+                override val id = pageId
+                override val title = shownTitle
+                override val headRevId = head
+                override suspend fun list(cursor: String?) = controller.wikiRevisions(pageId, cursor)
+                override suspend fun get(revisionId: String) = controller.wikiRevision(pageId, revisionId)
+                override suspend fun restore(revisionId: String) = controller.restoreWikiRevision(pageId, revisionId)?.headRevId
+                override suspend fun label(revisionId: String, label: String?) = controller.labelWikiRevision(pageId, revisionId, label)
+                override suspend fun erase(revisionId: String) = controller.eraseWikiRevision(pageId, revisionId)
+            }
+        }
+        val historyRights = HistoryRights(
+            label = WikiManage.canLabelVersion(level),
+            restore = WikiManage.canRestoreVersion(level, locked),
+            erase = WikiManage.canEraseVersion(level),
+            note = if (locked && WikiLevels.canEdit(level)) stringResource(R.string.docs_history_locked_note) else null,
+        )
+        HistoryDialog(controller, history, historyRights) { historyOpen = false }
+    }
+    if (infoOpen) PageInfoDialog(controller, pageId, title, saver.text) { infoOpen = false }
+    if (sharingOpen) ShareViewDialog(controller, pageId, title) { sharingOpen = false }
+    if (movingOpen && pageItem != null) MoveFlow(controller, pageItem) { movingOpen = false }
+    if (trashAsking) {
+        TrashConfirmDialog(
+            title, row = kind == "row", busy = trashBusy, onDismiss = { trashAsking = false },
+            onConfirm = {
+                trashBusy = true
+                scope.launch {
+                    val done = controller.trashWikiPage(pageId, title, kind, databaseId = page?.parentId.takeIf { kind == "row" })
+                    trashBusy = false
+                    trashAsking = false
+                    if (done) onClose?.invoke()
+                }
+            },
+        )
+    }
+    if (pickingIcon) {
+        EmojiPickerSheet(
+            frequent = FrequentEmoji.read(controller.prefs), store = store,
+            onNeedImage = { controller.loadEmojiImage(it) }, onNeedPackTab = { controller.loadPackTab(it) },
+            onDismiss = { pickingIcon = false },
+            onPick = { picked ->
+                pickingIcon = false
+                scope.launch { controller.setWikiPageIcon(pageId, picked) }
+            },
+        )
+    }
     val conflict = saver.conflict
     if (conflictOpen && status == CanvasSaveStatus.CONFLICT && conflict != null) {
         ConflictDialog(controller, saver, tickOnly = false, conflict.details.conflicts, conflict.details.timedOut) { conflictOpen = false }
@@ -608,12 +700,14 @@ private fun PageReader(
     navigator: BodyNavigator? = null,
     /** M157: the page's cover, font, small text and full width (null: none known yet). */
     look: PageItem? = null,
+    /** M225: 「ページ内を検索」 while its bar is open (null: no marks). */
+    find: PageFindState? = null,
 ) {
     val revision by saver.revision.collectAsState()
     val text = remember(revision) { saver.text }
     val blocks = remember(text, spans) { spans?.map { it.block } ?: parseBlocks(text, canvas = true) }
     val store = controller.store
-    val inline = bodyInline(
+    val drawn = bodyInline(
         store.users, internalBase = controller.serverBase,
         onOpenMessage = { id -> controller.scope.launch { controller.openPermalink(id) } },
         onOpenCanvas = { id -> controller.scope.launch { controller.openCanvasLink(id) } },
@@ -621,6 +715,29 @@ private fun PageReader(
         customEmoji = store.customEmoji, emojiImages = store.emojiImages, emojiAnimations = store.emojiAnimations,
         onNeedEmojiImage = { controller.loadEmojiImage(it) }, groups = store.groups, version = version,
     )
+    // M225: the matches of 「ページ内を検索」 in the text as drawn (each piece on its own), marked over the drawing.
+    val query = find?.query.orEmpty()
+    val units = remember(blocks) { PageFind.units(blocks) }
+    val counts = remember(units, query, version, find != null) {
+        if (find == null || query.isBlank()) emptyList() else units.map { PageFind.matches(drawn.build(it.tokens).text, query).size }
+    }
+    val (allMark, nowMark) = findStyles()
+    val inline = if (find != null && query.isNotBlank()) findInline(drawn, units, counts, query, find.current, allMark, nowMark) else drawn
+    if (find != null) {
+        val total = counts.sum()
+        SideEffect {
+            if (find.total != total) find.total = total
+            val kept = PageFind.keep(find.current, total)
+            if (kept != find.current) find.current = kept
+        }
+        val nav = navigator
+        LaunchedEffect(find.jumps) {
+            val place = PageFind.locate(counts, find.current) ?: return@LaunchedEffect
+            val unit = units[place.unit]
+            if (unit.toggles.isNotEmpty()) nav?.open(unit.toggles)
+            listState.animateScrollToItem(1 + unit.topIndex)
+        }
+    }
     // M157: a full-width page's text takes a tablet's width (a phone's column is its screen either way).
     val column = if (look?.fullWidth == true) Modifier.fillMaxWidth().widthIn(max = FULL_WIDTH_TEXT) else Modifier.canvasColumn()
     val list = @Composable { listModifier: Modifier -> LazyColumn(
@@ -759,7 +876,25 @@ private fun TopLevelDuplicateDialog(controller: AppController, pageId: String, k
     )
 }
 
-/** ⋮: 子ページを作る (edit), 題名を変更 (edit), リンクをコピー, 本文をコピー, 再読み込み. */
+/** M225: the ⋯ items beyond the text; null (or an icon of null) leaves one out. */
+private class PageMenuExtras(
+    val onHistory: (() -> Unit)?,
+    val onFind: (() -> Unit)?,
+    val onInfo: (() -> Unit)?,
+    val onShare: (() -> Unit)?,
+    val onMove: (() -> Unit)?,
+    /** The page's icon ("" none) when I may change it; null: not offered. */
+    val icon: String?,
+    val onIcon: () -> Unit,
+    val onRemoveIcon: () -> Unit,
+    val trashRow: Boolean,
+    val onTrash: (() -> Unit)?,
+)
+
+/**
+ * ⋮: 子ページを作る (edit), 題名を変更 (edit), M225's アイコン (edit), 複製, お気に入り, ページ内を検索, 履歴…, ページの情報,
+ * 共有, 移動先… (full), ロック (full), リンクをコピー, 本文をコピー, 再読み込み, ゴミ箱に移す (full; a row: edit).
+ */
 @Composable
 private fun PageMenu(
     controller: AppController, pageId: String, title: String, rights: PageRights, gone: Boolean, saver: CanvasSaver,
@@ -770,6 +905,7 @@ private fun PageMenu(
     onRename: () -> Unit, onNewChild: () -> Unit, onReload: () -> Unit,
     /** M146: 「複製」 (null: not offered — a database, a page in the trash). */
     onDuplicate: (() -> Unit)? = null,
+    extras: PageMenuExtras,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -777,7 +913,22 @@ private fun PageMenu(
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (rights.createChild && !gone) DropdownMenuItem(text = { Text(stringResource(R.string.docs_new_subpage)) }, leadingIcon = { Icon(Icons.Outlined.Add, null) }, onClick = { open = false; onNewChild() })
             if (rights.edit && !gone) DropdownMenuItem(text = { Text(stringResource(R.string.docs_rename)) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { open = false; onRename() })
+            extras.icon?.let { icon ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (icon.isBlank()) R.string.docs_icon_add else R.string.docs_icon_change)) },
+                    leadingIcon = { Icon(Icons.Outlined.EmojiEmotions, null) }, onClick = { open = false; extras.onIcon() },
+                )
+                if (icon.isNotBlank()) DropdownMenuItem(
+                    text = { Text(stringResource(R.string.docs_icon_remove)) },
+                    leadingIcon = { Icon(Icons.Outlined.HideImage, null) }, onClick = { open = false; extras.onRemoveIcon() },
+                )
+            }
             if (onDuplicate != null) DropdownMenuItem(text = { Text(stringResource(R.string.docs_tpl_duplicate)) }, leadingIcon = { Icon(Icons.Outlined.FileCopy, null) }, onClick = { open = false; onDuplicate() })
+            extras.onFind?.let { find -> DropdownMenuItem(text = { Text(stringResource(R.string.docs_find_in_page)) }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, onClick = { open = false; find() }) }
+            extras.onHistory?.let { history -> DropdownMenuItem(text = { Text(stringResource(R.string.docs_history_menu)) }, leadingIcon = { Icon(Icons.Outlined.History, null) }, onClick = { open = false; history() }) }
+            extras.onInfo?.let { info -> DropdownMenuItem(text = { Text(stringResource(R.string.docs_info_menu)) }, leadingIcon = { Icon(Icons.Outlined.Info, null) }, onClick = { open = false; info() }) }
+            extras.onShare?.let { share -> DropdownMenuItem(text = { Text(stringResource(R.string.docs_share_menu)) }, leadingIcon = { Icon(Icons.Outlined.Group, null) }, onClick = { open = false; share() }) }
+            extras.onMove?.let { move -> DropdownMenuItem(text = { Text(stringResource(R.string.docs_move_to_menu)) }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null) }, onClick = { open = false; move() }) }
             if (favorite != null && !gone) DropdownMenuItem(
                 text = { Text(stringResource(if (favorite) R.string.docs_favorite_remove else R.string.docs_favorite_add)) },
                 leadingIcon = { Icon(if (favorite) Icons.Outlined.StarOutline else Icons.Outlined.Star, null) },
@@ -791,6 +942,13 @@ private fun PageMenu(
             DropdownMenuItem(text = { Text(stringResource(R.string.docs_copy_link)) }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = { open = false; controller.copyPageLink(pageId) })
             DropdownMenuItem(text = { Text(stringResource(R.string.canvas_pane_copy_text_2)) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = { open = false; controller.copyCanvasText(saver.text) })
             DropdownMenuItem(text = { Text(stringResource(R.string.common_reload)) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, onClick = { open = false; onReload() })
+            extras.onTrash?.let { trash ->
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (extras.trashRow) R.string.docs_trash_row else R.string.docs_trash_move), color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) }, onClick = { open = false; trash() },
+                )
+            }
         }
     }
 }

@@ -411,6 +411,17 @@ class DatabaseSession(
     /** M148: board cards being moved (their ⋮ waits). */
     var moving: Set<String> = emptySet()
         private set
+    /**
+     * M225 (WIKI.md §34.3-7): the filter and sort changed on this device (null: the view's own), and the search. Neither
+     * is saved by itself (「ビューを保存」 is [saveView]); another view drops both.
+     */
+    var draft: DbDraft? = null
+        private set
+    var search: String = ""
+        private set
+    /** M221: the view's calculations over every matching row (shown under a table; null: none). */
+    var aggregates: Map<String, jp.chikuwachat.android.api.DbAggregate>? = null
+        private set
     private var generation = 0
     private var job: Job? = null
     private val _version = MutableStateFlow(0)
@@ -463,9 +474,11 @@ class DatabaseSession(
             nextCursor = answer.nextCursor
             groups = answer.groups
             rowGroups = answer.rowGroups
+            aggregates = answer.aggregates
             loadError = null
             offlineSince = null
-            keep()
+            // What is kept for reading offline is the view as saved (a draft or a search is this moment's).
+            if (draft == null && search.isBlank()) keep()
             return true
         } catch (e: CancellationException) {
             throw e
@@ -485,10 +498,68 @@ class DatabaseSession(
     private suspend fun query(db: DatabaseOut, view: DbView?, cursor: String?): DbRowQueryOut {
         if (view?.type == "calendar") {
             val prop = WikiDb.datePropOf(db, view) ?: return DbRowQueryOut()
-            return api.queryRows(databaseId, view.id, WikiDb.monthRange(prop, month), null, 1000)
+            // M225: the zone too (a relative date's 「今日」 and a time's day are this device's).
+            val extra = WikiDbQuery.withDraft(DbQueryOptions(tz = options.zone().id), draft, view, search)
+            return api.queryRows(databaseId, view.id, WikiDb.monthRange(prop, month), null, 1000, extra)
         }
         val size = if (view?.groupBy != null) WikiDbViews.GROUPED_PAGE else PAGE
-        return api.queryRows(databaseId, view?.id, null, cursor, size, WikiDbViews.queryOptions(view, options.zone()))
+        val extra = WikiDbQuery.withDraft(WikiDbViews.queryOptions(view, options.zone()), draft, view, search)
+        return api.queryRows(databaseId, view?.id, null, cursor, size, extra)
+    }
+
+    /** M225: the readable rows a relation condition may name (the related database's, by title). */
+    suspend fun relationCandidates(propId: String, q: String): List<DbRowRef> = api.relationCandidates(databaseId, propId, q)
+
+    /** M225: the filter and sort on screen (the draft, else the view's). */
+    val shownDraft: DbDraft get() = draft ?: DbDraft.of(view)
+
+    /** M225: the draft differs from what the view saved (「ビューを保存」 / 「元に戻す」 show). */
+    val changed: Boolean get() = WikiDbQuery.differs(draft, view)
+
+    /** M225: a change to the filter or sort on screen: the rows are asked again with it (not saved). */
+    fun setDraft(next: DbDraft) {
+        if (next == shownDraft) return
+        draft = next
+        emit()
+        reload()
+    }
+
+    /** M225: 「元に戻す」 — back to the view as saved. */
+    fun resetDraft() {
+        if (draft == null) return
+        draft = null
+        emit()
+        reload()
+    }
+
+    /** M225: 🔍 — the rows asked again 250 ms after the typing stops (as the desktop's). */
+    fun setSearch(q: String, delayMs: Long = 250) {
+        val text = q.take(WikiDbQuery.MAX_Q)
+        if (text == search) return
+        val before = WikiDbQuery.searchText(search)
+        search = text
+        emit()
+        if (WikiDbQuery.searchText(text) == before) return
+        job?.cancel()
+        job = scope.launch {
+            delay(delayMs)
+            refresh()
+        }
+    }
+
+    /**
+     * M225: 「ビューを保存」 — the draft's filter and sort written into the view (an editor's, not a locked database:
+     * the server says 403 / 409 otherwise). `save` is the request (AppController reads the view as the server has it and
+     * PUTs it); its answer becomes the schema and the draft goes.
+     */
+    suspend fun saveView(save: suspend (viewId: String, draft: DbDraft) -> DatabaseOut) {
+        val view = view ?: return
+        val current = draft ?: return
+        val saved = save(view.id, current)
+        database = saved
+        if (draft == current) draft = null
+        emit()
+        refresh()
     }
 
     /** The table's next 100 rows (a grouped view's next 1,000). */
@@ -529,7 +600,11 @@ class DatabaseSession(
         rows = emptyList()
         groups = null
         rowGroups = null
+        aggregates = null
         nextCursor = null
+        // M225: another view starts from what it saved, without a search (the desktop's tabs).
+        draft = null
+        search = ""
         emit()
         reload()
     }

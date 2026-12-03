@@ -261,11 +261,14 @@ fun LazyListScope.databaseItems(
                     TextButton(onClick = onAdd) { Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Text(stringResource(R.string.docs_db_new_row)) }
                 }
             }
+            // M225 (WIKI.md §34.3-7): 🔍, the filter and the sort on the spot (saved only with 「ビューを保存」).
+            if (view != null) DbQueryBar(controller, session, database)
             if (view?.type != "calendar") {
                 Text(
                     pluralStringResource(R.plurals.docs_db_count, session.total, session.total), style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp),
                 )
+                DbAggregatesLine(controller, session, database)
             }
         }
     }
