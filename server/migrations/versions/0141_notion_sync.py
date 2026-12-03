@@ -41,12 +41,8 @@ def upgrade() -> None:
     op.create_table(
         "notion_sync",
         sa.Column("singleton", sa.Boolean(), primary_key=True, server_default=sa.text("true")),
-        sa.Column(
-            "parent_page_id", sa.Uuid(), sa.ForeignKey("wiki_pages.id", ondelete="SET NULL")
-        ),
-        sa.Column(
-            "root_access", sa.String(16), nullable=False, server_default="workspace-edit"
-        ),
+        sa.Column("parent_page_id", sa.Uuid(), sa.ForeignKey("wiki_pages.id", ondelete="SET NULL")),
+        sa.Column("root_access", sa.String(16), nullable=False, server_default="workspace-edit"),
         sa.Column("schedule_kind", sa.String(8), nullable=False, server_default="daily"),
         sa.Column("schedule_time", sa.String(5), server_default="04:00"),
         sa.Column("tz", sa.String(64), nullable=False, server_default="Asia/Tokyo"),
@@ -103,7 +99,9 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("status = 'running'"),
     )
-    op.create_index("notion_sync_runs_created_idx", "notion_sync_runs", [sa.text("created_at DESC")])
+    op.create_index(
+        "notion_sync_runs_created_idx", "notion_sync_runs", [sa.text("created_at DESC")]
+    )
 
 
 def downgrade() -> None:

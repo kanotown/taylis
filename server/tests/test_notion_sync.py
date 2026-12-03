@@ -838,13 +838,15 @@ async def test_the_token_check_reads_the_workspace_and_the_shared_pages(
     await _setup(app, db, client, as_user, fake)
     for n in range(3):
         fake.add_page(f"Shared {n}", blocks=[])
+    database, _ = fake.add_database("Table", {})
+    fake.add_row(database, "A row", {})  # rows are not counted
     app.state.provider_key_checker = HttpChecker(transport=fake.transport())
     wrong = await client.put(f"{API}/admin/ai/keys/notion", json={"key": "sk-" + "x" * 30})
     assert wrong.status_code == 400 and wrong.json()["error"]["details"]["reason"] == "prefix"
     checked = await client.post(f"{API}/admin/ai/keys/notion/check")
     assert checked.status_code == 200 and checked.json()["last_check_ok"] is True
     status = (await client.get(SYNC)).json()
-    assert status["workspace_name"] == "Kano Lab" and status["shared_count"] == 3
+    assert status["workspace_name"] == "Kano Lab" and status["shared_count"] == 4
     assert status["shared_more"] is False and status["checked_at"] is not None
     assert [r.url.path for r in fake.requests[-2:]] == ["/v1/users/me", "/v1/search"]
     # a new token: what the old one's check said is forgotten

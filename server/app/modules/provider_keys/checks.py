@@ -159,11 +159,21 @@ async def _notion(client: httpx.AsyncClient, url: str) -> CheckResult:
             return found
         listing = await _notion_json(response)
     results = listing.get("results")
+    # Pages and databases (data sources); a database's rows are not counted, as in a sync's count.
+    shared = [
+        r
+        for r in (results if isinstance(results, list) else [])
+        if isinstance(r, dict)
+        and not (
+            r.get("object") == "page"
+            and (r.get("parent") or {}).get("type") in ("data_source_id", "database_id")
+        )
+    ]
     return CheckResult(
         True,
         info={
             "workspace_name": name[:200] if isinstance(name, str) and name else None,
-            "shared_count": len(results) if isinstance(results, list) else 0,
+            "shared_count": len(shared),
             "shared_more": listing.get("has_more") is True,
         },
     )
