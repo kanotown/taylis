@@ -35,6 +35,8 @@ from app.core.doctext import body as doc_body
 from app.core.errors import AppError, bad_request, conflict, forbidden, not_found
 from app.core.ids import uuid7
 from app.core.time import utcnow
+from app.modules.attachments import service as attachments
+from app.modules.attachments.models import Attachment
 from app.modules.audit import service as audit
 from app.modules.canvases import templates as tpl
 from app.modules.lending.csvio import cell as csv_cell
@@ -49,10 +51,14 @@ from app.modules.wiki.db_schemas import (
     DatabaseLimits,
     DatabaseOut,
     DefaultTemplateIn,
+    FileRef,
     PropertyOut,
     ReferencedBy,
     RelationIn,
     RelationOut,
+    RollupIn,
+    RollupOut,
+    RollupValue,
     RowCover,
     RowCreate,
     RowDetailOut,
@@ -67,6 +73,8 @@ from app.modules.wiki.db_schemas import (
     SchemaChange,
     SelectOption,
     TemplateRef,
+    UniqueIdIn,
+    UniqueIdOut,
     ViewIn,
     ViewOut,
 )
@@ -125,6 +133,18 @@ async def _lock_records(
     )
     stmt = stmt.with_for_update(read=share)
     return {r.page_id: r for r in (await db.execute(stmt)).scalars().all()}
+
+
+async def _lock_for_new_row(
+    db: AsyncSession, database_id: uuid.UUID, targets: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, WikiDatabase]:
+    """A new row's locks: its database FOR UPDATE (M229: two new rows never take one unique ID
+    number; a schema change waits as before) and the linked databases FOR SHARE, in id order
+    with every other locker's."""
+    out: dict[uuid.UUID, WikiDatabase] = {}
+    for found in sorted({database_id, *targets}):
+        out.update(await _lock_records(db, [found], share=found != database_id))
+    return out
 
 
 async def _load_database(
@@ -345,12 +365,24 @@ async def _cells(
     return out
 
 
-def _row_out(row: ds.Row, database_id: uuid.UUID, cells: Cells) -> RowOut:
+def _row_out(
+    row: ds.Row,
+    database_id: uuid.UUID,
+    cells: Cells,
+    files: Mapping[uuid.UUID, Mapping[str, list[FileRef]]] | None = None,
+) -> RowOut:
     relations = {
         prop_id: list(links[row.id]) for prop_id, links in cells.links.items() if row.id in links
     }
     hidden = sorted(prop_id for prop_id, rows in cells.hidden.items() if row.id in rows)
+    # M229: the rollups worked out for the reader and the files still there.
+    computed: dict[str, RollupValue | list[FileRef]] = {
+        prop_id: RollupValue(value=rolled.value, partial=rolled.partial)
+        for prop_id, rolled in row.computed.items()
+    }
+    computed.update((files or {}).get(row.id, {}))
     return RowOut(
+        computed=computed,
         id=row.id,
         database_id=database_id,
         title=row.title,
@@ -371,6 +403,238 @@ def _row_out(row: ds.Row, database_id: uuid.UUID, cells: Cells) -> RowOut:
 def _refs_for(rows: Iterable[RowOut], cells: Cells) -> list[RowRef]:
     wanted = {t for r in rows for links in r.relations.values() for t in links}
     return [cells.refs[t] for t in sorted(wanted) if t in cells.refs]
+
+
+# --- rollups and files (M229, WIKI.md §34.3-10) --------------------------------------------------
+
+
+def _uuid(value: Any) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(value)) if value else None
+    except ValueError:
+        return None
+
+
+async def _readable_record(
+    db: AsyncSession, actor: User, database_id: uuid.UUID
+) -> WikiDatabase | None:
+    """A live database the actor can read (None: gone, in the trash, or not theirs to read)."""
+    page = await db.get(WikiPage, database_id)
+    if page is None or page.kind != "database" or page.deleted_at is not None:
+        return None
+    if await access.level_of(db, actor, database_id) < 1:
+        return None
+    return await db.get(WikiDatabase, database_id)
+
+
+async def _rows_by_id(
+    db: AsyncSession, ids: Iterable[uuid.UUID], *, parent: uuid.UUID
+) -> dict[uuid.UUID, ds.Row]:
+    """Live rows (no templates) of the database `parent` by id, without bodies."""
+    wanted = list(dict.fromkeys(ids))
+    if not wanted:
+        return {}
+    found = await db.execute(
+        select(*_ROW_COLUMNS).where(
+            WikiPage.id.in_(wanted),
+            WikiPage.parent_id == parent,
+            WikiPage.kind == "row",
+            WikiPage.deleted_at.is_(None),
+            WikiPage.is_template.is_(False),
+        )
+    )
+    return {r[0]: ds.Row(*r) for r in found.all()}
+
+
+async def _live_rows(db: AsyncSession, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    """Which of these are live rows (not in the trash, not templates)."""
+    wanted = list(dict.fromkeys(ids))
+    if not wanted:
+        return set()
+    found = await db.execute(
+        select(WikiPage.id).where(
+            WikiPage.id.in_(wanted),
+            WikiPage.kind == "row",
+            WikiPage.deleted_at.is_(None),
+            WikiPage.is_template.is_(False),
+        )
+    )
+    return set(found.scalars().all())
+
+
+# Past this many rows, a rollup reads all the links of its relation (and all the related rows)
+# instead of naming each row: one plain scan beats a long id list (5,000 rows, WIKI.md §34.3-10).
+_BULK = 300
+
+
+async def _links_of(
+    db: AsyncSession, database_id: uuid.UUID, prop: Mapping[str, Any], rows: Sequence[ds.Row]
+) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """Every link of a relation property for these rows (readable or not), in the cell's order."""
+    if len(rows) <= _BULK:
+        return await _raw_links(db, database_id, prop, [r.id for r in rows])
+    where = _storage(database_id, prop)
+    if where is None:
+        return {}
+    source_db, prop_id, forward = where
+    sql = (
+        "SELECT src_page_id, dst_page_id FROM wiki_relations "
+        "WHERE src_database_id = :db AND prop_id = :prop ORDER BY position, seq"
+        if forward
+        else "SELECT dst_page_id, src_page_id FROM wiki_relations "
+        "WHERE src_database_id = :db AND prop_id = :prop ORDER BY seq"
+    )
+    wanted = {r.id for r in rows}
+    found: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
+    for row_id, target in (await db.execute(text(sql), {"db": source_db, "prop": prop_id})).all():
+        if row_id in wanted:
+            found[row_id].append(target)
+    return found
+
+
+def _rollup_ids(schema: Mapping[str, Any]) -> list[str]:
+    return [p["id"] for p in schema.get("properties", []) if p["type"] == ds.ROLLUP]
+
+
+def _rollups_in(
+    schema: Mapping[str, Any],
+    sort: Sequence[Mapping[str, Any]],
+    group: Mapping[str, Any] | None,
+    calcs: Mapping[str, str],
+) -> set[str]:
+    """The rollups a query sorts, filters or calculates on (worked out for every row)."""
+    rollups = set(_rollup_ids(schema))
+    used = {str(k.get("prop_id")) for k in sort} | set(calcs)
+    used |= {str(c.get("prop_id")) for c in ds.iter_conditions(group)}
+    return rollups & used
+
+
+async def _roll(
+    db: AsyncSession,
+    actor: User,
+    database_id: uuid.UUID,
+    schema: Mapping[str, Any],
+    rows: Sequence[ds.Row],
+    prop_ids: Iterable[str],
+    *,
+    tz: str | None = None,
+    names: Mapping[str, str] | None = None,
+) -> None:
+    """M229 (WIKI.md §34.3-10): the rollups `prop_ids` of `rows` as the actor reads them, into
+    `Row.computed`. Over the related rows they can read (live, not templates): the links to rows
+    they cannot read count nowhere and only mark the cell `partial`. A rollup over a database
+    they cannot read (or whose relation is gone) gets no value at all: the cell is empty."""
+    props = ds.props_by_id(schema)
+    by_relation: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for prop_id in dict.fromkeys(prop_ids):
+        prop = props.get(prop_id)
+        if prop is None or prop["type"] != ds.ROLLUP:
+            continue
+        if all(prop_id in r.computed for r in rows):
+            continue
+        relation = props.get(str((prop.get("rollup") or {}).get("relation_prop_id")))
+        if relation is not None and relation["type"] == "relation":
+            by_relation[relation["id"]].append(prop)
+    if not by_relation or not rows:
+        return
+    zone = ZoneInfo(tz) if tz else None
+    if names is None:
+        names = await _names(db)
+    ctx = ds.Ctx(names=names, actor_id=str(actor.id), zone=zone)
+    for relation_id, rollups in by_relation.items():
+        target_id = _uuid((props[relation_id].get("relation") or {}).get("database_id"))
+        target = await _readable_record(db, actor, target_id) if target_id else None
+        if target is None or target_id is None:
+            continue
+        target_props = ds.props_by_id(target.schema_doc)
+        links = await _links_of(db, database_id, props[relation_id], rows)
+        # A row is read with its database (rows have no access of their own, §4): the related
+        # database's live rows are the readable ones. A link to a live row elsewhere (one the
+        # reader may not read) only marks the cell `partial`; one to a row in the trash or a
+        # template counts nowhere (it is not shown either).
+        targets = {t for ids in links.values() for t in ids}
+        if len(targets) > _BULK:
+            linked = {r.id: r for r in await _rows(db, target_id)}
+        else:
+            linked = await _rows_by_id(db, targets, parent=target_id)
+        elsewhere = await _live_rows(db, targets - linked.keys())
+        hidden = {k for k, ids in links.items() if any(t in elsewhere for t in ids)}
+        for rollup in rollups:
+            cfg = rollup.get("rollup") or {}
+            target_prop = target_props.get(str(cfg.get("target_prop_id")))
+            cell = ds.roller(target_prop, str(cfg.get("fn")), ctx)
+            for row in rows:
+                found = [linked[t] for t in links.get(row.id, ()) if t in linked]
+                row.computed[rollup["id"]] = cell(found, row.id in hidden)
+
+
+async def _file_refs(
+    db: AsyncSession, schema: Mapping[str, Any], rows: Sequence[ds.Row]
+) -> dict[uuid.UUID, dict[str, list[FileRef]]]:
+    """M229: each row's files cells as the files that are still there (attached to the row's
+    page), in the cell's order. Reading the row is reading its files (they are its page's)."""
+    file_props = [p["id"] for p in schema.get("properties", []) if p["type"] == "files"]
+    wanted = {
+        found
+        for row in rows
+        for prop_id in file_props
+        for found in (_uuid(v) for v in (row.props or {}).get(prop_id) or [])
+        if found is not None
+    }
+    if not wanted:
+        return {}
+    found = await db.execute(
+        select(Attachment).where(Attachment.id.in_(wanted), Attachment.status == "attached")
+    )
+    by_id = {a.id: a for a in found.scalars().all()}
+    out: dict[uuid.UUID, dict[str, list[FileRef]]] = {}
+    for row in rows:
+        for prop_id in file_props:
+            refs = []
+            for value in (row.props or {}).get(prop_id) or []:
+                attachment = by_id.get(_uuid(value))  # type: ignore[arg-type]
+                if attachment is None or attachment.page_id != row.id:
+                    continue
+                refs.append(
+                    FileRef(
+                        id=attachment.id,
+                        filename=attachment.filename,
+                        content_type=attachment.content_type,
+                        size_bytes=attachment.size_bytes,
+                        width=attachment.width,
+                        height=attachment.height,
+                        has_thumbnail=attachment.thumbnail_key is not None
+                        and attachment.content_type.startswith("image/"),
+                    )
+                )
+            if refs:
+                out.setdefault(row.id, {})[prop_id] = refs
+    return out
+
+
+async def _check_files(db: AsyncSession, actor: User, row: WikiPage, ids: list[str]) -> None:
+    """M229: a files cell names files of the row's page or the writer's own uploads (attached to
+    the row's page now, as an image of its body). Anything else is the same 422 (whether it is
+    there or not)."""
+    if not ids:
+        return
+    wanted = [uuid.UUID(v) for v in ids]
+    found = {a.id: a for a in await attachments.get_many(db, wanted)}
+    pending: list[uuid.UUID] = []
+    for attachment_id in wanted:
+        attachment = found.get(attachment_id)
+        if attachment is not None and attachment.status == "attached":
+            if attachment.page_id == row.id:
+                continue
+        elif (
+            attachment is not None
+            and attachment.status == "pending"
+            and attachment.uploader_id == actor.id
+        ):
+            pending.append(attachment_id)
+            continue
+        raise invalid_value("A file is one of the row's files or your upload")
+    await attachments.bind_to_page_in_tx(db, actor.id, page_id=row.id, attachment_ids=pending)
 
 
 # --- the database --------------------------------------------------------------------------------
@@ -466,6 +730,42 @@ def _keep_restricted(doc: dict[str, Any], stored: Mapping[str, Any] | None) -> N
         cond["value"] = original.get("value")
 
 
+def _rollup_out(
+    prop: Mapping[str, Any],
+    props: Mapping[str, Mapping[str, Any]],
+    target_schemas: Mapping[uuid.UUID, Mapping[str, Mapping[str, Any]]],
+) -> RollupOut | None:
+    """M229: a rollup's settings; what it reads (`target_type`, `number_format`) only when the
+    reader can read the related database and the rollup still fits it."""
+    if prop["type"] != ds.ROLLUP:
+        return None
+    cfg = prop.get("rollup") or {}
+    fn = str(cfg.get("fn") or "count_all")
+    relation_prop = props.get(str(cfg.get("relation_prop_id")))
+    target_db = _uuid(((relation_prop or {}).get("relation") or {}).get("database_id"))
+    target = (
+        target_schemas.get(target_db, {}).get(str(cfg.get("target_prop_id")))
+        if target_db is not None
+        and relation_prop is not None
+        and relation_prop["type"] == "relation"
+        else None
+    )
+    fits = target is not None and ds.rollup_fits(target, fn)
+    number = fits and target is not None and target["type"] == "number"
+    return RollupOut(
+        relation_prop_id=str(cfg.get("relation_prop_id") or ""),
+        target_prop_id=str(cfg.get("target_prop_id") or ""),
+        fn=fn,  # type: ignore[arg-type]
+        result=ds.rollup_result(fn),  # type: ignore[arg-type]
+        target_type=target["type"] if fits and target is not None else None,
+        number_format=(
+            target.get("number_format")
+            if number and target is not None and fn in ds.NUMBER_CALCS
+            else None
+        ),
+    )
+
+
 async def _database_out(
     db: AsyncSession, actor: User, record: WikiDatabase, rank: int, include: str | None = None
 ) -> DatabaseOut:
@@ -486,6 +786,17 @@ async def _database_out(
             )
         )
         titles = {pid: title for pid, title in rows.all() if levels.get(pid, 0) >= 1}
+    # M229: the schemas a rollup reads (of the related databases the reader can read).
+    by_id = ds.props_by_id(record.schema_doc)
+    target_schemas: dict[uuid.UUID, dict[str, dict[str, Any]]] = {}
+    for prop in props:
+        if prop["type"] != ds.ROLLUP:
+            continue
+        relation_prop = by_id.get(str((prop.get("rollup") or {}).get("relation_prop_id")))
+        target = _uuid(((relation_prop or {}).get("relation") or {}).get("database_id"))
+        if target is not None and target in titles and target not in target_schemas:
+            found = await db.get(WikiDatabase, target)
+            target_schemas[target] = ds.props_by_id(found.schema_doc) if found else {}
     out: list[PropertyOut] = []
     for prop in props:
         relation = None
@@ -507,6 +818,16 @@ async def _database_out(
                 options=[SelectOption(**o) for o in prop.get("options", [])],
                 number_format=prop.get("number_format"),
                 relation=relation,
+                status=ds.is_status(prop),
+                rollup=_rollup_out(prop, by_id, target_schemas),
+                unique_id=(
+                    UniqueIdOut(
+                        prefix=str((prop.get("unique_id") or {}).get("prefix") or ""),
+                        next=int((prop.get("unique_id") or {}).get("next") or 1),
+                    )
+                    if prop["type"] == "unique_id"
+                    else None
+                ),
             )
         )
     templates, default = await _templates(db, record)
@@ -606,15 +927,19 @@ async def _select(
     names: Mapping[str, str],
     tz: str | None = None,
     search: str | None = None,
+    rollups: Iterable[str] = (),
 ) -> list[ds.Row]:
     """The rows that match, in order (WIKI.md §5.4: the server sorts and filters). M221: a
     relative date is counted from today in `tz` (Asia/Tokyo without one), and `search` keeps
-    the rows whose title or text values (`props_text`) hold each of its words."""
+    the rows whose title or text values (`props_text`) hold each of its words. M229: the
+    `rollups` (those the query sorts, filters or calculates on) are worked out for every row
+    first, as the actor reads them."""
     schema = record.schema_doc
     rows = await _rows(db, record.page_id)
     words = ds.search_words(search)
     if words:
         rows = await _search(db, record.page_id, rows, words)
+    await _roll(db, actor, record.page_id, schema, rows, rollups, tz=tz, names=names)
     needed = _relation_props_in(schema, group)
     cells = (
         await _cells(db, actor, record.page_id, schema, [r.id for r in rows], needed)
@@ -677,18 +1002,44 @@ _PAGE_COVERS = text(
 
 
 async def _covers(
-    db: AsyncSession, row_ids: Sequence[uuid.UUID], source: str = "body"
+    db: AsyncSession,
+    row_ids: Sequence[uuid.UUID],
+    source: str = "body",
+    *,
+    rows: Sequence[ds.Row] = (),
+    files: Mapping[uuid.UUID, Mapping[str, list[FileRef]]] | None = None,
+    prop_id: str | None = None,
 ) -> dict[uuid.UUID, RowCover]:
     """M147: each row's gallery picture, the first image of its body when that is an image
     attached to the row (an image of another page is not shown: it is not the row's).
-    M157: `page_cover`: the row's page cover instead."""
+    M157: `page_cover`: the row's page cover instead. M229: `files`: the first image of the
+    files property `prop_id` (`files`: the rows' files as _file_refs gives them)."""
     if not row_ids or source == "none":
         return {}
+    if source == "files":
+        out: dict[uuid.UUID, RowCover] = {}
+        for row in rows:
+            image = next(
+                (
+                    f
+                    for f in (files or {}).get(row.id, {}).get(prop_id or "", [])
+                    if f.content_type.startswith("image/")
+                ),
+                None,
+            )
+            if image is not None:
+                out[row.id] = RowCover(
+                    attachment_id=image.id,
+                    thumbnail=image.has_thumbnail,
+                    width=image.width,
+                    height=image.height,
+                )
+        return out
     if source == "page_cover":
-        rows = await db.execute(_PAGE_COVERS, {"ids": list(row_ids)})
+        covers = await db.execute(_PAGE_COVERS, {"ids": list(row_ids)})
         return {
             row_id: RowCover(attachment_id=aid, thumbnail=thumb, width=w, height=h, offset=off)
-            for row_id, aid, thumb, w, h, off in rows.all()
+            for row_id, aid, thumb, w, h, off in covers.all()
         }
     found = await db.execute(
         text(
@@ -717,6 +1068,16 @@ async def query(db: AsyncSession, actor: User, database_id: uuid.UUID, q: RowQue
     )
     group = q.filter.model_dump(mode="json") if q.filter is not None else (view or {}).get("filter")
     names = await _names(db)
+    # M221: the query's own calculations must fit (400); a saved one that no longer does (its
+    # property gone or of another type) is skipped, as a stale group.
+    if q.calcs is not None:
+        try:
+            ds.check_calcs(record.schema_doc, q.calcs)
+        except ds.InvalidView as exc:
+            raise invalid_view(str(exc)) from exc
+    calcs = ds.live_calcs(
+        record.schema_doc, q.calcs if q.calcs is not None else (view or {}).get("calcs")
+    )
     matched = await _select(
         db,
         actor,
@@ -727,16 +1088,7 @@ async def query(db: AsyncSession, actor: User, database_id: uuid.UUID, q: RowQue
         names=names,
         tz=q.tz,
         search=q.q,
-    )
-    # M221: the query's own calculations must fit (400); a saved one that no longer does (its
-    # property gone or of another type) is skipped, as a stale group.
-    if q.calcs is not None:
-        try:
-            ds.check_calcs(record.schema_doc, q.calcs)
-        except ds.InvalidView as exc:
-            raise invalid_view(str(exc)) from exc
-    calcs = ds.live_calcs(
-        record.schema_doc, q.calcs if q.calcs is not None else (view or {}).get("calcs")
+        rollups=_rollups_in(record.schema_doc, sort, group, calcs),
     )
     group_by, grouped = _grouping(record, view, q)
     groups: list[RowGroup] | None = [] if grouped else None
@@ -768,11 +1120,29 @@ async def query(db: AsyncSession, actor: User, database_id: uuid.UUID, q: RowQue
     unique = list(dict.fromkeys(r.id for r in page))
     by_id = {r.id: r for r in page}
     cells = await _cells(db, actor, record.page_id, record.schema_doc, unique)
+    # M229: the page's other rollups, and its files.
+    shown = list(by_id.values())
+    await _roll(
+        db,
+        actor,
+        record.page_id,
+        record.schema_doc,
+        shown,
+        _rollup_ids(record.schema_doc),
+        tz=q.tz,
+        names=names,
+    )
+    files = await _file_refs(db, record.schema_doc, shown)
     source = q.cover or str((view or {}).get("cover") or "body")
-    covers = await _covers(db, unique, source) if q.covers else {}
+    cover_prop = q.cover_prop_id if q.cover is not None else (view or {}).get("cover_prop_id")
+    covers = (
+        await _covers(db, unique, source, rows=shown, files=files, prop_id=cover_prop)
+        if q.covers
+        else {}
+    )
     outs: dict[uuid.UUID, RowOut] = {}
     for row_id in unique:
-        out = _row_out(by_id[row_id], record.page_id, cells)
+        out = _row_out(by_id[row_id], record.page_id, cells, files)
         out.cover = covers.get(row_id)
         outs[row_id] = out
     rows = [outs[r.id] for r in page]
@@ -847,16 +1217,18 @@ async def export_csv(
     view = _view(record, q.view_id) or next((v for v in record.views if ds.host_of(v) is None), {})
     names = await _names(db)
     sort = [s.model_dump() for s in q.sort] if q.sort is not None else view.get("sort") or []
+    group = q.filter.model_dump(mode="json") if q.filter is not None else view.get("filter")
     rows = await _select(
         db,
         actor,
         record,
         sort=sort,
-        group=q.filter.model_dump(mode="json") if q.filter is not None else view.get("filter"),
+        group=group,
         date_range=None,
         names=names,
         tz=q.tz,
         search=q.q,
+        rollups=_rollups_in(record.schema_doc, sort, group, {}),
     )
     # Review v0.1.84 #2: the groups the view hides are left out of the file as of the screen.
     # A given group_by is used (`grouped: true` with RowQuery); a stale saved one is skipped.
@@ -888,6 +1260,22 @@ async def export_csv(
         columns.insert(0, by_id[ds.TITLE_ID])
     cells = await _cells(db, actor, record.page_id, record.schema_doc, [r.id for r in rows])
     ctx = cells.ctx(names, actor)
+    # M229: rollups as the reader reads them; files by name.
+    await _roll(
+        db,
+        actor,
+        record.page_id,
+        record.schema_doc,
+        rows,
+        [p["id"] for p in columns if p["type"] == ds.ROLLUP],
+        tz=q.tz,
+        names=names,
+    )
+    files = (
+        await _file_refs(db, record.schema_doc, rows)
+        if any(p["type"] == "files" for p in columns)
+        else {}
+    )
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(
@@ -901,6 +1289,11 @@ async def export_csv(
         for prop in columns:
             if prop["type"] == "relation":
                 line.append(csv_cell(ds.relation_text(prop["id"], row.id, ctx, words["hidden"])))
+            elif prop["type"] == ds.ROLLUP:
+                line.append(csv_cell(ds.rolled_text(prop, row.computed.get(prop["id"]))))
+            elif prop["type"] == "files":
+                names_ = [f.filename for f in files.get(row.id, {}).get(prop["id"], [])]
+                line.append(csv_cell(", ".join(names_)))
             elif prop["type"] == "number":
                 # A number as it is (-5 is a number, not a formula).
                 line.append(ds.value_text(prop, ds.cell_value(prop, row), ctx))
@@ -954,7 +1347,10 @@ async def candidates(
 
 
 def _settable(prop: Mapping[str, Any] | None) -> bool:
-    return prop is not None and (prop["type"] in ds.STORED or prop["type"] in ("title", "relation"))
+    """A person sets it (M229: not a unique ID, which the server numbers, nor a rollup)."""
+    if prop is None or prop["type"] in ds.SERVER_SET:
+        return False
+    return prop["type"] in ds.STORED or prop["type"] in ("title", "relation")
 
 
 def _relation_targets(schema: Mapping[str, Any], keys: Iterable[str]) -> set[uuid.UUID]:
@@ -1075,6 +1471,8 @@ async def _apply_values(
     stored = dict(row.props or {})
     for key, raw in values.items():
         prop = props.get(key)
+        if prop is not None and (prop["type"] in ds.SERVER_SET or prop["type"] == ds.ROLLUP):
+            raise invalid_value(f"{prop.get('name') or key}: worked out by the server")
         if not _settable(prop):
             raise invalid_value(f"No property {key} to set")
         assert prop is not None
@@ -1104,6 +1502,8 @@ async def _apply_values(
             value = normalize(prop, raw, known_users=known)
         except ds.InvalidValue as exc:
             raise invalid_value(f"{prop.get('name') or key}: {exc}") from exc
+        if prop["type"] == "files":  # M229: the row's files or my uploads (attached now)
+            await _check_files(db, actor, row, value or [])
         if stored.get(key) != value:
             before[key], after[key] = stored.get(key), value
             if value is None:
@@ -1124,7 +1524,9 @@ async def _row_with_refs(
     assert row.parent_id is not None
     data = _as_row(row)
     cells = await _cells(db, actor, row.parent_id, schema, [row.id])
-    out = _row_out(data, row.parent_id, cells)
+    # M229: its rollups (as the actor reads them) and files.
+    await _roll(db, actor, row.parent_id, schema, [data], _rollup_ids(schema))
+    out = _row_out(data, row.parent_id, cells, await _file_refs(db, schema, [data]))
     return RowWithRefs(row=out, refs=_refs_for([out], cells))
 
 
@@ -1173,7 +1575,9 @@ async def _template_values(
     """A row's (a template's) cells to start another row with: its stored values (「今日」 and
     「自分」 put in when `expand`) and its relation cells as far as the actor can read them (the
     links they cannot read are not copied: they could not have made them)."""
-    values = dict(source.props or {})
+    # M229: a unique ID is the new row's own (numbered when it is made).
+    server_set = {p["id"] for p in schema.get("properties", []) if p["type"] in ds.SERVER_SET}
+    values = {k: v for k, v in (source.props or {}).items() if k not in server_set}
     if expand:
         values = ds.expand_dynamic(values, today=today, me=str(actor.id))
     primary = [
@@ -1192,6 +1596,54 @@ async def _template_values(
     return values
 
 
+async def _copy_cell_files(
+    db: AsyncSession,
+    files: pages.FileStore | None,
+    actor: User,
+    schema: Mapping[str, Any],
+    source: WikiPage,
+    row: WikiPage,
+    values: Mapping[str, Any],
+) -> dict[str, Any]:
+    """M229: the files cells taken from `source` (a template, a row copied) name the source's
+    files: each gets its own copy for the new row (as the body's files, M145), so trashing one
+    never takes the other's. Ids that are not the source's (my uploads given with the row) stay
+    as they are; without a file store the source's are left out."""
+    file_props = [p["id"] for p in schema.get("properties", []) if p["type"] == "files"]
+    wanted = [
+        found
+        for prop_id in file_props
+        for found in (_uuid(v) for v in values.get(prop_id) or [])
+        if found is not None
+    ]
+    if not wanted:
+        return dict(values)
+    copies: dict[uuid.UUID, uuid.UUID] = {}
+    dropped: set[uuid.UUID] = set()
+    if files is not None:
+        copies = await attachments.copy_page_files_in_tx(
+            db,
+            files.blobs,
+            files.settings,
+            actor.id,
+            source_page_id=source.id,
+            attachment_ids=wanted,
+            page_id=row.id,
+        )
+    else:
+        dropped = {a.id for a in await attachments.get_many(db, wanted) if a.page_id == source.id}
+    out = dict(values)
+    for prop_id in file_props:
+        if out.get(prop_id):
+            kept = [
+                str(copies.get(found, found))
+                for found in (_uuid(v) for v in out[prop_id])
+                if found is not None and found not in dropped
+            ]
+            out[prop_id] = kept or None
+    return out
+
+
 async def _insert_row(
     db: AsyncSession,
     actor: User,
@@ -1208,10 +1660,13 @@ async def _insert_row(
     files_from: WikiPage | None,
     files: pages.FileStore | None,
     notify: bool,
+    values_from: WikiPage | None = None,
 ) -> tuple[WikiPage, set[uuid.UUID]]:
     """A new row (a template when `is_template`) with its first version; `files_from`: whose
     files the body refers to (copied, M145). Returns the row and the other databases whose
-    cells changed (two-way relations)."""
+    cells changed (two-way relations). M229: `values_from` (the template or the row copied):
+    its files cells' files are copied for the new row; a row (not a template) gets the next
+    number of each unique ID (the database's record is locked FOR UPDATE)."""
     seq = await repo.next_seq(db)
     revision_id = uuid7()
     total, done_tasks = doc_body.count_tasks(body)
@@ -1258,7 +1713,17 @@ async def _insert_row(
     )
     await db.flush()
     await access.recompute_subtree(db, row.id)
+    if values_from is not None:
+        values = await _copy_cell_files(
+            db, files, actor, record.schema_doc, values_from, row, values
+        )
     _, _, touched = await _apply_values(db, actor, database.id, record.schema_doc, row, values)
+    if not is_template:  # M229: the next numbers (never given twice)
+        numbered = dict(row.props or {})
+        schema = ds.take_numbers(record.schema_doc, numbered)
+        if schema is not None:
+            row.props = numbered
+            record.schema_doc = schema
     row.props_text = await _props_text(db, record.schema_doc, row.props or {})
     await db.flush()
     await pages._after_body_change(
@@ -1322,7 +1787,7 @@ async def create_row(
             body = tpl.expand(template.body, ctx, title=False) if expand else template.body
     values.update(data.props)
     targets = _relation_targets(current.schema_doc, values)
-    record = (await _lock_records(db, {page.id, *targets}, share=True))[page.id]
+    record = (await _lock_for_new_row(db, page.id, targets))[page.id]
     if await _row_count(db, page.id, templates_too=True) >= ds.MAX_ROWS:
         raise conflict("wiki_too_many_rows", f"A database holds at most {ds.MAX_ROWS} rows")
     last = await db.scalar(
@@ -1345,6 +1810,7 @@ async def create_row(
         files_from=template if template is not None and data.body is None else None,
         files=files,
         notify=True,
+        values_from=template,
     )
     await events.emit_rows_changed(db, {page.id, *touched})
     out = await _row_with_refs(db, actor, row, record.schema_doc)
@@ -1378,7 +1844,7 @@ async def duplicate_row(
         today=utcnow().date(),
     )
     targets = _relation_targets(current.schema_doc, values)
-    record = (await _lock_records(db, {page.id, *targets}, share=True))[page.id]
+    record = (await _lock_for_new_row(db, page.id, targets))[page.id]
     if await _row_count(db, page.id, templates_too=True) >= ds.MAX_ROWS:
         raise conflict("wiki_too_many_rows", f"A database holds at most {ds.MAX_ROWS} rows")
     after = await db.scalar(
@@ -1403,6 +1869,7 @@ async def duplicate_row(
         files_from=source,
         files=files,
         notify=False,
+        values_from=source,
     )
     await events.emit_rows_changed(db, {page.id, *touched})
     out = await _row_with_refs(db, actor, row, record.schema_doc)
@@ -1673,23 +2140,85 @@ def _clean_name(name: str | None) -> str:
     return " ".join((name or "").split())[:100]
 
 
-def _options(given: Sequence[Any], old: Sequence[Mapping[str, Any]] = ()) -> list[dict[str, Any]]:
+def _options(
+    given: Sequence[Any], old: Sequence[Mapping[str, Any]] = (), *, status: bool = False
+) -> list[dict[str, Any]]:
+    """The options as given (a known id keeps it). M229, a status: each in its group (a known
+    option without one keeps its own, a new one goes to todo), in the groups' order."""
     if len(given) > ds.MAX_OPTIONS:
         raise bad_request("wiki_too_many_options", f"At most {ds.MAX_OPTIONS} options")
-    known = {o["id"] for o in old}
+    known = {o["id"]: o for o in old}
     out: list[dict[str, Any]] = []
     for option in given:
         oid = option.id if option.id in known else None
-        out.append(
-            {
-                "id": oid or ds.new_id([o["id"] for o in out] + list(known)),
-                "name": option.name,
-                "color": option.color,
-            }
-        )
+        made = {
+            "id": oid or ds.new_id([o["id"] for o in out] + list(known)),
+            "name": option.name,
+            "color": option.color,
+        }
+        if status:
+            made["group"] = option.group or (known.get(oid) or {}).get("group") or "todo"
+        out.append(made)
     if len({o["id"] for o in out}) != len(out):
         raise bad_request("validation_error", "Each option once")
+    return ds.status_options(out) if status else out
+
+
+def _status_defaults() -> list[dict[str, Any]]:
+    """A new status's options: 未着手 / 進行中 / 完了, one in each group (Notion's)."""
+    out: list[dict[str, Any]] = []
+    for name, color, group in ds.DEFAULT_STATUS_OPTIONS:
+        out.append(
+            {"id": ds.new_id(o["id"] for o in out), "name": name, "color": color, "group": group}
+        )
     return out
+
+
+async def _rollup_config(
+    change: "_Change", database_id: uuid.UUID, rollup: RollupIn | None
+) -> dict[str, Any]:
+    """M229: a rollup's settings, checked: a relation property of this database (as the change
+    has it), a property of its database that the person can read, and a function that fits."""
+    if rollup is None:
+        raise bad_request("validation_error", "A rollup property needs `rollup`")
+    relation = next(
+        (p for p in change.props(database_id) if p["id"] == rollup.relation_prop_id), None
+    )
+    if relation is None or relation["type"] != "relation":
+        raise invalid_view("A rollup reads a relation property of this database")
+    target_id = _uuid((relation.get("relation") or {}).get("database_id"))
+    target = await _readable_record(change.db, change.actor, target_id) if target_id else None
+    if target is None or target_id is None:
+        raise invalid_view("A rollup reads a database you can read")
+    schema = change.schemas.get(target_id) or target.schema_doc
+    target_prop = ds.props_by_id(schema).get(rollup.target_prop_id)
+    if target_prop is None or not ds.rollup_fits(target_prop, rollup.fn):
+        raise invalid_view(f"{rollup.fn} does not read that property")
+    return {
+        "relation_prop_id": rollup.relation_prop_id,
+        "target_prop_id": rollup.target_prop_id,
+        "fn": rollup.fn,
+    }
+
+
+async def _number_all(change: "_Change", database_id: uuid.UUID, prop: dict[str, Any]) -> None:
+    """M229: a new unique ID numbers the rows there are (in the trash too; not the templates),
+    oldest first; their search text gets it."""
+    rows = [r for r in await _rows(change.db, database_id, trashed_too=True)]
+    templates = set(
+        (
+            await change.db.execute(
+                select(WikiPage.id).where(
+                    WikiPage.parent_id == database_id, WikiPage.is_template.is_(True)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    schema = change.schemas[database_id]
+    changed = ds.number_rows(schema, prop["id"], [r for r in rows if r.id not in templates])
+    await _write_rows(change.db, schema, changed)
 
 
 async def _relation_target(
@@ -1771,6 +2300,36 @@ async def _unlink_relation(change: _Change, database_id: uuid.UUID, prop: dict[s
                 change.changed.add(other)
 
 
+def _set_status(change: _Change, database_id: uuid.UUID, prop: dict[str, Any], on: bool) -> None:
+    """M229: a select becomes a status (its options go to 未着手, in their order; one without
+    options gets 未着手 / 進行中 / 完了) or a plain select again (the groups go, and the filters
+    and groups of the views on them)."""
+    if on:
+        prop["status"] = True
+        prop["options"] = ds.status_options(prop.get("options", [])) or _status_defaults()
+        return
+    prop.pop("status", None)
+    prop["options"] = [{k: v for k, v in o.items() if k != "group"} for o in prop["options"]]
+    for view in change.views[database_id]:
+        ds.prune_conditions(
+            view.get("filter"),
+            lambda c: c["prop_id"] == prop["id"] and c.get("op") in ("group_is", "group_is_not"),
+        )
+        grouping = view.get("group_by") or {}
+        if grouping.get("prop_id") == prop["id"] and grouping.get("status_group"):
+            view["group_by"] = {**grouping, "status_group": False, "hidden": []}
+
+
+def _rollup_changed(change: _Change, database_id: uuid.UUID, prop: dict[str, Any]) -> None:
+    """M229: a rollup now reads as something else (a number, a date, text): the views' filters
+    on it go, and the calculations it no longer takes."""
+    for view in change.views[database_id]:
+        ds.prune_conditions(view.get("filter"), lambda c: c["prop_id"] == prop["id"])
+        calcs = view.get("calcs") or {}
+        if prop["id"] in calcs and calcs[prop["id"]] not in ds.calcs_of(prop):
+            view["calcs"] = {k: v for k, v in calcs.items() if k != prop["id"]}
+
+
 def _forget_in_views(views: list[dict[str, Any]], prop_id: str, *, keep_sort: bool = False) -> None:
     for view in views:
         view["columns"] = [c for c in view.get("columns") or [] if c["prop_id"] != prop_id]
@@ -1783,6 +2342,8 @@ def _forget_in_views(views: list[dict[str, Any]], prop_id: str, *, keep_sort: bo
             view["group_by"] = None  # M147: a board then asks for another property
         if prop_id in (view.get("calcs") or {}):  # M221
             view["calcs"] = {k: v for k, v in view["calcs"].items() if k != prop_id}
+        if view.get("cover_prop_id") == prop_id:  # M229
+            view["cover"], view["cover_prop_id"] = "body", None
 
 
 async def _legacy(db: AsyncSession, rows: Iterable[tuple[uuid.UUID, str, str, Any]]) -> None:
@@ -1826,7 +2387,9 @@ async def _retype(
     new_type: str,
     number_format: str | None,
     relation: RelationIn | None,
+    extra: Mapping[str, Any] | None = None,
 ) -> None:
+    """`extra`: the new type's settings (M229: a rollup's, a unique ID's)."""
     db = change.db
     if prop["type"] == "title":
         raise bad_request("wiki_title_property", "The title property keeps its type")
@@ -1841,6 +2404,7 @@ async def _retype(
     if old["type"] == "relation":
         await _unlink_relation(change, database_id, old)
     new: dict[str, Any] = {"id": prop["id"], "name": prop.get("name", ""), "type": new_type}
+    new.update(extra or {})
     if new_type == "number":
         new["number_format"] = number_format or "number"
     rows = await _rows(db, database_id, trashed_too=True)
@@ -1849,6 +2413,8 @@ async def _retype(
     conversion = ds.Conversion(old=old, new=new, ctx=ds.Ctx(names=names), people=people)
     values = {r.id: ds.cell_value(old, r) for r in rows}
     conversion.prepare(values.values())
+    for option in new.get("options", []):  # M229: a status's groups stay with the status
+        option.pop("group", None)
     legacy = await db.execute(
         select(WikiPropLegacy)
         .where(
@@ -1866,7 +2432,12 @@ async def _retype(
         value, dropped = conversion.convert(values[row.id])
         if dropped and old["type"] != "relation" and old["type"] not in ds.COMPUTED:
             lost.append((row.id, prop["id"], old["type"], values[row.id]))
-        if value is None and row.id in earlier and new_type in ds.STORED:
+        if (
+            value is None
+            and row.id in earlier
+            and new_type in ds.STORED
+            and new_type not in ds.SERVER_SET  # M229: a unique ID is numbered again
+        ):
             value = earlier[row.id].value
             restored.append(earlier[row.id].id)
         props = dict(row.props or {})
@@ -1891,10 +2462,12 @@ async def _retype(
     for view in change.views[database_id]:
         ds.prune_conditions(view.get("filter"), lambda c: c["prop_id"] == prop["id"])
         calcs = view.get("calcs") or {}
-        if prop["id"] in calcs and calcs[prop["id"]] not in ds.calcs_for(new_type):  # M221
+        if prop["id"] in calcs and calcs[prop["id"]] not in ds.calcs_of(prop):  # M221
             view["calcs"] = {k: v for k, v in calcs.items() if k != prop["id"]}
-        if new_type == "relation":
+        if new_type in ds.UNSORTABLE:
             view["sort"] = [s for s in view.get("sort") or [] if s["prop_id"] != prop["id"]]
+        if view.get("cover_prop_id") == prop["id"] and new_type != "files":  # M229
+            view["cover"], view["cover_prop_id"] = "body", None
         if view.get("date_prop_id") == prop["id"] and new_type not in ds.DATEISH:
             view["date_prop_id"] = None
         grouping = view.get("group_by") or {}
@@ -1906,6 +2479,7 @@ async def _retype(
                     **grouping,
                     "hidden": [],
                     "date_unit": grouping.get("date_unit") if new_type in ds.DATEISH else None,
+                    "status_group": False,
                 }
 
 
@@ -2024,8 +2598,12 @@ async def change_schema(
                 "name": _clean_name(op.name),
                 "type": op.type,
             }
+            status = op.status and op.type == "select"
             if op.type in ("select", "multi_select"):
-                prop["options"] = _options(op.options)
+                prop["options"] = _options(op.options, status=status)
+                if status:  # M229
+                    prop["status"] = True
+                    prop["options"] = prop["options"] or _status_defaults()
             if op.type == "number":
                 prop["number_format"] = op.number_format or "number"
             if op.type == "relation":
@@ -2034,27 +2612,62 @@ async def change_schema(
                 target = await _relation_target(change, page.id, op.relation)
                 assert op.relation is not None
                 _link_relation(change, page.id, prop, target, op.relation)
+            if op.type == ds.ROLLUP:  # M229
+                prop["rollup"] = await _rollup_config(change, page.id, op.rollup)
+            if op.type == "unique_id":
+                prop["unique_id"] = {"prefix": (op.unique_id or UniqueIdIn()).prefix, "next": 1}
             _place(change.props(page.id), prop, op.after_id)
+            if op.type == "unique_id":
+                await _number_all(change, page.id, prop)
         elif op.op == "update":
             prop = change.find(page.id, op.id)
             if op.name is not None:
                 prop["name"] = _clean_name(op.name)
+            if op.status is not None and op.status != ds.is_status(prop):  # M229
+                if prop["type"] != "select":
+                    raise bad_request("validation_error", "Only a select becomes a status")
+                _set_status(change, page.id, prop, op.status)
             if op.options is not None:
                 if prop["type"] not in ("select", "multi_select"):
                     raise bad_request("validation_error", "Only selects have options")
                 old_options = prop.get("options", [])
-                prop["options"] = _options(op.options, old_options)
+                prop["options"] = _options(op.options, old_options, status=ds.is_status(prop))
                 removed = {o["id"] for o in old_options} - {o["id"] for o in prop["options"]}
                 if removed:
                     _needs_full(rank)  # the rows holding them lose the value
                 await _clear_options(change, page.id, prop, removed)
             if op.number_format is not None and prop["type"] == "number":
                 prop["number_format"] = op.number_format
+            if op.rollup is not None:  # M229
+                if prop["type"] != ds.ROLLUP:
+                    raise bad_request("validation_error", "Only a rollup has rollup settings")
+                before = ds.family_of(prop)
+                prop["rollup"] = await _rollup_config(change, page.id, op.rollup)
+                if ds.family_of(prop) != before:
+                    _rollup_changed(change, page.id, prop)
+            if op.unique_id is not None:
+                if prop["type"] != "unique_id":
+                    raise bad_request("validation_error", "Only a unique ID has a prefix")
+                cfg = prop.get("unique_id") or {}
+                if cfg.get("prefix", "") != op.unique_id.prefix:
+                    prop["unique_id"] = {**cfg, "prefix": op.unique_id.prefix}
+                    rows = await _rows(db, page.id, trashed_too=True)
+                    await _write_rows(db, change.schemas[page.id], rows)  # the search text
         elif op.op == "retype":
             prop = change.find(page.id, op.id)
             if prop["type"] != op.type or op.type == "relation":
                 _needs_full(rank)  # values convert, some go to wiki_props_legacy
-            await _retype(change, page.id, prop, op.type, op.number_format, op.relation)
+            # M229: what the new type needs (checked before any row changes).
+            extra: dict[str, Any] = {}
+            if op.type == ds.ROLLUP and prop["type"] != ds.ROLLUP:
+                extra["rollup"] = await _rollup_config(change, page.id, op.rollup)
+            if op.type == "unique_id" and prop["type"] != "unique_id":
+                extra["unique_id"] = {"prefix": (op.unique_id or UniqueIdIn()).prefix, "next": 1}
+            await _retype(change, page.id, prop, op.type, op.number_format, op.relation, extra)
+            if op.status and op.type == "select" and not ds.is_status(prop):
+                _set_status(change, page.id, prop, True)
+            if "unique_id" in extra:
+                await _number_all(change, page.id, prop)
         elif op.op == "delete":
             _needs_full(rank)
             prop = change.find(page.id, op.id)

@@ -12,7 +12,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.wiki import databases
+from app.modules.wiki import access, databases
 from app.modules.wiki.db_schemas import RowQuery
 from tests.helpers import make_user
 from tests.wiki_helpers import Actor, create_database, option_id, prop_id, schema
@@ -189,3 +189,121 @@ async def test_query_of_5000_rows(client: AsyncClient, db: AsyncSession, as_user
     print({k: round(v, 1) for k, v in results.items()})
     for name, ms in results.items():
         assert ms < TARGET_MS * 2, (name, ms)
+
+
+async def test_rollups_and_ids_of_5000_rows(
+    client: AsyncClient, db: AsyncSession, as_user: Actor
+) -> None:
+    """M229 (WIKI.md §34.3-10): 5,000 rows, each linked to two of 1,000 related rows, with
+    rollups worked out at the query (sorted, filtered and calculated on: every row's) and a unique
+    ID (numbered when it was added)."""
+    alice = await make_user(db, "alice")
+    as_user(alice)
+    tasks = await create_database(client, title="Tasks")
+    await schema(client, tasks, {"op": "add", "name": "Hours", "type": "number"})
+    database = await create_database(client)
+    await schema(
+        client,
+        database,
+        {"op": "add", "name": "Year", "type": "number"},
+        {"op": "add", "name": "Stage", "type": "select", "options": [{"name": n} for n in "ABC"]},
+        {"op": "add", "name": "Notes", "type": "text"},
+        {"op": "add", "name": "Due", "type": "date"},
+        {
+            "op": "add",
+            "name": "Tasks",
+            "type": "relation",
+            "relation": {"database_id": tasks["page_id"]},
+        },
+    )
+    await _fill(db, database, alice.id)
+    hours, rel = prop_id(tasks, "Hours"), prop_id(database, "Tasks")
+    await db.execute(
+        text(
+            """
+            INSERT INTO wiki_pages (id, parent_id, path, position, kind, title, body, version,
+              head_rev_id, meta_seq, vis_seq, created_seq, props, props_text, created_by,
+              updated_by)
+            SELECT gen_random_uuid(), CAST(:db AS uuid), ARRAY[CAST(:db AS uuid)],
+              lpad(n::text, 6, '0'), 'row', 'task ' || n, '', 1, gen_random_uuid(), 1, 1, 1,
+              jsonb_build_object(CAST(:hours AS text), n % 40), '', CAST(:user AS uuid),
+              CAST(:user AS uuid)
+            FROM generate_series(1, 1000) AS n
+            """
+        ),
+        {"db": tasks["page_id"], "hours": hours, "user": alice.id},
+    )
+    await db.execute(
+        text(
+            """
+            INSERT INTO wiki_relations
+              (src_page_id, prop_id, dst_page_id, src_database_id, position)
+            SELECT r.id, CAST(:prop AS varchar), t.id, CAST(:db AS uuid), k
+            FROM (SELECT id, row_number() OVER (ORDER BY position) AS n FROM wiki_pages
+                  WHERE parent_id = CAST(:db AS uuid)) r
+            CROSS JOIN generate_series(0, 1) AS k
+            JOIN (SELECT id, row_number() OVER (ORDER BY position) AS n FROM wiki_pages
+                  WHERE parent_id = CAST(:tasks AS uuid)) t ON t.n = 1 + (r.n * 7 + k * 13) % 1000
+            """
+        ),
+        {"prop": rel, "db": database["page_id"], "tasks": tasks["page_id"]},
+    )
+    # The related rows' access (as a row made through the API gets it).
+    await access.recompute_subtree(db, uuid.UUID(tasks["page_id"]))
+    await db.commit()
+    # Added to 5,000 rows: every row numbered (and its search text) in one schema change.
+    start = time.perf_counter()
+    await schema(
+        client,
+        database,
+        {
+            "op": "add",
+            "name": "Total",
+            "type": "rollup",
+            "rollup": {"relation_prop_id": rel, "target_prop_id": hours, "fn": "sum"},
+        },
+        {
+            "op": "add",
+            "name": "Names",
+            "type": "rollup",
+            "rollup": {"relation_prop_id": rel, "target_prop_id": "title", "fn": "show_original"},
+        },
+        {"op": "add", "name": "ID", "type": "unique_id", "unique_id": {"prefix": "EQ"}},
+    )
+    numbering_ms = (time.perf_counter() - start) * 1000
+    await db.refresh(alice)
+    db_id = uuid.UUID(database["page_id"])
+    total, names, uid = (prop_id(database, n) for n in ("Total", "Names", "ID"))
+    cases = {
+        "a page of 100 with its rollups": RowQuery(),
+        "sorted by a rollup (every row)": RowQuery(
+            sort=[{"prop_id": total, "direction": "desc"}],  # type: ignore[list-item]
+        ),
+        "filtered on two rollups + calculation": RowQuery(
+            filter={  # type: ignore[arg-type]
+                "conditions": [
+                    {"prop_id": total, "op": "gte", "value": 20},
+                    {"prop_id": names, "op": "contains", "value": "task 1"},
+                ]
+            },
+            calcs={total: "average"},
+        ),
+        "unique ID sort + search": RowQuery(
+            q="EQ-4",
+            sort=[{"prop_id": uid, "direction": "desc"}],  # type: ignore[list-item]
+        ),
+    }
+    results: dict[str, float] = {}
+    for name, q in cases.items():
+
+        async def run(q: RowQuery = q) -> None:
+            out = await databases.query(db, alice, db_id, q)
+            assert out.total > 0
+
+        results[name] = await _median_ms(run)
+    print({k: round(v, 1) for k, v in results.items()}, {"numbering": round(numbering_ms)})
+    for name, ms in results.items():
+        assert ms < TARGET_MS * 2, (name, ms)
+    out = await databases.query(db, alice, db_id, cases["sorted by a rollup (every row)"])
+    sums = [r.computed[total].value for r in out.rows]  # type: ignore[union-attr]
+    assert sums == sorted(sums, reverse=True) and out.total == ROWS

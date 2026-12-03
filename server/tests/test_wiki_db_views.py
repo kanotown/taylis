@@ -114,6 +114,7 @@ async def test_view_types_and_their_settings_are_checked(
         "date_unit": None,
         "hidden": [""],
         "hide_empty": False,
+        "status_group": False,
     }
     assert (board["cover"], board["card_size"]) == ("body", "medium")
     # The first view (saved before M147) reads with the new fields' defaults.
@@ -498,6 +499,7 @@ async def test_schema_changes_keep_the_groups_valid(
         "date_unit": None,
         "hidden": [],
         "hide_empty": False,
+        "status_group": False,
     }
     out = await schema(client, database, {"op": "retype", "id": owner, "type": "text"})
     assert view(out, "people")["group_by"] is None

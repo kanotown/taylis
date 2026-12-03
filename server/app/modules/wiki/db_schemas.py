@@ -28,8 +28,13 @@ PropType = Literal[
     "updated_time",
     "created_by",
     "updated_by",
+    "rollup",
+    "unique_id",
+    "files",
 ]
 # The types a schema change may add or turn a property into (title is the one made with it).
+# M229 (WIKI.md §34.3-10): rollup, unique_id and files. A status is a select with `status: true`
+# (its options in the three groups), so a phone that does not know it shows a select.
 NewPropType = Literal[
     "text",
     "number",
@@ -44,6 +49,9 @@ NewPropType = Literal[
     "updated_time",
     "created_by",
     "updated_by",
+    "rollup",
+    "unique_id",
+    "files",
 ]
 OptionColor = Literal["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]
 # number: as written; integer: rounded for display; percent: 0.5 shows 50 %; yen: ¥1,200.
@@ -53,9 +61,10 @@ NumberFormat = Literal["number", "integer", "percent", "yen"]
 ViewType = Literal["table", "calendar", "board", "list", "gallery"]
 # How a date groups rows (M147): by its day, its week (from Monday) or its month.
 DateUnit = Literal["day", "week", "month"]
-# A gallery card's picture: the first image of the row's body, none, or (M157, WIKI.md §33) the
-# row's page cover (Notion's 「ページカバー」).
-CoverSource = Literal["body", "none", "page_cover"]
+# A gallery card's picture: the first image of the row's body, none, (M157, WIKI.md §33) the
+# row's page cover (Notion's 「ページカバー」), or (M229) the first image of a files property
+# (the view's `cover_prop_id`).
+CoverSource = Literal["body", "none", "page_cover", "files"]
 CardSize = Literal["small", "medium", "large"]
 FilterOp = Literal[
     "contains",
@@ -74,6 +83,9 @@ FilterOp = Literal[
     "on_or_before",
     "on_or_after",
     "between",
+    # M229: a status's option is in the group (value "todo" / "doing" / "done") or not.
+    "group_is",
+    "group_is_not",
 ]
 
 # M221 (WIKI.md §34.3-2): a date condition's value may be a day counted from today in the query's
@@ -123,6 +135,40 @@ CalcFn = Literal[
 MAX_CONDITIONS = 20
 MAX_FILTER_GROUPS = 10
 
+# M229 (WIKI.md §34.3-10): a status's three fixed groups (未着手 / 進行中 / 完了), Notion's To-do /
+# In progress / Complete. Every option of a status is in one of them.
+StatusGroup = Literal["todo", "doing", "done"]
+# M229: a rollup's function: a calculation of the related rows' values (M221's, by the target's
+# type), or their values themselves (show_original: each one; show_unique: each once).
+RollupFn = Literal[
+    "count_all",
+    "count_values",
+    "count_empty",
+    "count_not_empty",
+    "count_unique",
+    "percent_empty",
+    "percent_not_empty",
+    "sum",
+    "average",
+    "median",
+    "min",
+    "max",
+    "range",
+    "earliest",
+    "latest",
+    "date_range",
+    "checked",
+    "unchecked",
+    "percent_checked",
+    "show_original",
+    "show_unique",
+]
+# M229: what a rollup's value is, by its function: a number (counts, sums …), a fraction 0 … 1
+# (percent_*), a stored date or time (earliest, latest), days (date_range) or texts (show_*).
+RollupResult = Literal["number", "percent", "date", "days", "list"]
+# M229: the files of one files cell.
+MAX_CELL_FILES = 100
+
 _ID = r"^[a-z0-9_]{1,24}$"
 Id = Annotated[str, Field(pattern=_ID)]
 
@@ -131,16 +177,21 @@ class SelectOption(BaseModel):
     id: Id
     name: str = Field(min_length=1, max_length=100)
     color: OptionColor = "gray"
+    # M229: a status's option: its group (null in a plain select).
+    group: StatusGroup | None = None
 
 
 class OptionIn(BaseModel):
-    """An option in a schema change: a new one has no id (the server gives one)."""
+    """An option in a schema change: a new one has no id (the server gives one). M229, a status:
+    its group; left out, a known option keeps its own and a new one goes to `todo` (an older
+    client that edits a status's options never loses the groups)."""
 
     model_config = ConfigDict(extra="forbid")
 
     id: Id | None = None
     name: str = Field(min_length=1, max_length=100)
     color: OptionColor = "gray"
+    group: StatusGroup | None = None
 
     @field_validator("name")
     @classmethod
@@ -163,15 +214,45 @@ class RelationOut(BaseModel):
     primary: bool
 
 
+class RollupOut(BaseModel):
+    """M229 (WIKI.md §34.3-10): a rollup: `fn` over the values of `target_prop_id` in the rows
+    its relation `relation_prop_id` links to. `target_type` / `number_format` describe the target
+    as the reader may read it (null: the related database is one they cannot read, or the
+    relation or the target is gone or no longer fits `fn` — the cells are then empty)."""
+
+    relation_prop_id: str
+    target_prop_id: str
+    fn: RollupFn
+    # How a value reads (from `fn`): number, percent (0 … 1), date (stored date or time),
+    # days, list (texts).
+    result: RollupResult
+    target_type: PropType | None = None
+    # A sum, average, median, min, max or range of a number: the target's format.
+    number_format: NumberFormat | None = None
+
+
+class UniqueIdOut(BaseModel):
+    """M229: a unique ID: `prefix`-n ("EQ-12"; n alone without a prefix). `next` is the number the
+    next row gets (numbers are never given twice)."""
+
+    prefix: str
+    next: int
+
+
 class PropertyOut(BaseModel):
     id: str
     # "" for the title property of a new database: clients show their own word (「名前」).
     name: str
     type: PropType
-    # select / multi_select: in display order (also the sort order).
+    # select / multi_select: in display order (also the sort order). A status's: by group
+    # (todo, doing, done), each group's in its order.
     options: list[SelectOption]
     number_format: NumberFormat | None
     relation: RelationOut | None
+    # M229 (WIKI.md §34.3-10): a select that is a status (its options in the three groups).
+    status: bool = False
+    rollup: RollupOut | None = None
+    unique_id: UniqueIdOut | None = None
 
 
 class ViewColumn(BaseModel):
@@ -204,6 +285,11 @@ class FilterCondition(BaseModel):
     `on_or_after` take the span's last / first day in; `between` runs from its start's first day
     to its end's last day. A time is on its day in the query's `tz` (relative: Asia/Tokyo when
     left out; a fixed day without `tz`: its own offset's day, as before M221).
+
+    M229 (WIKI.md §34.3-10): a unique ID takes the number ops on its number; a files cell
+    is_empty / is_not_empty; a rollup the ops of what it reads as (a number, a date, or its
+    texts joined as one text); a status (a select with groups) also group_is / group_is_not with
+    "todo" / "doing" / "done".
 
     Relation: a saved view's condition on a row the reader cannot read comes as
     "restricted:<n>" (n: the condition's index in the saved view) instead of the row id
@@ -269,6 +355,10 @@ class GroupBy(BaseModel):
     hidden: list[GroupKey] = Field(default_factory=list, max_length=250)
     # Leave out the groups with no rows.
     hide_empty: bool = False
+    # M229 (WIKI.md §34.3-10): a status in its three groups ("todo", "doing", "done", and "" for
+    # no value) instead of its options. A card moved to a group gets the group's first option
+    # (a cell may be set to the group's key for that).
+    status_group: bool = False
 
 
 class ViewIn(BaseModel):
@@ -294,6 +384,8 @@ class ViewIn(BaseModel):
     # M147, gallery: the card's picture and size.
     cover: CoverSource = "body"
     card_size: CardSize = "medium"
+    # M229: `cover: files`: the files property whose first image is the card's picture.
+    cover_prop_id: Id | None = None
     # M221 (WIKI.md §34.3-2): a column's calculation, by property id (the row under a table).
     calcs: dict[Id, CalcFn] = Field(default_factory=dict, max_length=60)
     # M222 (WIKI.md §34.3-3): a page-only view (Notion's linked view): it belongs to this page and
@@ -373,7 +465,40 @@ class RelationIn(BaseModel):
     pair_name: str = Field(default="", max_length=100)
 
 
+class RollupIn(BaseModel):
+    """M229 (WIKI.md §34.3-10): a rollup's settings: a relation property of this database, a
+    property of the database it links to (one the person setting it can read; not a relation,
+    a rollup or files) and a function that fits that property's type (show_original /
+    show_unique fit any)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    relation_prop_id: Id
+    target_prop_id: Id
+    fn: RollupFn
+
+
+class UniqueIdIn(BaseModel):
+    """M229: a unique ID's prefix ("EQ" → EQ-12; "" for the number alone)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    prefix: str = Field(default="", max_length=12)
+
+    @field_validator("prefix")
+    @classmethod
+    def _prefix(cls, value: str) -> str:
+        value = value.strip().strip("-").strip()
+        if len(value) > 10 or any(c.isspace() for c in value):
+            raise ValueError("A prefix is up to 10 characters without spaces")
+        return value
+
+
 class AddProperty(BaseModel):
+    """M229: `status: true` with type select makes a status (its options default to 未着手 /
+    進行中 / 完了, one in each group); a rollup needs `rollup`; a unique ID takes `unique_id`
+    (its numbers are given to the rows there are, oldest first)."""
+
     model_config = ConfigDict(extra="forbid")
 
     op: Literal["add"]
@@ -384,6 +509,9 @@ class AddProperty(BaseModel):
     relation: RelationIn | None = None
     # Place it after this property (left out: at the end).
     after_id: Id | None = None
+    status: bool = False
+    rollup: RollupIn | None = None
+    unique_id: UniqueIdIn | None = None
 
 
 class UpdateProperty(BaseModel):
@@ -397,6 +525,12 @@ class UpdateProperty(BaseModel):
     name: str | None = Field(default=None, max_length=100)
     options: list[OptionIn] | None = Field(default=None, max_length=200)
     number_format: NumberFormat | None = None
+    # M229: a select becomes a status (true: its options go to 「未着手」) or a plain select
+    # again (false: the groups go, and the filters on them).
+    status: bool | None = None
+    # M229: a rollup's settings; a unique ID's prefix.
+    rollup: RollupIn | None = None
+    unique_id: UniqueIdIn | None = None
 
 
 class RetypeProperty(BaseModel):
@@ -410,6 +544,10 @@ class RetypeProperty(BaseModel):
     type: NewPropType
     number_format: NumberFormat | None = None
     relation: RelationIn | None = None
+    # M229: as AddProperty's.
+    status: bool = False
+    rollup: RollupIn | None = None
+    unique_id: UniqueIdIn | None = None
 
 
 class DeleteProperty(BaseModel):
@@ -471,6 +609,30 @@ class RowCover(BaseModel):
     offset: int = 50
 
 
+class RollupValue(BaseModel):
+    """M229 (WIKI.md §34.3-10): a rollup cell, worked out at every read over the related rows the
+    reader can read (never stored). value: as the property's `rollup.result` says (a count or a
+    number, a fraction, a stored date or time, days, or a list of texts); null when there is
+    nothing to compute. `partial`: the cell also links to rows the reader cannot read; they are in
+    no count (how many is never said)."""
+
+    value: int | float | str | list[str] | None
+    partial: bool = False
+
+
+class FileRef(BaseModel):
+    """M229: a file of a files cell (an attachment of the row's page: GET /attachments/{id}/content,
+    …/thumbnail when `has_thumbnail`)."""
+
+    id: UUID
+    filename: str
+    content_type: str
+    size_bytes: int
+    width: int | None = None
+    height: int | None = None
+    has_thumbnail: bool = False
+
+
 class RowOut(BaseModel):
     """A row without its body (GET /wiki/pages/{id} has the body)."""
 
@@ -494,6 +656,11 @@ class RowOut(BaseModel):
     updated_by: UUID
     # M147: the gallery's picture, only when the query asks for `covers` (else null).
     cover: RowCover | None = None
+    # M229 (WIKI.md §34.3-10): what the server works out for the reader, by property id: a
+    # rollup's RollupValue (a rollup over a database they cannot read, or one whose settings no
+    # longer fit, is left out); a files cell's files that are still there, in the cell's order
+    # (`props` keeps their ids).
+    computed: dict[str, RollupValue | list[FileRef]] = Field(default_factory=dict)
 
 
 class RowRef(BaseModel):
@@ -547,6 +714,8 @@ class RowQuery(BaseModel):
     # M157: where the pictures come from (`body` / `page_cover`); left out: the saved view's
     # `cover` (`body` without a view), so a phone before M157 gets a page-cover gallery right.
     cover: CoverSource | None = None
+    # M229: with `cover: files`, the files property (left out with `cover`: none).
+    cover_prop_id: Id | None = None
     # The client's IANA zone: the day of a time (created / changed) when grouping by date; UTC
     # when left out. M221: the day of a time in a date filter, and today for a relative date
     # (Asia/Tokyo when left out).

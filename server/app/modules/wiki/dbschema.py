@@ -5,6 +5,12 @@ stays in plain Python (§5.4) and the tests can call them directly.
 A schema is {"properties": [prop]}; a prop is {"id", "name", "type", "options"?, "number_format"?,
 "relation"?: {"database_id", "pair_id", "primary"}}. A row's values are {prop_id: value} for the
 stored types; relations are kept in wiki_relations and come in as `Ctx.relations`.
+
+M229 (WIKI.md §34.3-10): a status is a select with "status": true whose options each have a
+"group" (todo / doing / done); a unique ID {"unique_id": {"prefix", "next"}} keeps each row's
+number in props (the server gives it); a files cell keeps attachment ids in props; a rollup
+{"rollup": {"relation_prop_id", "target_prop_id", "fn"}} keeps nothing: its value is worked out
+at every read and comes in as `Row.computed` (`Rolled`).
 """
 
 import hashlib
@@ -22,7 +28,14 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from app.core.collation import name_key
-from app.modules.wiki.db_schemas import MAX_CONDITIONS, CalcFn, RelativeDate
+from app.modules.wiki.db_schemas import (
+    MAX_CELL_FILES,
+    MAX_CONDITIONS,
+    CalcFn,
+    RelativeDate,
+    RollupFn,
+    StatusGroup,
+)
 
 MAX_ROWS = 5000
 MAX_PROPERTIES = 50
@@ -36,10 +49,31 @@ MAX_URL = 2000
 TITLE_ID = "title"
 # M221: the zone of a relative date when the query names none (the lab's, as the tasks').
 LAB_ZONE = ZoneInfo("Asia/Tokyo")
-# The types whose values a row keeps in `props`.
+# The types whose values a row keeps in `props` (M229: files' attachment ids, a unique ID's
+# number).
 STORED = frozenset(
-    ("text", "number", "select", "multi_select", "date", "person", "checkbox", "url")
+    (
+        "text",
+        "number",
+        "select",
+        "multi_select",
+        "date",
+        "person",
+        "checkbox",
+        "url",
+        "files",
+        "unique_id",
+    )
 )
+# M229: kept in `props` but given by the server (a person never sets it).
+SERVER_SET = frozenset(("unique_id",))
+# M229: worked out at every read, never stored (WIKI.md §34.3-10).
+ROLLUP = "rollup"
+STATUS_GROUPS: tuple[StatusGroup, ...] = get_args(StatusGroup)
+SHOW_FNS = frozenset(("show_original", "show_unique"))
+# What a rollup cannot read: a relation or a rollup (one hop only) and files (their names are the
+# related row's page's).
+NOT_ROLLED = frozenset(("relation", "rollup", "files"))
 COMPUTED = frozenset(("created_time", "updated_time", "created_by", "updated_by"))
 TEXTUAL = frozenset(("title", "text", "url"))
 DATEISH = frozenset(("date", "created_time", "updated_time"))
@@ -78,6 +112,20 @@ class Row:
     created_by: UUID
     updated_at: datetime
     updated_by: UUID
+    # M229: the rollups worked out for the reader, by property id.
+    computed: dict[str, "Rolled"] = field(default_factory=dict)
+
+
+@dataclass
+class Rolled:
+    """M229: one rollup cell as worked out for a reader: `value` as the API gives it (a number, a
+    stored date, days, texts or None), `partial` (links to rows they cannot read, never counted),
+    and `effective`, what filters, sorts and calculations read: a number, a date value
+    {start, end, time}, or the texts joined as one text."""
+
+    value: Any
+    partial: bool
+    effective: Any
 
 
 @dataclass
@@ -138,6 +186,8 @@ def view_doc(view_id: str, view: Mapping[str, Any]) -> dict[str, Any]:
         "group_by": view.get("group_by"),
         "cover": view.get("cover", "body"),
         "card_size": view.get("card_size", "medium"),
+        # M229: the files property of a `files` cover.
+        "cover_prop_id": view.get("cover_prop_id"),
         # M221 (WIKI.md §34.3-2).
         "calcs": dict(view.get("calcs") or {}),
     }
@@ -300,7 +350,12 @@ def normalize_value(prop: Mapping[str, Any], raw: Any, *, known_users: set[str] 
         if not isinstance(raw, str):
             raise InvalidValue("A select is an option id")
         if raw not in {o["id"] for o in prop.get("options", [])}:
-            raise InvalidValue("No such option")
+            # M229: a status takes a group's key for the group's first option (a board grouped
+            # by the status's groups moves a card so, an older phone's board too).
+            first = group_first_option(prop, raw)
+            if first is None:
+                raise InvalidValue("No such option")
+            return first
         return raw
     if kind == "multi_select":
         if not isinstance(raw, list) or not all(isinstance(v, str) for v in raw):
@@ -324,6 +379,29 @@ def normalize_value(prop: Mapping[str, Any], raw: Any, *, known_users: set[str] 
         return ids or None
     if kind == "date":
         return _date_value(raw)
+    if kind == "files":
+        # M229: attachment ids (that they are this row's is checked where the row is written).
+        if not isinstance(raw, list) or not all(isinstance(v, str) for v in raw):
+            raise InvalidValue("Files are a list of attachment ids")
+        try:
+            ids = list(dict.fromkeys(str(UUID(v)) for v in raw))
+        except ValueError as exc:
+            raise InvalidValue("Not an attachment id") from exc
+        if len(ids) > MAX_CELL_FILES:
+            raise InvalidValue(f"At most {MAX_CELL_FILES} files in a cell")
+        return ids or None
+    if kind == "unique_id":
+        # M229: the server's number (an import keeps Notion's); a person never sets it.
+        if (
+            isinstance(raw, bool)
+            or not isinstance(raw, int | float)
+            or not math.isfinite(raw)
+            or raw != int(raw)
+        ):
+            raise InvalidValue("A unique ID is a whole number")
+        if not 1 <= raw <= 1e12:
+            raise InvalidValue("A unique ID is from 1")
+        return int(raw)
     raise InvalidValue("This property cannot be set")
 
 
@@ -392,6 +470,9 @@ def cell_value(prop: Mapping[str, Any], row: Row) -> Any:
         return [str(row.created_by)]
     if kind == "updated_by":
         return [str(row.updated_by)]
+    if kind == ROLLUP:
+        rolled = row.computed.get(prop["id"])
+        return rolled.effective if rolled is not None else None
     return row.props.get(prop["id"])
 
 
@@ -415,6 +496,8 @@ def value_text(prop: Mapping[str, Any], value: Any, ctx: Ctx) -> str:
         return _date_text(value)
     if kind in PEOPLE:
         return ", ".join(ctx.names.get(v, "") for v in value if ctx.names.get(v))
+    if kind == "unique_id":
+        return unique_text(prop, value)
     return ""
 
 
@@ -577,6 +660,12 @@ class Conversion:
             return None, True
         if old == new:
             return value, False
+        # M229: a rollup and a unique ID take no value of another type (a new ID is numbered);
+        # files have no text to become (their ids are kept for 30 days, as a lost value).
+        if new in (ROLLUP, "unique_id", "files") or old == "files":
+            return None, True
+        if old == "unique_id" and new == "number":
+            return float(value), False
         if old == "select" and new == "multi_select":
             return [value], False
         if old == "multi_select" and new == "select":
@@ -662,7 +751,11 @@ _OPS: dict[str, frozenset[str]] = {
     "person": frozenset(("contains", "not_contains", "is_empty", "is_not_empty")),
     "checkbox": frozenset(("equals",)),
     "relation": frozenset(("contains", "not_contains", "is_empty", "is_not_empty")),
+    # M229.
+    "files": frozenset(("is_empty", "is_not_empty")),
 }
+# M229: a status's groups.
+_STATUS_OPS = frozenset(("group_is", "group_is_not"))
 
 
 def _family(kind: str) -> str:
@@ -672,11 +765,30 @@ def _family(kind: str) -> str:
         return "date"
     if kind in PEOPLE:
         return "person"
+    if kind == "unique_id":
+        return "number"
     return kind
+
+
+def family_of(prop: Mapping[str, Any]) -> str:
+    """How a property's values are filtered, sorted and calculated: its type's family; M229: a
+    unique ID as a number, a rollup as what it reads as (a number, a date, or text)."""
+    if prop["type"] == ROLLUP:
+        result = rollup_result(str((prop.get("rollup") or {}).get("fn") or "count_all"))
+        return {"date": "date", "list": "text"}.get(result, "number")
+    return _family(prop["type"])
 
 
 def ops_for(kind: str) -> frozenset[str]:
     return _OPS[_family(kind)]
+
+
+def ops_of(prop: Mapping[str, Any]) -> frozenset[str]:
+    """The filter operators a property takes (M229: a status's also group_is / group_is_not)."""
+    ops = _OPS.get(family_of(prop), frozenset())
+    if prop["type"] == "select" and prop.get("status"):
+        return ops | _STATUS_OPS
+    return ops
 
 
 def _filter_day(value: Any) -> date:
@@ -743,7 +855,7 @@ def _filter_bounds(value: Any, ctx: Ctx) -> tuple[date, date]:
 def _condition(prop: Mapping[str, Any], op: str, value: Any, ctx: Ctx) -> Predicate:
     kind = prop["type"]
     pid = prop["id"]
-    if op not in ops_for(kind):
+    if op not in ops_of(prop):
         raise InvalidView(f"{op} does not apply to a {kind} property")
     if kind == "relation":
         links = ctx.relations.get(pid, {})
@@ -771,7 +883,14 @@ def _condition(prop: Mapping[str, Any], op: str, value: Any, ctx: Ctx) -> Predic
         return lambda r: get(r) in (None, "", [])
     if op == "is_not_empty":
         return lambda r: get(r) not in (None, "", [])
-    family = _family(kind)
+    if op in _STATUS_OPS:  # M229: the group of the row's option ("" none: in no group)
+        if value not in STATUS_GROUPS:
+            raise InvalidView("A status group is todo, doing or done")
+        groups = {o["id"]: o.get("group") for o in prop.get("options", [])}
+        if op == "group_is":
+            return lambda r: groups.get(get(r)) == value
+        return lambda r: groups.get(get(r)) != value
+    family = family_of(prop)
     if family == "text":
         if not isinstance(value, str):
             raise InvalidView("A text filter takes text")
@@ -925,8 +1044,8 @@ def check_view(schema: Mapping[str, Any], view: Mapping[str, Any]) -> None:
     props = props_by_id(schema)
     for key in view.get("sort") or []:
         prop = props.get(key["prop_id"])
-        if prop is None or prop["type"] == "relation":
-            raise InvalidView("Sort by a property of the database (not a relation)")
+        if prop is None or prop["type"] in UNSORTABLE:
+            raise InvalidView("Sort by a property of the database (not a relation or files)")
     group = view.get("filter")
     if group:
         conditions = list(iter_conditions(group))
@@ -940,6 +1059,10 @@ def check_view(schema: Mapping[str, Any], view: Mapping[str, Any]) -> None:
         prop = props.get(view.get("date_prop_id") or "")
         if prop is None or prop["type"] not in DATEISH:
             raise InvalidView("A calendar needs a date property")
+    if view.get("cover") == "files":  # M229
+        prop = props.get(view.get("cover_prop_id") or "")
+        if prop is None or prop["type"] != "files":
+            raise InvalidView("A files cover needs a files property")
     check_group(schema, view.get("type") or "table", view.get("group_by"))
 
 
@@ -959,6 +1082,8 @@ def check_group(schema: Mapping[str, Any], view_type: str, group: Mapping[str, A
         )
     if group.get("date_unit") is not None and prop["type"] not in DATEISH:
         raise InvalidView("Only a date groups by day, week or month")
+    if group.get("status_group") and not is_status(prop):  # M229
+        raise InvalidView("Only a status groups by its groups")
 
 
 def fits_group(view_type: str, prop: Mapping[str, Any] | None) -> bool:
@@ -1026,15 +1151,24 @@ def _date_bucket(text: str, unit: str, zone: Any) -> str:
 
 
 def group_keys(
-    prop: Mapping[str, Any], row: Row, *, unit: str | None = None, zone: Any = None
+    prop: Mapping[str, Any],
+    row: Row,
+    *,
+    unit: str | None = None,
+    zone: Any = None,
+    status_group: bool = False,
 ) -> list[str]:
-    """The groups a row is in: one, or (multi-select, people) one per value; "" when empty."""
+    """The groups a row is in: one, or (multi-select, people) one per value; "" when empty.
+    M229 `status_group`: a status's option's group."""
     kind = prop["type"]
     value = cell_value(prop, row)
     if kind == "checkbox":
         return ["true" if value else "false"]
     if value in (None, "", []):
         return [NONE_GROUP]
+    if kind == "select" and status_group:
+        found = next((o.get("group") for o in prop.get("options", []) if o["id"] == value), None)
+        return [found] if found in STATUS_GROUPS else [NONE_GROUP]
     if kind == "select":
         known = {o["id"] for o in prop.get("options", [])}
         return [value] if value in known else [NONE_GROUP]
@@ -1048,13 +1182,18 @@ def group_keys(
     return [NONE_GROUP]
 
 
-def group_order(prop: Mapping[str, Any], present: Iterable[str], ctx: Ctx) -> list[str]:
+def group_order(
+    prop: Mapping[str, Any], present: Iterable[str], ctx: Ctx, *, status_group: bool = False
+) -> list[str]:
     """Every group in order: a select's options in their order (each, rows or not), unchecked
-    before checked, people by name, dates ascending; the empty group last."""
+    before checked, people by name, dates ascending; the empty group last. M229: a status's
+    groups todo, doing, done."""
     kind = prop["type"]
     found = set(present)
     if kind == "checkbox":
         return ["false", "true"]
+    if kind == "select" and status_group:
+        return [*STATUS_GROUPS, NONE_GROUP]
     if kind in ("select", "multi_select"):
         keys = [o["id"] for o in prop.get("options", [])]
     elif kind in PEOPLE:
@@ -1088,11 +1227,12 @@ def group_rows(
     """`rows` (sorted) in the groups of `group` (a GroupBy): a hidden group's rows are counted,
     not listed; `hide_empty` leaves out the groups without rows."""
     unit = group.get("date_unit")
+    by_group = bool(group.get("status_group")) and is_status(prop)
     members: dict[str, list[Row]] = {}
     for row in rows:
-        for found in group_keys(prop, row, unit=unit, zone=zone):
+        for found in group_keys(prop, row, unit=unit, zone=zone, status_group=by_group):
             members.setdefault(found, []).append(row)
-    order = group_order(prop, members, ctx)
+    order = group_order(prop, members, ctx, status_group=by_group)
     if group.get("hide_empty"):
         order = [k for k in order if members.get(k)]
     hidden = set(group.get("hidden") or ())
@@ -1125,9 +1265,11 @@ def in_group_order(
 
 def _sort_key(prop: Mapping[str, Any], ctx: Ctx) -> Callable[[Any], Any]:
     kind = prop["type"]
+    if kind == ROLLUP:  # M229: by what it reads as
+        kind = {"text": "text", "date": "date"}.get(family_of(prop), "number")
     if kind in TEXTUAL:
         return lambda v: name_key(v)
-    if kind == "number":
+    if kind in ("number", "unique_id"):
         return float
     if kind == "checkbox":
         return bool
@@ -1196,7 +1338,7 @@ _NUMBER_CALCS = frozenset(("sum", "average", "median", "min", "max", "range"))
 _DATE_CALCS = frozenset(("earliest", "latest", "date_range"))
 _CHECKBOX_CALCS = frozenset(("count_all", "checked", "unchecked", "percent_checked"))
 # The types with several values in a cell: count_values and count_unique count the values.
-_LISTS = frozenset(("multi_select", "person", "created_by", "updated_by", "relation"))
+_LISTS = frozenset(("multi_select", "person", "created_by", "updated_by", "relation", "files"))
 
 
 def calcs_for(kind: str) -> frozenset[str]:
@@ -1210,6 +1352,15 @@ def calcs_for(kind: str) -> frozenset[str]:
     return _ANY_CALCS
 
 
+def calcs_of(prop: Mapping[str, Any]) -> frozenset[str]:
+    """The calculations a property takes (M229: a rollup by what it reads as; a unique ID and
+    files only count)."""
+    if prop["type"] == ROLLUP:
+        family = family_of(prop)
+        return calcs_for("number" if family == "number" else "date" if family == "date" else "text")
+    return calcs_for(prop["type"])
+
+
 def check_calcs(schema: Mapping[str, Any], calcs: Mapping[str, str] | None) -> None:
     """A view's calculations name its properties, each with one its type takes (InvalidView)."""
     props = props_by_id(schema)
@@ -1217,7 +1368,7 @@ def check_calcs(schema: Mapping[str, Any], calcs: Mapping[str, str] | None) -> N
         prop = props.get(prop_id)
         if prop is None:
             raise InvalidView("Calculate on a property of the database")
-        if fn not in calcs_for(prop["type"]):
+        if fn not in calcs_of(prop):
             raise InvalidView(f"{fn} does not apply to a {prop['type']} property")
 
 
@@ -1228,7 +1379,7 @@ def live_calcs(schema: Mapping[str, Any], calcs: Mapping[str, str] | None) -> di
     return {
         prop_id: fn
         for prop_id, fn in (calcs or {}).items()
-        if prop_id in props and fn in calcs_for(props[prop_id]["type"])
+        if prop_id in props and fn in calcs_of(props[prop_id])
     }
 
 
@@ -1245,7 +1396,7 @@ def _items(prop: Mapping[str, Any], row: Row, ctx: Ctx) -> tuple[list[Any], bool
         return [], True
     if kind in _LISTS:
         return list(value), False
-    if kind in DATEISH:
+    if family_of(prop) == "date":
         return [(value.get("start"), value.get("end"))], False
     return [value], False
 
@@ -1336,3 +1487,205 @@ def aggregate(
     first = min(day_in(t, ctx.zone) for t in starts)
     last = max(day_in(t, ctx.zone) for t in ends)
     return (last - first).days  # date_range
+
+
+# --- M229 (WIKI.md §34.3-10): statuses, unique IDs, rollups -------------------------------------
+
+# Not sortable: a relation (several rows) and files.
+UNSORTABLE = frozenset(("relation", "files"))
+# A new status's options (the clients' words are the same in every language: the names are
+# data, as an option the person typed).
+DEFAULT_STATUS_OPTIONS: tuple[tuple[str, str, StatusGroup], ...] = (
+    ("未着手", "gray", "todo"),
+    ("進行中", "blue", "doing"),
+    ("完了", "green", "done"),
+)
+
+
+def is_status(prop: Mapping[str, Any] | None) -> bool:
+    """A select whose options are in the three groups (Notion's status)."""
+    return prop is not None and prop.get("type") == "select" and bool(prop.get("status"))
+
+
+def status_options(options: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """A status's options in its groups' order (todo, doing, done), each group's in its order;
+    an option without a group goes to todo."""
+    out = [dict(o) for o in options]
+    for option in out:
+        if option.get("group") not in STATUS_GROUPS:
+            option["group"] = "todo"
+    return sorted(out, key=lambda o: STATUS_GROUPS.index(o["group"]))
+
+
+def group_first_option(prop: Mapping[str, Any], key: Any) -> str | None:
+    """The first option of a status's group `key` (None: not a status, not a group, or none)."""
+    if not is_status(prop) or key not in STATUS_GROUPS:
+        return None
+    return next((o["id"] for o in prop.get("options", []) if o.get("group") == key), None)
+
+
+def unique_text(prop: Mapping[str, Any], number: Any) -> str:
+    """A unique ID as it reads: "EQ-12" (its prefix and number), "12" without a prefix."""
+    if number is None or isinstance(number, bool) or not isinstance(number, int | float):
+        return ""
+    prefix = str((prop.get("unique_id") or {}).get("prefix") or "")
+    return f"{prefix}-{int(number)}" if prefix else str(int(number))
+
+
+def unique_props(schema: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [p for p in schema.get("properties", []) if p["type"] == "unique_id"]
+
+
+def number_rows(
+    schema: dict[str, Any], prop_id: str, rows: Sequence[Row], *, start: int = 1
+) -> list[Row]:
+    """Give a new unique ID's numbers to the rows there are, oldest first (made at, then id),
+    from `start`; the property's `next` follows. Returns the rows whose value changed."""
+    prop = props_by_id(schema)[prop_id]
+    number = start
+    changed: list[Row] = []
+    for row in sorted(rows, key=lambda r: (r.created_at, str(r.id))):
+        if row.props.get(prop_id) != number:
+            row.props = {**row.props, prop_id: number}
+            changed.append(row)
+        number += 1
+    prop["unique_id"] = {**(prop.get("unique_id") or {}), "next": number}
+    return changed
+
+
+def take_numbers(schema: Mapping[str, Any], props: dict[str, Any]) -> dict[str, Any] | None:
+    """A new row's unique IDs (each property's `next`, then one more). Returns the new schema
+    (None: the database has no unique ID). The database's record must be locked FOR UPDATE."""
+    ids = unique_props(schema)
+    if not ids:
+        return None
+    out = {**schema, "properties": [dict(p) for p in schema.get("properties", [])]}
+    for prop in out["properties"]:
+        if prop["type"] != "unique_id":
+            continue
+        cfg = dict(prop.get("unique_id") or {})
+        number = max(int(cfg.get("next") or 1), 1)
+        props[prop["id"]] = number
+        cfg["next"] = number + 1
+        prop["unique_id"] = cfg
+    return out
+
+
+def rollup_result(fn: str) -> str:
+    """What a rollup's value is, by its function (RollupResult)."""
+    if fn in SHOW_FNS:
+        return "list"
+    if fn in ("earliest", "latest"):
+        return "date"
+    if fn == "date_range":
+        return "days"
+    if fn in ("percent_empty", "percent_not_empty", "percent_checked"):
+        return "percent"
+    return "number"
+
+
+ROLLUP_FNS = frozenset(get_args(RollupFn))
+
+
+def rollup_fits(target: Mapping[str, Any] | None, fn: str) -> bool:
+    """Whether a rollup may read `target` with `fn` (not a relation, a rollup or files; the
+    function one the target's type takes, or show_*)."""
+    if target is None or target["type"] in NOT_ROLLED or fn not in ROLLUP_FNS:
+        return False
+    return fn in SHOW_FNS or fn in calcs_of(target)
+
+
+def _item_texts(prop: Mapping[str, Any], value: Any, ctx: Ctx) -> list[str]:
+    """One cell's values as texts for show_original: each option, person or date on its own; a
+    time as "YYYY-MM-DD HH:MM" in the reader's zone (its own offset's without one)."""
+    if value in (None, "", []):
+        return []
+    kind = prop["type"]
+    if kind == "multi_select":
+        names = _option_names(prop)
+        return [names[v] for v in value if v in names]
+    if kind in PEOPLE:
+        return [ctx.names[v] for v in value if ctx.names.get(v)]
+    if kind in DATEISH and isinstance(value, dict):
+
+        def one(text: str) -> str:
+            if len(text) <= 10:
+                return text
+            moment = datetime.fromisoformat(text)
+            if ctx.zone is not None:
+                moment = moment.astimezone(ctx.zone)
+            return moment.strftime("%Y-%m-%d %H:%M")
+
+        start = one(str(value["start"]))
+        return [f"{start} → {one(str(value['end']))}" if value.get("end") else start]
+    text = value_text(prop, value, ctx)
+    return [text] if text else []
+
+
+def roller(
+    target: Mapping[str, Any] | None, fn: str, ctx: Ctx
+) -> Callable[[Sequence[Row], bool], Rolled]:
+    """One rollup's cells, each over the related rows the reader can read (in the cell's order):
+    M221's calculation of the target's values, or (show_original / show_unique) the values as
+    texts. A rollup whose target is gone or no longer fits `fn` is empty. Each related row's
+    values are read once for all the cells (5,000 rows linking to the same few hundred)."""
+    if target is None or not rollup_fits(target, fn):
+        return lambda rows, partial: Rolled(value=None, partial=partial, effective=None)
+    if fn in SHOW_FNS:
+        texts_of: dict[UUID, list[str]] = {}
+
+        def show(rows: Sequence[Row], partial: bool) -> Rolled:
+            texts: list[str] = []
+            for row in rows:
+                found = texts_of.get(row.id)
+                if found is None:
+                    found = texts_of[row.id] = _item_texts(target, cell_value(target, row), ctx)
+                texts.extend(found)
+            if fn == "show_unique":
+                texts = list(dict.fromkeys(texts))
+            return Rolled(value=texts, partial=partial, effective=", ".join(texts) or None)
+
+        return show
+    memo: CellItems = {}
+    dated = rollup_result(fn) == "date"
+
+    def calculate(rows: Sequence[Row], partial: bool) -> Rolled:
+        value = aggregate(target, fn, rows, ctx, memo)
+        effective: Any = value
+        if dated and isinstance(value, str):
+            effective = {"start": value, "end": None, "time": len(value) > 10}
+        return Rolled(value=value, partial=partial, effective=effective)
+
+    return calculate
+
+
+def rollup_value(
+    target: Mapping[str, Any] | None,
+    fn: str,
+    rows: Sequence[Row],
+    ctx: Ctx,
+    *,
+    partial: bool = False,
+) -> Rolled:
+    """One rollup cell (`roller` for many)."""
+    return roller(target, fn, ctx)(rows, partial)
+
+
+def rolled_text(prop: Mapping[str, Any], rolled: Rolled | None) -> str:
+    """M229: a rollup cell as text (CSV): a number as written, a fraction as a percentage, a
+    stored date, days, or the texts joined."""
+    if rolled is None or rolled.value is None:
+        return ""
+    value = rolled.value
+    result = rollup_result(str((prop.get("rollup") or {}).get("fn") or "count_all"))
+    if result == "list":
+        return ", ".join(str(v) for v in value)
+    if result == "date":
+        return str(value)
+    if result == "percent":
+        return f"{_number_text(round(float(value) * 100, 2))}%"
+    return _number_text(float(value))
+
+
+# M229: public (a rollup of a number keeps its format for these).
+NUMBER_CALCS = _NUMBER_CALCS

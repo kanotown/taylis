@@ -232,6 +232,17 @@ _UNREFERENCED = text(
              AND (strpos(r.body, a.id::text) > 0 OR strpos(r.body, upper(a.id::text)) > 0))
       -- M157: a page's cover is not in its body.
       AND NOT EXISTS (SELECT 1 FROM wiki_pages c WHERE c.cover_attachment_id = a.id)
+      -- M229: a row's files cell (now, in a version of its values, or kept 30 days after a
+      -- type change or the property's deletion) is not in its body either.
+      AND NOT EXISTS (
+          SELECT 1 FROM wiki_pages p WHERE p.id = a.page_id
+             AND strpos(p.props::text, a.id::text) > 0)
+      AND NOT EXISTS (
+          SELECT 1 FROM wiki_page_revisions r WHERE r.page_id = a.page_id AND r.props IS NOT NULL
+             AND strpos(r.props::text, a.id::text) > 0)
+      AND NOT EXISTS (
+          SELECT 1 FROM wiki_props_legacy l WHERE l.page_id = a.page_id
+             AND strpos(l.value::text, a.id::text) > 0)
     ORDER BY a.attached_at
     LIMIT :limit
     """
