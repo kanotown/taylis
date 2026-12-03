@@ -7,6 +7,12 @@ title and the lines inside, never the ``:::`` lines. The search indexes (CONTAIN
 plain-text readings of a body (search snippets, mention excerpts) drop them; the Markdown export
 keeps them (it is an export of the dialect).
 
+M156 (WIKI.md §32, canvas_markdown.json `m156`): a callout's colour word
+(``::: callout 💡 tone=blue``), a toggle heading's ``#``s (``::: toggle ## 見出し``), the table of
+contents line ``[[toc]]``, an image's fragment (``![図](attachment:<id>#w=60&align=center)``) and
+the highlight marks (``==text==``) are signs too: the readings of a body and the search indexes drop
+them (the highlighted text stays).
+
 Pure functions, no imports from the modules (as markers.py).
 """
 
@@ -27,15 +33,67 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 # does not know fenced code (a `:::` line in code is not found by a search, which is fine).
 # A capturing group on purpose: in `(?:callout` SQLAlchemy's text() reads `:callout` as a bind
 # parameter (the migration runs through op.execute, the tests EXPLAIN through text()).
-CONTAINER_SQL = r"^:::[ \t]*(callout|toggle)(?=[ \t]|$)|^:::[ \t]*$"
-# The task markers and the container lines in one pattern (flags 'gn').
+# M156 (migration 0142): also a callout opener's colour word, a toggle heading's #s, a `[[toc]]`
+# line and an image's fragment after its id (lookbehinds keep them to their lines). The highlight's
+# `==` need not go: PGroonga's tokenizer reads the text between them as words of its own.
+CONTAINER_SQL = (
+    r"^:::[ \t]*(callout|toggle)(?=[ \t]|$)|^:::[ \t]*$"
+    r"|(?<=^:::[ \t]*callout[^\n]*)[ \t]+tone=[a-z]+(?=[ \t]*$)"
+    r"|(?<=^:::[ \t]*toggle)[ \t]+#{1,3}(?=[ \t])"
+    r"|^\[\[toc\]\][ \t]*$"
+    r"|(?<=\(attachment:[0-9a-fA-F-]{36})#[^)\s]*(?=\))"
+)
+# The task markers and the dialect's signs in one pattern (flags 'gn').
 BODY_SQL = f"{markers.MARKER_SQL}|{CONTAINER_SQL}"
+
+# M156: the same signs for the Python readings (canvas_markdown.json `m156`, inline-format.json
+# `highlight`).
+TONE_WORD = re.compile(r"(?:^|[ \t]+)tone=[a-z]+$")
+TOGGLE_HEADING = re.compile(r"^#{1,3}[ \t]+(?=\S)")
+TOC_LINE = re.compile(r"^\[\[toc\]\][ \t]*$")
+IMAGE_FRAGMENT = re.compile(r"(\(attachment:[0-9a-fA-F-]{36})#[^)\s]*(?=\))")
+HIGHLIGHT = re.compile(r"==(?![\s=])((?:\\.|[^=\n\\])*?(?:\\.|[^\s=\\]))==")
+CODE_SPAN = re.compile(r"((`+)(?:(?!\2).)+?\2)")
+
+
+def _inline_signs(line: str) -> str:
+    """M156: a line without its images' fragments and its highlights' `==` (code spans kept)."""
+    if "==" not in line and "attachment:" not in line:
+        return line
+    parts = CODE_SPAN.split(line)
+    out: list[str] = []
+    k = 0
+    while k < len(parts):
+        if k % 3 == 0:
+            piece = IMAGE_FRAGMENT.sub(r"\1", parts[k])
+            out.append(HIGHLIGHT.sub(r"\1", piece) if "==" in piece else piece)
+            k += 1
+        else:
+            out.append(parts[k])
+            k += 2
+    return "".join(out)
+
+
+def _opener_rest(kind: str, rest: str) -> str:
+    """M156: what a reader sees of an opener's rest: a callout's icon without its colour word, a
+    toggle heading's title without its #s."""
+    rest = rest.strip()
+    if kind == "callout":
+        return TONE_WORD.sub("", rest).strip()
+    return TOGGLE_HEADING.sub("", rest)
 
 
 def strip_container_markers(text: str) -> str:
     """The text without the container lines: an opener becomes its icon or title (or goes when
-    it has none), a close goes. Lines in fenced code are kept as they are."""
-    if ":::" not in text:
+    it has none), a close goes. M156: without a `[[toc]]` line, a callout's colour word, a toggle
+    heading's #s, an image's fragment and a highlight's `==`. Lines in fenced code are kept as
+    they are."""
+    if (
+        ":::" not in text
+        and "[[toc]]" not in text
+        and "==" not in text
+        and "attachment:" not in text
+    ):
         return text
     out: list[str] = []
     fence: str | None = None
@@ -52,13 +110,13 @@ def strip_container_markers(text: str) -> str:
             continue
         opener = OPENER.match(line)
         if opener is not None:
-            rest = (opener.group(2) or "").strip()
+            rest = _opener_rest(opener.group(1), opener.group(2) or "")
             if rest:
-                out.append(rest)
+                out.append(_inline_signs(rest))
             continue
-        if CLOSE.match(line):
+        if CLOSE.match(line) or TOC_LINE.match(line):
             continue
-        out.append(line)
+        out.append(_inline_signs(line))
     return "\n".join(out)
 
 

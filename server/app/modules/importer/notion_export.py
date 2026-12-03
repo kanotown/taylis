@@ -849,6 +849,17 @@ _STRIP_TAGS = re.compile(
 )
 _BR = re.compile(r"<br\s*/?>", re.I)
 _IMG = re.compile(r"<img\s[^<>]*?src=\"(?P<src>[^\"]+)\"[^<>]*>", re.I)
+_MARK = re.compile(r"<mark\s+class=\"highlight-[a-z]+_background\">(?P<text>[^<>\n]*)</mark>", re.I)
+
+
+def _highlight(m: re.Match[str]) -> str:
+    """M156: `==text==` for a marked run of plain text (no `=`; its spaces outside the marks)."""
+    text = m["text"]
+    core = text.strip()
+    if not core or "=" in core or "`" in core:
+        return text
+    lead = text[: len(text) - len(text.lstrip())]
+    return f"{lead}=={core}=={text[len(text.rstrip()) :]}"
 
 
 @dataclass
@@ -1080,6 +1091,9 @@ def _rewrite_text(text: str, link_fn: LinkFn, bare_fn: Callable[[str], str], out
     """Links (through link_fn), bare notion.so URLs and HTML in a piece of text (no code)."""
     if "<" in text:
         text = _IMG.sub(lambda m: f"![]({m['src']})", text)
+        # M156 (WIKI.md §32): a background colour on text (Notion's `<mark class="highlight-
+        # yellow_background">`) is a highlight `==text==` when it holds plain text; else its text.
+        text = _MARK.sub(_highlight, text)
         text, n = _BR.subn(" ", text) if text.lstrip().startswith("|") else _BR.subn("\n", text)
         if n:
             out.count("HTML の改行", n)

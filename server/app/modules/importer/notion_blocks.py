@@ -11,17 +11,23 @@ and M149), so a page looks the same whichever way it came in:
 - callouts ``::: callout <icon>`` … ``:::`` and toggles ``::: toggle <summary>`` … ``:::``, two deep
   at most; deeper, or inside a list item or a quote (where a ``:::`` line cannot start), a callout
   is a quote ``> <icon> text`` and a toggle a list item with its content one level down;
-- images and files of the page: what the file hook writes (``![](attachment:…)``); a file kept
-  elsewhere (an outside link) is a link to it, as are bookmarks, embeds and link previews;
+- M156 (docs/WIKI.md §32): a callout's colour is its ``tone=`` (``tone=blue`` after the icon;
+  the background and the text colours alike, ``default`` none), a toggleable heading of level 1 to
+  3 a toggle heading ``::: toggle ## 見出し`` (where a container may open; else, as before, the
+  heading and its content after it), a bookmark or a link preview its URL alone on its line (the
+  Docs draw it as a card; its caption on a line of its own after it), a table of contents
+  ``[[toc]]``, and text with a background colour and no other form ``==text==``;
+- images and files of the page: what the file hook writes (``![<caption>](attachment:…)``); a file
+  kept elsewhere (an outside link) is a link to it, as are embeds;
 - sub-pages and databases: a link line ``[title](page:…)`` where Notion has them (the hook knows
   the Taylis page); synced blocks are copied, columns are one after another;
 - inline: ``**bold**``, ``*italic*``, ``~~strike~~``, `` `code` ``, links, ``$inline math$``;
   people through the person hook (``<@uuid>`` or ``@name``); links to pages and databases
-  through the page hook (the Notion URL stays when the page is not synced). Underline and colours
-  have no Markdown and go.
+  through the page hook (the Notion URL stays when the page is not synced). Underline and text
+  colours have no Markdown and go (M156: a background colour is a highlight, see above).
 
-What has no place in the Docs (WIKI.md §6.5: buttons, AI blocks, a table of contents, breadcrumbs,
-meeting notes, templates, blocks the API does not support) is counted, not written.
+What has no place in the Docs (WIKI.md §6.5: buttons, AI blocks, breadcrumbs, meeting notes,
+templates, blocks the API does not support) is counted, not written.
 """
 
 import re
@@ -40,7 +46,6 @@ NOTION_PAGE_URL = re.compile(
 LIST_TYPES = ("bulleted_list_item", "numbered_list_item", "to_do")
 FILE_TYPES = ("image", "file", "pdf", "video", "audio")
 UNSUPPORTED_NAMES = {
-    "table_of_contents": "目次",
     "breadcrumb": "パンくずリスト",
     "template": "テンプレートボタン",
     "button": "ボタン",
@@ -51,8 +56,32 @@ UNSUPPORTED_NAMES = {
 }
 
 
+# M156: the colours a callout may have (apps/shared/canvas_markdown.json `m156.tones`).
+CALLOUT_TONES = ("gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red")
+# A URL the Docs read whole as a bare URL (inline-format.json): no space, `<`, `>` or full-width
+# mark in it, no closing mark at its end, its own parentheses and brackets balanced.
+_BARE_URL = re.compile(r"https?://[^\s<>\u3000-\u303f\uff00-\uffef]+")
+
+
 def compact(value: str) -> str:
     return value.replace("-", "").lower()
+
+
+def tone_of(color: Any) -> str | None:
+    """M156: a Notion colour (``blue``, ``blue_background``) as a callout's tone; None for the
+    default or anything else."""
+    name = str(color or "").removesuffix("_background")
+    return name if name in CALLOUT_TONES else None
+
+
+def bare_url(url: str) -> bool:
+    """M156: whether `url` on a line of its own reads back as that URL (a bookmark)."""
+    return (
+        _BARE_URL.fullmatch(url) is not None
+        and url[-1] not in ".,:;!?'\"…"
+        and url.count(")") <= url.count("(")
+        and url.count("]") <= url.count("[")
+    )
 
 
 @dataclass
@@ -153,6 +182,7 @@ class _Renderer:
             bool(notes.get("italic")),
             bool(notes.get("strikethrough")),
             bool(notes.get("code")),
+            str(notes.get("color") or "").endswith("_background"),
         )
         if kind == "mention":
             mention = item.get("mention") if isinstance(item.get("mention"), dict) else {}
@@ -193,17 +223,22 @@ class _Renderer:
         """A rich-text array as Markdown (line breaks kept as \\n)."""
         if not isinstance(items, list):
             return ""
-        runs: list[tuple[str, tuple[Any, ...]]] = []
+        runs: list[tuple[str, tuple[Any, ...], bool]] = []
         for item in items:
             if not isinstance(item, dict):
                 continue
             text, form, whole = self._segment(item)
-            if runs and not whole and runs[-1][1] == form and not form[3]:
-                runs[-1] = (runs[-1][0] + text, form)
+            if runs and not whole and not runs[-1][2] and runs[-1][1] == form and not form[3]:
+                runs[-1] = (runs[-1][0] + text, form, False)
             else:
-                runs.append((text, form))
+                runs.append((text, form, whole))
         pieces = []
-        for text, (bold, italic, strike, _) in runs:
+        for text, (bold, italic, strike, code, marked), whole in runs:
+            # M156: a background colour on plain text is a highlight (`==text==`); with another
+            # form, on a link or a mention, or holding `=` or a line break it cannot be one.
+            if marked and not (bold or italic or strike or code or whole):
+                if "=" not in text and "\n" not in text.strip() and text.strip():
+                    text = _wrap(text, "==")
             if strike:
                 text = _wrap(text, "~~")
             if italic:
@@ -279,7 +314,11 @@ class _Renderer:
         children = self._children(block, depth + 1, False)
         if children:
             inner = [*inner, "", *children] if inner else children
-        return [f"::: callout {emoji}".rstrip(), *inner, ":::"]
+        tone = tone_of(block.value.get("color"))
+        opener = " ".join(
+            part for part in ("::: callout", emoji, f"tone={tone}" if tone else "") if part
+        )
+        return [opener, *inner, ":::"]
 
     def _toggle(self, summary: str, block: Block, depth: int, flat: bool) -> list[str]:
         if flat or depth >= MAX_CONTAINER_DEPTH:
@@ -334,6 +373,9 @@ class _Renderer:
         linked = self._page_url(url, caption or url)
         if linked is not None:
             return [linked]
+        if block.type in ("bookmark", "link_preview") and bare_url(url):
+            # M156: a bookmark is its URL alone on its line (a card in the Docs), its caption after.
+            return [url, *(["", caption] if caption else [])]
         return [f"[{label_text(caption) or url}]({url})"]
 
     def _page_line(self, notion_id: str, title: str) -> list[str]:
@@ -355,6 +397,15 @@ class _Renderer:
         if kind in ("heading_1", "heading_2", "heading_3", "heading_4"):
             level = int(kind[-1])
             text = self.one_line(value.get("rich_text"))
+            if (
+                value.get("is_toggleable")
+                and level <= 3
+                and not flat
+                and depth < MAX_CONTAINER_DEPTH
+            ):
+                # M156: a toggle heading, its content inside it.
+                opener = f"::: toggle {'#' * level} {text}" if text else "::: toggle"
+                return [opener, *self._children(block, depth + 1, False), ":::"]
             lines = [f"{'#' * level} {text}"] if text else []
             children = self._children(block, depth, flat)  # a toggle heading's content
             return [*lines, *([""] if lines and children else []), *children]
@@ -396,6 +447,13 @@ class _Renderer:
             return []
         if kind in ("synced_block", "column_list", "column"):
             return self._children(block, depth, flat)
+        if kind == "table_of_contents":
+            # M156: the Docs' own table of contents (a line of its own; in a list item it would be
+            # text, so there it goes as before).
+            if flat:
+                self.out.unsupported["目次（リストの中）"] += 1
+                return []
+            return ["[[toc]]"]
         name = UNSUPPORTED_NAMES.get(kind, f"{kind}（API で読めないブロック）")
         self.out.unsupported[name] += 1
         return []

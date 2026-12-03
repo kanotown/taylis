@@ -249,13 +249,20 @@ def test_reading_text() -> None:
 
 
 def test_migration_writes_the_same_pattern() -> None:
-    """The index expression (migration 0109) and the query's (blocks.BODY_SQL) must be equal."""
-    path = Path(__file__).parents[1] / "migrations" / "versions" / "0109_search_container_lines.py"
-    spec = importlib.util.spec_from_file_location("migration_0109", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert module.BODY_SQL == BODY_SQL
+    """The index expression (since M156 migration 0142, which supersedes 0109's) and the query's
+    (blocks.BODY_SQL) must be equal; 0142 goes back to 0109's."""
+    versions = Path(__file__).parents[1] / "migrations" / "versions"
+
+    def load(name: str) -> Any:
+        spec = importlib.util.spec_from_file_location(name, versions / f"{name}.py")
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    m0142 = load("0142_search_m156_signs")
+    assert m0142.BODY_SQL == BODY_SQL
+    assert m0142.BODY_SQL_0109 == load("0109_search_container_lines").BODY_SQL
     assert "'" not in BODY_SQL
 
 

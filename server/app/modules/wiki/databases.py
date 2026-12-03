@@ -592,7 +592,8 @@ def _grouping(
     return group, bool(q.grouped)
 
 
-_FIRST_IMAGE = r"!\[[^\]\n]*\]\(attachment:([0-9a-fA-F-]{36})\)"
+# M156: an image's fragment (`#w=60&align=center`) may follow its id.
+_FIRST_IMAGE = r"!\[[^\]\n]*\]\(attachment:([0-9a-fA-F-]{36})(?:#[^)\s]*)?\)"
 
 
 _PAGE_COVERS = text(

@@ -251,7 +251,7 @@ def test_files_bookmarks_embeds_and_sub_pages() -> None:
     )
     assert body == (
         "![Fig](attachment:att-1)\n\npaper.pdf\n\n[https://img.example/x.png](https://img.example/x.png)\n\n"
-        "[f.zip](https://e.example/f.zip)\n\n[Read](https://example.com/read)\n\n"
+        "[f.zip](https://e.example/f.zip)\n\nhttps://example.com/read\n\nRead\n\n"
         "[https://youtube.example/v](https://youtube.example/v)\n\n"
         f"[https://www.notion.so/x-{KNOWN_PAGE}](page:{TAYLIS_PAGE})\n\n"
         f"[Guide](page:{TAYLIS_PAGE})\n\nPapers\n\n[無題](page:{TAYLIS_PAGE})\n"
@@ -278,8 +278,9 @@ def test_synced_blocks_columns_and_what_is_left_out() -> None:
         ),
         Hooks(),
     )
-    assert rendered.body == "shared text\n\nleft\n\nright\n"
-    assert rendered.unsupported["目次"] == 1
+    # M156: the table of contents is the Docs' own `[[toc]]`.
+    assert rendered.body == "shared text\n\nleft\n\nright\n\n[[toc]]\n"
+    assert "目次" not in rendered.unsupported
     assert rendered.unsupported["ボタン"] == 1
     assert rendered.unsupported["会議メモ（AI）"] == 1
     assert rendered.unsupported["API で読めないブロック"] == 1
@@ -415,3 +416,65 @@ async def test_files_come_without_the_token_and_within_the_limit(tmp_path: Path)
         ):
             with pytest.raises(FileNotFetched, match="link_not_allowed"):
                 await client.download(refused, tmp_path / "d", 1000)
+
+
+def test_m156_colours_toggle_headings_bookmarks_highlights() -> None:
+    """M156 (docs/WIKI.md §32): what the Docs' dialect now holds of Notion's blocks."""
+    rendered = render(
+        tree(
+            [
+                block(
+                    "callout",
+                    rich_text=[rt("Blue")],
+                    icon={"type": "emoji", "emoji": "💡"},
+                    color="blue_background",
+                ),
+                block("callout", rich_text=[rt("Red text")], icon=None, color="red"),
+                block("callout", rich_text=[rt("Plain")], icon=None, color="default"),
+                block(
+                    "heading_2",
+                    rich_text=[rt("Details")],
+                    is_toggleable=True,
+                    children=[para("inside"), block("table_of_contents", color="default")],
+                ),
+                block("heading_3", rich_text=[rt("Open")], is_toggleable=False),
+                block(
+                    "bulleted_list_item",
+                    rich_text=[rt("item")],
+                    children=[
+                        block(
+                            "heading_1",
+                            rich_text=[rt("In a list")],
+                            is_toggleable=True,
+                            children=[para("x")],
+                        ),
+                        block("table_of_contents", color="default"),
+                    ],
+                ),
+                block("bookmark", url="https://example.com/paper", caption=[]),
+                block("bookmark", url="https://example.com/end.", caption=[]),
+                block("link_preview", url="https://github.com/org/repo/pull/1"),
+                para(
+                    rt("a "),
+                    rt("marked", color="yellow_background"),
+                    rt(" and "),
+                    rt("bold marked", bold=True, color="yellow_background"),
+                    rt(" and "),
+                    rt("a=b", color="blue_background"),
+                    rt(" and "),
+                    rt("red text", color="red"),
+                ),
+            ]
+        ),
+        Hooks(),
+    )
+    assert rendered.body == (
+        "::: callout 💡 tone=blue\nBlue\n:::\n\n::: callout tone=red\nRed text\n:::\n\n"
+        "::: callout\nPlain\n:::\n\n"
+        "::: toggle ## Details\ninside\n\n[[toc]]\n:::\n\n### Open\n\n"
+        "- item\n    # In a list\n\n    x\n\n"
+        "https://example.com/paper\n\n[https://example.com/end.](https://example.com/end.)\n\n"
+        "https://github.com/org/repo/pull/1\n\n"
+        "a ==marked== and **bold marked** and a=b and red text\n"
+    )
+    assert rendered.unsupported["目次（リストの中）"] == 1
