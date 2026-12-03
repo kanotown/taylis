@@ -4,15 +4,17 @@
  * pages, custom emoji) is what native provided; images load from native's URL scheme; links, pictures and errors go
  * to native. Nothing here talks to the server.
  */
+import type { Editor } from "@tiptap/core";
 import { FileText, ImageOff, Search, Table2 } from "lucide-react";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 
-import type { Bridge, BridgeEmoji, BridgePage, BridgePerson } from "../../../shared/mobile-editor/src/bridge";
+import type { Bridge, BridgeEmoji, BridgePage, BridgePerson, EditorCommand, EditorSelectionState } from "../../../shared/mobile-editor/src/bridge";
 import type { GroupOut, PageRef, UserPublic } from "../api/types";
 import { t } from "../i18n";
 import { customEmojiBoxStyle, TextEmojiPill } from "../ui/customEmoji";
 import { EMOJI, type EmojiEntry, replaceShortcodes, searchEmoji } from "../ui/emoji";
 import type { PageEditorEnv, PageEditorPeople, PageEditorSink } from "../ui/pageEditorEnv";
+import { kindOf, turnRange } from "../ui/pageEditorToolbar";
 import { cn } from "../ui/primitives";
 
 /** How long a `needPages` waits for its `providePages` before the menu shows nothing. */
@@ -152,22 +154,44 @@ export class BridgeSink implements PageEditorSink {
   canReplace: () => boolean = () => true;
   /** The `gen` of the body the text is written on (undefined: native sent none). */
   baseGen: number | undefined;
+  /**
+   * M153b: how many texts this editor has handed native (`changed`, and a `bodyRequested` with a body native did not
+   * have). A `replace` whose `seq` is lower was computed before native read the latest of them: it lacks that text.
+   */
+  seq = 0;
   /** The body as last loaded or replaced: `dirty` is being away from it. */
   private base: string;
+  /** The text native holds as far as the editor knows (loaded, replaced or handed). */
+  private handed: string;
   /** A replacement that waited for a composition to end (dropped when an edit goes out first). */
-  private pending: { body: string; gen: number | undefined } | null = null;
+  private pending: { body: string; gen: number | undefined; seq: number | undefined } | null = null;
   private quietDepth = 0;
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly bridge: Bridge, body: string, private readonly caretLine: () => number, gen?: number) {
     this.text = body;
     this.base = body;
+    this.handed = body;
     this.baseGen = gen;
   }
 
   /** `baseGen` as a message field (absent when native sent no `gen`). */
   gen(): { baseGen?: number } {
     return this.baseGen === undefined ? {} : { baseGen: this.baseGen };
+  }
+
+  /** `seq` for an answer that hands the text over now (`bodyRequested`): one more when native did not have this text. */
+  handOver(): { seq: number } {
+    if (this.text !== this.handed) {
+      this.handed = this.text;
+      this.seq += 1;
+    }
+    return { seq: this.seq };
+  }
+
+  /** A `replace` native computed before it read the editor's latest text (`seq` lower than the editor's count). */
+  private stale(seq: number | undefined): boolean {
+    return seq !== undefined && seq < this.seq;
   }
 
   get dirty(): boolean {
@@ -185,7 +209,7 @@ export class BridgeSink implements PageEditorSink {
     // A merged body held back is stale now: native merges this text (on the version of `baseGen`, which stays where it
     // was) and sends the result again.
     this.pending = null;
-    if (this.quietDepth === 0) this.bridge.send({ type: "changed", body: text, dirty: this.dirty, ...this.gen() });
+    if (this.quietDepth === 0) this.bridge.send({ type: "changed", body: text, dirty: this.dirty, ...this.gen(), ...this.handOver() });
   }
 
   /** The editor lost the focus, ⌘S, the page hiding: the caret's line for the Markdown editor (the body already went out). */
@@ -198,21 +222,30 @@ export class BridgeSink implements PageEditorSink {
     // After ProseMirror's own compositionend work (it runs after the editor's handler and finishes a little later):
     // as Desktop's loop, which reads the page again once the composition is over.
     setTimeout(() => {
-      if (this.pending !== null && this.canReplace()) this.apply(this.pending.body, this.pending.gen);
+      if (this.pending === null || !this.canReplace()) return;
+      if (this.stale(this.pending.seq)) this.pending = null;
+      else this.apply(this.pending.body, this.pending.gen);
     }, COMPOSITION_SETTLE_MS);
   }
 
   /** `replace` from native. */
-  replace(body: string, gen?: number): void {
+  replace(body: string, gen?: number, seq?: number): void {
     if (body === this.text) {
       // The text is that body already (what is still unwritten is typed on it): written on `gen` from now.
       this.base = body;
+      this.handed = body;
       this.baseGen = gen;
       this.pending = null;
       return;
     }
+    if (this.stale(seq)) {
+      // M153b: native merged without the text the editor handed it last (it was on its way): putting this in would take
+      // that text off the screen. Dropped, as an edit drops a held one; native merges that text and sends again.
+      this.pending = null;
+      return;
+    }
     if (!this.canReplace()) {
-      this.pending = { body, gen };
+      this.pending = { body, gen, seq };
       return;
     }
     this.apply(body, gen);
@@ -221,6 +254,7 @@ export class BridgeSink implements PageEditorSink {
   private apply(body: string, gen: number | undefined): void {
     this.pending = null;
     this.base = body;
+    this.handed = body;
     this.baseGen = gen;
     this.text = body;
     this.textRevision += 1;
@@ -238,9 +272,51 @@ export class BridgeSink implements PageEditorSink {
   }
 }
 
+/** M153b: what the native format row shows for the editor's state (`selection`). */
+export function editorSelectionState(editor: Editor): EditorSelectionState {
+  const active: EditorCommand[] = [];
+  for (const mark of ["bold", "italic", "strike", "code", "link"] as const) if (editor.isActive(mark)) active.push(mark);
+  for (const level of [1, 2, 3] as const) if (editor.isActive("heading", { level })) active.push(`h${level}`);
+  for (const kind of ["bullet", "ordered", "task"] as const) if (editor.isActive("listLine", { kind })) active.push(kind);
+  if (editor.isActive("blockquote")) active.push("quote");
+  if (editor.isActive("codeBlock")) active.push("codeBlock");
+  const range = turnRange(editor.state);
+  return { active, block: range ? kindOf(editor.state.doc.nodeAt(range.from)) : null, canUndo: editor.can().undo(), canRedo: editor.can().redo() };
+}
+
+/**
+ * M153b: `selection` for native's format row — at most once a frame (the editor calls this on every transaction), only
+ * when it changed, and always once for a new editor (a `load`).
+ */
+export function selectionReporter(bridge: Bridge): (editor: Editor) => void {
+  let latest: Editor | null = null;
+  let reported: Editor | null = null;
+  let last = "";
+  let waiting = false;
+  const report = () => {
+    waiting = false;
+    const editor = latest;
+    if (!editor || editor.isDestroyed) return;
+    const state = editorSelectionState(editor);
+    const json = JSON.stringify(state);
+    if (editor === reported && json === last) return;
+    reported = editor;
+    last = json;
+    bridge.send({ type: "selection", ...state });
+  };
+  return (editor) => {
+    latest = editor;
+    if (waiting) return;
+    waiting = true;
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(report);
+    else setTimeout(report, 16);
+  };
+}
+
 export function bridgePageEditorEnv(bridge: Bridge, directory: BridgeDirectory, readOnly: () => boolean): PageEditorEnv {
   const open = (url: string) => bridge.send({ type: "openLink", url });
   return {
+    onSelection: selectionReporter(bridge),
     subscribe: (listener) => directory.subscribe(listener),
     version: () => directory.version,
     isCustomEmoji: (name) => directory.emoji.has(name),

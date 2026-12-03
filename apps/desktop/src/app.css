@@ -454,7 +454,10 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 .page-editor .rich-math::before, .page-editor .rich-math::after { content: "$"; color: var(--muted-fg); }
 .page-editor .rich-math[data-display]::before, .page-editor .rich-math[data-display]::after { content: "$$"; }
 .page-editor a { cursor: text; }
-.page-editor p.is-empty::before, .page-editor .pe-toggle-title.is-empty::before { content: attr(data-placeholder); color: var(--muted-fg); float: left; height: 0; pointer-events: none; }
+/* The hint on the caret's empty line keeps to that line: cut with an ellipsis where the pane is narrow (M153b: on a phone
+   it wrapped over the next block, being a float of no height). */
+.page-editor p.is-empty, .page-editor .pe-toggle-title.is-empty { position: relative; }
+.page-editor p.is-empty::before, .page-editor .pe-toggle-title.is-empty::before { content: attr(data-placeholder); color: var(--muted-fg); position: absolute; left: 0; right: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 /* M151: inline math, an atom drawn with KaTeX (a click opens its TeX). */
 .page-editor .pe-inline-math { cursor: pointer; border-radius: 4px; padding: 0 1px; }
 .page-editor .pe-inline-math:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }

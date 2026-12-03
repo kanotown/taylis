@@ -6,6 +6,7 @@
  *
  * This module is types only (no React, no app imports): the mobile bundle must not pull the app in.
  */
+import type { Editor } from "@tiptap/core";
 import type { ReactNode } from "react";
 
 import type { GroupOut, UserPublic } from "../api/types";
@@ -54,6 +55,8 @@ export interface PageEditorEnv {
   readOnly(): boolean;
   /** False: the editor does not take the focus when it opens (a phone's keyboard comes with the bridge's `focus`). */
   autoFocus?: boolean;
+  /** M153b, phones: every transaction and the editor's start, for native's format row (the bridge's `selection`). */
+  onSelection?(editor: Editor): void;
 }
 
 /**

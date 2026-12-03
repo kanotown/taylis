@@ -25,7 +25,10 @@ body { padding-bottom: calc(var(--keyboard-height, 0px) + 3.25rem + var(--safe-b
 .pe-toolbar-bottom { bottom: var(--keyboard-height, 0px); padding-bottom: calc(0.25rem + var(--safe-bottom, env(safe-area-inset-bottom, 0px))); }
 /* Finger-sized rows in the menus. */
 .mobile-editor [role="listbox"] [role="option"] { min-height: 2.5rem; }
-/* The block handle and the drop line are for a pointer; a finger has the keyboard, the menus and the toolbar. */
+/* The block handle and the drop line are for a pointer; a finger has the keyboard, the menus and the toolbar.
+   M153b: so is the toolbar that floats over a text selection (M155) — the OS's own edit menu stands there on a phone
+   (iOS 26 put it right over the toolbar; Android's hid it). The marks, the link and 「変換」 are in native's format row
+   (`command`, with `selection` for their state). */
 @media (pointer: coarse) {
-  .pe-handle, [data-drop-line] { display: none; }
+  .pe-handle, [data-drop-line], [data-selection-toolbar] { display: none; }
 }

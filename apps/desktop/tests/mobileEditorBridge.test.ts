@@ -70,7 +70,7 @@ describe("the messages", () => {
       expect(JSON.parse(posted.at(-1)!)).toEqual(example);
       seen.add(example.type);
     }
-    expect([...seen].sort()).toEqual(["bodyRequested", "caret", "changed", "focusTitle", "height", "log", "needPages", "needPeople", "openLink", "pickImage", "ready"]);
+    expect([...seen].sort()).toEqual(["bodyRequested", "caret", "changed", "focusTitle", "height", "log", "needPages", "needPeople", "openLink", "pickImage", "ready", "selection"]);
   });
 
   it("the refused examples are refused with the fixture's reason, and reported to native with log", () => {
@@ -90,7 +90,7 @@ describe("the messages", () => {
 
   it("every editor command is accepted by name", () => {
     for (const name of EDITOR_COMMANDS) expect(parseNativeMessage({ type: "command", name }).ok).toBe(true);
-    expect(EDITOR_COMMANDS.length).toBe(22);
+    expect(EDITOR_COMMANDS.length).toBe(24);
   });
 
   it("messages before a listener are queued and handed over in order; the listener can stop", () => {

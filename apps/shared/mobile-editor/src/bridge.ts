@@ -22,6 +22,10 @@
  * 2 (2026-10-10): the body's generation (`load.gen` / `replace.gen` → `changed.baseGen` / `bodyRequested.baseGen`), the
  * request's id (`requestBody.id` → `bodyRequested.id`) and `bodyRequested {loaded: false}` before any `load`. Messages
  * without them are still taken (native then gets no `baseGen` / `id` back).
+ * Still 2 after M153b (2026-12-03): what it added is optional both ways (a side that does not know it ignores it or logs
+ * it) — the editor's count of texts (`changed.seq` / `bodyRequested.seq` → `replace.seq`: a merge native computed before
+ * it read the editor's latest text is dropped), the format row's state (`selection`), and the commands `turnInto` and
+ * `pageLink`.
  */
 export const BRIDGE_VERSION = 2;
 
@@ -34,8 +38,23 @@ export const EDITOR_COMMANDS = [
   "bullet", "ordered", "task", "quote", "codeBlock", "divider",
   "link", "mention", "slash", "image", "table",
   "undo", "redo", "indent", "outdent",
+  // M153b: the 「変換」 list for the caret's block (⌘/ on Desktop), and `[[` typed at the caret (the page link menu).
+  "turnInto", "pageLink",
 ] as const;
 export type EditorCommand = (typeof EDITOR_COMMANDS)[number];
+
+/** A kind of block as the 「変換」 list names it (`selection.block`; ui/pageEditorToolbar.tsx TurnKey). */
+export type EditorBlockKind = "text" | "h1" | "h2" | "h3" | "h4" | "bullets" | "numbered" | "tasks" | "quote" | "callout" | "toggle" | "code" | "math";
+
+/** The format row's state (`selection`). */
+export interface EditorSelectionState {
+  /** The commands that are on where the caret is: marks, `h1`–`h3`, `bullet` / `ordered` / `task`, `quote`, `codeBlock`, `link`. */
+  active: EditorCommand[];
+  /** The caret's block as the 「変換」 list names it (null: a table, an image, a selection of blocks…). */
+  block: EditorBlockKind | null;
+  canUndo: boolean;
+  canRedo: boolean;
+}
 
 /** A person or a group `@` offers (`providePeople`); `<@id>` / `<@group:id>` chips show their names. */
 export interface BridgePerson {
@@ -88,8 +107,12 @@ export type NativeMessage =
    * the server merges again). `gen`: native's number for this body. The editor's `changed` / `bodyRequested` say which
    * body their text was written on (`baseGen`: the `gen` of the last `load` / `replace` it took), so native saves a text
    * written before a dropped `replace` on the version that text came from, never on the merged one (docs/WIKI.md §30.3).
+   * `seq` (M153b): the last `changed.seq` / `bodyRequested.seq` native had taken when it computed this body. Lower than
+   * the editor's own count means native had not read the editor's latest text yet (it was on its way): the body lacks
+   * it, and the editor drops it as an edit drops a held one (`baseGen` stays; native merges that text and sends again).
+   * Without `seq` nothing is checked.
    */
-  | { type: "replace"; body: string; gen?: number }
+  | { type: "replace"; body: string; gen?: number; seq?: number }
   | { type: "setTheme"; theme: EditorTheme }
   /**
    * What the keyboard covers, in CSS px, when the WebView is not resized above it (0 when it is): the formatting row
@@ -119,10 +142,12 @@ export type WebMessage =
   /**
    * The body changed (typing paused 300 ms, or the editor lost the focus). `dirty`: differs from the last load / replace.
    * `baseGen`: the `gen` of the last `load` / `replace` the editor took (absent when native sent none).
+   * `seq` (M153b): how many texts this editor has handed native since its `load` (1, 2, …); native sends the last one it
+   * took back with `replace`.
    */
-  | { type: "changed"; body: string; dirty: boolean; baseGen?: number }
-  /** The answer to `requestBody` (`id` as asked), `baseGen` as in `changed`. */
-  | { type: "bodyRequested"; body: string; dirty: boolean; caretLine: number; baseGen?: number; id?: number }
+  | { type: "changed"; body: string; dirty: boolean; baseGen?: number; seq?: number }
+  /** The answer to `requestBody` (`id` as asked), `baseGen` and `seq` as in `changed` (a body not handed before counts one more). */
+  | { type: "bodyRequested"; body: string; dirty: boolean; caretLine: number; baseGen?: number; id?: number; seq?: number }
   /**
    * The answer to `requestBody` before any `load` (e.g. the page read again after its web process ended): there is no
    * body, and native must not take this for an empty one.
@@ -142,6 +167,8 @@ export type WebMessage =
   | { type: "openLink"; url: string }
   /** ↑ on the body's first line (← at its very start): native may focus the title field. */
   | { type: "focusTitle" }
+  /** M153b: the native format row's state, when it changed (at most once a frame; once after each `load`). */
+  | ({ type: "selection" } & EditorSelectionState)
   /** A line for native's log (an error in the page, a message it did not understand, a refused action). */
   | { type: "log"; level: "debug" | "info" | "warn" | "error"; message: string; detail?: string };
 
@@ -189,6 +216,7 @@ export function parseNativeMessage(raw: unknown): { ok: true; message: NativeMes
       if (typeof message.body !== "string") return { ok: false, error: `${type}: body must be a string` };
       if (type === "load" && message.theme !== undefined && !THEMES.has(String(message.theme))) return { ok: false, error: `load: theme ${JSON.stringify(message.theme)}` };
       if (message.gen !== undefined && !Number.isSafeInteger(message.gen)) return { ok: false, error: `${type}: gen must be an integer` };
+      if (type === "replace" && message.seq !== undefined && !Number.isSafeInteger(message.seq)) return { ok: false, error: "replace: seq must be an integer" };
       break;
     case "requestBody":
       if (message.id !== undefined && !Number.isSafeInteger(message.id)) return { ok: false, error: "requestBody: id must be an integer" };

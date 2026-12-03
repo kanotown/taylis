@@ -301,6 +301,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       onTransaction: ({ editor: current, transaction }) => {
         findMenu(current);
         findBubble(current);
+        live.current.env.onSelection?.(current);
         // The block handle goes with any change (typing, a move); the pointer brings it back.
         if (transaction.docChanged) setHovered(null);
         const place = cellPlace(current.state);
@@ -313,6 +314,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     if (initialLine !== null && initialLine > 0) placeCaretAtLine(editor, sources, initialLine);
     // M153a: a phone's keyboard comes when native asks (`focus`), not with the page.
     if (env.autoFocus !== false) editor.commands.focus(initialLine !== null && initialLine > 0 ? undefined : "start");
+    env.onSelection?.(editor);
     element.setAttribute("data-open-ms", String(Math.round(performance.now() - started)));
     if (handle) {
       handle.current = {
@@ -324,7 +326,21 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
           editor.view.dispatch(editor.state.tr.setSelection(first).scrollIntoView());
           editor.commands.focus();
         },
-        focus: () => editor.commands.focus(),
+        // M153b: the caret stays where it was (`load.caretLine`, the last tap). TipTap's focus() focuses the DOM first on
+        // a phone and reads the selection back on the next frame, by when Android's WebView has put its caret at the start.
+        focus: () => {
+          const { view } = editor;
+          if (view.hasFocus()) return;
+          const kept = editor.state.selection;
+          view.focus(); // ProseMirror: the DOM focused with its observer paused, then its selection written to the DOM
+          view.dispatch(view.state.tr.setSelection(kept).scrollIntoView());
+          // Should the WebView still have moved the caret to the start as it took the focus: back where it was.
+          requestAnimationFrame(() => {
+            const now = view.state.selection;
+            if (editor.isDestroyed || view.state.doc !== kept.$anchor.doc || now.eq(kept) || now.from > Selection.atStart(view.state.doc).from) return;
+            view.dispatch(view.state.tr.setSelection(kept).scrollIntoView());
+          });
+        },
         blur: () => editor.view.dom.blur(),
         insertImage: (attachmentId, alt) => putBlockRef.current({ type: "image", attrs: { attachmentId, alt } }),
         command: (name) => commandRef.current(name),
@@ -1007,6 +1023,9 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       case "redo": return editor.chain().focus().redo().run();
       case "indent": return editor.commands.keyboardShortcut("Tab");
       case "outdent": return editor.commands.keyboardShortcut("Shift-Tab");
+      // M153b: the 「変換」 list (⌘/) for the caret's block; `[[` at the caret (its page menu).
+      case "turnInto": openTurnMenu(); return true;
+      case "pageLink": return editor.chain().focus().insertContent("[[").run();
       default: return false;
     }
   }

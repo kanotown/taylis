@@ -1,5 +1,5 @@
 {
-  "_comment": "M153a (docs/WIKI.md §30.3): one example of every message (version 2: gen / baseGen / id / loaded false; the shapes without them are still taken) of the editor bridge (apps/shared/mobile-editor/src/bridge.ts). The JS test (apps/desktop/tests/mobileEditorBridge.test.ts) parses every native message and sends every web one; the iOS and Android tests decode and encode the same examples.",
+  "_comment": "M153a (docs/WIKI.md §30.3): one example of every message (version 2: gen / baseGen / id / loaded false; M153b added seq, selection and the commands turnInto / pageLink, all optional; the shapes without them are still taken) of the editor bridge (apps/shared/mobile-editor/src/bridge.ts). The JS test (apps/desktop/tests/mobileEditorBridge.test.ts) parses every native message and sends every web one; the iOS and Android tests decode and encode the same examples.",
   "version": 2,
   "native_to_web": [
     { "type": "load", "body": "# 手順\n\n最初の行\n", "title": "マニュアル", "theme": "dark", "readOnly": false, "caretLine": 2, "locale": "ja", "attachmentUrl": "taylis-editor://app/attachment/{id}", "gen": 3 },
@@ -24,7 +24,9 @@
     { "type": "blur" },
     { "type": "requestBody" },
     { "type": "requestBody", "id": 7 },
-    { "type": "command", "name": "bold" }
+    { "type": "command", "name": "bold" },
+    { "type": "replace", "body": "# 手順\n\n最初の行（直した）\n", "gen": 5, "seq": 2 },
+    { "type": "command", "name": "turnInto" }
   ],
   "web_to_native": [
     { "type": "ready", "version": 2 },
@@ -40,7 +42,10 @@
     { "type": "openLink", "url": "page:0190a2b4-0000-7000-8000-0000000000c1" },
     { "type": "openLink", "url": "https://example.com/" },
     { "type": "focusTitle" },
-    { "type": "log", "level": "warn", "message": "message refused: unknown type \"ping\"" }
+    { "type": "log", "level": "warn", "message": "message refused: unknown type \"ping\"" },
+    { "type": "changed", "body": "# 手順\n\n最初の行を直した\n", "dirty": true, "baseGen": 3, "seq": 2 },
+    { "type": "bodyRequested", "body": "# 手順\n\n最初の行を直した。\n", "dirty": true, "caretLine": 2, "baseGen": 3, "id": 9, "seq": 3 },
+    { "type": "selection", "active": ["bold", "h2"], "block": "h2", "canUndo": true, "canRedo": false }
   ],
   "refused": [
     { "raw": "{not json", "error": "not JSON" },
@@ -49,6 +54,7 @@
     { "raw": { "type": "setTheme", "theme": "sepia" }, "error": "setTheme: theme \"sepia\"" },
     { "raw": { "type": "command", "name": "explode" }, "error": "command: unknown name \"explode\"" },
     { "raw": { "type": "replace", "body": "x", "gen": "4" }, "error": "replace: gen must be an integer" },
-    { "raw": { "type": "requestBody", "id": 1.5 }, "error": "requestBody: id must be an integer" }
+    { "raw": { "type": "requestBody", "id": 1.5 }, "error": "requestBody: id must be an integer" },
+    { "raw": { "type": "replace", "body": "x", "seq": 1.5 }, "error": "replace: seq must be an integer" }
   ]
 }

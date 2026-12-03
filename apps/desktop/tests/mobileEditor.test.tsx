@@ -208,12 +208,12 @@ describe("the bridge and the body", () => {
     caretAtEndOf(editor, 0);
     type(editor, "！");
     await settle(350);
-    expect(p.last("changed")).toEqual({ type: "changed", body: "一行目！\n二行目", dirty: true, baseGen: 1 });
+    expect(p.last("changed")).toEqual({ type: "changed", body: "一行目！\n二行目", dirty: true, baseGen: 1, seq: 1 });
     // A merge comes in while the next edit waits to be written: held, then dropped by that edit.
     type(editor, "？");
     p.receive({ type: "replace", body: "一行目！\n二行目（他の人）", gen: 2 });
     await settle(350);
-    expect(p.last("changed")).toEqual({ type: "changed", body: "一行目！？\n二行目", dirty: true, baseGen: 1 });
+    expect(p.last("changed")).toEqual({ type: "changed", body: "一行目！？\n二行目", dirty: true, baseGen: 1, seq: 2 });
     expect(p.requestBody()).toMatchObject({ body: "一行目！？\n二行目", baseGen: 1 });
     // Native merged again: taken at once (nothing waits), and the text is written on gen 3 from now.
     p.receive({ type: "replace", body: "一行目！？\n二行目（他の人）", gen: 3 });
@@ -248,8 +248,8 @@ describe("the bridge and the body", () => {
     caretAtEndOf(editor, 0);
     type(editor, "！");
     await settle(350);
-    expect(p.last("changed")).toEqual({ type: "changed", body: "本文！", dirty: true });
-    expect(p.requestBody()).toEqual({ type: "bodyRequested", body: "本文！", dirty: true, caretLine: 0 });
+    expect(p.last("changed")).toEqual({ type: "changed", body: "本文！", dirty: true, seq: 1 });
+    expect(p.requestBody()).toEqual({ type: "bodyRequested", body: "本文！", dirty: true, caretLine: 0, seq: 1 });
   });
 
   // Review v0.1.49 #2: a page read again after its web process ended has no body; an empty answer was saved over the page.
@@ -261,7 +261,47 @@ describe("the bridge and the body", () => {
     expect(p.last("bodyRequested")).toEqual({ type: "bodyRequested", loaded: false });
     p.receive({ type: "load", body: "本文", gen: 2 });
     p.receive({ type: "requestBody", id: 6 });
-    expect(p.last("bodyRequested")).toEqual({ type: "bodyRequested", body: "本文", dirty: false, caretLine: 0, baseGen: 2, id: 6 });
+    expect(p.last("bodyRequested")).toEqual({ type: "bodyRequested", body: "本文", dirty: false, caretLine: 0, baseGen: 2, id: 6, seq: 0 });
+  });
+
+  // M153b: with merges coming in while the editor is focused (no longer held back natively), a merge native computed
+  // before it read the editor's latest `changed` (on its way) would take that text off the screen: `seq` tells.
+  it("seq: a replace computed before native read the editor's latest text is dropped; with the latest seq it goes in", async () => {
+    const p = page();
+    p.receive({ type: "load", body: "一行目\n二行目", gen: 1 });
+    const editor = p.editor();
+    caretAtEndOf(editor, 0);
+    type(editor, "！");
+    await settle(350);
+    expect(p.last("changed")).toMatchObject({ body: "一行目！\n二行目", seq: 1 });
+    type(editor, "？");
+    await settle(350);
+    expect(p.last("changed")).toMatchObject({ body: "一行目！？\n二行目", seq: 2, baseGen: 1 });
+    // Native merged the first text with someone else's line before it read the second: dropped, nothing moves.
+    p.receive({ type: "replace", body: "一行目！\n二行目（他の人）", gen: 2, seq: 1 });
+    expect(p.requestBody()).toMatchObject({ body: "一行目！？\n二行目", dirty: true, baseGen: 1, seq: 2 });
+    // …and once it merged the second: in.
+    p.receive({ type: "replace", body: "一行目！？\n二行目（他の人）", gen: 3, seq: 2 });
+    expect(p.requestBody()).toMatchObject({ body: "一行目！？\n二行目（他の人）", dirty: false, baseGen: 3, seq: 2 });
+    // A text handed over by requestBody (no changed of its own) counts too.
+    caretAtEndOf(editor, 0);
+    type(editor, "。");
+    expect(p.requestBody()).toMatchObject({ body: "一行目！？。\n二行目（他の人）", seq: 3 });
+    p.receive({ type: "replace", body: "一行目！？\n二行目（他の人）。", gen: 4, seq: 2 });
+    expect(p.requestBody()).toMatchObject({ body: "一行目！？。\n二行目（他の人）", baseGen: 3, seq: 3 });
+    // Held through a composition, then found stale when it ends: dropped too.
+    fireEvent.compositionStart(editor.view.dom);
+    p.receive({ type: "replace", body: "一行目！？。\n二行目（他の人）！", gen: 5, seq: 2 });
+    act(() => {
+      fireEvent.compositionEnd(editor.view.dom);
+    });
+    await settle(COMPOSITION_SETTLE_MS + 40);
+    expect(p.requestBody()).toMatchObject({ body: "一行目！？。\n二行目（他の人）", baseGen: 3 });
+    // A replace that is the text already is taken whatever its seq; one without seq is never checked.
+    p.receive({ type: "replace", body: "一行目！？。\n二行目（他の人）", gen: 6, seq: 0 });
+    expect(p.requestBody()).toMatchObject({ dirty: false, baseGen: 6 });
+    p.receive({ type: "replace", body: "置き換え", gen: 7 });
+    expect(p.requestBody()).toMatchObject({ body: "置き換え", baseGen: 7 });
   });
 
   it("a replace that waited is applied when the pending edit changed nothing", async () => {
@@ -428,6 +468,72 @@ describe("the native side's controls", () => {
     expect(p.requestBody().body).toBe("**太くする**行");
     p.bridge.receive({ type: "command", name: "explode" });
     expect(p.last("log")).toMatchObject({ level: "warn", message: 'message refused: command: unknown name "explode"' });
+  });
+
+  // M153b (§30.5): Android's WebView put its caret at the start when the editor took the focus, losing load.caretLine.
+  it("focus keeps the caret where it was (and puts it back should the WebView move it to the start)", async () => {
+    const p = page();
+    p.receive({ type: "load", body: "一行目\n\n二段目\n\n三段目", caretLine: 2 });
+    const editor = p.editor();
+    const kept = editor.state.selection.from;
+    expect(kept).toBeGreaterThan(1);
+    p.receive({ type: "focus" });
+    expect(editor.state.selection.from).toBe(kept);
+    // What Android did: the caret at the start as the focus came.
+    act(() => {
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.atStart(editor.state.doc)));
+    });
+    await settle(40);
+    expect(editor.state.selection.from).toBe(kept);
+    expect(p.requestBody().caretLine).toBe(2);
+  });
+
+  it("commands turnInto (the 「変換」 list for the caret's block) and pageLink (`[[` and its page menu)", async () => {
+    const p = page();
+    p.receive({ type: "load", body: "本文" });
+    const editor = p.editor();
+    caretAtEndOf(editor, 0);
+    p.receive({ type: "command", name: "turnInto" });
+    const list = screen.getByRole("menu", { name: "ブロックを変換" });
+    fireEvent.click(within(list).getByRole("menuitemradio", { name: /見出し 2/ }));
+    expect(p.requestBody().body).toBe("## 本文");
+    p.receive({ type: "command", name: "pageLink" });
+    await settle(150);
+    expect(p.last("needPages")).toEqual({ type: "needPages", query: "" });
+    expect(p.requestBody().body).toBe("## 本文[[");
+  });
+
+  it("selection: the format row's state after load and as the caret moves, once a frame, only when it changed", async () => {
+    const p = page();
+    p.receive({ type: "load", body: "# 見出し\n\n本文の行\n\n- 項目" });
+    await settle();
+    expect(p.last("selection")).toEqual({ type: "selection", active: ["h1"], block: "h1", canUndo: false, canRedo: false });
+    const editor = p.editor();
+    const count = () => p.sent.filter((m) => m.type === "selection").length;
+    const before = count();
+    caretAtEndOf(editor, 4);
+    caretAtEndOf(editor, 2);
+    await settle();
+    expect(count()).toBe(before + 1);
+    expect(p.last("selection")).toEqual({ type: "selection", active: [], block: "text", canUndo: false, canRedo: false });
+    act(() => {
+      editor.commands.setTextSelection({ from: editor.state.selection.from - 2, to: editor.state.selection.from });
+    });
+    p.receive({ type: "command", name: "bold" });
+    await settle();
+    expect(p.last("selection")).toEqual({ type: "selection", active: ["bold"], block: "text", canUndo: true, canRedo: false });
+    caretAtEndOf(editor, 4);
+    await settle();
+    expect(p.last("selection")).toMatchObject({ active: ["bullet"], block: "bullets" });
+    // Nothing changed: nothing sent.
+    const now = count();
+    caretAtEndOf(editor, 4);
+    await settle();
+    expect(count()).toBe(now);
+    // A new editor (load) says its state once, even the same one.
+    p.receive({ type: "load", body: "# 見出し" });
+    await settle();
+    expect(count()).toBe(now + 1);
   });
 
   it("readOnly: the editor shows the body but cannot be edited", () => {

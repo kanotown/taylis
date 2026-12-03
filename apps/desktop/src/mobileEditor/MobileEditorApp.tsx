@@ -58,7 +58,7 @@ export function MobileEditorApp({ bridge }: { bridge: Bridge }) {
           break;
         }
         case "replace":
-          sessionRef.current?.sink.replace(message.body, message.gen);
+          sessionRef.current?.sink.replace(message.body, message.gen, message.seq);
           break;
         case "setTheme":
           applyEditorTheme(message.theme);
@@ -97,7 +97,7 @@ export function MobileEditorApp({ bridge }: { bridge: Bridge }) {
           }
           // The document written now, without a `changed` of its own: the answer carries it.
           current.sink.quiet(() => handle.current?.commit());
-          bridge.send({ type: "bodyRequested", body: current.sink.text, dirty: current.sink.dirty, caretLine: handle.current?.caretLine() ?? 0, ...current.sink.gen(), ...id });
+          bridge.send({ type: "bodyRequested", body: current.sink.text, dirty: current.sink.dirty, caretLine: handle.current?.caretLine() ?? 0, ...current.sink.gen(), ...id, ...current.sink.handOver() });
           break;
         }
         case "command":
