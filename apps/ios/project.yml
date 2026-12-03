@@ -63,8 +63,8 @@ targets:
       path: ChikuwaChat/Info.plist
       properties:
         CFBundleDisplayName: Taylis
-        CFBundleShortVersionString: "1.0.1"
-        CFBundleVersion: "150"
+        CFBundleShortVersionString: "1.0.2"
+        CFBundleVersion: "151"
         UILaunchScreen: {}
         # Every orientation, as on the iPad: the iPhone Duo's inner display runs apps side by side and turns all the way
         # round (MOBILE_UI.md §26); other iPhones never turn upside down, whatever this says. No UIRequiresFullScreen.
@@ -123,8 +123,8 @@ targets:
       path: NotificationService/Info.plist
       properties:
         CFBundleDisplayName: Taylis
-        CFBundleShortVersionString: "1.0.1"
-        CFBundleVersion: "150"
+        CFBundleShortVersionString: "1.0.2"
+        CFBundleVersion: "151"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
@@ -157,8 +157,8 @@ targets:
       path: ShareExtension/Info.plist
       properties:
         CFBundleDisplayName: Taylis
-        CFBundleShortVersionString: "1.0.1"
-        CFBundleVersion: "150"
+        CFBundleShortVersionString: "1.0.2"
+        CFBundleVersion: "151"
         TaylisAppGroup: group.jp.chikuwachat.ios
         TaylisKeychainGroup: $(AppIdentifierPrefix)jp.chikuwachat.ios.shared
         # The servers may be plain HTTP on a LAN (as in the app's Info.plist).
@@ -210,8 +210,8 @@ targets:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: Taylis
-        CFBundleShortVersionString: "1.0.1"
-        CFBundleVersion: "150"
+        CFBundleShortVersionString: "1.0.2"
+        CFBundleVersion: "151"
         TaylisAppGroup: group.jp.chikuwachat.ios
         TaylisKeychainGroup: $(AppIdentifierPrefix)jp.chikuwachat.ios.shared
         # The servers may be plain HTTP on a LAN (as in the app's Info.plist).
