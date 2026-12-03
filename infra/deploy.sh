@@ -45,6 +45,8 @@ done
 [ -d secrets/actions ] || install -d -m 755 secrets/actions
 # プッシュの中継 (docs/PUSH_RELAY.md): client_secret (this server sends through a relay) and clients/ (it relays).
 [ -d secrets/push-relay ] || install -d -m 755 secrets/push-relay
+# Sign in with Apple の取り消し (docs/PUSH_RELAY.md §6, M218): the relay's AuthKey_<KEY_ID>.p8 (empty elsewhere).
+[ -d secrets/apple-siwa ] || install -d -m 755 secrets/apple-siwa
 
 # In-app calls (docs/CALLS.md §8.3, M130), when deploy.conf adds docker-compose.livekit.yml: the app reads the API
 # secret from secrets/livekit_api_secret (mode 644 like the AI keys); LiveKit takes it as LIVEKIT_KEYS from

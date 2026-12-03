@@ -147,7 +147,7 @@ final class SsoTests: XCTestCase {
 
         let returning = FakeWebAuthenticator { _ in URL(string: "chikuwachat://sso?ticket=tk&iss=https%3A%2F%2Fb.example.ac.jp")! }
         let outcome = await controller.signInWithGoogle(server: "B.example.ac.jp/", authenticator: returning)
-        XCTAssertEqual(outcome, .failed("ログインの手続きが無効か、期限が切れています。もう一度「Google でログイン」からやり直してください"))
+        XCTAssertEqual(outcome, .failed("ログインの手続きが無効か、期限が切れています。もう一度最初からやり直してください"))
         let opened = try XCTUnwrap(returning.opened.first?.url)
         XCTAssertEqual(opened.host, "b.example.ac.jp")
         XCTAssertEqual(exchanges.count, 1)
@@ -261,7 +261,7 @@ final class SsoTests: XCTestCase {
             _ = try await client.ssoExchange(ticket: "tk", verifier: "v", device: DeviceInfo(platform: "ios", deviceName: nil, appVersion: nil))
             XCTFail("expected failure")
         } catch {
-            XCTAssertEqual(ErrorMessages.text(for: error), "ログインの手続きが無効か、期限が切れています。もう一度「Google でログイン」からやり直してください")
+            XCTAssertEqual(ErrorMessages.text(for: error), "ログインの手続きが無効か、期限が切れています。もう一度最初からやり直してください")
         }
     }
 

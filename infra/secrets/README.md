@@ -13,6 +13,7 @@
 | `livekit.env` | deploy.sh が `livekit_api_secret` と `.env` の `LIVEKIT_API_KEY` から作る (`LIVEKIT_KEYS=<key>: <secret>`、権限 `600`)。手で書かない | LiveKit のコンテナの `env_file` (LiveKit は他人が読める鍵ファイルを拒むため) |
 | `attendance/<名前>` | 在室状況の送信 Webhook の署名の鍵 (M140、docs/PRESENCE.md §5.3)。連携の「鍵の名前」と同じファイル名で 1 行 (16 バイト以上。`openssl rand -hex 32`)。権限 `644`、フォルダは `755` (deploy.sh が作る) | `ATTENDANCE_WEBHOOK_SECRETS_DIR` (既定 `/run/secrets/attendance`。compose がフォルダを読み取り専用でマウント) |
 | `actions/<名前>` | 操作ボタンの中継への要求の署名の鍵 (M143、docs/ACTIONS.md §5)。ボタンの「署名の鍵のファイル名」と同じファイル名で 1 行 (16 バイト以上。`openssl rand -hex 32`)。中継にも同じ値を渡す。権限 `644`、フォルダは `755` (deploy.sh が作る) | `ACTION_SECRETS_DIR` (既定 `/run/secrets/actions`。compose がフォルダを読み取り専用でマウント) |
+| `apple-siwa/AuthKey_<KEYID>.p8` | Sign in with Apple の鍵 (M218、docs/PUSH_RELAY.md §6)。Apple Developer の Keys で「Sign in with Apple」を有効にして作る (APNs の鍵とは別。再ダウンロード不可)。アプリを配っている開発者の中継だけが置く。権限 `644`、フォルダは `755` (deploy.sh が作る) | `APPLE_SIWA_KEY_FILE` (空なら `/run/secrets/apple-siwa/AuthKey_<APPLE_SIWA_KEY_ID>.p8`。compose がフォルダを読み取り専用でマウント)。`APPLE_REVOKE_SERVE=true`・`APPLE_SIWA_TEAM_ID`・`APPLE_SIWA_KEY_ID` は `infra/.env` |
 | `fcm_service_account.json` | FCM のサービスアカウント鍵 (Firebase コンソール → プロジェクトの設定 → サービス アカウント → 新しい秘密鍵の生成) | `PUSH_FCM_SERVICE_ACCOUNT_PATH` (compose で `/run/secrets/fcm_service_account.json` にマウント) |
 
 - ディレクトリは `700` (deploy ユーザーだけ) にする。ファイルは `600` が基本だが、コンテナのアプリ (uid 10001) が読むもの
