@@ -239,6 +239,13 @@ object MainTabs {
         if (state.selected == MainTab.SEARCH) update(state) { MainNav.openConversation(it, channelId) } else landFromHome(state, tab, channelId)
 
     /**
+     * M224: a Docs page picked on the jump screen, as a conversation is ([landFromJump]): on the 「検索」 tab over the
+     * search (back returns to it, as typed); a jump screen left over another tab lands as a page's notification does.
+     */
+    fun landPageFromJump(state: TabStacks, pageId: String): TabStacks =
+        if (state.selected == MainTab.SEARCH) update(state) { MainNav.openPageFromJump(it, pageId) } else landPage(state, pageId)
+
+    /**
      * M40: a 自分 screen opened from elsewhere (my profile card's 「ステータスを設定」): the 自分 tab shows it over its
      * list; what that tab had open goes.
      */

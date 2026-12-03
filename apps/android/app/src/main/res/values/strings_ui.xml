@@ -1272,6 +1272,7 @@
     <string name="search_pane_clear_history">履歴を消去</string>
     <string name="search_pane_created_or_updated_by">作成・更新した人</string>
     <string name="search_pane_date">期間</string>
+    <string name="search_pane_docs">ドキュメント</string>
     <string name="search_pane_exclude_archived">アーカイブを除く</string>
     <string name="search_pane_filter_by_conversation_name">会話の名前で絞り込む</string>
     <string name="search_pane_filters">絞り込み</string>
@@ -1292,6 +1293,7 @@
     <string name="search_pane_people_their_posts">人（この人の投稿）</string>
     <string name="search_pane_pick_dates">日付を指定…</string>
     <string name="search_pane_recent_conversations">最近の会話</string>
+    <string name="search_pane_recent_pages">最近のページ</string>
     <string name="search_pane_recent_searches">最近の検索</string>
     <string name="search_pane_remove_from_history">履歴から消す</string>
     <string name="search_pane_remove_this_filter">この条件を外す</string>

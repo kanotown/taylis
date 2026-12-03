@@ -16,6 +16,9 @@
     <string name="docs_favorite_add">Add to favorites</string>
     <string name="docs_favorite_remove">Remove from favorites</string>
     <string name="docs_favorite_section">Favorites</string>
+    <string name="docs_recent_section">Recent</string>
+    <string name="docs_recent_more">Show more</string>
+    <string name="docs_recent_less">Show less</string>
     <string name="docs_presence_label">People on this page</string>
     <string name="docs_presence_viewing">%1$s: viewing</string>
     <string name="docs_presence_editing">%1$s: editing</string>

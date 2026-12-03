@@ -1,9 +1,11 @@
 package jp.chikuwachat.android.ui
 
+import jp.chikuwachat.android.api.PageItem
 import jp.chikuwachat.android.api.UserPublic
 import jp.chikuwachat.android.platform.KeyValueStore
 import jp.chikuwachat.android.sync.ChannelState
 import jp.chikuwachat.android.sync.NotificationLevels
+import jp.chikuwachat.android.sync.WikiTree
 import java.text.Normalizer
 import java.time.Instant
 import java.util.Locale
@@ -74,6 +76,9 @@ object Jump {
     /** People while typing (§6.2). */
     const val MAX_PEOPLE = 10
 
+    /** M224: Docs pages while typing, after the conversations. */
+    const val MAX_PAGES = 8
+
     /**
      * The names a conversation is found by: a channel its name; a DM (or group DM) the other members' display names and
      * usernames; my own DM my name. `userNames` gives someone's display name and username.
@@ -98,6 +103,34 @@ object Jump {
         JumpMatch.rank(query, channels.filter { it.isMember && !it.channel.archived }) {
             JumpMatch.Item(it.id, title(it), names(it, meId, userNames), unread = Channels.hasUnread(it, meId, timesDefault, now))
         }.take(MAX_CONVERSATIONS)
+
+    /**
+     * M224 (WIKI.md §34.3-6): 「ドキュメント」 — pages of the local tree (the pages I can read, kept by the wiki sync; no
+     * server call) whose title, as shown (「無題」 for an empty one), matches by jump-match.json's rule (a page has no
+     * unread), at most [MAX_PAGES]. Database rows and templates are never offered (the tree has neither anyway).
+     */
+    fun pages(query: String, pages: Map<String, PageItem>): List<PageItem> =
+        JumpMatch.rank(query, pages.values.filter { it.kind != "row" && !it.isTemplate && it.deletedAt == null }) {
+            val title = DocsText.title(it)
+            JumpMatch.Item(it.id, title, listOf(title))
+        }.take(MAX_PAGES)
+
+    /**
+     * M224: where a page is — its ancestors' titles from the local tree, the top first, joined like 「研究室 / 手順」 (a
+     * row: its database and the database's place). The walk stops at a parent not in the tree (one I cannot read); a
+     * top-level page has none ("").
+     */
+    fun pagePath(pages: Map<String, PageItem>, page: PageItem): String {
+        val out = ArrayList<String>()
+        val seen = hashSetOf(page.id)
+        var parent = page.parentId
+        while (parent != null && seen.add(parent) && out.size <= WikiTree.MAX_DEPTH) {
+            val above = pages[parent] ?: break
+            out.add(0, DocsText.title(above))
+            parent = above.parentId
+        }
+        return out.joinToString(" / ") // as the Docs list's filter and the search results join it
+    }
 
     /**
      * 「人」: people not deactivated and not bots (me too: my own DM) that match by display name or username, at most

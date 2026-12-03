@@ -123,4 +123,46 @@ class WikiApiTest {
         assertEquals("/api/v1/search/pages", seen.last().path)
         assertTrue(seen.last().query!!.startsWith("q=GPU 予約&"))
     }
+
+    /** M224 (WIKI.md §34.3-6): GET /wiki/recent?limit= — PageItem's fields and `visited_at`, a row and a template too. */
+    @Test
+    fun theRecentPagesComeWithWhenTheyWereOpened() = runBlocking {
+        val api = client {
+            Triple(200, """{"pages":[
+                {"id":"p1","parent_id":null,"position":"a0","kind":"page","title":"手順","icon":"📘","version":3,"head_rev_id":"r3","meta_seq":7,
+                 "inherit_access":true,"task_total":2,"task_done":1,"created_by":"u1","updated_by":"u2","created_at":"2026-10-07T00:00:00Z",
+                 "updated_at":"2026-10-07T01:00:00Z","deleted_at":null,"is_template":false,"cover_attachment_id":null,"cover_offset":50,
+                 "full_width":true,"small_text":false,"font":"serif","locked":true,"locked_by":"u2","locked_at":"2026-12-01T00:00:00Z",
+                 "my_level":"full","private":true,"visited_at":"2026-12-04T09:30:00.123456Z"},
+                {"id":"r1","parent_id":"db1","position":"a","kind":"row","title":"","icon":null,"version":1,"head_rev_id":"r","meta_seq":1,
+                 "inherit_access":true,"task_total":0,"task_done":0,"created_by":"u1","updated_by":"u1","created_at":"2026-12-01T00:00:00Z",
+                 "updated_at":"2026-12-01T00:00:00Z","my_level":"view","private":false,"visited_at":"2026-12-03T00:00:00Z"},
+                {"id":"t1","parent_id":null,"position":"b","kind":"page","title":"議事録の型","icon":null,"version":1,"head_rev_id":"r","meta_seq":1,
+                 "inherit_access":true,"task_total":0,"task_done":0,"created_by":"u1","updated_by":"u1","created_at":"2026-12-01T00:00:00Z",
+                 "updated_at":"2026-12-01T00:00:00Z","my_level":"edit","private":false,"is_template":true,"visited_at":"2026-12-02T00:00:00+09:00"}
+            ]}""", null)
+        }
+        val pages = api.wikiRecent(20).pages
+        assertEquals("/api/v1/wiki/recent", seen.last().path)
+        assertEquals("limit=20", seen.last().query)
+        assertEquals(listOf("p1", "r1", "t1"), pages.map { it.id })
+        val first = pages.first()
+        assertEquals("2026-12-04T09:30:00.123456Z", first.visitedAt)
+        assertEquals(java.time.Instant.parse("2026-12-04T09:30:00.123456Z"), jp.chikuwachat.android.sync.WikiRecent.instant(first.visitedAt))
+        assertEquals(java.time.Instant.parse("2026-12-01T15:00:00Z"), jp.chikuwachat.android.sync.WikiRecent.instant(pages[2].visitedAt))
+        // The page as the lists draw it (PageItem): title, icon, level, look and lock carried over.
+        val item = first.item
+        assertEquals("手順", item.title)
+        assertEquals("📘", item.icon)
+        assertEquals("full", item.myLevel)
+        assertTrue(item.private && item.locked && item.fullWidth)
+        assertEquals("serif", item.font)
+        assertEquals(2, item.taskTotal)
+        assertEquals("row", pages[1].kind)
+        assertEquals("db1", pages[1].item.parentId)
+        assertTrue(pages[2].isTemplate && pages[2].item.isTemplate)
+        // The limit stays in the server's 1…100.
+        api.wikiRecent(500)
+        assertEquals("limit=100", seen.last().query)
+    }
 }

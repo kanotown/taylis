@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -119,11 +120,14 @@ import jp.chikuwachat.android.api.CanvasSearchHit
 import jp.chikuwachat.android.api.Codec
 import jp.chikuwachat.android.api.FileItem
 import jp.chikuwachat.android.api.MessageOut
+import jp.chikuwachat.android.api.PageItem
 import jp.chikuwachat.android.api.SearchHit
 import jp.chikuwachat.android.app.AppController
 import jp.chikuwachat.android.sync.NotificationLevels
 import jp.chikuwachat.android.sync.ChannelState
 import jp.chikuwachat.android.sync.Store
+import jp.chikuwachat.android.sync.WikiHub
+import jp.chikuwachat.android.sync.WikiRecent
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -473,7 +477,7 @@ fun SearchTopBar(
             onExpandedChange = onExpandedChange,
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            if (jump != null) JumpList(store, version, text, rows, jump, onSearch = onSearch, onRemoveRecent = onRemoveRecent, onClearRecent = onClearRecent, tabBarShown = tabBarShown)
+            if (jump != null) JumpList(controller, version, text, rows, jump, onSearch = onSearch, onRemoveRecent = onRemoveRecent, onClearRecent = onClearRecent, tabBarShown = tabBarShown)
             else SuggestionList(store, rows, text, onPick = onSearch, onRemoveRecent = onRemoveRecent, onClearRecent = onClearRecent)
         }
     }
@@ -487,16 +491,22 @@ class JumpTargets(
     val onOpenPerson: (String) -> Unit,
     /** The AI bots (GET /ai/status): the only bots offered, as 「ボット」 after the people (jump-match.json `pick`). */
     val aiBotIds: Set<String> = emptySet(),
+    /** M224: 「ドキュメント」 (the local tree, while typing) and 「最近のページ」 (empty); null: no 「ドキュメント」 here. */
+    val wiki: WikiHub? = null,
+    /** M224: a Docs page picked. */
+    val onOpenPage: (String) -> Unit = {},
 )
 
 /**
- * M37 (MOBILE_UI.md §6.2): empty, 「最近の会話」 then the recent searches and quick filters (`rows`); typing, 「会話」 (at
- * most 20), 「人」 and the AI bots' 「ボット」 (at most 10 each) by jump-match.json's rule, then 「"語" をメッセージ検索」 (the results screen).
+ * M37 (MOBILE_UI.md §6.2): empty, 「最近の会話」, M224's 「最近のページ」 (at most 5 of GET /wiki/recent, read when the
+ * screen shows), then the recent searches and quick filters (`rows`); typing, 「会話」 (at most 20), M224's 「ドキュメント」
+ * (pages of the local tree, at most 8), 「人」 and the AI bots' 「ボット」 (at most 10 each) by jump-match.json's rule, then
+ * 「"語" をメッセージ検索」 (the results screen).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.JumpList(
-    store: Store,
+    controller: AppController,
     version: Int,
     text: String,
     rows: List<Suggestion>,
@@ -506,8 +516,18 @@ private fun ColumnScope.JumpList(
     onClearRecent: () -> Unit,
     tabBarShown: Boolean = false,
 ) {
+    val store = controller.store
     val query = text.trim()
     val meId = store.me?.id
+    // M224: the Docs pages — matched in the tree kept here, the recent ones asked for as the screen shows (it does not
+    // wait for them; a failed read leaves the section as it was, or out).
+    val hub = jump.wiki
+    val wikiVersion = hub?.version?.collectAsState()?.value ?: 0
+    LaunchedEffect(hub) { hub?.reloadRecent() }
+    val pages = remember(query, wikiVersion) { if (query.isEmpty() || hub == null) emptyList() else Jump.pages(query, hub.pages) }
+    val recentPages = remember(wikiVersion) {
+        if (hub?.available != true) emptyList() else WikiRecent.shown(hub.recent.orEmpty(), hub.pages, WikiRecent.SHOWN)
+    }
     val userNames: (String) -> List<String> = { id ->
         val user = store.users[id]
         val me = store.me?.takeIf { it.id == id }
@@ -527,6 +547,10 @@ private fun ColumnScope.JumpList(
                 item(key = "h:recent-conversations") { SuggestionHeader(stringResource(R.string.search_pane_recent_conversations)) }
                 items(jump.recent, key = { "rc:" + it.id }) { channel -> JumpConversationRow(store, channel) { jump.onOpenConversation(channel.id) } }
             }
+            if (recentPages.isNotEmpty() && hub != null) {
+                item(key = "h:recent-pages") { SuggestionHeader(stringResource(R.string.search_pane_recent_pages)) }
+                items(recentPages, key = { "rp:" + it.id }) { page -> JumpPageRow(controller, version, hub, page) { jump.onOpenPage(page.id) } }
+            }
             itemsIndexed(rows, key = { index, row -> "s:" + suggestionKey(row, index) }) { index, row ->
                 val here = if (row is Suggestion.Recent) "recent" else "filter"
                 val before = rows.getOrNull(index - 1)?.let { if (it is Suggestion.Recent) "recent" else "filter" }
@@ -539,6 +563,10 @@ private fun ColumnScope.JumpList(
             if (conversations.isNotEmpty()) {
                 item(key = "h:conversations") { SuggestionHeader(stringResource(R.string.common_conversation)) }
                 items(conversations, key = { "c:" + it.id }) { channel -> JumpConversationRow(store, channel) { jump.onOpenConversation(channel.id) } }
+            }
+            if (pages.isNotEmpty() && hub != null) {
+                item(key = "h:pages") { SuggestionHeader(stringResource(R.string.search_pane_docs)) }
+                items(pages, key = { "p:" + it.id }) { page -> JumpPageRow(controller, version, hub, page) { jump.onOpenPage(page.id) } }
             }
             if (people.isNotEmpty()) {
                 item(key = "h:people") { SuggestionHeader(stringResource(R.string.search_pane_people)) }
@@ -584,6 +612,32 @@ private fun ColumnScope.JumpList(
             }
         }
     }
+}
+
+/**
+ * M224: a Docs page on the jump screen: its icon (an emoji or a :custom: one; without one the kind's glyph), its title
+ * (「無題」 for an empty one) and where it is (its ancestors in the local tree), as the Docs list shows them.
+ */
+@Composable
+private fun JumpPageRow(controller: AppController, version: Int, hub: WikiHub, page: PageItem, onClick: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val path = remember(page, hub.pages) { Jump.pagePath(hub.pages, page) }
+    val icon = page.icon?.takeIf { it.isNotBlank() }
+    ListItem(
+        headlineContent = { Text(DocsText.title(page), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = if (path.isEmpty()) null else { { Text(path, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        leadingContent = {
+            Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                when {
+                    icon != null -> EmojiLineText(icon, controller, version, MaterialTheme.typography.titleMedium, MaterialTheme.colorScheme.onSurface)
+                    page.kind == "database" -> Icon(Icons.Outlined.TableChart, contentDescription = null, tint = muted)
+                    else -> Icon(Icons.Outlined.Description, contentDescription = null, tint = muted)
+                }
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.docs_open_page), onClick = onClick),
+    )
 }
 
 /** A conversation on the jump screen: its glyph (a DM: the person), its name, bold when unread. */

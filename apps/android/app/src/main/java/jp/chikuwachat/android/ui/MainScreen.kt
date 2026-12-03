@@ -265,6 +265,14 @@ fun MainScreen(controller: AppController) {
         tabs = MainTabs.landFromJump(tabs, MainTabs.landingTab(store.channel(channelId)), channelId)
     }
 
+    /** M224: a Docs page picked on the jump screen (「ドキュメント」 / 「最近のページ」): over the search, as a conversation. */
+    fun openJumpPage(pageId: String) {
+        focusManager.clearFocus()
+        controller.messageFocus = null
+        controller.composerFocus = null
+        tabs = MainTabs.landPageFromJump(tabs, pageId)
+    }
+
     /** 2026-10-27: a one-shot request for the 「検索」 tab's field to take the cursor (a re-tap of the tab, 「移動・検索」). */
     var focusSearchField by remember { mutableStateOf(false) }
 
@@ -814,6 +822,8 @@ fun MainScreen(controller: AppController) {
                     // Made when there is none; a failure is the app's error (openDmWith sets it).
                     onOpenPerson = { userId -> scope.launch { controller.openDmWith(userId)?.let { openJumpPick(it) } } },
                     aiBotIds = controller.aiBotIds,
+                    wiki = controller.wiki,
+                    onOpenPage = ::openJumpPage,
                 ),
             )
         } else if (top == Route.ChannelList) {

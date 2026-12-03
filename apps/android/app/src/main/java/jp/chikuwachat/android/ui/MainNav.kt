@@ -381,6 +381,12 @@ object MainNav {
     }
 
     /**
+     * M224: a page picked on the jump screen: over what stays under a conversation picked there (the 「検索」 tab's own
+     * search, as typed: back returns to it).
+     */
+    fun openPageFromJump(stack: List<Route>, pageId: String): List<Route> = base(stack) + Route.DocPage(pageId)
+
+    /**
      * M122: a page from outside the tab (a notification, an activity row whose tab is not this one): the tree over the
      * tab's root, then the page — back goes to the tree, then the list.
      */

@@ -17,6 +17,9 @@
     <string name="docs_favorite_add">お気に入りに追加</string>
     <string name="docs_favorite_remove">お気に入りから外す</string>
     <string name="docs_favorite_section">お気に入り</string>
+    <string name="docs_recent_section">最近</string>
+    <string name="docs_recent_more">もっと見る</string>
+    <string name="docs_recent_less">表示を減らす</string>
     <string name="docs_presence_label">このページを開いている人</string>
     <string name="docs_presence_viewing">%1$s：閲覧中</string>
     <string name="docs_presence_editing">%1$s：編集中</string>

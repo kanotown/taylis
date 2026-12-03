@@ -1144,6 +1144,9 @@ class ApiClient(
     override suspend fun unfavoriteWikiPage(pageId: String): jp.chikuwachat.android.api.FavoritesOut =
         request("DELETE", "/api/v1/wiki/pages/$pageId/favorite")
 
+    /** M224 (docs/WIKI.md §34.3-6): the pages I opened lately, newest first (`limit` 1…100). */
+    override suspend fun wikiRecent(limit: Int): RecentPagesOut = request("GET", "/api/v1/wiki/recent?limit=${limit.coerceIn(1, 100)}")
+
     override suspend fun searchPages(q: String, limit: Int, offset: Int): PageSearchOut {
         val tzOffset = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
         return request("GET", "/api/v1/search/pages?q=" + Enc.encode(q, "UTF-8") + "&tz_offset_minutes=$tzOffset&limit=$limit&offset=$offset")

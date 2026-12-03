@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.DropdownMenu
@@ -79,6 +80,7 @@ import jp.chikuwachat.android.app.AppController
 import jp.chikuwachat.android.sync.CanvasSaver
 import jp.chikuwachat.android.sync.EngineStatus
 import jp.chikuwachat.android.sync.WikiLevels
+import jp.chikuwachat.android.sync.WikiRecent
 import jp.chikuwachat.android.sync.WikiTree
 import jp.chikuwachat.android.sync.PageTemplateChoice
 import jp.chikuwachat.android.sync.WikiTemplates
@@ -89,7 +91,8 @@ import kotlinx.coroutines.launch
  * プライベート, opened and closed a level at a time (what is open is kept while a page is on top and across a rotation).
  * A row opens its page over the tree. ＋ beside a heading makes a top-level page (共有: everyone edits; プライベート: only me;
  * not for guests). The field on top filters the titles; its search key looks in the bodies (the search's 「ドキュメント」
- * tab). The tree is the one kept on this device until the server answers (offline: marked so).
+ * tab). The tree is the one kept on this device until the server answers (offline: marked so). Above the tree: M157's
+ * 「お気に入り」, then M224's 「最近」 (the pages I opened lately: 5, 「もっと見る」 for up to 20).
  */
 
 /** Where a new page goes: under `parentId` (its title for the dialog), or top-level with `access`. */
@@ -140,8 +143,12 @@ fun DocsPane(
     val wikiVersion by hub.version.collectAsState()
     val store = controller.store
     val version by store.version.collectAsState()
-    // From the tile: the tree asked again (ETag: usually a 304).
-    LaunchedEffect(hub) { hub.reloadTree() }
+    // From the tile: the tree asked again (ETag: usually a 304); M224: and the recent pages.
+    fun reload() {
+        hub.reloadTree()
+        hub.reloadRecent()
+    }
+    LaunchedEffect(hub) { reload() }
     val open = remember(openRows) { decodeOpenRows(openRows) }
     fun toggle(id: String) = onOpenRows(toggleOpenRow(openRows, id))
     var creating by remember { mutableStateOf<NewPageTarget?>(null) }
@@ -152,6 +159,9 @@ fun DocsPane(
     val filtered = remember(pages, query) { WikiTree.filter(pages, query) }
     // M157: the tree's row when it has the page (its title and icon follow the feed), else the favorites' answer.
     val favorites = remember(wikiVersion) { hub.favorites.orEmpty().map { pages[it.id] ?: it } }
+    // M224 (WIKI.md §34.3-6): the pages I opened lately (the same rule for titles); 5, or all 20 after 「もっと見る」.
+    val recent = remember(wikiVersion) { WikiRecent.shown(hub.recent.orEmpty(), pages) }
+    var recentMore by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val canCreateTop = WikiLevels.canCreateTopLevel(store.me?.role) && hub.available
     val submit = { val q = query.trim(); if (q.isNotEmpty()) onSearchBodies(q) }
@@ -182,17 +192,17 @@ fun DocsPane(
                 Icon(Icons.Outlined.CloudOff, null, tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(stringResource(R.string.docs_offline_tree), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.weight(1f))
-                TextButton(onClick = { hub.reloadTree() }) { Text(stringResource(R.string.common_reload), style = MaterialTheme.typography.labelMedium) }
+                TextButton(onClick = { reload() }) { Text(stringResource(R.string.common_reload), style = MaterialTheme.typography.labelMedium) }
             }
         }
         when {
             !hub.hasTree && hub.loadError != null && !offline -> CanvasEmpty(stringResource(R.string.docs_load_failed), controller.describe(hub.loadError!!)) {
-                Button(onClick = { hub.reloadTree() }) { Icon(Icons.Outlined.Refresh, null); Text(stringResource(R.string.common_reload)) }
+                Button(onClick = { reload() }) { Icon(Icons.Outlined.Refresh, null); Text(stringResource(R.string.common_reload)) }
             }
             !hub.hasTree && !hub.supported && controller.engineStatus == EngineStatus.ONLINE ->
                 CanvasEmpty(stringResource(R.string.docs_unavailable), stringResource(R.string.docs_unavailable_text))
             !hub.hasTree && offline -> CanvasEmpty(stringResource(R.string.docs_load_failed), stringResource(R.string.docs_offline_tree)) {
-                Button(onClick = { hub.reloadTree() }) { Icon(Icons.Outlined.Refresh, null); Text(stringResource(R.string.common_reload)) }
+                Button(onClick = { reload() }) { Icon(Icons.Outlined.Refresh, null); Text(stringResource(R.string.common_reload)) }
             }
             !hub.hasTree -> CanvasEmpty(stringResource(R.string.common_loading), null, loading = true)
             query.isNotBlank() -> LazyColumn(Modifier.fillMaxSize()) {
@@ -215,12 +225,7 @@ fun DocsPane(
             else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 // M157 (WIKI.md §33.2): my favorites first (only when there are any), in my order, with today's titles.
                 if (favorites.isNotEmpty()) {
-                    item(key = "h:favorites") {
-                        Text(
-                            stringResource(R.string.docs_favorite_section), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 4.dp).semantics { heading() },
-                        )
-                    }
+                    item(key = "h:favorites") { ListHeading(stringResource(R.string.docs_favorite_section)) }
                     items(favorites, key = { "fav:" + it.id }) { page ->
                         val at = favorites.indexOf(page)
                         FavoriteRow(
@@ -228,6 +233,18 @@ fun DocsPane(
                             onMove = { up -> scope.launch { controller.moveWikiFavorite(page.id, up) } },
                             onRemove = { scope.launch { controller.setWikiFavorite(page.id, false) } },
                         )
+                    }
+                }
+                // M224: then the pages I opened lately (at the top when there are no favorites).
+                if (recent.isNotEmpty()) {
+                    item(key = "h:recent") { ListHeading(stringResource(R.string.docs_recent_section)) }
+                    items(if (recentMore) recent else recent.take(WikiRecent.SHOWN), key = { "rec:" + it.id }) { page ->
+                        RecentRow(controller, version, page, onOpen = { onOpen(page.id) })
+                    }
+                    if (recent.size > WikiRecent.SHOWN) item(key = "rec:more") {
+                        TextButton(onClick = { recentMore = !recentMore }, modifier = Modifier.padding(start = 8.dp)) {
+                            Text(if (recentMore) stringResource(R.string.docs_recent_less) else stringResource(R.string.docs_recent_more))
+                        }
                     }
                 }
                 item(key = "h:shared") {
@@ -250,6 +267,31 @@ fun DocsPane(
                 }
                 item(key = "end") { Spacer(Modifier.heightIn(min = 48.dp)) }
             }
+        }
+    }
+}
+
+/** The heading of 「お気に入り」 and 「最近」 (above the tree's own sections). */
+@Composable
+private fun ListHeading(title: String) {
+    Text(
+        title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 4.dp).semantics { heading() },
+    )
+}
+
+/** M224: a page of 「最近」 — its icon and title; a tap opens it (as a favorite's row, without the menu). */
+@Composable
+private fun RecentRow(controller: AppController, version: Int, page: PageItem, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.docs_open_page), onClick = onOpen)
+            .heightIn(min = 44.dp).padding(start = 20.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.History, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            PageTitleText(controller, version, page.icon, page.title, MaterialTheme.typography.bodyLarge, kind = page.kind)
         }
     }
 }

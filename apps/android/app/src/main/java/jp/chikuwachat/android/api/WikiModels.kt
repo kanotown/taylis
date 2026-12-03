@@ -113,6 +113,66 @@ data class PageOut(
 @Serializable
 data class FavoritesOut(val pages: List<PageItem> = emptyList())
 
+/**
+ * M224 (WIKI.md §34.3-6): a page I opened lately (GET /wiki/recent) — [PageItem]'s fields as I see the page now, and
+ * when I last opened it (the server writes a visit at most once every 10 minutes). Rows and templates come too.
+ */
+@Serializable
+data class RecentPage(
+    val id: String,
+    val parentId: String? = null,
+    val position: String = "",
+    val kind: String = "page",
+    val title: String = "",
+    val icon: String? = null,
+    val version: Long = 0,
+    val headRevId: String = "",
+    val metaSeq: Long = 0,
+    val inheritAccess: Boolean = true,
+    val taskTotal: Int = 0,
+    val taskDone: Int = 0,
+    val createdBy: String = "",
+    val updatedBy: String = "",
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    val deletedAt: String? = null,
+    val myLevel: String = "view",
+    val private: Boolean = false,
+    val isTemplate: Boolean = false,
+    val coverAttachmentId: String? = null,
+    val coverOffset: Int = 50,
+    val fullWidth: Boolean = false,
+    val smallText: Boolean = false,
+    val font: String = "default",
+    val locked: Boolean = false,
+    val lockedBy: String? = null,
+    val lockedAt: String? = null,
+    /** ISO 8601, when I last opened it. */
+    val visitedAt: String = "",
+) {
+    val item: PageItem
+        get() = PageItem(
+            id, parentId, position, kind, title, icon, version, headRevId, metaSeq, inheritAccess, taskTotal, taskDone,
+            createdBy, updatedBy, createdAt, updatedAt, deletedAt, myLevel, private, isTemplate,
+            coverAttachmentId = coverAttachmentId, coverOffset = coverOffset, fullWidth = fullWidth, smallText = smallText,
+            font = font, locked = locked, lockedBy = lockedBy, lockedAt = lockedAt,
+        )
+
+    companion object {
+        /** A page as this device knows it, opened at `visitedAt` (the local list's optimistic entry). */
+        fun of(item: PageItem, visitedAt: String): RecentPage = RecentPage(
+            item.id, item.parentId, item.position, item.kind, item.title, item.icon, item.version, item.headRevId, item.metaSeq,
+            item.inheritAccess, item.taskTotal, item.taskDone, item.createdBy, item.updatedBy, item.createdAt, item.updatedAt,
+            item.deletedAt, item.myLevel, item.private, item.isTemplate, item.coverAttachmentId, item.coverOffset, item.fullWidth,
+            item.smallText, item.font, item.locked, item.lockedBy, item.lockedAt, visitedAt,
+        )
+    }
+}
+
+/** M224: GET /wiki/recent — the pages I opened lately, the newest first (only the live ones I can read now). */
+@Serializable
+data class RecentPagesOut(val pages: List<RecentPage> = emptyList())
+
 /** GET /wiki/tree: every page I can read and where the change feed goes on from. */
 @Serializable
 data class WikiTreeOut(val pages: List<PageItem> = emptyList(), val cursor: Long = 0)

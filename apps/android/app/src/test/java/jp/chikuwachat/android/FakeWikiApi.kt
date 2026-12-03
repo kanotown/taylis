@@ -146,4 +146,15 @@ class FakeWikiApi : WikiApi {
     }
 
     override suspend fun searchPages(q: String, limit: Int, offset: Int): PageSearchOut = PageSearchOut()
+
+    // M224: the recent pages (newest first, as GET /wiki/recent answers), kept out of `calls` like the favorites.
+    val recent = ArrayList<jp.chikuwachat.android.api.RecentPage>()
+    val recentCalls = ArrayList<Int>()
+    val recentFailures = ArrayDeque<Throwable>()
+
+    override suspend fun wikiRecent(limit: Int): jp.chikuwachat.android.api.RecentPagesOut {
+        recentCalls.add(limit)
+        recentFailures.removeFirstOrNull()?.let { throw it }
+        return jp.chikuwachat.android.api.RecentPagesOut(recent.take(limit))
+    }
 }

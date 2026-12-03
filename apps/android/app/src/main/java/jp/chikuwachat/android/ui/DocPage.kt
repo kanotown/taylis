@@ -169,6 +169,7 @@ fun DocPagePane(
     DisposableEffect(hub, pageId) {
         val (saver, source, release) = hub.hold(pageId)
         held = if (saver != null && source != null) saver to source else null
+        hub.visited(pageId) // M224: first in 「最近」 at once (the server writes the visit as it reads the page)
         onDispose { release() }
     }
     val (saver, source) = held ?: return CanvasEmpty(stringResource(R.string.common_loading), null, loading = true)

@@ -13,6 +13,8 @@ import jp.chikuwachat.android.api.PageOut
 import jp.chikuwachat.android.api.PageRef
 import jp.chikuwachat.android.api.PageSaveOut
 import jp.chikuwachat.android.api.PageSearchOut
+import jp.chikuwachat.android.api.RecentPage
+import jp.chikuwachat.android.api.RecentPagesOut
 import jp.chikuwachat.android.api.WikiBootstrap
 import jp.chikuwachat.android.api.WikiChangesOut
 import jp.chikuwachat.android.api.WikiTreeOut
@@ -26,6 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import java.time.Instant
 
 /*
  * M122 (docs/WIKI.md §9.2, §10, §14; SYNC_PROTOCOL.md §17): 「ドキュメント」 on Android. The tree comes from GET /wiki/tree
@@ -66,6 +69,9 @@ interface WikiApi {
     /** PUT …/favorite: adds it (or, with a neighbour, moves it before / after that favorite); my whole list back. */
     suspend fun favoriteWikiPage(pageId: String, beforeId: String? = null, afterId: String? = null): FavoritesOut
     suspend fun unfavoriteWikiPage(pageId: String): FavoritesOut
+
+    /** M224 (WIKI.md §34.3-6): GET /wiki/recent — the pages I opened lately, newest first. */
+    suspend fun wikiRecent(limit: Int): RecentPagesOut
 }
 
 /** A page's copy for offline reading: what the server last gave, and when (CachedCanvas's counterpart). */
@@ -250,6 +256,7 @@ class WikiHub(
                 pages = emptyMap()
                 cursor = null
                 etag = null
+                recent = null
                 store.saveWikiTree(null)
                 emit()
             }
@@ -263,6 +270,8 @@ class WikiHub(
         }
         // M157: after (re)connecting the favorites are read again (wiki.favorites.updated may have been missed).
         reloadFavorites()
+        // M224: and the recent pages, once something showed them (the Docs list and the jump screen read them when shown).
+        if (recent != null) reloadRecent()
         emit()
     }
 
@@ -341,6 +350,9 @@ class WikiHub(
         // away, a page back from the trash) the favorites' read says.
         favorites = WikiLook.withoutRemoved(favorites, changes.removed)
         if (changes.pages.isNotEmpty() || changes.removed.isNotEmpty()) reloadFavorites()
+        // M224: the same for the recent pages (only once read: nothing asks for a list no screen showed).
+        recent = WikiRecent.withoutRemoved(recent, changes.removed)
+        if (recent != null && (changes.pages.isNotEmpty() || changes.removed.isNotEmpty())) reloadRecent()
     }
 
     /** A page left my tree (trash, purged, no longer mine to read): an open one reads again and finds out (404). */
@@ -412,6 +424,63 @@ class WikiHub(
         emit()
     }
 
+    // --- M224: the recent pages (WIKI.md §34.3-6) ---------------------------------------------------------
+
+    /** The pages I opened lately, newest first (GET /wiki/recent with my visits here since, [WikiRecent.merge]); null until read. */
+    var recent: List<RecentPage>? = null
+        private set
+    private var recentRead: Job? = null
+    private var recentAgain = false
+    /** When I opened each page on this device this session (the server writes a visit at most once every 10 minutes). */
+    private val visits = HashMap<String, Instant>()
+    /** A page opened that this device knew nothing of yet (a row outside the tree): it goes first once read. */
+    private var visiting: String? = null
+
+    /**
+     * GET /wiki/recent again (the Docs list and the jump screen when they show, 再読み込み, and once read: after
+     * connecting and the feed); one read at a time. A failure keeps the list as it is.
+     */
+    fun reloadRecent() {
+        val api = api ?: return
+        if (!supported) return
+        if (recentRead?.isActive == true) {
+            recentAgain = true
+            return
+        }
+        recentRead = scope.launch {
+            do {
+                recentAgain = false
+                try {
+                    val got = api.wikiRecent(WikiRecent.LIMIT).pages
+                    recent = WikiRecent.merge(got, visits)
+                    emit()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("WikiHub", "could not read the recent pages", e)
+                }
+            } while (recentAgain)
+        }
+    }
+
+    /**
+     * A page shown (DocPagePane): first in [recent] at once — the server writes the visit when it reads the page, but
+     * at most once every 10 minutes, so the time is kept here too.
+     */
+    fun visited(pageId: String) {
+        val at = Instant.ofEpochMilli(options.now())
+        visits[pageId] = at
+        val item = recent?.firstOrNull { it.id == pageId }?.item ?: pages[pageId] ?: sources[pageId]?.page?.value?.item
+        if (item == null) {
+            visiting = pageId
+            return
+        }
+        visiting = null
+        val list = recent ?: return
+        recent = WikiRecent.visit(list, item, at)
+        emit()
+    }
+
     /** M157: a lock's PATCH answered: the tree's row and the open page take it at once (the event follows). */
     fun noteMeta(page: PageOut) {
         noteItem(page.item)
@@ -475,6 +544,14 @@ class WikiHub(
         val source = sources[pageId]
         if (saver != null && source != null) return saver to source
         val made = WikiPageSource(pageId, api) { page ->
+            // M224: a page opened before this device knew anything of it (a row): first in the recent pages now.
+            if (visiting == page.id) {
+                visiting = null
+                recent?.let {
+                    recent = WikiRecent.visit(it, page.item, visits[page.id] ?: Instant.ofEpochMilli(options.now()))
+                    emit()
+                }
+            }
             if (pages.containsKey(page.id)) {
                 val known = pages.getValue(page.id)
                 if (page.version >= known.version) {
@@ -565,6 +642,10 @@ class WikiHub(
         running?.cancel()
         favoritesRead?.cancel()
         favorites = null
+        recentRead?.cancel()
+        recent = null
+        visits.clear()
+        visiting = null
         savers.values.forEach { it.dispose() }
         savers.clear()
         sources.clear()

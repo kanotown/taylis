@@ -1272,6 +1272,7 @@
     <string name="search_pane_clear_history">清除历史</string>
     <string name="search_pane_created_or_updated_by">创建/更新者</string>
     <string name="search_pane_date">期间</string>
+    <string name="search_pane_docs">文档</string>
     <string name="search_pane_exclude_archived">排除已归档</string>
     <string name="search_pane_filter_by_conversation_name">按会话名称筛选</string>
     <string name="search_pane_filters">筛选</string>
@@ -1292,6 +1293,7 @@
     <string name="search_pane_people_their_posts">人员 (此人的帖子)</string>
     <string name="search_pane_pick_dates">指定日期…</string>
     <string name="search_pane_recent_conversations">最近的会话</string>
+    <string name="search_pane_recent_pages">最近的页面</string>
     <string name="search_pane_recent_searches">最近的搜索</string>
     <string name="search_pane_remove_from_history">从历史中删除</string>
     <string name="search_pane_remove_this_filter">移除此条件</string>
