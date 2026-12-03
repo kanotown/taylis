@@ -319,5 +319,268 @@
         ]
       }
     ]
+  },
+  "m156": {
+    "_comment": "M156 (WIKI.md §32, CANVAS.md §4.2): the canvas dialect's small extensions (canvases and Docs pages; messages keep all of them as text). Descriptors as in `blocks` and `containers`, plus: a toggle heading's `heading` (1–3; omitted for a plain toggle), an image's `width` (10–100) and `align` (\"left\" | \"center\" | \"right\"; each omitted when absent), bookmark {url, line} and toc {line}. (1) Callout colour: the rest of a callout's opener (trimmed) may end with a word `tone=<name>` — /(?:^|[ \\t]+)tone=([a-z]+)$/ — which is taken off; what is left (trimmed; empty → null) is the icon. A name in `tones` is the callout's tone; any other name is ignored (the tone comes from the icon as before, `containers.tones`). Upper case (`tone=Blue`) or a word after it is not the colour: it stays part of the icon. A toggle's title keeps `tone=` as text. (2) Toggle heading: a toggle whose title (trimmed) is /^(#{1,3})[ \\t]+(\\S.*)$/ is a heading of that level with the text after the spaces as its title (read inline). `####`, `#` without a space and a lone `##` are plain titles. (3) Image fragment: an image line may carry `#<fragment>` after the attachment's id, /^!\\[([^\\]\\n]*)\\]\\(attachment:([0-9a-f-]{36})(#[^)\\s]*)?\\)\\s*$/i. The fragment is split on `&`, each piece at its first `=` into key and value; the first piece with a key counts (a later repeat is ignored, even when the first one's value is bad). `w`: /^[1-9][0-9]{0,2}$/ and 10 ≤ w ≤ 100 → width in percent of the text column; `align`: left | center | right. Unknown keys, bad values and empty pieces are ignored: the line is still an image (no width / align). A fragment with a space or `)` makes the line text, as does any other URL than `attachment:`. The caption is the alt text (drawn under the image). (4) Bookmark: in a paragraph, a line that is only a bare URL — trimmed of spaces and tabs, the whole line is one `http(s)://` URL as the bare-URL rule takes it (inline-format.json: `https://x.com/a.` is the URL and a `.`, so not a bookmark) — and that stands alone: the line before it is blank or not in the paragraph (the paragraph starts there: start of the body or of a container, after a heading, a list …), and so is the line after it. It is its own block, the paragraph split around it as around a rule; in callouts and toggles too, never in lists, quotes, tables or headings. How it is drawn is the client's: an Open Graph card (GET /link-previews?url=…), a link to this server's message, canvas or page its own card, and the link itself while there is no card. (5) Table of contents: a line `[[toc]]` (lower case, nothing before it, spaces or tabs after it) is a block `toc`; it ends a paragraph or a list like an image line, and is read inside callouts and toggles too (it always lists the whole page). It lists `outline` below. (6) Highlight `==text==`: inline-format.json `highlight`; in these descriptors a line's `text` is what the reader sees (the `==` gone). `outline`: the headings the reader draws, in order — heading blocks at any depth (top level, in callouts, in toggles) and toggle headings (their opener's line) — never headings in code, quotes, lists or tables; each {level, text, line} with `text` as above. A `toc` block and the page's side outline show this list; a click scrolls to the heading (opening the toggle it is in).",
+    "tones": ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"],
+    "cases": [
+      {
+        "name": "a callout's colour after its icon",
+        "body": "::: callout 💡 tone=blue\n本文\n:::",
+        "blocks": [
+          { "kind": "callout", "icon": "💡", "tone": "blue", "blocks": [{ "kind": "paragraph", "lines": ["本文"] }] }
+        ]
+      },
+      {
+        "name": "a colour without an icon; the colour wins over the icon's",
+        "body": "::: callout tone=purple\na\n:::\n::: callout ⚠️ tone=green\nb\n:::",
+        "blocks": [
+          { "kind": "callout", "icon": null, "tone": "purple", "blocks": [{ "kind": "paragraph", "lines": ["a"] }] },
+          { "kind": "callout", "icon": "⚠️", "tone": "green", "blocks": [{ "kind": "paragraph", "lines": ["b"] }] }
+        ]
+      },
+      {
+        "name": "every colour of the palette",
+        "body": "::: callout tone=gray\n1\n:::\n::: callout tone=brown\n2\n:::\n::: callout tone=orange\n3\n:::\n::: callout tone=yellow\n4\n:::\n::: callout tone=green\n5\n:::\n::: callout tone=blue\n6\n:::\n::: callout tone=purple\n7\n:::\n::: callout tone=pink\n8\n:::\n::: callout tone=red\n9\n:::",
+        "blocks": [
+          { "kind": "callout", "icon": null, "tone": "gray", "blocks": [{ "kind": "paragraph", "lines": ["1"] }] },
+          { "kind": "callout", "icon": null, "tone": "brown", "blocks": [{ "kind": "paragraph", "lines": ["2"] }] },
+          { "kind": "callout", "icon": null, "tone": "orange", "blocks": [{ "kind": "paragraph", "lines": ["3"] }] },
+          { "kind": "callout", "icon": null, "tone": "yellow", "blocks": [{ "kind": "paragraph", "lines": ["4"] }] },
+          { "kind": "callout", "icon": null, "tone": "green", "blocks": [{ "kind": "paragraph", "lines": ["5"] }] },
+          { "kind": "callout", "icon": null, "tone": "blue", "blocks": [{ "kind": "paragraph", "lines": ["6"] }] },
+          { "kind": "callout", "icon": null, "tone": "purple", "blocks": [{ "kind": "paragraph", "lines": ["7"] }] },
+          { "kind": "callout", "icon": null, "tone": "pink", "blocks": [{ "kind": "paragraph", "lines": ["8"] }] },
+          { "kind": "callout", "icon": null, "tone": "red", "blocks": [{ "kind": "paragraph", "lines": ["9"] }] }
+        ]
+      },
+      {
+        "name": "an unknown colour is taken off and ignored: the icon decides (gray without one)",
+        "body": "::: callout 💡 tone=teal\na\n:::\n::: callout tone=teal\nb\n:::",
+        "blocks": [
+          { "kind": "callout", "icon": "💡", "tone": "yellow", "blocks": [{ "kind": "paragraph", "lines": ["a"] }] },
+          { "kind": "callout", "icon": null, "tone": "gray", "blocks": [{ "kind": "paragraph", "lines": ["b"] }] }
+        ]
+      },
+      {
+        "name": "spaces around the colour; upper case or a word after it is part of the icon",
+        "body": ":::  callout  💡   tone=red  \na\n:::\n::: callout 💡 tone=Blue\nb\n:::\n::: callout tone=blue 💡\nc\n:::",
+        "blocks": [
+          { "kind": "callout", "icon": "💡", "tone": "red", "blocks": [{ "kind": "paragraph", "lines": ["a"] }] },
+          { "kind": "callout", "icon": "💡 tone=Blue", "tone": "gray", "blocks": [{ "kind": "paragraph", "lines": ["b"] }] },
+          { "kind": "callout", "icon": "tone=blue 💡", "tone": "gray", "blocks": [{ "kind": "paragraph", "lines": ["c"] }] }
+        ]
+      },
+      {
+        "name": "a toggle's title keeps tone= as text",
+        "body": "::: toggle 見出し tone=blue\nx\n:::",
+        "blocks": [
+          { "kind": "toggle", "title": "見出し tone=blue", "blocks": [{ "kind": "paragraph", "lines": ["x"] }] }
+        ]
+      },
+      {
+        "name": "a toggle heading",
+        "body": "::: toggle ## 見出し\n本文\n:::",
+        "blocks": [
+          { "kind": "toggle", "title": "見出し", "heading": 2, "blocks": [{ "kind": "paragraph", "lines": ["本文"] }] }
+        ]
+      },
+      {
+        "name": "levels 1 and 3, emphasis in the title, a task inside keeps its line",
+        "body": "::: toggle # 大\n:::\n::: toggle ###   **小**の見出し\n- [ ] タスク\n:::",
+        "blocks": [
+          { "kind": "toggle", "title": "大", "heading": 1, "blocks": [] },
+          { "kind": "toggle", "title": "小の見出し", "heading": 3, "blocks": [
+            { "kind": "task", "items": [{ "level": 0, "done": false, "text": "タスク", "line": 3 }] }
+          ] }
+        ]
+      },
+      {
+        "name": "not headings: four #s, no space after the #, nothing after the #s",
+        "body": "::: toggle #### 四\n:::\n::: toggle #見出し\n:::\n::: toggle ##\n:::",
+        "blocks": [
+          { "kind": "toggle", "title": "#### 四", "blocks": [] },
+          { "kind": "toggle", "title": "#見出し", "blocks": [] },
+          { "kind": "toggle", "title": "##", "blocks": [] }
+        ]
+      },
+      {
+        "name": "a toggle heading in a callout holds headings, lists and images",
+        "body": "::: callout 📝\n::: toggle ## 詳細\n### 中の見出し\n- 項目\n![図](attachment:0199a1b2-c3d4-7e5f-8a9b-000000000001#w=50)\n:::\n:::",
+        "blocks": [
+          { "kind": "callout", "icon": "📝", "tone": "blue", "blocks": [
+            { "kind": "toggle", "title": "詳細", "heading": 2, "blocks": [
+              { "kind": "heading", "level": 3, "text": "中の見出し" },
+              { "kind": "list", "ordered": false, "items": ["項目"] },
+              { "kind": "image", "alt": "図", "attachment_id": "0199a1b2-c3d4-7e5f-8a9b-000000000001", "line": 4, "width": 50 }
+            ] }
+          ] }
+        ]
+      },
+      {
+        "name": "an image's width and alignment",
+        "body": "![図 1](attachment:0190a2b4-0000-7000-8000-000000000001#w=60&align=center)",
+        "blocks": [
+          { "kind": "image", "alt": "図 1", "attachment_id": "0190a2b4-0000-7000-8000-000000000001", "line": 0, "width": 60, "align": "center" }
+        ]
+      },
+      {
+        "name": "either alone and in any order; the bounds 10 and 100",
+        "body": "![](attachment:0190a2b4-0000-7000-8000-000000000002#align=right)\n![a](attachment:0190a2b4-0000-7000-8000-000000000003#align=left&w=100)\n![b](attachment:0190a2b4-0000-7000-8000-000000000004#w=10)",
+        "blocks": [
+          { "kind": "image", "alt": "", "attachment_id": "0190a2b4-0000-7000-8000-000000000002", "line": 0, "align": "right" },
+          { "kind": "image", "alt": "a", "attachment_id": "0190a2b4-0000-7000-8000-000000000003", "line": 1, "width": 100, "align": "left" },
+          { "kind": "image", "alt": "b", "attachment_id": "0190a2b4-0000-7000-8000-000000000004", "line": 2, "width": 10 }
+        ]
+      },
+      {
+        "name": "bad values, unknown keys, empty pieces and an empty fragment are ignored: still images",
+        "body": "![x](attachment:0190a2b4-0000-7000-8000-000000000005#w=5&align=middle)\n![y](attachment:0190a2b4-0000-7000-8000-000000000006#w=101&align=CENTER)\n![z](attachment:0190a2b4-0000-7000-8000-000000000007#w=060&view=1&&=&w)\n![w](attachment:0190a2b4-0000-7000-8000-000000000008#)\n![v](attachment:0190a2b4-0000-7000-8000-000000000009#w=50.5&align=)",
+        "blocks": [
+          { "kind": "image", "alt": "x", "attachment_id": "0190a2b4-0000-7000-8000-000000000005", "line": 0 },
+          { "kind": "image", "alt": "y", "attachment_id": "0190a2b4-0000-7000-8000-000000000006", "line": 1 },
+          { "kind": "image", "alt": "z", "attachment_id": "0190a2b4-0000-7000-8000-000000000007", "line": 2 },
+          { "kind": "image", "alt": "w", "attachment_id": "0190a2b4-0000-7000-8000-000000000008", "line": 3 },
+          { "kind": "image", "alt": "v", "attachment_id": "0190a2b4-0000-7000-8000-000000000009", "line": 4 }
+        ]
+      },
+      {
+        "name": "the first of a repeated key counts, even when its value is bad",
+        "body": "![x](attachment:0190a2b4-0000-7000-8000-00000000000a#w=40&w=80&align=center&align=left)\n![y](attachment:0190a2b4-0000-7000-8000-00000000000b#w=abc&w=50)",
+        "blocks": [
+          { "kind": "image", "alt": "x", "attachment_id": "0190a2b4-0000-7000-8000-00000000000a", "line": 0, "width": 40, "align": "center" },
+          { "kind": "image", "alt": "y", "attachment_id": "0190a2b4-0000-7000-8000-00000000000b", "line": 1 }
+        ]
+      },
+      {
+        "name": "not image lines: a space in the fragment, an outside image with a fragment",
+        "body": "![x](attachment:0190a2b4-0000-7000-8000-00000000000c#w=60 &align=center)\n![外部](https://example.com/a.png#w=60)",
+        "blocks": [
+          { "kind": "paragraph", "lines": ["![x](attachment:0190a2b4-0000-7000-8000-00000000000c#w=60 &align=center)", "!外部"] }
+        ]
+      },
+      {
+        "name": "a URL alone in its paragraph is a bookmark",
+        "body": "https://example.com/paper",
+        "blocks": [
+          { "kind": "bookmark", "url": "https://example.com/paper", "line": 0 }
+        ]
+      },
+      {
+        "name": "a bookmark between paragraphs splits them as a rule does",
+        "body": "前\n\nhttps://example.com/a?b=1#c\n\n後",
+        "blocks": [
+          { "kind": "paragraph", "lines": ["前", ""] },
+          { "kind": "bookmark", "url": "https://example.com/a?b=1#c", "line": 2 },
+          { "kind": "paragraph", "lines": ["", "後"] }
+        ]
+      },
+      {
+        "name": "a URL line next to a line of text is a link in that paragraph",
+        "body": "参考\nhttps://example.com/a\n\nhttps://example.com/b\n次の行",
+        "blocks": [
+          { "kind": "paragraph", "lines": ["参考", "https://example.com/a", "", "https://example.com/b", "次の行"] }
+        ]
+      },
+      {
+        "name": "a zero-width space before the URL keeps it a link (the editor's 「リンク」 instead of the card)",
+        "body": "​https://example.com/a",
+        "blocks": [
+          { "kind": "paragraph", "lines": ["​https://example.com/a"] }
+        ]
+      },
+      {
+        "name": "spaces around it; after a heading, before a list, in a callout and a toggle",
+        "body": "## 参考\n  https://example.com/x\t\n- 項目\n::: callout 🔗\nhttps://example.com/y\n:::\n::: toggle t\nhttps://example.com/z\n:::",
+        "blocks": [
+          { "kind": "heading", "level": 2, "text": "参考" },
+          { "kind": "bookmark", "url": "https://example.com/x", "line": 1 },
+          { "kind": "list", "ordered": false, "items": ["項目"] },
+          { "kind": "callout", "icon": "🔗", "tone": "gray", "blocks": [{ "kind": "bookmark", "url": "https://example.com/y", "line": 4 }] },
+          { "kind": "toggle", "title": "t", "blocks": [{ "kind": "bookmark", "url": "https://example.com/z", "line": 7 }] }
+        ]
+      },
+      {
+        "name": "not bookmarks: text after the URL, a closing mark the URL leaves out, a [label](url) link, angle brackets, a list item, a quote",
+        "body": "https://example.com/a と書いた\n\nhttps://example.com/b.\n\n[https://example.com/c](https://example.com/c)\n\n<https://example.com/d>\n\n- https://example.com/e\n\n> https://example.com/f",
+        "blocks": [
+          { "kind": "paragraph", "lines": ["https://example.com/a と書いた", "", "https://example.com/b.", "", "https://example.com/c", "", "<https://example.com/d>", ""] },
+          { "kind": "list", "ordered": false, "items": ["https://example.com/e"] },
+          { "kind": "paragraph", "lines": [""] },
+          { "kind": "quote" }
+        ]
+      },
+      {
+        "name": "a table of contents",
+        "body": "# 一\n[[toc]]\n## 二",
+        "blocks": [
+          { "kind": "heading", "level": 1, "text": "一" },
+          { "kind": "toc", "line": 1 },
+          { "kind": "heading", "level": 2, "text": "二" }
+        ]
+      },
+      {
+        "name": "it ends a paragraph; spaces after it; inside a callout it is read too",
+        "body": "前\n[[toc]]  \n後\n::: callout 📌\n[[toc]]\n:::",
+        "blocks": [
+          { "kind": "paragraph", "lines": ["前"] },
+          { "kind": "toc", "line": 1 },
+          { "kind": "paragraph", "lines": ["後"] },
+          { "kind": "callout", "icon": "📌", "tone": "blue", "blocks": [{ "kind": "toc", "line": 4 }] }
+        ]
+      },
+      {
+        "name": "not a table of contents: upper case, a space before it, more on the line, in code",
+        "body": "[[TOC]]\n [[toc]]\n[[toc]] です\n`[[toc]]`\n```\n[[toc]]\n```",
+        "blocks": [
+          { "kind": "paragraph", "lines": ["[[TOC]]", " [[toc]]", "[[toc]] です", "[[toc]]"] },
+          { "kind": "codeblock", "text": "[[toc]]" }
+        ]
+      },
+      {
+        "name": "highlights in a paragraph, a list and a heading (the reader sees the text)",
+        "body": "==重要== な点\n- ==項目==\n## ==見出し==",
+        "blocks": [
+          { "kind": "paragraph", "lines": ["重要 な点"] },
+          { "kind": "list", "ordered": false, "items": ["項目"] },
+          { "kind": "heading", "level": 2, "text": "見出し" }
+        ]
+      },
+      {
+        "name": "messages (canvas: false) keep all of these as text",
+        "canvas": false,
+        "body": "::: callout 💡 tone=blue\n::: toggle ## 見出し\n:::\n![図](attachment:0190a2b4-0000-7000-8000-000000000001#w=60)\n\nhttps://example.com\n\n[[toc]]\n==重要==",
+        "blocks": [
+          { "kind": "paragraph", "lines": ["::: callout 💡 tone=blue", "::: toggle ## 見出し", ":::", "![図](attachment:0190a2b4-0000-7000-8000-000000000001#w=60)", "", "https://example.com", "", "[[toc]]", "==重要=="] }
+        ]
+      }
+    ],
+    "outline": [
+      {
+        "name": "headings at any depth and toggle headings; none in code, quotes or lists",
+        "body": "# 一\n本文\n::: toggle ## 開く見出し\n### 中の見出し\n:::\n::: callout\n#### 四段目\n:::\n```\n# コード\n```\n> # 引用\n- # 項目\n::: toggle #### 見出しでない\n:::\n[[toc]]\n##### 五段目は文字",
+        "entries": [
+          { "level": 1, "text": "一", "line": 0 },
+          { "level": 2, "text": "開く見出し", "line": 2 },
+          { "level": 3, "text": "中の見出し", "line": 3 },
+          { "level": 4, "text": "四段目", "line": 6 }
+        ]
+      },
+      {
+        "name": "the text the reader sees: emphasis, links and highlights without their marks",
+        "body": "## **太字**と[リンク](https://example.com)と==印==\n::: toggle # `code` の見出し\n:::",
+        "entries": [
+          { "level": 2, "text": "太字とリンクと印", "line": 0 },
+          { "level": 1, "text": "code の見出し", "line": 1 }
+        ]
+      },
+      {
+        "name": "an unclosed toggle is text, its heading-like title too; an unclosed fence is text",
+        "body": "::: toggle ## まだ閉じていない\n```\n# 見出し",
+        "entries": [
+          { "level": 1, "text": "見出し", "line": 2 }
+        ]
+      }
+    ]
   }
 }

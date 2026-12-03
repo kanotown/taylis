@@ -155,5 +155,22 @@
     { "name": "openers after punctuation", "unit": "_a,", "repeat": 6667, "max_ms": 250 },
     { "name": "intraword underscores after an opener", "unit": "_a_b ", "repeat": 4000, "max_ms": 250 },
     { "name": "many link labels without a closer", "unit": "[a ", "repeat": 6667, "max_ms": 250 }
-  ]
+  ],
+  "highlight": {
+    "_comment": "M156 (WIKI.md §32, canvas_markdown.json `m156`): `==text==` is a highlight (one marker colour) in the canvas dialect only — canvases and Docs pages, `tokenizeInline(line, canvas: true)`; messages (`canvas` false) keep it as text. The opener `==` is followed by neither white space nor `=`, the closer `==` preceded by neither; the text between holds no `=` and no line break: /==(?![\\s=])((?:\\\\.|[^=\\n\\\\])*?(?:\\\\.|[^\\s=\\\\]))==/ (tried after every other inline construct, so the leftmost construct wins as everywhere: a code span, a link or a URL that starts first takes the `==`). In the canvas dialect `\\=` is the literal `=` (outside and inside emphasis and highlights; the editor writes it where a typed `==` would otherwise open a highlight); in messages a backslash before `=` stays. A highlight holds text: marks inside it stay as written (`==**x**==` is the highlight `**x**`), as `**` and `~~` do not nest either; mentions in it are drawn as mentions (as `emphasis_mentions`). `tokens` as in `cases`; `canvas` defaults to true here.",
+    "cases": [
+      { "name": "a highlight in a sentence", "line": "大事なのは==締め切り==です", "tokens": [["text", "大事なのは"], ["highlight", "締め切り"], ["text", "です"]] },
+      { "name": "spaces inside, two highlights", "line": "==a b c== と ==d==", "tokens": [["highlight", "a b c"], ["text", " と "], ["highlight", "d"]] },
+      { "name": "white space after the opener or before the closer: text", "line": "a == b == c, == x==, ==y ==", "tokens": [["text", "a == b == c, == x==, ==y =="]] },
+      { "name": "an = inside: text; written \\= it is a highlight", "line": "==a=b== と ==a\\=b==", "tokens": [["text", "==a=b== と "], ["highlight", "a=b"]] },
+      { "name": "\\= outside is a literal =", "line": "\\=\\=x\\=\\= と \\==y==", "tokens": [["text", "==x== と ==y=="]] },
+      { "name": "three = on each side: the inner pair", "line": "===x===", "tokens": [["text", "="], ["highlight", "x"], ["text", "="]] },
+      { "name": "a code span that starts first keeps its ==; a highlight that starts first holds the backticks", "line": "`a ==b== c` ==`d`==", "tokens": [["code", "a ==b== c"], ["text", " "], ["highlight", "`d`"]] },
+      { "name": "marks do not nest", "line": "==**太字**== と **==x==**", "tokens": [["highlight", "**太字**"], ["text", " と "], ["bold", "==x=="]] },
+      { "name": "a URL keeps its == ; snake_case inside a highlight", "line": "https://example.com/?a==b== ==snake_case==", "tokens": [["link", "https://example.com/?a==b=="], ["text", " "], ["highlight", "snake_case"]] },
+      { "name": "a mention inside stays in the highlight's text", "line": "==確認 <@0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b>==", "tokens": [["highlight", "確認 <@0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b>"]] },
+      { "name": "not closed", "line": "==未完", "tokens": [["text", "==未完"]] },
+      { "name": "messages keep it as text, and the backslash before =", "line": "==重要== a\\=b", "canvas": false, "tokens": [["text", "==重要== a\\=b"]] }
+    ]
+  }
 }
