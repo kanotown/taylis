@@ -120,6 +120,22 @@ async def open_to_everyone(db: AsyncSession, page_ids: Iterable[uuid.UUID]) -> s
     return set(rows.scalars().all())
 
 
+def everyone_clause(page_id_column: Any) -> ColumnElement[bool]:
+    """`page_id_column` is a page the whole workspace may at least view (open_to_everyone in SQL:
+    an EXISTS on uq_wiki_effective_grants_principal), for the searches of 「AI に聞く」 (docs/AI.md
+    §17.1)."""
+    E = WikiEffectiveGrant
+    return (
+        select(E.page_id)
+        .where(
+            E.page_id == page_id_column,
+            E.principal_type == "workspace",
+            E.level_rank >= LEVELS["view"],
+        )
+        .exists()
+    )
+
+
 def readable_ids(actor: User, min_rank: int = 1) -> Select[Any]:
     """The ids of the pages `actor` reaches at `min_rank` or more (trash not looked at): one
     query on wiki_effective_principal_idx, whatever the depth (WIKI.md §4.6)."""

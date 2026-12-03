@@ -100,6 +100,21 @@ async def access(db: AsyncSession, actor: User, location: DriveLocation) -> Acce
     return Access(location, channel, membership, True, writable, owner and not channel.is_archived)
 
 
+async def open_to_everyone(db: AsyncSession, location: DriveLocation) -> bool:
+    """Whether every member but a guest reads the location, or may join and read it: 研究室ドライブ,
+    and the drive of a public channel (its members only, but anyone but a guest may join: as open
+    as the channel's messages). Not マイドライブ, nor a private channel's drive. 「AI に聞く」 sends
+    the others only to a bot allowed private conversations (docs/AI.md §17.1)."""
+    if location.deleted_at is not None:
+        return False
+    if location.kind == "workspace":
+        return True
+    if location.kind != "channel" or location.channel_id is None:
+        return False
+    channel = await channels.find_channel(db, location.channel_id)
+    return channel is not None and channel.type == "public"
+
+
 async def readers(db: AsyncSession, location: DriveLocation) -> list[uuid.UUID]:
     """Who can read the location now (the audience of its events)."""
     if location.deleted_at is not None:

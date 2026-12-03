@@ -33,7 +33,7 @@ from app.modules.channels.models import Channel, ChannelMember
 from app.modules.drive.models import DriveAlbum, DriveFileVersion, DriveItem, DriveText
 from app.modules.messages.models import Message, Reaction
 from app.modules.users.models import User
-from app.modules.wiki.access import readable_ids
+from app.modules.wiki.access import everyone_clause, readable_ids
 from app.modules.wiki.models import WikiPage
 
 _LINK = r"https?://"
@@ -400,6 +400,9 @@ class PageScope:
     after: datetime | None = None
     before: datetime | None = None
     kind: str | None = None
+    # 「AI に聞く」 (docs/AI.md §17.1): True, only the pages the whole workspace may view; False,
+    # only the others; None, both.
+    everyone: bool | None = None
 
 
 def page_document() -> Any:
@@ -437,6 +440,9 @@ def _page_within(stmt: Select[Any], scope: PageScope, row: Any) -> Select[Any]:
         stmt = stmt.where(row.updated_at >= scope.after)
     if scope.before is not None:
         stmt = stmt.where(row.updated_at < scope.before)
+    if scope.everyone is not None:
+        shared = everyone_clause(row.id)
+        stmt = stmt.where(shared if scope.everyone else ~shared)
     return stmt
 
 
@@ -578,16 +584,18 @@ def drive_search_statement(
     content: bool = False,
     origin: DriveOrigin = "all",
     reader: PostReader | None = None,
+    escaped: bool = True,
 ) -> Select[Any]:
     """Live items (not a location's root, not in the trash) of these locations whose name matches
-    (PGroonga, drive_items_name_pgroonga_idx; the words are escaped: a file name is not a query),
+    (PGroonga, drive_items_name_pgroonga_idx; the words are escaped: a file name is not a query;
+    「AI に聞く」 passes its own `"語" OR "語"` query unescaped, docs/AI.md §17.1),
     the best first, then the newest. The words alone go through the index (a materialized step),
     the locations and the rest are applied to what it found, as for canvases.
 
     §29 `content`: also the files whose text (drive_texts_body_pgroonga_idx, the current version
     only) matches; each row then carries whether its name and its text matched. Name matches
     come first (a file called so is what one looks for), then the scores."""
-    needle = _text_needle(query, True)
+    needle = _text_needle(query, escaped)
     matched = (
         select(
             DriveItem.id.label("id"),
@@ -744,6 +752,7 @@ async def search_drive(
     content: bool = False,
     origin: DriveOrigin = "all",
     reader: PostReader | None = None,
+    escaped: bool = True,
 ) -> list[DriveHit]:
     if not location_ids:
         return []
@@ -756,11 +765,36 @@ async def search_drive(
         content=content,
         origin=origin,
         reader=reader,
+        escaped=escaped,
     )
     rows = (await db.execute(stmt)).all()
     if not content or kind == "album":
         return [DriveHit(row[0], True, False) for row in rows]
     return [DriveHit(row[0], bool(row[1]), bool(row[2])) for row in rows]
+
+
+async def count_drive(
+    db: AsyncSession,
+    *,
+    query: str,
+    location_ids: Sequence[uuid.UUID],
+    kind: str | None,
+    content: bool,
+    escaped: bool,
+) -> int:
+    """How many items search_drive finds, counting at most TOTAL_CAP + 1 of them."""
+    if not location_ids:
+        return 0
+    stmt = drive_search_statement(
+        query,
+        location_ids,
+        kind=kind,
+        limit=TOTAL_CAP + 1,
+        offset=0,
+        content=content,
+        escaped=escaped,
+    )
+    return int((await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one())
 
 
 @dataclass(frozen=True)

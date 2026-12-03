@@ -230,6 +230,101 @@
       "consumes_seq": false,
       "data": {
         "$defs": {
+          "AiDocSourceOut": {
+            "description": "A wiki page or a drive file an answer cites as [n] (M202, docs/AI.md §17.2). Apart from\nAiSourceOut, whose fields older apps read as required.",
+            "properties": {
+              "excerpt": {
+                "title": "Excerpt",
+                "type": "string"
+              },
+              "file_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "File Id"
+              },
+              "kind": {
+                "enum": [
+                  "page",
+                  "file"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "location_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Location Id"
+              },
+              "n": {
+                "title": "N",
+                "type": "integer"
+              },
+              "page_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Page Id"
+              },
+              "page_number": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Page Number"
+              },
+              "path": {
+                "title": "Path",
+                "type": "string"
+              },
+              "title": {
+                "title": "Title",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "title": "Updated At",
+                "type": "string"
+              }
+            },
+            "required": [
+              "n",
+              "kind",
+              "title",
+              "path",
+              "page_id",
+              "file_id",
+              "location_id",
+              "page_number",
+              "updated_at",
+              "excerpt"
+            ],
+            "title": "AiDocSourceOut",
+            "type": "object"
+          },
           "AiRunOut": {
             "properties": {
               "channel_id": {
@@ -259,6 +354,13 @@
                   }
                 ],
                 "title": "Days"
+              },
+              "doc_sources": {
+                "items": {
+                  "$ref": "#/$defs/AiDocSourceOut"
+                },
+                "title": "Doc Sources",
+                "type": "array"
               },
               "error": {
                 "anyOf": [

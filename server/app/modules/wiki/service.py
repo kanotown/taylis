@@ -279,6 +279,12 @@ async def _crumbs(db: AsyncSession, actor: User, page: WikiPage) -> list[Crumb]:
     return out
 
 
+async def crumbs(db: AsyncSession, actor: User, page: WikiPage) -> list[Crumb]:
+    """The page's ancestors from the top as the actor sees them (one they cannot read without its
+    title): the paths 「AI に聞く」 writes (docs/AI.md §17)."""
+    return await _crumbs(db, actor, page)
+
+
 async def _children(db: AsyncSession, actor: User, page_id: uuid.UUID) -> list[PageItem]:
     stmt = (
         repo.visible_pages(actor)

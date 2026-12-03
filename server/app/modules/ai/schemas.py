@@ -3,7 +3,7 @@ there)."""
 
 import re
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
@@ -159,6 +159,28 @@ class AiSourceOut(BaseModel):
     excerpt: str
 
 
+class AiDocSourceOut(BaseModel):
+    """A wiki page or a drive file an answer cites as [n] (M202, docs/AI.md §17.2). Apart from
+    AiSourceOut, whose fields older apps read as required."""
+
+    n: int
+    kind: Literal["page", "file"]
+    # The page's title or the file's name.
+    title: str
+    # Where it is, for display: 「ドキュメント / 研究室の手引き」, 「ドライブ / #lab / 2025 年度」.
+    path: str
+    page_id: UUID | None  # kind = page
+    file_id: UUID | None  # kind = file
+    location_id: UUID | None  # kind = file: its drive
+    # The PDF page of the text sent (a PDF, or an Office file read through its preview); null for
+    # a page, a text file, a slide or a sheet.
+    page_number: int | None
+    # When the page or the file's content last changed.
+    updated_at: datetime
+    # Plain text around the first matching word (about 60 characters on each side).
+    excerpt: str
+
+
 class AiRunOut(BaseModel):
     id: UUID
     kind: AiRunKind
@@ -181,6 +203,9 @@ class AiRunOut(BaseModel):
     # the messages its answer cites, by their [n] (done runs only; empty otherwise).
     question: str | None = None
     sources: list[AiSourceOut] = Field(default_factory=list)
+    # Added (M202, docs/AI.md §17.2): the pages and drive files its answer cites, by their [n]
+    # (numbered together with `sources`; done runs only, empty otherwise).
+    doc_sources: list[AiDocSourceOut] = Field(default_factory=list)
 
 
 class AiSummaryTargetOut(BaseModel):
@@ -286,6 +311,7 @@ def to_run_out(run: AiRun) -> AiRunOut:
         model=run.model,
         question=run.question,
         sources=cited_sources(run),
+        doc_sources=cited_doc_sources(run),
     )
 
 
@@ -300,13 +326,20 @@ def cited_numbers(text: str) -> set[int]:
     return found
 
 
-def cited_sources(run: AiRun) -> list[AiSourceOut]:
-    """docs/AI.md §13.3: the sources of a done ask run that its answer cites, by number."""
-    if run.kind != "ask" or run.status != "done" or not run.output or not run.sources:
+def _cited(run: AiRun, sources: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """The sources of a done ask run that its answer cites, in number order."""
+    if run.kind != "ask" or run.status != "done" or not run.output or not sources:
         return []
     cited = cited_numbers(run.output)
-    return [
-        AiSourceOut.model_validate(s)
-        for s in sorted(run.sources, key=lambda s: int(s["n"]))
-        if int(s["n"]) in cited
-    ]
+    return [s for s in sorted(sources, key=lambda s: int(s["n"])) if int(s["n"]) in cited]
+
+
+def cited_sources(run: AiRun) -> list[AiSourceOut]:
+    """docs/AI.md §13.3: the messages of a done ask run that its answer cites, by number."""
+    return [AiSourceOut.model_validate(s) for s in _cited(run, run.sources)]
+
+
+def cited_doc_sources(run: AiRun) -> list[AiDocSourceOut]:
+    """docs/AI.md §17.2: the pages and files of a done ask run that its answer cites, by number
+    (the stored `private` mark stays on the server)."""
+    return [AiDocSourceOut.model_validate(s) for s in _cited(run, run.doc_sources)]

@@ -62,6 +62,17 @@ def make_snippet(body: str, keywords: list[str], *, context: int = CONTEXT) -> s
     return f"{head}{flat[start:end]}{tail}"
 
 
+def around(text: str, keywords: list[str], *, before: int, width: int) -> tuple[int, int]:
+    """(start, end) of at most `width` characters of `text` beginning `before` characters ahead
+    of the first keyword in it (its start when none is), the text kept as written: 「AI に聞く」's
+    piece of a page (docs/AI.md §17.1)."""
+    span = _find(text, keywords)
+    start = 0 if span is None else max(0, span[0] - before)
+    end = min(len(text), start + width)
+    # A piece cut short by the text's end starts earlier, so it is as long as it may be.
+    return max(0, min(start, end - width)), end
+
+
 def fold_keyword(word: str) -> str:
     """A keyword as the drive's stored text is folded (NFKC, docs/DRIVE.md §29), lower case."""
     return unicodedata.normalize("NFKC", word).lower()

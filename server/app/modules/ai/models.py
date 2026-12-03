@@ -111,6 +111,10 @@ class AiRun(Base):
     # ([{n, message_id, channel_id, parent_id, sender_id, created_at, excerpt}]).
     question: Mapped[str | None] = mapped_column(Text)
     sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    # M202 (docs/AI.md §17, migration 0138): the numbered pages and drive files sent with it
+    # ([{n, kind, title, path, page_id, file_id, location_id, page_number, updated_at, excerpt,
+    # private}]; `private`: not readable by every member but a guest when it was sent).
+    doc_sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     output: Mapped[str | None] = mapped_column(Text)
     error: Mapped[str | None] = mapped_column(Text)
     omitted_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

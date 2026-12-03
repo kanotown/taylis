@@ -7,7 +7,7 @@ import bisect
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Collection
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -40,6 +40,7 @@ from app.modules.search.schemas import (
 from app.modules.search.snippet import fold_keyword, make_snippet, window_snippet
 from app.modules.users import repository as users_repo
 from app.modules.users.models import User
+from app.modules.wiki import access as wiki_access
 from app.modules.wiki import service as wiki
 from app.modules.wiki.models import WikiPage
 
@@ -354,6 +355,106 @@ async def top_hits(
     found = await _gated(
         lambda: _in_time(db, in_time, timeout_ms), timeout_ms=timeout_ms, gate=gate
     )
+    await _unlimit_time(db)
+    return found
+
+
+@dataclass
+class TopDocs:
+    """The best wiki pages and drive files for 「AI に聞く」 (docs/AI.md §17.1), most relevant
+    first, as the asker can read them now."""
+
+    pages: list[WikiPage] = field(default_factory=list)
+    # Those of `pages` the whole workspace may view (the others count as private).
+    open_pages: set[uuid.UUID] = field(default_factory=set)
+    # The files with their paths (the location's name, then the folders above each).
+    files: list[DriveSearchHitOut] = field(default_factory=list)
+    # The asker's readable locations every member but a guest can read too.
+    open_locations: set[uuid.UUID] = field(default_factory=set)
+    # Each file's text around the first keyword (files with a text read only).
+    windows: dict[uuid.UUID, repo.TextWindow] = field(default_factory=dict)
+    keywords: list[str] = field(default_factory=list)
+    # Private pages and files that matched but were left out (`private=False`), to TOTAL_CAP.
+    left_out: int = 0
+
+
+async def top_docs(
+    db: AsyncSession,
+    actor: User,
+    *,
+    words: str,
+    pages: int,
+    files: int,
+    private: bool,
+    text_before: int,
+    text_width: int,
+    timeout_ms: int | None = None,
+    gate: asyncio.Semaphore | None = None,
+) -> TopDocs:
+    """The `pages` best pages (title, body, properties: GET /search/pages' query and access) and
+    the `files` best drive files (name and text: GET /search/drive?content=true's query, in the
+    drives the actor reads) for `words` (Groonga query syntax, quoted words joined with OR: never
+    rejected, so there is no escaped retry and no rollback, and `actor` stays loaded). Without
+    `private`, only what the whole workspace (guests aside) can read is searched; the rest is
+    counted. The search's gate and time limit; afterwards the transaction runs without them."""
+    if not words:
+        return TopDocs()
+
+    async def find() -> TopDocs:
+        await _limit_time(db, timeout_ms)
+        scope = repo.PageScope(actor=actor, everyone=None if private else True)
+        found_pages = [
+            page
+            for page, _ in await repo.search_pages(
+                db, query=words, scope=scope, sort="relevance", limit=pages, offset=0, escaped=False
+            )
+        ]
+        left = 0
+        if not private:
+            left += await repo.count_pages(
+                db, query=words, scope=replace(scope, everyone=False), escaped=False
+            )
+        readable = await drive.readable_location_ids(db, actor)
+        open_locations = await drive.open_location_ids(db, readable)
+        inside = readable if private else [loc for loc in readable if loc in open_locations]
+        rows = await repo.search_drive(
+            db,
+            query=words,
+            location_ids=inside,
+            kind="file",
+            limit=files,
+            offset=0,
+            content=True,
+            escaped=False,
+        )
+        if not private:
+            left += await repo.count_drive(
+                db,
+                query=words,
+                location_ids=[loc for loc in readable if loc not in open_locations],
+                kind="file",
+                content=True,
+                escaped=False,
+            )
+        keywords = await repo.extract_keywords(db, words, escaped=False)
+        windows = await repo.drive_text_windows(
+            db,
+            [row.item.id for row in rows],
+            [fold_keyword(k) for k in keywords if k.strip()],
+            before=text_before,
+            width=text_width,
+        )
+        return TopDocs(
+            pages=found_pages,
+            open_pages=await wiki_access.open_to_everyone(db, [p.id for p in found_pages]),
+            files=await drive.search_hits(db, actor, [row.item for row in rows]),
+            open_locations=open_locations,
+            windows=windows,
+            keywords=keywords,
+            left_out=left,
+        )
+
+    found = await _gated(lambda: _in_time(db, find, timeout_ms), timeout_ms=timeout_ms, gate=gate)
     await _unlimit_time(db)
     return found
 

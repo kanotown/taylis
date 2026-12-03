@@ -10,6 +10,7 @@ import base64
 import json
 import logging
 import uuid
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -398,6 +399,28 @@ async def readable_location_ids(db: AsyncSession, actor: User) -> list[uuid.UUID
     for location in await repo.channel_locations(db, member_of):
         if (await acl.access(db, actor, location)).can_read:
             out.append(location.id)
+    return out
+
+
+async def open_location_ids(db: AsyncSession, location_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    """Those of these locations every member but a guest can read (acl.open_to_everyone):
+    「AI に聞く」's public drives (docs/AI.md §17.1)."""
+    out: set[uuid.UUID] = set()
+    for location_id in dict.fromkeys(location_ids):
+        location = await repo.location(db, location_id)
+        if location is not None and await acl.open_to_everyone(db, location):
+            out.add(location_id)
+    return out
+
+
+async def open_item_ids(db: AsyncSession, item_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    """Those of these items whose location is open to everyone now (wherever they moved since);
+    an item that is gone is not."""
+    out: set[uuid.UUID] = set()
+    for item_id in dict.fromkeys(item_ids):
+        row = await repo.item(db, item_id)
+        if row is not None and row.location_id in await open_location_ids(db, [row.location_id]):
+            out.add(item_id)
     return out
 
 

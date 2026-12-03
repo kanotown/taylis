@@ -122,6 +122,7 @@ ASK_AGENT_GONE = "質問に使うボットが無効になりました"
 BOT_REMOVED = "ボットがこの会話から外されました"
 CHANNEL_ARCHIVED = "この会話はアーカイブされています"
 PRIVATE_REVOKED = "このボットは非公開の会話を扱えなくなりました"
+PRIVATE_DOCS_REVOKED = "このボットは非公開のページやファイルを扱えなくなりました"
 AGENT_DELETED = "このボットは削除されました"
 MENTION_LOST = "一時的なエラーで依頼を受け付けられませんでした"
 # A reply the server refuses to post for good (review v0.1.18 #11), by error code.
@@ -687,7 +688,7 @@ async def list_runs(db: AsyncSession, actor: User, kind: str | None) -> list[AiR
 
 # --- 「AI に聞く」 (docs/AI.md §13) ------------------------------------------------------------
 
-NOTHING_FOUND = "関係のありそうなメッセージが見つかりませんでした。"
+NOTHING_FOUND = "関係のありそうなメッセージ・ドキュメント・ファイルが見つかりませんでした。"
 NO_TERMS = (
     "質問から検索の語を取り出せませんでした。キーワード (名詞や名前) を含めて聞いてください。"
 )
@@ -768,7 +769,9 @@ async def create_ask(
 ) -> AiRunOut:
     """POST /ai/ask (docs/AI.md §13): the search finds what the asker can read now (the search's
     scope and modifiers), each hit gets its context, and the numbered messages go to the chosen
-    bot's model with the question. Nothing found: done at once, without a call."""
+    bot's model with the question; §17: with the best wiki pages and drive files for the
+    question's words (whatever the modifiers: they narrow the messages only). Nothing found: done
+    at once, without a call."""
     question = " ".join(data.q.split())
     if not question:
         raise bad_request("validation_error", "Enter a question")
@@ -793,10 +796,26 @@ async def create_ask(
         else [cid for cid, channel in resolved.channels.items() if channel.type != "public"]
     )
     terms = ask.question_terms(resolved.text)
+    words = ask.groonga_query(terms)
+    # §17.1: the pages and files first, while `actor` is loaded (the message search may roll the
+    # transaction back on a query Groonga rejects); a condition naming nothing finds nothing.
+    docs = await search.top_docs(
+        db,
+        actor,
+        words="" if resolved.filters.unresolved else words,
+        pages=prompts.ASK_PAGES,
+        files=prompts.ASK_FILES,
+        private=allow_private,
+        text_before=prompts.ASK_DOC_BEFORE,
+        text_width=prompts.ASK_DOC_TEXT_CHARS,
+        timeout_ms=timeout_ms,
+        gate=gate,
+    )
+    pieces = await ask.doc_pieces(db, actor, docs, tz_offset_minutes=tz)
     found = await search.top_hits(
         db,
         resolved,
-        words=ask.groonga_query(terms),
+        words=words,
         limit=prompts.ASK_HITS,
         leave_out=leave_out,
         timeout_ms=timeout_ms,
@@ -809,8 +828,13 @@ async def create_ask(
         channels=resolved.channels,
         tz_offset_minutes=tz,
         visible=visible,
+        docs=pieces,
     )
-    text = None if gathered.empty else prompts.ask_prompt(question, gathered.blocks, found.left_out)
+    text = (
+        None
+        if gathered.empty
+        else prompts.ask_prompt(question, gathered.blocks, found.left_out, docs.left_out)
+    )
     reserve = estimate_run("ask", model, text, prompts.ask_system())
     problem = await _admit(db, runtime, actor_id, now, reserve)
     if problem is not None:
@@ -825,8 +849,9 @@ async def create_ask(
         channel_id=resolved.narrowed_to,
         question=question,
         sources=gathered.sources or None,
+        doc_sources=gathered.doc_sources or None,
         input=text,
-        omitted_count=found.left_out,
+        omitted_count=found.left_out + docs.left_out,
         created_at=now,
     )
     if text is None:  # nothing to send: done at once, no call
@@ -1099,14 +1124,19 @@ async def _cancel_open_runs(
 ) -> int:
     """Review v0.1.18 #3: a bot's pending and running runs end as failed with `reason`, before
     anything (more) is sent. A running one's result, when it comes, is then stale (not used).
-    A mention's notice is posted by the worker (when the bot still can)."""
+    A mention's notice is posted by the worker (when the bot still can). `private_only`: only
+    the runs that send something private, each with what it is (_private_reason)."""
     cancelled = 0
     for run in await repo.open_runs(db, agent_id, channel_id=channel_id, kind=kind):
         if run.kind == "paper_digest":
             continue  # a scheduled task's call: its own loop checks the bot again (§15)
-        if private_only and not await _touches_private(db, run):
-            continue
-        await _finish(db, run, output=None, error=reason, now=now, post_now=False)
+        why = reason
+        if private_only:
+            private = await _private_reason(db, run)
+            if private is None:
+                continue
+            why = private
+        await _finish(db, run, output=None, error=why, now=now, post_now=False)
         cancelled += 1
     if cancelled:
         log.info("AI: cancelled %d run(s) of agent %s: %s", cancelled, agent_id, reason)
@@ -1257,13 +1287,25 @@ async def _touches_private(db: AsyncSession, run: AiRun) -> bool:
     return False
 
 
+async def _private_reason(db: AsyncSession, run: AiRun) -> str | None:
+    """Why a run may go only to a bot allowed private conversations: it sends a private
+    conversation, or (a question, docs/AI.md §17.1) a page or a file not every member but a guest
+    can read, as they were sent or as they are now; None when it sends neither."""
+    if await _touches_private(db, run):
+        return PRIVATE_REVOKED
+    if run.kind == "ask" and await ask.private_docs(db, run.doc_sources or []):
+        return PRIVATE_DOCS_REVOKED
+    return None
+
+
 async def _summary_problem(db: AsyncSession, agent: AiAgent | None, run: AiRun) -> str | None:
     """Review v0.1.18 #2: a summary (or a question, docs/AI.md §13.4) goes to the bot fixed when
-    it was asked for, or nowhere; private conversations only while the bot may read them."""
+    it was asked for, or nowhere; private conversations (and pages and files, §17.1) only while
+    the bot may read them."""
     if agent is None or agent.deleted_at is not None or not agent.enabled:
         return ASK_AGENT_GONE if run.kind == "ask" else SUMMARY_AGENT_GONE
-    if not agent.allow_private and await _touches_private(db, run):
-        return PRIVATE_REVOKED
+    if not agent.allow_private:
+        return await _private_reason(db, run)
     return None
 
 
