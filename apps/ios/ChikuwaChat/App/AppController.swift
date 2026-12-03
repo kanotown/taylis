@@ -456,6 +456,7 @@ final class AppController {
         AvatarCache.shared.reset()
         AlbumThumbnails.shared.clear() // per server: another workspace's photos never show here
         AttachmentThumbnails.shared.clear() // M193: the conversations' thumbnails, likewise
+        PageAttachments.shared.clear() // M223: the pages' files read this session, likewise
         PushCenter.shared.pendingChannelId = nil
         let previous = store
         store = Store()

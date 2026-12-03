@@ -65,10 +65,16 @@ enum BodyBlock: Equatable {
     /// `![label](page:<uuid>#view=<id>)` on a line of its own: a database (its view, nil: the first one); the id lower case.
     case embed(label: String, pageId: String, viewId: String?, line: Int)
     // M156 (WIKI.md §32, apps/shared/canvas_markdown.json `m156`).
-    /// A bare URL alone in its paragraph (blank lines or the paragraph's ends around it): a bookmark card.
-    case bookmark(url: String, line: Int)
+    /// A bare URL alone in its paragraph (blank lines or the paragraph's ends around it): a bookmark card. M223
+    /// (`m223`): `embed`, the provider's id when apps/shared/embed-providers.json matches the URL (EmbedProviders), else
+    /// nil.
+    case bookmark(url: String, line: Int, embed: String? = nil)
     /// `[[toc]]` on a line of its own: the page's headings (`CanvasText.outline`).
     case toc(line: Int)
+    /// M223 (WIKI.md §34.3-4, `m223`): a line that is only `[name](attachment:<uuid>)`: a file of the page drawn by its
+    /// type (CanvasFileView); the label as written, the id lower case. Elsewhere (a list, a quote, a heading, a table,
+    /// with anything else on its line) it stays the inline link (the 📎 chip).
+    case file(name: String, attachmentId: String, line: Int)
 }
 
 /// M156: an image's alignment (`#align=`); left when not written.
@@ -191,6 +197,9 @@ enum BodyTokenizer {
                                                             options: [.caseInsensitive])
     /// M156: `[[toc]]` on a line of its own (lower case, nothing before it, spaces or tabs after it).
     private static let tocLine = try! NSRegularExpression(pattern: #"^\[\[toc\]\][ \t]*$"#)
+    /// M223 (`m223`): a link to a file of the page alone on its line (nothing before the `[`, spaces and tabs after the
+    /// `)`; a label, no `#` after the id).
+    private static let fileLine = try! NSRegularExpression(pattern: #"^\[([^\[\]\n]+)\]\(attachment:([0-9a-fA-F-]{36})\)[ \t]*$"#)
     /// M156: a toggle's title that is a heading (`## 見出し`).
     private static let toggleHeading = try! NSRegularExpression(pattern: #"^(#{1,3})[ \t]+(\S.*)$"#)
     private static let ruleLine = try! NSRegularExpression(pattern: #"^-{3,}\s*$"#)
@@ -621,6 +630,7 @@ enum BodyTokenizer {
         func blank(_ index: Int) -> Bool { index < 0 || index >= hi || lines[index].trimmingCharacters(in: .whitespaces).isEmpty }
         func isTask(_ index: Int) -> Bool { canvas && index < hi && firstMatch(CanvasText.taskLine, lines[index]) != nil }
         func isImage(_ index: Int) -> Bool { canvas && firstMatch(imageLine, lines[index]) != nil }
+        func isFile(_ index: Int) -> Bool { canvas && firstMatch(fileLine, lines[index]) != nil }
         func isEmbed(_ index: Int) -> Bool { canvas && firstMatch(embedLine, lines[index]) != nil }
         func isToc(_ index: Int) -> Bool { canvas && firstMatch(tocLine, lines[index]) != nil }
         func inline(_ text: String) -> [BodyToken] { tokenizeInline(text, canvas: canvas) }
@@ -722,6 +732,12 @@ enum BodyTokenizer {
                 i += 1
                 continue
             }
+            if isFile(i), let m = firstMatch(fileLine, line) {
+                // M223: like an image line, a block of its own that ends a paragraph or a list.
+                append(.file(name: group(m, 1, in: line), attachmentId: group(m, 2, in: line).lowercased(), line: i))
+                i += 1
+                continue
+            }
             if isRule(i) {
                 append(.rule)
                 i += 1
@@ -762,7 +778,7 @@ enum BodyTokenizer {
             }
             while i < hi {
                 let current = lines[i]
-                if i > first, opensFence(i) || opensTable(i) || firstMatch(heading, current) != nil || firstMatch(quote, current) != nil || firstMatch(bullet, current) != nil || firstMatch(numbered, current) != nil || isImage(i) || isEmbed(i) || isToc(i) || isRule(i) || mathBlock(lines, at: i, limit: hi) != nil || containerEnd(i) != nil { break }
+                if i > first, opensFence(i) || opensTable(i) || firstMatch(heading, current) != nil || firstMatch(quote, current) != nil || firstMatch(bullet, current) != nil || firstMatch(numbered, current) != nil || isImage(i) || isFile(i) || isEmbed(i) || isToc(i) || isRule(i) || mathBlock(lines, at: i, limit: hi) != nil || containerEnd(i) != nil { break }
                 i += 1
             }
             // M156: a URL alone in its paragraph (blank lines or the paragraph's ends around it) is a bookmark: the
@@ -772,7 +788,8 @@ enum BodyTokenizer {
                 if (k > first && !blank(k - 1)) || (k < i - 1 && !blank(k + 1)) { continue }
                 guard let url = loneUrl(lines[k]) else { continue }
                 if k > from { lined.append((.paragraph(lines[from..<k].map(inline)), from)) }
-                lined.append((.bookmark(url: url, line: k), k))
+                // M223: an allowed provider's URL carries the provider (the reader's card opens it in the app's browser).
+                lined.append((.bookmark(url: url, line: k, embed: EmbedProviders.match(url)?.provider.id), k))
                 from = k + 1
             }
             if from < i { lined.append((.paragraph(lines[from..<i].map(inline)), from)) }
@@ -1009,7 +1026,7 @@ struct MessageBodyView: View {
             tableView(align: align, header: header, rows: rows)
         case .math(let tex):
             MathBlockView(tex: tex)
-        case .task, .image, .rule, .callout, .toggle, .embed, .bookmark, .toc:
+        case .task, .image, .rule, .callout, .toggle, .embed, .bookmark, .toc, .file:
             EmptyView() // the canvas dialect: drawn by CanvasBodyView (messages never parse these)
         case .codeBlock(let code, let lang):
             VStack(alignment: .trailing, spacing: 0) {

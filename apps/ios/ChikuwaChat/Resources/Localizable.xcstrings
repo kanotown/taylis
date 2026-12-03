@@ -1990,6 +1990,22 @@
         }
       }
     },
+    "アプリ内のブラウザで開きます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens in the in-app browser"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在应用内浏览器中打开"
+          }
+        }
+      }
+    },
     "オフライン表示" : {
       "localizations" : {
         "en" : {
@@ -3826,6 +3842,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "内容（必填）"
+          }
+        }
+      }
+    },
+    "再生位置" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playback position"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放位置"
           }
         }
       }
@@ -5996,6 +6028,22 @@
         }
       }
     },
+    "表示できないファイル：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File unavailable: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法显示的文件：%@"
+          }
+        }
+      }
+    },
     "表示できないメッセージ" : {
       "localizations" : {
         "en" : {
@@ -6910,6 +6958,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐藏的地址"
+          }
+        }
+      }
+    },
+    "音声 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音频 %@"
+          }
+        }
+      }
+    },
+    "音声を読み込めませんでした" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't load the audio"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载音频"
           }
         }
       }

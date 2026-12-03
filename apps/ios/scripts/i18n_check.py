@@ -29,8 +29,9 @@ from swiftstrings import is_japanese, literals  # noqa: E402
 IOS = Path(__file__).resolve().parent.parent
 SOURCES = IOS / "ChikuwaChat"
 CATALOG = SOURCES / "Resources" / "Localizable.xcstrings"
-# Generated data, not UI text: the emoji names in Japanese for the picker's search, the error tables (their own languages).
-EXCLUDED = {"EmojiData.swift", "ErrorMessages.swift"}
+# Generated data, not UI text: the emoji names in Japanese for the picker's search, the error tables and the outside embeds'
+# provider names (M223; their own languages).
+EXCLUDED = {"EmojiData.swift", "ErrorMessages.swift", "EmbedProvidersData.swift"}
 LANGUAGES = ("en", "zh-Hans")
 
 

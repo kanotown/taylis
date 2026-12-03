@@ -28,7 +28,7 @@ struct MobileEditorView: View {
     @State private var showPhotoPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var uploading = 0
-    @State private var openedFile: URL?
+    @State private var openedFile: PageFileTarget?
 
     private var theme: EditorTheme { colorScheme == .dark ? .dark : .light }
 
@@ -92,9 +92,7 @@ struct MobileEditorView: View {
                 }
             }
         }
-        .sheet(item: $openedFile) { url in
-            if AttachmentPreview.canPreview(url) { FilePreviewSheet(url: url, onDismiss: { openedFile = nil }) } else { ShareSheet(items: [url]) }
-        }
+        .pageFileViewer($openedFile, controller: controller)
         .background {
             // ⌘S on a hardware keyboard: the body into the saver and saved now (the Markdown editor saves on the pause).
             Button("") { Task { await session.commit(); await saver.flush() } }
@@ -120,14 +118,16 @@ struct MobileEditorView: View {
         session.insertImage(uploaded.id)
     }
 
-    /// `attachment:<id>` (a file chip, a picture): the app's preview; `https://…`: the browser. Pages went to `onOpenPage`.
+    /// `attachment:<id>` (a file chip, a picture, M223's file card): opened as the reader opens that file block (a photo,
+    /// a video, a document's pages, else Quick Look); `https://…` (a link, M223's embed placeholder: the URL as written):
+    /// the in-app browser. Pages went to `onOpenPage`.
     private func open(_ link: String) {
         if let id = FileLink.attachmentId(link) {
-            Task { if let file = await controller.downloadPageFile(id) { openedFile = file } }
+            Task { if let target = await PageFileTarget.open(id, controller: controller) { openedFile = target } }
             return
         }
         guard let url = URL(string: link), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return }
-        UIApplication.shared.open(url)
+        InAppBrowser.open(url)
     }
 }
 

@@ -57,8 +57,12 @@ final class CanvasMarkdownFixtureTests: XCTestCase {
                                                "blocks": .array(blocks.map { describe($0.block) })]
             if let heading { fields["heading"] = .number(Double(heading)) }
             return .object(fields)
-        case .bookmark(let url, let line):
-            return .object(["kind": .string("bookmark"), "url": .string(url), "line": .number(Double(line))])
+        case .bookmark(let url, let line, let embed):
+            var fields: [String: JSONValue] = ["kind": .string("bookmark"), "url": .string(url), "line": .number(Double(line))]
+            if let embed { fields["embed"] = .string(embed) }
+            return .object(fields)
+        case .file(let name, let id, let line):
+            return .object(["kind": .string("file"), "name": .string(name), "attachment_id": .string(id), "line": .number(Double(line))])
         case .toc(let line):
             return .object(["kind": .string("toc"), "line": .number(Double(line))])
         case .embed(let label, let pageId, let viewId, let line):
@@ -121,6 +125,55 @@ final class CanvasMarkdownFixtureTests: XCTestCase {
         }
         // The palette, in the desktop menu's order.
         XCTAssertEqual(try XCTUnwrap(m156["tones"]?.arrayValue).compactMap(\.stringValue), CalloutTone.allCases.map(\.rawValue))
+    }
+
+    /// M223 (WIKI.md §34.3-4 / -5): a file link alone on its line is a file block, a bookmark of an allowed provider
+    /// carries the provider (`m223.cases`; a quote is only its kind).
+    func testM223FilesAndEmbeds() throws {
+        let cases = try XCTUnwrap(fixture()["m223"]?["cases"]?.arrayValue)
+        XCTAssertEqual(cases.count, 11)
+        for item in cases {
+            let name = item["name"]?.stringValue ?? "?"
+            let body = try XCTUnwrap(item["body"]?.stringValue)
+            var canvas = true
+            if case .bool(let flag)? = item["canvas"] { canvas = flag }
+            let blocks = BodyTokenizer.parseBlocks(body, canvas: canvas).map(Self.describeContained)
+            guard canvas else {
+                // iOS reads `[label](attachment:<id>)` as the 📎 chip in messages too (M122, WikiTests
+                // .testPageAndFileLinksAreTokensWithTheirLabels), so the line's text is the chip's label: only the blocks
+                // (a paragraph, never a file block) are the shared case's.
+                XCTAssertEqual(blocks.map { $0["kind"] }, (item["blocks"]?.arrayValue ?? []).map { $0["kind"] }, name)
+                continue
+            }
+            XCTAssertEqual(blocks, item["blocks"]?.arrayValue, name)
+        }
+    }
+
+    /// M223: how a file block is drawn, by what the server says the file is (the desktop's `mediaKind`).
+    func testPageFileKinds() {
+        func file(_ type: String, thumbnail: Bool = false, width: Int? = nil, poster: Bool = false, duration: Int? = nil,
+                  preview: String? = nil, name: String = "a") -> AttachmentOut {
+            AttachmentOut(id: "0190a2b4-0000-7000-8000-00000000f001", filename: name, contentType: type, sizeBytes: 2048, width: width,
+                          height: width, hasThumbnail: thumbnail, status: "attached", createdAt: "2026-12-04T00:00:00Z", hasPoster: poster,
+                          durationMs: duration, preview: preview.map { AttachmentPreviewOut(status: $0) })
+        }
+        XCTAssertEqual(PageFileKind.of(file("image/png", thumbnail: true)), .image)
+        XCTAssertEqual(PageFileKind.of(file("image/svg+xml")), .other) // no thumbnail: a file
+        XCTAssertEqual(PageFileKind.of(file("video/mp4", width: 1280, poster: true, duration: 4000)), .video)
+        XCTAssertEqual(PageFileKind.of(file("video/mp4")), .video) // not measured (an older server): a video
+        XCTAssertEqual(PageFileKind.of(file("video/webm", duration: 3000)), .audio) // a length and no picture: sound only
+        XCTAssertEqual(PageFileKind.of(file("audio/mpeg")), .audio)
+        XCTAssertEqual(PageFileKind.of(file("audio/x-wav")), .audio)
+        XCTAssertEqual(PageFileKind.of(file("audio/midi")), .other) // a score, not sound
+        XCTAssertEqual(PageFileKind.of(file("application/pdf", preview: "ready")), .document)
+        XCTAssertEqual(PageFileKind.of(file("application/pdf", preview: "pending")), .document)
+        XCTAssertEqual(PageFileKind.of(file("application/pdf", preview: "failed")), .other)
+        XCTAssertEqual(PageFileKind.of(file("application/zip")), .other)
+        // The card's line: the file's own name when the label is another, the length, the size.
+        XCTAssertEqual(PageFileKind.detail(file("application/zip", name: "data.zip"), label: "data.zip"), "2 KB")
+        XCTAssertEqual(PageFileKind.detail(file("application/zip", name: "data_v3.zip"), label: "データ"), "data_v3.zip · 2 KB")
+        XCTAssertEqual(PageFileKind.detail(file("audio/mpeg", duration: 65_000, name: "a.mp3"), label: "a.mp3"), "1:05 · 2 KB")
+        XCTAssertEqual(PageAudioPlayer.clock(12, of: 65), "0:12 / 1:05")
     }
 
     /// M156: the headings the reader draws (`m156.outline`): the outline beside a long page and the `[[toc]]` block.

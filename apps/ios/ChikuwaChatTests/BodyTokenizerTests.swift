@@ -219,6 +219,7 @@ final class ListsFixtureTests: XCTestCase {
         case .embed: "embed"
         case .bookmark: "bookmark"
         case .toc: "toc"
+        case .file: "file"
         case .math: "math"
         }
     }
@@ -447,6 +448,7 @@ final class MathFixtureTests: XCTestCase {
         case .embed: ["embed"]
         case .bookmark: ["bookmark"]
         case .toc: ["toc"]
+        case .file: ["file"]
         }
     }
 

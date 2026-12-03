@@ -102,8 +102,9 @@ struct CanvasBodyView: View {
     var onMakeTask: ((Int) -> Void)?
     /// M122: a page link tapped in this body (a wiki page pushes it on its own stack); nil: over everything.
     var onOpenPage: ((String) -> Void)?
-    /// M122: a page's file link, downloaded and shown.
-    @State private var openedFile: URL?
+    /// M122: a page's file link, shown. M223: as its file block opens it (PageFileTarget: a photo, a video, a document's
+    /// pages, else the file in Quick Look).
+    @State private var openedFile: PageFileTarget?
     /// M157 (WIKI.md §33): the page's font and small text (a canvas: the default).
     var look = CanvasLook()
 
@@ -158,14 +159,12 @@ struct CanvasBodyView: View {
                 return .handled
             }
             if url.scheme == FileLink.scheme, let id = url.host {
-                Task { if let file = await controller.downloadPageFile(id) { openedFile = file } }
+                Task { if let target = await PageFileTarget.open(id, controller: controller) { openedFile = target } }
                 return .handled
             }
             return .systemAction
         })
-        .sheet(item: $openedFile) { url in
-            if AttachmentPreview.canPreview(url) { FilePreviewSheet(url: url, onDismiss: { openedFile = nil }) } else { ShareSheet(items: [url]) }
-        }
+        .pageFileViewer($openedFile, controller: controller)
         // M122: the titles of the pages this body links to that are not known here yet.
         .task(id: body_) {
             guard body_.contains("](page:"), let wiki = controller.wiki else { return }
@@ -305,8 +304,17 @@ struct CanvasBlocksView: View {
             CanvasImageView(attachmentId: attachmentId, alt: alt, width: width, align: align ?? .left, controller: controller)
         case .rule:
             Divider().padding(.vertical, 6)
-        case .bookmark(let url, _):
-            CanvasBookmarkView(url: url, controller: controller) { message([.paragraph([[.link(url)]])]) }
+        case .bookmark(let url, _, let embed):
+            if let provider = embed.flatMap(EmbedProviders.provider) {
+                // M223: an allowed provider's player — on the phone a card that opens it in the in-app browser.
+                CanvasEmbedCard(url: url, provider: provider, controller: controller)
+            } else {
+                CanvasBookmarkView(url: url, controller: controller) { message([.paragraph([[.link(url)]])]) }
+            }
+        case .file(let name, let attachmentId, _):
+            // M223: a file of the page, drawn by its type.
+            CanvasFileView(name: name, attachmentId: attachmentId, controller: controller)
+                .id(attachmentId)
         case .toc:
             CanvasTocView(outline: outline, jump: jump)
         case .codeBlock(let code, let lang):
