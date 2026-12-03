@@ -1,5 +1,8 @@
 package jp.chikuwachat.android
 
+import jp.chikuwachat.android.api.ChannelOut
+import jp.chikuwachat.android.api.MembershipOut
+import jp.chikuwachat.android.sync.ChannelState
 import jp.chikuwachat.android.ui.CameraCapture
 import jp.chikuwachat.android.ui.ComposerFormat
 import jp.chikuwachat.android.ui.ComposerFormat.Result
@@ -7,6 +10,7 @@ import jp.chikuwachat.android.ui.ComposerText
 import jp.chikuwachat.android.ui.Mentions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -47,6 +51,25 @@ class PolishBTest {
         assertEquals("スレッドに返信", ComposerText.placeholder("#audit-test", inThread = true))
         assertEquals("メッセージ", ComposerText.placeholder(null, inThread = false)) // not loaded yet
         assertEquals("メッセージ", ComposerText.placeholder("#", inThread = false))
+    }
+
+    /** M15c in the ＋ sheet (MOBILE_UI.md §32): only a thread's composer offers it, worded for a channel or a DM (iOS AlsoSendChoice). */
+    @Test fun alsoSendIsOfferedToThreadRepliesThatMayGoToTheConversation() {
+        fun conversation(type: String, name: String? = "general", policy: String? = null, role: String = "member") = ChannelState(
+            channel = ChannelOut(id = "c", type = type, name = name, archived = false, lastSeq = 0, createdAt = "", updatedAt = "",
+                membership = MembershipOut(role, ""), postingPolicy = policy),
+            isMember = true,
+        )
+        val general = conversation("public")
+        assertEquals("#general にも送信", ComposerText.alsoSendLabel(general, inThread = true, isAdmin = false))
+        assertNull(ComposerText.alsoSendLabel(general, inThread = false, isAdmin = false)) // a top-level post
+        assertNull(ComposerText.alsoSendLabel(null, inThread = true, isAdmin = false)) // not loaded
+        assertEquals("会話にも送信", ComposerText.alsoSendLabel(conversation("dm", name = null), inThread = true, isAdmin = false))
+        assertEquals("会話にも送信", ComposerText.alsoSendLabel(conversation("group_dm", name = null), inThread = true, isAdmin = false))
+        val announce = conversation("public", name = "news", policy = "owners")
+        assertNull(ComposerText.alsoSendLabel(announce, inThread = true, isAdmin = false)) // M15a: only owners post there
+        assertEquals("#news にも送信", ComposerText.alsoSendLabel(announce, inThread = true, isAdmin = true))
+        assertEquals("#news にも送信", ComposerText.alsoSendLabel(conversation("public", name = "news", policy = "owners", role = "owner"), inThread = true, isAdmin = false))
     }
 
     @Test fun textGoesInAtTheCursorInPlaceOfTheSelection() {

@@ -1,6 +1,7 @@
 package jp.chikuwachat.android.ui
 import jp.chikuwachat.android.R
 import jp.chikuwachat.android.L10n
+import jp.chikuwachat.android.sync.ChannelState
 
 /**
  * The composer's 「書式」 menu (仕上げ B, MOBILE_POLISH C2 / MUI-5; the same marks as iOS ComposerFormat.swift and the
@@ -81,6 +82,17 @@ object ComposerText {
         inThread -> L10n.str(R.string.composer_format_reply_in_thread)
         title.isNullOrBlank() || title == "#" -> L10n.str(R.string.common_message)
         else -> L10n.str(R.string.composer_format_message, title)
+    }
+
+    /**
+     * M15c: a thread reply's 「#general にも送信」 (a DM's 「会話にも送信」), an item of the ＋ sheet with a checkbox, and a
+     * chip over the input while it is on (MOBILE_UI.md §32, as iOS AlsoSendChoice). Null where a reply cannot also go to
+     * the conversation: not a thread, not loaded, or a channel only its owners post in (M15a).
+     */
+    fun alsoSendLabel(channel: ChannelState?, inThread: Boolean, isAdmin: Boolean): String? = when {
+        !inThread || channel == null || !channel.canPostTopLevel(isAdmin) -> null
+        channel.channel.isDm -> L10n.str(R.string.composer_also_send_to_the_conversation)
+        else -> L10n.str(R.string.composer_also_send_to, channel.channel.name ?: "")
     }
 
     /**

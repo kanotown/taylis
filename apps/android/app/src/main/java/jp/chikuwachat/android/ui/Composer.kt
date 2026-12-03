@@ -36,11 +36,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.EventAvailable
@@ -90,6 +92,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -296,22 +299,12 @@ fun ConversationComposer(controller: AppController, channelId: String, version: 
         // are saveable (M28c): a rotation reset them.
         var alsoInChannel by rememberSaveable(channelId, parentId) { mutableStateOf(false) }
         val channel = store.channel(channelId)
-        val canShare = parentId != null && channel?.canPostTopLevel(isAdmin = store.me?.role == "admin") == true
-        if (canShare) {
-            // 2026-10-06 (as on iOS): only the box and its label take the tap (a 48 dp tall target as wide as they are), and
-            // a gap keeps it off the input below: a tap at the input's top edge used to tick it.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 8.dp, bottom = 8.dp).heightIn(min = TouchTarget.MIN)
-                    .toggleable(value = alsoInChannel, role = Role.Checkbox, onValueChange = { alsoInChannel = it })
-                    .padding(horizontal = 4.dp),
-            ) {
-                Checkbox(checked = alsoInChannel, onCheckedChange = null)
-                Text(
-                    if (channel?.channel?.isDm == true) stringResource(R.string.composer_also_send_to_the_conversation) else stringResource(R.string.composer_also_send_to, channel?.channel?.name ?: ""),
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp),
-                )
-            }
+        // MOBILE_UI.md §32 (2026-12-03): ticked in the ＋ sheet, and shown over the input only while it is on. The checkbox
+        // that sat on the input's top edge was ticked by taps meant for the input, even with its own target (2026-10-06).
+        val alsoSendLabel = ComposerText.alsoSendLabel(channel, inThread = parentId != null, isAdmin = store.me?.role == "admin")
+        val canShare = alsoSendLabel != null
+        if (alsoSendLabel != null && alsoInChannel) {
+            AlsoSendChip(alsoSendLabel, onRemove = { alsoInChannel = false })
         }
         // M15e: priority and "ask for acknowledgement" for a top-level post; cleared after each send.
         var priority by rememberSaveable(channelId, parentId) { mutableStateOf<String?>(null) }
@@ -482,6 +475,8 @@ fun ConversationComposer(controller: AppController, channelId: String, version: 
         var plusOpen by remember { mutableStateOf(false) }
         if (plusOpen) PlusSheet(
             hasCamera = hasCamera, templates = templates, canSchedule = canSchedule,
+            alsoSend = alsoSendLabel?.let { AlsoSendItem(it, on = alsoInChannel) },
+            onToggleAlsoSend = { alsoInChannel = !alsoInChannel },
             workflows = if (offersWorkflows) ({ onRun -> ChannelWorkflowList(controller, channelId, onRun) }) else null,
             onWorkflow = { controller.openWorkflow(it, channelId) },
             onDismiss = { plusOpen = false },
@@ -638,7 +633,8 @@ fun rememberCameraCapture(controller: AppController, onPhoto: (uri: android.net.
 
 /**
  * 仕上げ B (C11, MUI-5): the ＋ sheet, every row with its icon: photos and videos, the camera (when the phone has one),
- * a file, a poll, a scheduling poll (M54), a template (the list opens in the sheet), send later.
+ * a file, a poll, a scheduling poll (M54), a template (the list opens in the sheet), a thread reply's 「#… にも送信」 (a
+ * checkbox, MOBILE_UI.md §32), send later.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -646,6 +642,9 @@ private fun PlusSheet(
     hasCamera: Boolean,
     templates: List<TemplateOut>,
     canSchedule: Boolean,
+    /** A thread reply's 「#… にも送信」 (null: not offered here), and what choosing it does. */
+    alsoSend: AlsoSendItem?,
+    onToggleAlsoSend: () -> Unit,
     /** M95: the channel's workflow list (null: none offered here, a thread or a DM), and what a picked one does. */
     workflows: (@Composable (onRun: (WorkflowOut) -> Unit) -> Unit)?,
     onWorkflow: (WorkflowOut) -> Unit,
@@ -711,8 +710,58 @@ private fun PlusSheet(
                 item(stringResource(R.string.common_templates), Icons.Outlined.PostAdd) { showingTemplates = true }
                 if (workflows != null) item(stringResource(R.string.common_workflow), Icons.Outlined.Bolt) { showingWorkflows = true }
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                alsoSend?.let { also ->
+                    // MOBILE_UI.md §32: a checkbox row; choosing it ticks (or unticks) it and the sheet goes.
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .toggleable(value = also.on, role = Role.Checkbox, onValueChange = { onToggleAlsoSend(); close {} })
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(ALSO_SEND_ICON, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(18.dp))
+                        Text(also.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(12.dp))
+                        Checkbox(checked = also.on, onCheckedChange = null)
+                    }
+                }
                 item(stringResource(R.string.composer_send_later), Icons.Outlined.Schedule, enabled = canSchedule) { close(onSchedule) }
             }
+        }
+    }
+}
+
+/** The ＋ sheet's 「#… にも送信」 ([ComposerText.alsoSendLabel]) and its state. */
+private data class AlsoSendItem(val label: String, val on: Boolean)
+
+/** The conversation, for a channel and a DM alike (a 「#」 beside 「#general にも送信」 said the same twice; iOS's bubbles). */
+private val ALSO_SEND_ICON: ImageVector get() = Icons.Outlined.Forum
+
+/**
+ * MOBILE_UI.md §32: a thread reply's 「#… にも送信」 while it is on, over the input so it is seen before sending, with ✕ to
+ * turn it off (as iOS `alsoSendChip`). Nothing shows while it is off: no control there turns it on by a stray tap.
+ */
+@Composable
+private fun AlsoSendChip(label: String, onRemove: () -> Unit) {
+    val color = MaterialTheme.colorScheme.primary
+    Row(
+        // A background in the capsule's shape, not a clip: the ✕'s 48 dp touch target reaches out of the capsule.
+        Modifier.padding(start = 12.dp, top = 6.dp).background(color.copy(alpha = 0.12f), CircleShape).padding(start = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.semantics(mergeDescendants = true) { selected = true }, verticalAlignment = Alignment.CenterVertically) {
+            Icon(ALSO_SEND_ICON, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+            Text(
+                label, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 4.dp).widthIn(max = 280.dp),
+            )
+        }
+        Box(
+            Modifier.touchTarget { source -> Modifier.clickable(interactionSource = source, indication = null, role = Role.Button) { onRemove() } }
+                .semantics { contentDescription = L10n.str(R.string.common_remove) }
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+        ) {
+            Icon(Icons.Filled.Cancel, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         }
     }
 }
