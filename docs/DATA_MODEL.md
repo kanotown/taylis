@@ -1593,6 +1593,25 @@ CREATE TABLE wiki_favorites (
 );
 CREATE INDEX wiki_favorites_order_idx ON wiki_favorites (user_id, position);
 CREATE INDEX wiki_favorites_page_idx ON wiki_favorites (page_id);
+-- M224 (移行 0145、docs/WIKI.md §34.10)：一人ひとりが開いたページ (その人の「最近」)。GET /wiki/pages/{id} (304 も) が書く。
+-- 同じ人・同じページは 10 分に 1 回だけ。90 日で消す (新しい 100 ページより後ろで 30 日より古いものも)。匿名化で消す
+CREATE TABLE wiki_page_visits (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  page_id    uuid NOT NULL REFERENCES wiki_pages(id) ON DELETE CASCADE,
+  visited_at timestamptz NOT NULL,                          -- 最後に開いた時 (書いた時)
+  visits     integer NOT NULL DEFAULT 1,                    -- 開いた回数 (10 分に 1 回まで)
+  PRIMARY KEY (user_id, page_id)
+);
+CREATE INDEX wiki_page_visits_recent_idx ON wiki_page_visits (user_id, visited_at);
+CREATE INDEX wiki_page_visits_page_idx ON wiki_page_visits (page_id, visited_at);   -- ページの情報の「直近 30 日の人数」
+-- M224：ページの日ごと (UTC) の閲覧の回数。人の id を持たない (「直近 30 日の回数」)。visits を書いた時だけ +1。90 日で消す
+CREATE TABLE wiki_page_view_days (
+  page_id uuid NOT NULL REFERENCES wiki_pages(id) ON DELETE CASCADE,
+  day     date NOT NULL,
+  views   integer NOT NULL,
+  PRIMARY KEY (page_id, day)
+);
+CREATE INDEX wiki_page_view_days_day_idx ON wiki_page_view_days (day);
 CREATE SEQUENCE wiki_rows_seq;    -- wiki.rows.changed の seq
 ALTER TABLE attachments ADD COLUMN page_id uuid REFERENCES wiki_pages(id) ON DELETE SET NULL;
 ```
@@ -1610,6 +1629,9 @@ ALTER TABLE attachments ADD COLUMN page_id uuid REFERENCES wiki_pages(id) ON DEL
 - **カバー（M157）**：`cover_attachment_id` はそのページに付いた画像（png・jpeg・gif・webp）だけ。本人の pending のアップロードを
   渡せば、その場でページに bind する。本文に無くても、カバーである間は整理（上の 24 時間）で消さない。複製・テンプレートから作った
   ページには、カバーの写し（オブジェクトストアの中で複製）と位置・全幅・小さな文字・フォントが付く（ロックは付かない）。
+- **閲覧の記録（M224）**：`wiki_page_visits` はその人の「最近」（`GET /wiki/recent`、今読める生きたページだけ）のため。ページの情報
+  （`GET /wiki/pages/{id}/info`）は「最後の閲覧が 30 日以内の人の数」と `wiki_page_view_days` の回数だけを返し、**誰が読んだかは
+  どの API にも出さない**。MCP の道具と AI の読み取りは数えない。
 - **ロック（M157）**：`locked` の間、本文・題名・アイコン・カバー・体裁・テンプレートの印・行の値・移動・ゴミ箱・版の復元は
   409 `wiki_page_locked`（ロック・解除は full、監査 `wiki.lock` / `wiki.unlock`）。データベースではスキーマ・ビュー・既定の
   テンプレートも。行はデータベースがロックされていても変えられる（行自身のロックは別）。
