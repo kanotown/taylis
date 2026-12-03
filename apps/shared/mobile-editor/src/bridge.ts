@@ -44,7 +44,7 @@ export const EDITOR_COMMANDS = [
 export type EditorCommand = (typeof EDITOR_COMMANDS)[number];
 
 /** A kind of block as the 「変換」 list names it (`selection.block`; ui/pageEditorToolbar.tsx TurnKey). */
-export type EditorBlockKind = "text" | "h1" | "h2" | "h3" | "h4" | "bullets" | "numbered" | "tasks" | "quote" | "callout" | "toggle" | "code" | "math";
+export type EditorBlockKind = "text" | "h1" | "h2" | "h3" | "h4" | "bullets" | "numbered" | "tasks" | "quote" | "callout" | "toggle" | "toggleH1" | "toggleH2" | "toggleH3" | "code" | "math";
 
 /** The format row's state (`selection`). */
 export interface EditorSelectionState {
