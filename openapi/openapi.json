@@ -20283,6 +20283,166 @@
         "title": "OptionIn",
         "type": "object"
       },
+      "PageActivityItem": {
+        "description": "One entry of 「ページの記録」 (GET /wiki/pages/{id}/activity, WIKI.md §7.2).\n\nkind: created (the page, its creator; always the last entry) | edited (a run of one person's\nversions: `count` of them from `since` to `at`) | imported (Notion) | version_restored |\nrevision_erased | renamed (`title_before` → `title_after`) | icon_changed (`icon_before` →\n`icon_after`) | moved (`from_parent` → `to_parent`; null: the top level) | trashed (`count`:\nthe pages that went with it) | restored | locked | unlocked | access_changed (only for people\nwith full access) | schema_changed / view_changed (a database's properties / views).",
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "count": {
+            "default": 1,
+            "title": "Count",
+            "type": "integer"
+          },
+          "from_parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Crumb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon After"
+          },
+          "icon_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Before"
+          },
+          "kind": {
+            "enum": [
+              "created",
+              "edited",
+              "imported",
+              "version_restored",
+              "revision_erased",
+              "renamed",
+              "icon_changed",
+              "moved",
+              "trashed",
+              "restored",
+              "locked",
+              "unlocked",
+              "access_changed",
+              "schema_changed",
+              "view_changed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "title_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title After"
+          },
+          "title_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Before"
+          },
+          "to_parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Crumb"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "at",
+          "actor_id"
+        ],
+        "title": "PageActivityItem",
+        "type": "object"
+      },
+      "PageActivityPage": {
+        "description": "The newest first; pass `next_cursor` as `cursor` for older ones (null: the end, where\n`created` is).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PageActivityItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "PageActivityPage",
+        "type": "object"
+      },
       "PageConflictDetails": {
         "properties": {
           "conflicts": {
@@ -20891,6 +21051,98 @@
           "row"
         ],
         "title": "PageDuplicateOut",
+        "type": "object"
+      },
+      "PageEditorOut": {
+        "description": "One person who wrote a version of the page (the history's authors).",
+        "properties": {
+          "last_edited_at": {
+            "format": "date-time",
+            "title": "Last Edited At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "versions": {
+            "title": "Versions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "versions",
+          "last_edited_at"
+        ],
+        "title": "PageEditorOut",
+        "type": "object"
+      },
+      "PageInfoOut": {
+        "description": "GET /wiki/pages/{id}/info (M224, 「ページの情報」): counts and dates for whoever can read\nthe page. The character and word counts are the client's (of the text it shows).",
+        "properties": {
+          "backlinks": {
+            "title": "Backlinks",
+            "type": "integer"
+          },
+          "children": {
+            "title": "Children",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "title": "Created By",
+            "type": "string"
+          },
+          "editors": {
+            "items": {
+              "$ref": "#/components/schemas/PageEditorOut"
+            },
+            "title": "Editors",
+            "type": "array"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "format": "uuid",
+            "title": "Updated By",
+            "type": "string"
+          },
+          "versions": {
+            "title": "Versions",
+            "type": "integer"
+          },
+          "views": {
+            "$ref": "#/components/schemas/PageViewsOut"
+          }
+        },
+        "required": [
+          "page_id",
+          "created_at",
+          "created_by",
+          "updated_at",
+          "updated_by",
+          "versions",
+          "backlinks",
+          "children",
+          "editors",
+          "views"
+        ],
+        "title": "PageInfoOut",
         "type": "object"
       },
       "PageItem": {
@@ -22111,6 +22363,30 @@
           }
         },
         "title": "PageUpdate",
+        "type": "object"
+      },
+      "PageViewsOut": {
+        "description": "How many opened the page in the last `days` days — counts only, never who.",
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "viewers": {
+            "title": "Viewers",
+            "type": "integer"
+          },
+          "views": {
+            "title": "Views",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "viewers",
+          "views"
+        ],
+        "title": "PageViewsOut",
         "type": "object"
       },
       "PasswordChange": {
@@ -23697,6 +23973,242 @@
           }
         },
         "title": "ReauthRequest",
+        "type": "object"
+      },
+      "RecentPage": {
+        "description": "A page I opened lately (GET /wiki/recent): the page as I see it now, and when I last\nopened it (written at most once every 10 minutes).",
+        "properties": {
+          "cover_attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Attachment Id"
+          },
+          "cover_offset": {
+            "default": 50,
+            "title": "Cover Offset",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "title": "Created By",
+            "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "font": {
+            "default": "default",
+            "enum": [
+              "default",
+              "serif",
+              "mono"
+            ],
+            "title": "Font",
+            "type": "string"
+          },
+          "full_width": {
+            "default": false,
+            "title": "Full Width",
+            "type": "boolean"
+          },
+          "head_rev_id": {
+            "format": "uuid",
+            "title": "Head Rev Id",
+            "type": "string"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "inherit_access": {
+            "title": "Inherit Access",
+            "type": "boolean"
+          },
+          "is_template": {
+            "default": false,
+            "title": "Is Template",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "page",
+              "database",
+              "row"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "locked": {
+            "default": false,
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "locked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked At"
+          },
+          "locked_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked By"
+          },
+          "meta_seq": {
+            "title": "Meta Seq",
+            "type": "integer"
+          },
+          "my_level": {
+            "enum": [
+              "view",
+              "edit",
+              "full"
+            ],
+            "title": "My Level",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "position": {
+            "title": "Position",
+            "type": "string"
+          },
+          "private": {
+            "title": "Private",
+            "type": "boolean"
+          },
+          "small_text": {
+            "default": false,
+            "title": "Small Text",
+            "type": "boolean"
+          },
+          "task_done": {
+            "title": "Task Done",
+            "type": "integer"
+          },
+          "task_total": {
+            "title": "Task Total",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "format": "uuid",
+            "title": "Updated By",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "visited_at": {
+            "format": "date-time",
+            "title": "Visited At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent_id",
+          "position",
+          "kind",
+          "title",
+          "icon",
+          "version",
+          "head_rev_id",
+          "meta_seq",
+          "inherit_access",
+          "task_total",
+          "task_done",
+          "created_by",
+          "updated_by",
+          "created_at",
+          "updated_at",
+          "my_level",
+          "private",
+          "visited_at"
+        ],
+        "title": "RecentPage",
+        "type": "object"
+      },
+      "RecentPagesOut": {
+        "description": "GET /wiki/recent (M224): the pages I opened lately, the newest first — only the live ones\nI can read now (a page unshared or in the trash is left out). Database rows and templates\ntoo (as in 「お気に入り」). Nobody else's visits are ever listed.",
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/RecentPage"
+            },
+            "title": "Pages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pages"
+        ],
+        "title": "RecentPagesOut",
         "type": "object"
       },
       "RecoveryInviteCreate": {
@@ -56408,7 +56920,7 @@
         ]
       },
       "get": {
-        "description": "The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the\nversion and my level.",
+        "description": "The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the\nversion and my level. M224: reading it is a visit of mine (my 「最近」, GET /wiki/recent;\nwritten at most once every 10 minutes, 304 too).",
         "operationId": "get_page_api_v1_wiki_pages__page_id__get",
         "parameters": [
           {
@@ -56632,6 +57144,84 @@
           }
         ],
         "summary": "Set Page Access",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/wiki/pages/{page_id}/activity": {
+      "get": {
+        "description": "M224 「ページの記録」 (WIKI.md §7.2; anyone who can read it): edits (a run of one person's\nversions is one entry), title, icon, place, trash, lock and a database's properties and\nviews, the newest first, `created` last; changes of access only for people with full access.\nA former parent I cannot read has no id or title.",
+        "operationId": "wiki_page_activity_api_v1_wiki_pages__page_id__activity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageActivityPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Wiki Page Activity",
         "tags": [
           "wiki"
         ]
@@ -57067,6 +57657,55 @@
         ]
       }
     },
+    "/api/v1/wiki/pages/{page_id}/info": {
+      "get": {
+        "description": "M224 「ページの情報」 (anyone who can read it): created and last changed, the number of\nversions, of pages I can read linking here and of child pages, the authors of its versions,\nand how many people opened it in the last 30 days and how often — counts, never who.",
+        "operationId": "wiki_page_info_api_v1_wiki_pages__page_id__info_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageInfoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Wiki Page Info",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
     "/api/v1/wiki/pages/{page_id}/move": {
       "post": {
         "description": "Move under another page or to the top level (full here, edit there). `dry_run` says who\nwould gain or lose access; `keep_access` keeps it as it is.",
@@ -57496,6 +58135,57 @@
           }
         ],
         "summary": "Restore Page Revision",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/wiki/recent": {
+      "get": {
+        "description": "M224 (WIKI.md §34.3-6): the pages I opened lately (GET /wiki/pages/{id}), the newest\nfirst: only the live pages I can read now (rows and templates too). Nobody else's.",
+        "operationId": "wiki_recent_api_v1_wiki_recent_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentPagesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Wiki Recent",
         "tags": [
           "wiki"
         ]

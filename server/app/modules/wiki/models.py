@@ -1,12 +1,13 @@
 """Wiki pages (docs/WIKI.md §11.1, DATA_MODEL.md "wiki_pages"; migration 0095, M120)."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -186,6 +187,35 @@ class WikiNotice(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
+
+
+class WikiPageVisit(Base):
+    """M224 (WIKI.md §34.3-6, migration 0145): a page one person opened — when last and how many
+    times (one visit per 10 minutes at most). Their own 「最近」 (GET /wiki/recent lists only the
+    live pages they can read now); the page info counts the people, never names them."""
+
+    __tablename__ = "wiki_page_visits"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    page_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("wiki_pages.id", ondelete="CASCADE"), primary_key=True
+    )
+    visited_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    visits: Mapped[int] = mapped_column(Integer, default=1, server_default=text("1"))
+
+
+class WikiPageViewDay(Base):
+    """M224: a page's visits on one day (UTC), with nobody's id (「閲覧 N 回（直近 30 日）」)."""
+
+    __tablename__ = "wiki_page_view_days"
+
+    page_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("wiki_pages.id", ondelete="CASCADE"), primary_key=True
+    )
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    views: Mapped[int] = mapped_column(Integer)
 
 
 class WikiTombstone(Base):

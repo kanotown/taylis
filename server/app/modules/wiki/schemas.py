@@ -542,6 +542,115 @@ class FavoritesOut(BaseModel):
     pages: list[PageItem]
 
 
+# --- M224 (WIKI.md §34.3-6): 最近・ページの情報・ページの記録 ------------------------------------
+
+ActivityKind = Literal[
+    "created",
+    "edited",
+    "imported",
+    "version_restored",
+    "revision_erased",
+    "renamed",
+    "icon_changed",
+    "moved",
+    "trashed",
+    "restored",
+    "locked",
+    "unlocked",
+    "access_changed",
+    "schema_changed",
+    "view_changed",
+]
+
+
+class RecentPage(PageItem):
+    """A page I opened lately (GET /wiki/recent): the page as I see it now, and when I last
+    opened it (written at most once every 10 minutes)."""
+
+    visited_at: datetime
+
+
+class RecentPagesOut(BaseModel):
+    """GET /wiki/recent (M224): the pages I opened lately, the newest first — only the live ones
+    I can read now (a page unshared or in the trash is left out). Database rows and templates
+    too (as in 「お気に入り」). Nobody else's visits are ever listed."""
+
+    pages: list[RecentPage]
+
+
+class PageEditorOut(BaseModel):
+    """One person who wrote a version of the page (the history's authors)."""
+
+    user_id: UUID
+    # Versions of theirs in the history (old ones are thinned, as in 「版の履歴」).
+    versions: int
+    last_edited_at: datetime
+
+
+class PageViewsOut(BaseModel):
+    """How many opened the page in the last `days` days — counts only, never who."""
+
+    days: int
+    # People whose last visit is within the period (me too).
+    viewers: int
+    # Visits within the period (one per person every 10 minutes at most).
+    views: int
+
+
+class PageInfoOut(BaseModel):
+    """GET /wiki/pages/{id}/info (M224, 「ページの情報」): counts and dates for whoever can read
+    the page. The character and word counts are the client's (of the text it shows)."""
+
+    page_id: UUID
+    created_at: datetime
+    created_by: UUID
+    # The last change of anything (body, title, icon, place, access …), as PageMeta's.
+    updated_at: datetime
+    updated_by: UUID
+    # Versions in the history (as 「版の履歴」 lists them).
+    versions: int
+    # Live pages I can read whose body links here (as GET …/backlinks).
+    backlinks: int
+    # Readable live pages directly below (not database rows).
+    children: int
+    # The authors of its versions, the most recent first.
+    editors: list[PageEditorOut]
+    views: PageViewsOut
+
+
+class PageActivityItem(BaseModel):
+    """One entry of 「ページの記録」 (GET /wiki/pages/{id}/activity, WIKI.md §7.2).
+
+    kind: created (the page, its creator; always the last entry) | edited (a run of one person's
+    versions: `count` of them from `since` to `at`) | imported (Notion) | version_restored |
+    revision_erased | renamed (`title_before` → `title_after`) | icon_changed (`icon_before` →
+    `icon_after`) | moved (`from_parent` → `to_parent`; null: the top level) | trashed (`count`:
+    the pages that went with it) | restored | locked | unlocked | access_changed (only for people
+    with full access) | schema_changed / view_changed (a database's properties / views)."""
+
+    kind: ActivityKind
+    at: datetime
+    # null: the server (or a person since erased from the record).
+    actor_id: UUID | None
+    count: int = 1
+    since: datetime | None = None
+    title_before: str | None = None
+    title_after: str | None = None
+    icon_before: str | None = None
+    icon_after: str | None = None
+    # A page I cannot read (now) has no id or title (「…」).
+    from_parent: Crumb | None = None
+    to_parent: Crumb | None = None
+
+
+class PageActivityPage(BaseModel):
+    """The newest first; pass `next_cursor` as `cursor` for older ones (null: the end, where
+    `created` is)."""
+
+    items: list[PageActivityItem]
+    next_cursor: str | None
+
+
 class WikiFavoritesUpdatedData(BaseModel):
     """wiki.favorites.updated (M157, to me only): my 「お気に入り」 changed on some device; read
     GET /wiki/favorites again. `favorite` false: `page_id` was taken out."""

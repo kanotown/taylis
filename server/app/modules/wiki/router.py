@@ -1,14 +1,18 @@
 import hashlib
+import logging
 from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request, Response
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import Db
 from app.core.errors import rate_limited, request_locale
+from app.core.time import utcnow
 from app.modules.auth.deps import CurrentUser
 from app.modules.users.models import User
-from app.modules.wiki import favorites, service, templates
+from app.modules.wiki import favorites, info, service, templates, visits
 from app.modules.wiki.db_schemas import PageDuplicateOut
 from app.modules.wiki.schemas import (
     AccessOut,
@@ -18,10 +22,12 @@ from app.modules.wiki.schemas import (
     FavoriteIn,
     FavoritesOut,
     MoveOut,
+    PageActivityPage,
     PageConflictResponse,
     PageContentSave,
     PageCreate,
     PageDuplicate,
+    PageInfoOut,
     PageItem,
     PageMeta,
     PageMove,
@@ -34,6 +40,7 @@ from app.modules.wiki.schemas import (
     PageRevisionUpdate,
     PageSaveOut,
     PageUpdate,
+    RecentPagesOut,
     ResolveIn,
     TemplateApply,
     TemplatesOut,
@@ -41,6 +48,7 @@ from app.modules.wiki.schemas import (
 )
 
 router = APIRouter(tags=["wiki"])
+log = logging.getLogger(__name__)
 
 # docs/WIKI.md §11.2. Every page path answers 404 page_not_found for a page the caller cannot
 # read (access.require_level), whether or not it exists.
@@ -191,13 +199,25 @@ async def get_page(
     if_none_match: str | None = Header(default=None),
 ) -> PageOut | Response:
     """The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the
-    version and my level."""
+    version and my level. M224: reading it is a visit of mine (my 「最近」, GET /wiki/recent;
+    written at most once every 10 minutes, 304 too)."""
     page = await service.get_page(db, user, page_id)
+    await _record_visit(db, user, page_id)
     etag = f'"v{page.version}-{page.my_level}"'
     if _matches(if_none_match, etag):
         return Response(status_code=304, headers={"ETag": etag})
     response.headers["ETag"] = etag
     return page
+
+
+async def _record_visit(db: AsyncSession, user: User, page_id: UUID) -> None:
+    """M224: a failed write of a visit never fails the read (it is said in the log)."""
+    try:
+        await visits.record(db, user.id, page_id, utcnow())
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        log.warning("could not record a visit of wiki page %s", page_id, exc_info=True)
 
 
 @router.put(
@@ -228,6 +248,40 @@ async def update_page(page_id: UUID, user: CurrentUser, body: PageUpdate, db: Db
 async def wiki_favorites(user: CurrentUser, db: Db) -> FavoritesOut:
     """M157 (WIKI.md §33): my 「お気に入り」 in my order, only the live pages I can read now."""
     return await favorites.list_favorites(db, user)
+
+
+@router.get("/wiki/recent", response_model=RecentPagesOut)
+async def wiki_recent(
+    user: CurrentUser,
+    db: Db,
+    limit: int = Query(default=info.DEFAULT_RECENT, ge=1, le=info.MAX_RECENT),
+) -> RecentPagesOut:
+    """M224 (WIKI.md §34.3-6): the pages I opened lately (GET /wiki/pages/{id}), the newest
+    first: only the live pages I can read now (rows and templates too). Nobody else's."""
+    return await info.recent(db, user, limit)
+
+
+@router.get("/wiki/pages/{page_id}/info", response_model=PageInfoOut)
+async def wiki_page_info(page_id: UUID, user: CurrentUser, db: Db) -> PageInfoOut:
+    """M224 「ページの情報」 (anyone who can read it): created and last changed, the number of
+    versions, of pages I can read linking here and of child pages, the authors of its versions,
+    and how many people opened it in the last 30 days and how often — counts, never who."""
+    return await info.page_info(db, user, page_id)
+
+
+@router.get("/wiki/pages/{page_id}/activity", response_model=PageActivityPage)
+async def wiki_page_activity(
+    page_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    cursor: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=50, ge=1, le=info.MAX_ACTIVITY),
+) -> PageActivityPage:
+    """M224 「ページの記録」 (WIKI.md §7.2; anyone who can read it): edits (a run of one person's
+    versions is one entry), title, icon, place, trash, lock and a database's properties and
+    views, the newest first, `created` last; changes of access only for people with full access.
+    A former parent I cannot read has no id or title."""
+    return await info.activity(db, user, page_id, cursor=cursor, limit=limit)
 
 
 @router.put(

@@ -7807,7 +7807,8 @@ export interface paths {
         /**
          * Get Page
          * @description The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the
-         *     version and my level.
+         *     version and my level. M224: reading it is a visit of mine (my 「最近」, GET /wiki/recent;
+         *     written at most once every 10 minutes, 304 too).
          */
         get: operations["get_page_api_v1_wiki_pages__page_id__get"];
         put?: never;
@@ -7848,6 +7849,29 @@ export interface paths {
          *     page_last_manager when nobody could manage it afterwards.
          */
         put: operations["set_page_access_api_v1_wiki_pages__page_id__access_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/{page_id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wiki Page Activity
+         * @description M224 「ページの記録」 (WIKI.md §7.2; anyone who can read it): edits (a run of one person's
+         *     versions is one entry), title, icon, place, trash, lock and a database's properties and
+         *     views, the newest first, `created` last; changes of access only for people with full access.
+         *     A former parent I cannot read has no id or title.
+         */
+        get: operations["wiki_page_activity_api_v1_wiki_pages__page_id__activity_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -7982,6 +8006,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wiki/pages/{page_id}/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wiki Page Info
+         * @description M224 「ページの情報」 (anyone who can read it): created and last changed, the number of
+         *     versions, of pages I can read linking here and of child pages, the authors of its versions,
+         *     and how many people opened it in the last 30 days and how often — counts, never who.
+         */
+        get: operations["wiki_page_info_api_v1_wiki_pages__page_id__info_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wiki/pages/{page_id}/move": {
         parameters: {
             query?: never;
@@ -8076,6 +8122,27 @@ export interface paths {
          * @description That version's body as a new version (edit level).
          */
         post: operations["restore_page_revision_api_v1_wiki_pages__page_id__revisions__revision_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wiki Recent
+         * @description M224 (WIKI.md §34.3-6): the pages I opened lately (GET /wiki/pages/{id}), the newest
+         *     first: only the live pages I can read now (rows and templates too). Nobody else's.
+         */
+        get: operations["wiki_recent_api_v1_wiki_recent_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -15952,6 +16019,59 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * PageActivityItem
+         * @description One entry of 「ページの記録」 (GET /wiki/pages/{id}/activity, WIKI.md §7.2).
+         *
+         *     kind: created (the page, its creator; always the last entry) | edited (a run of one person's
+         *     versions: `count` of them from `since` to `at`) | imported (Notion) | version_restored |
+         *     revision_erased | renamed (`title_before` → `title_after`) | icon_changed (`icon_before` →
+         *     `icon_after`) | moved (`from_parent` → `to_parent`; null: the top level) | trashed (`count`:
+         *     the pages that went with it) | restored | locked | unlocked | access_changed (only for people
+         *     with full access) | schema_changed / view_changed (a database's properties / views).
+         */
+        PageActivityItem: {
+            /** Actor Id */
+            actor_id: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Count
+             * @default 1
+             */
+            count: number;
+            from_parent?: components["schemas"]["Crumb"] | null;
+            /** Icon After */
+            icon_after?: string | null;
+            /** Icon Before */
+            icon_before?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "created" | "edited" | "imported" | "version_restored" | "revision_erased" | "renamed" | "icon_changed" | "moved" | "trashed" | "restored" | "locked" | "unlocked" | "access_changed" | "schema_changed" | "view_changed";
+            /** Since */
+            since?: string | null;
+            /** Title After */
+            title_after?: string | null;
+            /** Title Before */
+            title_before?: string | null;
+            to_parent?: components["schemas"]["Crumb"] | null;
+        };
+        /**
+         * PageActivityPage
+         * @description The newest first; pass `next_cursor` as `cursor` for older ones (null: the end, where
+         *     `created` is).
+         */
+        PageActivityPage: {
+            /** Items */
+            items: components["schemas"]["PageActivityItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** PageConflictDetails */
         PageConflictDetails: {
             /** Conflicts */
@@ -16197,6 +16317,65 @@ export interface components {
         PageDuplicateOut: {
             page: components["schemas"]["PageOut"];
             row: components["schemas"]["RowWithRefs"] | null;
+        };
+        /**
+         * PageEditorOut
+         * @description One person who wrote a version of the page (the history's authors).
+         */
+        PageEditorOut: {
+            /**
+             * Last Edited At
+             * Format: date-time
+             */
+            last_edited_at: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** Versions */
+            versions: number;
+        };
+        /**
+         * PageInfoOut
+         * @description GET /wiki/pages/{id}/info (M224, 「ページの情報」): counts and dates for whoever can read
+         *     the page. The character and word counts are the client's (of the text it shows).
+         */
+        PageInfoOut: {
+            /** Backlinks */
+            backlinks: number;
+            /** Children */
+            children: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /** Editors */
+            editors: components["schemas"]["PageEditorOut"][];
+            /**
+             * Page Id
+             * Format: uuid
+             */
+            page_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Updated By
+             * Format: uuid
+             */
+            updated_by: string;
+            /** Versions */
+            versions: number;
+            views: components["schemas"]["PageViewsOut"];
         };
         /**
          * PageItem
@@ -16722,6 +16901,18 @@ export interface components {
             small_text?: boolean | null;
             /** Title */
             title?: string | null;
+        };
+        /**
+         * PageViewsOut
+         * @description How many opened the page in the last `days` days — counts only, never who.
+         */
+        PageViewsOut: {
+            /** Days */
+            days: number;
+            /** Viewers */
+            viewers: number;
+            /** Views */
+            views: number;
         };
         /** PasswordChange */
         PasswordChange: {
@@ -17320,6 +17511,127 @@ export interface components {
             sso?: components["schemas"]["SsoClaim"] | null;
             /** Totp Code */
             totp_code?: string | null;
+        };
+        /**
+         * RecentPage
+         * @description A page I opened lately (GET /wiki/recent): the page as I see it now, and when I last
+         *     opened it (written at most once every 10 minutes).
+         */
+        RecentPage: {
+            /** Cover Attachment Id */
+            cover_attachment_id?: string | null;
+            /**
+             * Cover Offset
+             * @default 50
+             */
+            cover_offset: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /** Deleted At */
+            deleted_at?: string | null;
+            /**
+             * Font
+             * @default default
+             * @enum {string}
+             */
+            font: "default" | "serif" | "mono";
+            /**
+             * Full Width
+             * @default false
+             */
+            full_width: boolean;
+            /**
+             * Head Rev Id
+             * Format: uuid
+             */
+            head_rev_id: string;
+            /** Icon */
+            icon: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Inherit Access */
+            inherit_access: boolean;
+            /**
+             * Is Template
+             * @default false
+             */
+            is_template: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "page" | "database" | "row";
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
+            /** Locked At */
+            locked_at?: string | null;
+            /** Locked By */
+            locked_by?: string | null;
+            /** Meta Seq */
+            meta_seq: number;
+            /**
+             * My Level
+             * @enum {string}
+             */
+            my_level: "view" | "edit" | "full";
+            /** Parent Id */
+            parent_id: string | null;
+            /** Position */
+            position: string;
+            /** Private */
+            private: boolean;
+            /**
+             * Small Text
+             * @default false
+             */
+            small_text: boolean;
+            /** Task Done */
+            task_done: number;
+            /** Task Total */
+            task_total: number;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Updated By
+             * Format: uuid
+             */
+            updated_by: string;
+            /** Version */
+            version: number;
+            /**
+             * Visited At
+             * Format: date-time
+             */
+            visited_at: string;
+        };
+        /**
+         * RecentPagesOut
+         * @description GET /wiki/recent (M224): the pages I opened lately, the newest first — only the live ones
+         *     I can read now (a page unshared or in the trash is left out). Database rows and templates
+         *     too (as in 「お気に入り」). Nobody else's visits are ever listed.
+         */
+        RecentPagesOut: {
+            /** Pages */
+            pages: components["schemas"]["RecentPage"][];
         };
         /** RecoveryInviteCreate */
         RecoveryInviteCreate: {
@@ -35183,6 +35495,40 @@ export interface operations {
             };
         };
     };
+    wiki_page_activity_api_v1_wiki_pages__page_id__activity_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageActivityPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     apply_page_template_api_v1_wiki_pages__page_id__apply_template_post: {
         parameters: {
             query?: never;
@@ -35447,6 +35793,37 @@ export interface operations {
             };
         };
     };
+    wiki_page_info_api_v1_wiki_pages__page_id__info_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageInfoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     move_page_api_v1_wiki_pages__page_id__move_post: {
         parameters: {
             query?: never;
@@ -35670,6 +36047,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    wiki_recent_api_v1_wiki_recent_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentPagesOut"];
                 };
             };
             /** @description Validation Error */

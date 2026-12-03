@@ -154,6 +154,13 @@ def _sid(w: World) -> str:
     return str(w.secret["id"])
 
 
+async def _recent_after_visits(c: AsyncClient, w: World) -> Response:
+    """M224: trying to open the secret pages is no visit; 「最近」 has what I could read."""
+    for page_id in (_sid(w), str(w.inner["id"]), w.secret_row, str(w.theirs["id"])):
+        await c.get(f"{API}/wiki/pages/{page_id}")
+    return await c.get(f"{API}/wiki/recent")
+
+
 CASES: dict[str, tuple[Call, bool]] = {
     # name: (the request(s), whether it names the secret and must be 404)
     "page": (lambda c, w: c.get(f"{API}/wiki/pages/{_sid(w)}"), True),
@@ -215,6 +222,16 @@ CASES: dict[str, tuple[Call, bool]] = {
         True,
     ),
     "backlinks of": (lambda c, w: c.get(f"{API}/wiki/pages/{_sid(w)}/backlinks"), True),
+    # M224: the page info and its record; 「最近」 lists only what I can read.
+    "page info": (lambda c, w: c.get(f"{API}/wiki/pages/{_sid(w)}/info"), True),
+    "page activity": (lambda c, w: c.get(f"{API}/wiki/pages/{_sid(w)}/activity"), True),
+    "row info": (lambda c, w: c.get(f"{API}/wiki/pages/{w.secret_row}/info"), True),
+    "recent": (lambda c, w: _recent_after_visits(c, w), False),
+    "open page info": (lambda c, w: c.get(f"{API}/wiki/pages/{w.open_page['id']}/info"), False),
+    "open page activity": (
+        lambda c, w: c.get(f"{API}/wiki/pages/{w.open_page['id']}/activity"),
+        False,
+    ),
     "export": (lambda c, w: c.get(f"{API}/wiki/pages/{_sid(w)}/export"), True),
     "image": (lambda c, w: c.get(f"{API}/attachments/{w.image_id}"), True),
     "image content": (lambda c, w: c.get(f"{API}/attachments/{w.image_id}/content"), True),

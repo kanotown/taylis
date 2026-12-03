@@ -44,7 +44,7 @@ from app.modules.groups import service as groups
 from app.modules.groups.models import UserGroup, UserGroupMember
 from app.modules.users import service as users
 from app.modules.users.models import User
-from app.modules.wiki import access, events, ordering
+from app.modules.wiki import access, events, ordering, visits
 from app.modules.wiki import dbschema as ds
 from app.modules.wiki import repository as repo
 from app.modules.wiki.access import LEVELS, Effective, Entry
@@ -1027,11 +1027,28 @@ async def update(db: AsyncSession, actor: User, page_id: uuid.UUID, data: PageUp
         page.is_template = data.is_template
         changed = True
     if data.title is not None and data.title != page.title:
+        # M224: 「ページの記録」 reads the renames from the audit log (WIKI.md §34.3-6).
+        await audit.record_in_tx(
+            db,
+            actor_id=actor.id,
+            action="wiki.rename",
+            target_type="wiki_page",
+            target_id=page.id,
+            details={"from": page.title, "to": data.title},
+        )
         page.title = data.title
         changed = True
     if "icon" in data.model_fields_set:
         icon = _clean_icon(data.icon)
         if icon != page.icon:
+            await audit.record_in_tx(
+                db,
+                actor_id=actor.id,
+                action="wiki.icon",
+                target_type="wiki_page",
+                target_id=page.id,
+                details={"from": page.icon, "to": icon},
+            )
             page.icon = icon
             changed = True
     if "cover_attachment_id" in data.model_fields_set:
@@ -2002,7 +2019,9 @@ async def admin_purge(db: AsyncSession, actor: User, page_id: uuid.UUID) -> None
 
 
 async def remove_user_grants_in_tx(db: AsyncSession, user_id: uuid.UUID) -> int:
-    """An anonymised user's own entries go (WIKI.md §4.5); the subtrees are computed again."""
+    """An anonymised user's own entries go (WIKI.md §4.5); the subtrees are computed again. M224:
+    their visits (their 「最近」) go too."""
+    await visits.forget_user_in_tx(db, user_id)
     rows = await db.execute(
         select(WikiGrant.page_id).where(
             WikiGrant.principal_type == "user", WikiGrant.principal_id == user_id
@@ -2170,6 +2189,7 @@ async def housekeeping(db: AsyncSession, *, now: datetime, trash_days: int) -> t
     purged = await purge_trash(db, now=now, trash_days=trash_days)
     await purge_tombstones(db, now=now)
     await repo.purge_props_legacy(db, now - timedelta(days=TOMBSTONE_DAYS))
+    await visits.prune(db, now=now)  # M224: visits past 90 days (WIKI.md §34.3-6)
     await db.commit()
     released = await release_unreferenced_files(db, now=now)
     return pruned, purged, released
