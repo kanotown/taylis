@@ -277,7 +277,7 @@ export function SearchBox({ value, onSearch }: { value: string; onSearch: (q: st
     <span className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-canvas px-1.5" data-view-search>
       <Search size={13} className={text ? "text-accent" : "text-muted"} aria-hidden="true" />
       <input ref={input} type="search" aria-label={t("docs.db.search")} placeholder={t("docs.db.searchPlaceholder")} maxLength={200}
-        className="w-36 bg-transparent text-sm outline-none placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
+        className="w-32 bg-transparent text-sm outline-none placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
         value={text}
         onChange={(event) => change(event.target.value)}
         onKeyDown={(event) => {
