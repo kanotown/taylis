@@ -110,6 +110,8 @@ refresh(token):
   公開エンドポイントは IP ごとにレートリミット (20 回 / 分)。ブラウザ向けの `GET /invite/{token}` は
   静的なページで、API を呼んだあとセッションを logout で閉じる (ブラウザにはトークンを残さない)。
   発行・取消・受諾はいずれも監査ログに残る (トークンは載せない)。
+  M214（§2.12）：パスワードの代わりに Google・Apple のアカウント（claim チケット）で参加できる（`admin.user_created` の
+  `method`）。管理者は 1 人のための復帰リンク（`POST /admin/users/{id}/recovery-invite`）も作れる。
 - iCal の購読 URL (M68、CALENDAR.md §10.6): 本人が `POST /calendar/ical-feeds` で作る `<server>/api/v1/calendar/ical/<token>.ics`。
   トークンは 32 バイトの乱数で、DB には SHA-256 だけを置き、作成の応答に 1 回だけ載せる。URL を知っていれば認証なしで読めるので
   (カレンダーのアプリはヘッダの認証を送れない)、画面で必ずそう伝え、本人が `DELETE /calendar/ical-feeds/{id}` ですぐに止められる
@@ -176,6 +178,8 @@ refresh(token):
   許可ドメインのアドレスを設定できない (`403 email_domain_reserved`)。設定できるのは管理者 (作成時) だけ。
 - 作成・結び付け・ログインは監査ログに残る (`admin.user_created` の `via: sso`、`auth.sso_linked`、
   `auth.sso_login`。チケット・トークンは載せない)。開始・callback・交換は IP ごとに 30 回 / 分。
+- M214：個人の Google・Apple・claim チケット・再確認の窓・復帰リンクは §2.12。メールでの結び付けと `email_domain_reserved` は
+  組織のアカウントだけのまま。
 
 ### 2.9 ユーザー名の変更 (M96)
 
@@ -231,6 +235,47 @@ refresh(token):
 - 同意の前のサインインは Web のいつものサインイン（パスワード・2 要素・Google）で、同意の API はページのメモリの
   access token（Bearer）で呼ぶ（Cookie の CSRF なし）。
 - 詳しくは §19。
+
+### 2.12 個人の Google・Sign in with Apple・ログイン方法（M214、docs/SIGN_IN.md）
+
+- **招待制のまま**：個人の Google（許可ドメインの外の Google アカウント）と Apple のアカウントが新しいアカウントになるのは、
+  招待の受諾だけ。ログインは結び付いた `sub` だけで、メールでは結び付けず（アドレスの先取りが効かない）、`SSO_AUTO_PROVISION`
+  でも作らない（`identity_not_linked`）。個人のアドレスは `user_identities.email` にだけ置き、`users.email` に写さない。
+  `SSO_GOOGLE_PERSONAL_ACCOUNTS=invite` は Apple が使えないサーバでは `off` として動く（App Store 4.8 の不変条件）。
+- **証明と結び付けを分ける（claim チケット）**：Google の callback・Apple の verify は、`purpose = claim` のとき「誰の外部アカウント
+  か」の証明（32 バイトの乱数、DB には SHA-256、10 分、1 回、開始したアプリの `challenge` と `platform` に結ぶ）だけを作り、何も
+  結び付けない。結び付けはチケットを使う API（招待の受諾・復帰・設定の連携・再確認）の中だけ。招待トークンや連携する人は
+  ブラウザ・Google を通らない。使うときは先に使用済みにして commit し、それから確かめる。誤りはどれも `invalid_ticket` だけ
+  （認証なしの口は 401、Bearer の口は 422：セッションを捨てさせない）。`POST /auth/sso/ticket-info` は使用済みにしない読み取り
+  （verifier が要る。`platform` は見ない：本文に端末が無いため）。交換（`/auth/sso/exchange`）は login チケットだけ。
+- **Apple の ID トークン**：Apple の JWKS（RS256、1 時間キャッシュ）で署名、`iss = https://appleid.apple.com`、`aud` が
+  `SSO_APPLE_AUDIENCES` のどれか、`exp`・`iat`（60 秒の余裕）、`sub`。nonce はサーバの 1 回きりの値（10 分）を
+  `hex(SHA-256("taylis-apple-v1|" + PUBLIC_BASE_URL + "|" + nonce))` にしてアプリが Apple に渡すので、悪意のあるサーバが別の
+  サーバの nonce を中継しても合わない（§6.2 の取り違え）。要求の行は先に使用済み。サーバに Apple の鍵・登録は要らない。
+- **古い iOS（4.8）**：`apple_shown=1` を付けずに始めた iOS からの個人の Google のログインは `app_update_required`。
+- **外部アカウントの付け替え**：ほかの人に結び付いていれば `409 identity_in_use`（どの人かは言わない）。自動で移さない。
+  1 人 5 つまで（`409 too_many_identities`）。
+- **再確認の窓**：連携・解除・（パスワードの無い人の）パスワードの設定は、そのセッションが 10 分以内に本人だと確かめたときだけ
+  （`sessions.reauth_at`：ログイン・招待の受諾・復帰で開いた時刻、または `POST /auth/reauth` のパスワード（とコード）か、
+  自分に結び付いた外部アカウントの claim）。窓の外は `403 reauth_required`（`details.methods`）。盗んだセッションで自分の
+  Google / Apple を結び付けて居座るのを、この窓・本人への DM・一覧・監査で抑える。再確認のパスワードはログインと同じ
+  アカウントごとの枠、変更はアカウントごと 10 回 / 時。
+- **最後の 1 つ**：本人の解除・パスワードの削除は、使えるログイン方法（パスワード、または今このサーバで使える外部アカウント。
+  ドメインが外れた組織のアカウントは数えない）が 0 になるなら `409 last_sign_in_method`。パスワードの削除はパスワード（と
+  2 要素のコード）で確かめ、2 要素認証も外す。管理者は最後の 1 つでも外せる（復帰リンクで戻す）。
+- **復帰リンク**：管理者（`users.manage`）だけが作る、1 人のアカウントのログイン方法を設定するリンク（1 回、1〜168 時間、既定 72）。
+  漏れはそのアカウントの乗っ取りに当たる（仮パスワードの漏れと同じ）ので、新しいリンクで前のものを取り消し、匿名化でも取り消し、
+  無効化された人には使えず（`account_disabled`）、使えば本人に DM と監査 `auth.recovered`。ふつうの招待と取り違えない
+  （`409 invite_kind_mismatch`）。2 要素認証はそのまま残る。
+- **本人への DM**：連携・解除・パスワードの設定と削除・復帰リンクの使用・管理者の解除は、コミットの後でモデレーションのボットから
+  本人に DM（本人の言語）。場所は決まった言葉（iPhone・iPad / Android / デスクトップ版 / ブラウザ版）だけで、アプリが送る端末名は
+  使わない（セッションを持つ人が書ける文のため）。アドレスはコードの書式（メンション・リンク・装飾にならない）。
+- **管理者が見るもの**：`GET /admin/users` の `sign_in_methods`・`can_sign_in` と、ほかの人のログイン方法の一覧（アドレスを含む。
+  Apple の `sub` は出さない）は `users.manage` だけ（運営には出さない）。管理者は外部アカウントを結び付けられず、チケット・
+  トークンを見られない。
+- 2 要素認証は今までどおりパスワードのログインだけ（Google・Apple はそれぞれの 2 段階認証に任せる）。
+- Apple のトークンの取り消し（M218）は開発者の中継の口（PUSH_RELAY.md §6）：認証なし、何も保存しない、IP ごと 10 回 / 分・
+  全体 600 回 / 時。Sign in with Apple の鍵は中継のファイルだけ（DB・リポジトリに入れない）。
 
 ## 3. 認可
 
@@ -821,6 +866,10 @@ System Console と同じ）。守り方：
   改名があれば `times_channel {from, to}`) に残る (M96、§2.9)。
 - 管理画面で入れる API キーの保存・削除・確かめも `audit_logs` に記録する（`ai.key_set` / `ai.key_deleted` /
   `ai.key_checked`。キーは書かない。最後の 4 文字だけ。M197、§7.1）。
+- ログイン方法（M214、§2.12）：`auth.identity_linked`（`provider`・`kind`・`email`・`via`）、`auth.identity_unlinked` /
+  `admin.identity_removed`（`provider`・`kind`・`email`）、`auth.password_set` / `auth.password_removed`、
+  `admin.recovery_invite_created`（`target_user_id`・`expires_at`）、`auth.recovered`（`method`）、`auth.sso_login` に
+  `provider`・`kind`、`admin.user_created` に `method`。チケット・トークン・code・Apple の `sub` は載せない。
 - Notion からの同期（M212、§21）：設定の変更 `wiki.notion_sync_updated`、回ごとの `wiki.notion_synced`（数と結果。トークンや
   ページの中身は書かない）、「Notion の内容で上書き」の `wiki.notion_overwritten`（ページと Notion の id、結果）。
 - キャンバスの削除・復元・編集の制限の変更・版の本文の消去も `audit_logs` に記録する (`canvas.delete` / `canvas.restore` /
@@ -1195,3 +1244,26 @@ DRIVE.md §23.3 の表の各項目に試験がある（`server/tests/test_drive_
 - [x] https 以外・ローカルのアドレスのファイルのリンクは取らない。大きさの上限で止める
 - [x] 管理者だけ（メンバーは 403）。Notion で消えたものは Taylis で消さない
 - [ ] 本物の Notion のワークスペースでの確かめ（M212 の時点で未実施。NOTION_SYNC.md §4.8）
+
+## 22. 個人の Google・Sign in with Apple・ログイン方法（M214・M218、docs/SIGN_IN.md）のレビュー用チェックリスト
+
+要点は §2.12。テストは `server/tests/test_sign_in.py`・`test_sign_in_apple.py`・`test_apple_revoke.py`（Google と Apple は偽物）。
+
+- [x] 個人のアカウントはメールで結び付けず、自動で作らない（`identity_not_linked`。同じアドレスのプロフィールがあっても）
+- [x] 個人の Google は Apple の無いサーバでは受けない（`SSO_APPLE=off` で `domain_not_allowed`）。古い iOS は `app_update_required`
+- [x] claim チケット：verifier・`platform`・期限・1 回（誤りの試しでも使用済み）。交換は claim チケットを断る。login チケットは
+  claim の口で使えない
+- [x] 招待の使い回し（1 回の招待はもう一度 Google・Apple でも使えない）、ほかの人に結び付いた外部アカウント（`identity_in_use`、
+  誰かは言わない）、ゲストの招待はゲストのまま（既定のチャンネルに入らない）
+- [x] Apple：別のサーバに結んだ nonce・違う `aud`・`iss`・期限切れ・別の鍵・nonce なしは `apple_token_invalid`。要求は 1 回・10 分
+- [x] 再確認の窓の外の連携・解除・パスワードの設定は `reauth_required`。再確認は自分に結び付いた外部アカウントだけ
+  （`identity_not_linked`）、Bearer の口の誤りは 422
+- [x] 最後の使えるログイン方法は本人が外せない（ドメインが外れた組織のアカウントは数えない）。管理者は外せる
+- [x] 無効化された人：Google・Apple のログインは `account_disabled`、復帰リンクは使えない。失効したセッションは再確認できない
+- [x] 復帰リンク：管理者だけ、新しいリンクで前のものを取り消す、匿名化で取り消す、招待との取り違えは `invite_kind_mismatch`
+- [x] 管理者の一覧の `sign_in_methods` は `users.manage` だけ（運営には null）。Apple の `sub` は本人の一覧だけ
+- [x] 本人への DM はアプリの端末名を使わない。アドレスはコードの書式
+- [x] 中継の取り消し：鍵が無ければ Apple に何も送らない、許可の無い `client_id` は 400、ログに code・トークン・client secret を出さない、
+  IP ごとの上限
+- [ ] 本物の Google（個人のアカウント、同意画面「外部」「本番環境」）と本物の Apple（M216 の iOS、App ID の Capability、
+  中継の Sign in with Apple の鍵）での確かめ（M214・M218 の時点で未実施）

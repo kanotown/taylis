@@ -207,13 +207,19 @@ CREATE TABLE sessions (
   last_used_at        timestamptz NOT NULL DEFAULT now(),
   expires_at          timestamptz NOT NULL,    -- sliding: 最終ローテーション + 30 日。絶対上限は created_at + 180 日
   revoked_at          timestamptz,
-  revoke_reason       text                     -- 'logout' | 'reuse_detected' | 'admin' | 'password_changed' | 'expired'
+  revoke_reason       text,                    -- 'logout' | 'reuse_detected' | 'admin' | 'password_changed' | 'expired'
+  auth_method         varchar(16),             -- M214：password | google | apple | device（NULL = 0144 より前）
+  reauth_at           timestamptz              -- M214：本人と最後に確かめた時刻（開いたとき・POST /auth/reauth）
 );
 CREATE INDEX sessions_user_active_idx ON sessions (user_id) WHERE revoked_at IS NULL;
 ```
 
 1 行 = 1 端末のログイン。access token (JWT) は `sid` にこの id を持つ。ローテーションと再利用検知の
 手順は SECURITY.md §2。
+
+- M214（移行 0144、docs/SIGN_IN.md §5.7）：`reauth_at` から 10 分の間だけ、そのセッションはログイン方法の連携・解除と
+  （パスワードの無い人の）パスワードの設定ができる。ログイン・招待の受諾・復帰リンクで開いたセッションは開いた時刻、
+  0144 より前のセッションは NULL（先に `POST /auth/reauth`）。M219 の端末の承認で開くセッションは NULL のまま。
 
 ### channels
 
@@ -884,10 +890,18 @@ CREATE TABLE invites (
   used_by      uuid[] NOT NULL,                -- このリンクで作られたアカウント
   expires_at   timestamptz NOT NULL,           -- 発行から 1 時間〜30 日
   revoked_at   timestamptz,
-  created_at   timestamptz NOT NULL DEFAULT now()
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  target_user_id uuid REFERENCES users(id) ON DELETE CASCADE  -- M214：復帰リンクの相手。NULL = ふつうの招待
 );
 CREATE INDEX invites_created_idx ON invites (created_at);
+CREATE INDEX invites_target_user_idx ON invites (target_user_id) WHERE target_user_id IS NOT NULL;
 ```
+
+- **復帰リンク（M214、移行 0144、docs/SIGN_IN.md §5.6）**：`target_user_id` のある行は、管理者（`users.manage`）が
+  `POST /admin/users/{id}/recovery-invite` で作る、その人のログイン方法を設定するためのリンク（回数 1、1〜168 時間、既定 72）。
+  ロール・チャンネル・名簿は使わない（`role` は形だけ `member`）。同じ人の未使用のリンクは新しいものを作ると取り消し、
+  匿名化でも取り消す。`accept` には使えず、ふつうの招待は `recover` に使えない（`409 invite_kind_mismatch`）。
+  `GET /admin/invites` の `kind`（`join` / `recover`）と `target_user_id` で一覧に「復帰：@taro」と出す。
 
 - 状態は行から導く: `revoked_at` あり → revoked、`expires_at` 経過 → expired、`use_count >= max_uses` → exhausted、
   それ以外が active。active でないトークンは公開エンドポイントで `410 invite_<状態>`、未知のトークンは 404。
@@ -961,6 +975,38 @@ CREATE TABLE sso_tickets (              -- アプリがトークンに交換す�
 - `sso_requests` と `sso_tickets` は、使った時点 (失敗でも) で `used_at` を入れて commit してから検査する。
   期限から 1 時間過ぎた行は 1 時間ごとの掃除が消す。
 - 匿名化 (admin) は `user_identities` と未使用のチケットを消す (Google でその人として入れなくなる)。
+
+**M214（移行 0144、docs/SIGN_IN.md §4）で足した列**：
+
+```sql
+ALTER TABLE user_identities                  -- provider: 'google' | 'apple'（CHECK は付けない。値はコードで確かめる）
+  ADD COLUMN kind varchar(16) NOT NULL DEFAULT 'organization',  -- organization | personal（既存の行はすべて組織）
+  ADD COLUMN hosted_domain citext,           -- Google の hd（ログインのたびに更新）。既存の行は email のドメインで埋めた
+  ADD COLUMN is_private_email boolean NOT NULL DEFAULT false,   -- Apple の「メールを非公開」
+  ADD COLUMN linked_via varchar(16) NOT NULL DEFAULT 'sso';     -- sso | invite | recovery | settings
+
+ALTER TABLE sso_requests                     -- Apple の nonce の行も同じ表（state 列 = request_id、Cookie なし）
+  ADD COLUMN provider varchar(16) NOT NULL DEFAULT 'google',
+  ADD COLUMN purpose varchar(16) NOT NULL DEFAULT 'login',      -- login | claim
+  ADD COLUMN apple_shown boolean NOT NULL DEFAULT false,        -- 開始した iOS アプリが Apple のボタンを出している
+  ALTER COLUMN code_verifier DROP NOT NULL;                     -- Apple は NULL
+
+ALTER TABLE sso_tickets                      -- claim チケットは人に結ばず、外部のアカウントを持つ（10 分）
+  ALTER COLUMN user_id DROP NOT NULL,
+  ADD COLUMN provider varchar(16) NOT NULL DEFAULT 'google',
+  ADD COLUMN purpose varchar(16) NOT NULL DEFAULT 'login',
+  ADD COLUMN subject varchar(255), ADD COLUMN email citext, ADD COLUMN kind varchar(16),
+  ADD COLUMN hosted_domain citext, ADD COLUMN is_private_email boolean, ADD COLUMN name varchar(80),
+  ADD CONSTRAINT ck_sso_tickets_purpose CHECK (
+    (purpose = 'login' AND user_id IS NOT NULL) OR (purpose = 'claim' AND subject IS NOT NULL));
+```
+
+- 個人の Google・Apple のアドレスは `user_identities.email`（記録用）にだけ置き、`users.email` には写さない。組織の Google で
+  招待から参加したときだけ、今までどおりアドレスを `users.email` に入れる。
+- 1 人に外部のアカウントは 5 つまで（`409 too_many_identities`）。同じ外部のアカウントは 1 人にだけ（今の一意の索引）。
+- login チケットにも `kind` を入れる（交換の監査 `auth.sso_login` の `provider`・`kind`）。
+- 移行を戻すと、claim チケットと Apple の要求を消し、未使用の復帰リンクを取り消す（`target_user_id` が無いと、ふつうの招待に
+  見えて新しいアカウントを作れてしまうため）。
 
 ### user_groups / user_group_members (ユーザーグループ、M12k)
 

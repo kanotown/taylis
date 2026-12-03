@@ -1,8 +1,8 @@
 # SIGN_IN（個人の Google・Sign in with Apple・パスワード、M214〜M219）
 
-**状態（2026-12-03）**：設計のみ。M48（docs/SSO.md）の「Google でログイン」を、招待した人の個人の Google アカウントと
-iPhone / iPad の Sign in with Apple に広げ、パスワードと並べて使えるようにする。マイグレーションの番号 0142 は仮（並行する
-作業と重なれば振り直す）。
+**状態（2026-12-03）**：M48（docs/SSO.md）の「Google でログイン」を、招待した人の個人の Google アカウントと
+iPhone / iPad の Sign in with Apple に広げ、パスワードと並べて使えるようにする。§12 の 11 項目は利用者がすべて推奨どおりに決定
+（2026-12-03）。**M214（サーバ、移行 0144）と M218（中継の取り消し）は実装済み**（§14）。M215〜M217（クライアント）と M219 はこれから。
 
 ## 0. 利用者の決定（2026-12-03）と要点
 
@@ -76,7 +76,7 @@ iPhone / iPad の Sign in with Apple に広げ、パスワードと並べて使�
   決まりを確かめる）。
 - 有効にした後で `off` に戻すと、個人の Google だけの人はログインできなくなる。管理のユーザーの一覧に「ログインできない」を出す（§5.8）。
 
-## 4. データ（移行 0142、仮番号）
+## 4. データ（移行 0144）
 
 ```sql
 ALTER TABLE user_identities                      -- provider: 'google' | 'apple'（CHECK は付けない。ロールと同じく値はコードで確かめる）
@@ -104,14 +104,14 @@ ALTER TABLE invites                              -- 復帰リンク（§5.6）�
   ADD COLUMN target_user_id uuid REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE sessions
-  ADD COLUMN auth_method varchar(16),            -- password | google | apple | device（NULL = 0142 より前）
+  ADD COLUMN auth_method varchar(16),            -- password | google | apple | device（NULL = 0144 より前）
   ADD COLUMN reauth_at timestamptz;              -- 本人と最後に確かめた時刻（ログイン・再確認）。10 分の窓（§5.7）
 ```
 
 - claim チケットの有効は 10 分（招待のフォームを埋める時間）。login チケットは今のまま 2 分。どちらも 1 回だけ、DB には SHA-256 だけ。
   期限切れは今の 1 時間ごとの掃除で消える。
 - 匿名化（`anonymize_in_tx`）は今の `user_identities` と未使用のチケットに加え、その人の未使用の復帰リンクを取り消す。
-- M219 の `device_login_requests` は別の移行（0142 の次、§7.2）。
+- M219 の `device_login_requests` は別の移行（0144 の次、§7.2）。
 
 **監査ログ**（チケット・トークン・code は載せない）：
 
@@ -412,7 +412,7 @@ sequenceDiagram
   人に頼まれたコードは承認しないでください」と「承認」「承認しない」。`device_name` は相手が書ける文字なので引用で出し、64 文字まで。
 - 開いたセッションは `auth_method = device`、`reauth_at` は無し（§5.7）。本人への DM と監査 `auth.device_login_approved`。
 - テーブル `device_login_requests`：`id`、`code_hash`、`challenge`、`platform`、`device_name`、`created_at`、`expires_at`、`approved_by`、
-  `approved_at`、`denied_at`、`consumed_at`。期限切れは 1 時間ごとの掃除で消す。移行は 0142 の次。
+  `approved_at`、`denied_at`、`consumed_at`。期限切れは 1 時間ごとの掃除で消す。移行は 0144 の次。
 
 ## 8. App Store の審査ガイドライン 4.8
 
@@ -583,31 +583,33 @@ iOS・Android は「自分」→「アカウント」、Desktop / Web は 設定
 
 | # | 範囲 | 移行 | 大きさ | 前提 |
 |---|---|---|---|---|
-| M214 | サーバ：種類の見分け、claim チケット、`GET /auth/methods`、Google の `purpose`・`apple_shown`、Apple の nonce・verify（JWKS、発行元に結ぶ nonce）、招待の `sso` での参加、復帰リンク、ログイン方法の API（一覧・連携・解除・パスワードの設定と削除・再確認の窓）、管理者の一覧・解除、年度更新の `graduates_org_only`、監査、本人への DM、古い iOS の制限、設定の不変条件、errors.json、OpenAPI、SSO.md・SECURITY.md・DATA_MODEL.md・サイトの管理者向けの説明 | あり（0142、仮） | L | なし |
+| M214（**実装 2026-12-03**、§14） | サーバ：種類の見分け、claim チケット、`GET /auth/methods`、Google の `purpose`・`apple_shown`、Apple の nonce・verify（JWKS、発行元に結ぶ nonce）、招待の `sso` での参加、復帰リンク、ログイン方法の API（一覧・連携・解除・パスワードの設定と削除・再確認の窓）、管理者の一覧・解除、年度更新の `graduates_org_only`、監査、本人への DM、古い iOS の制限、設定の不変条件、errors.json、OpenAPI、SSO.md・SECURITY.md・DATA_MODEL.md・サイトの管理者向けの説明 | あり（0144） | L | なし |
 | M215 | Desktop / Web：ログイン画面の文言、招待の「Google で参加」「パスワードを決めて参加」と復帰リンク、設定「ログイン方法」（Apple は表示と解除だけ）、再確認、管理のユーザーの「ログイン方法」・外す・復帰リンク、年度更新の案内のボタン | なし | M | M214 |
 | M216 | iOS / iPadOS：Sign in with Apple（Capability・entitlement・ボタン）、ログイン・招待・設定での Apple と個人の Google、`apple_shown`、再確認、`getCredentialState` の失効、削除のときの再認可と取り消し、審査メモ・App のプライバシー・プライバシーポリシー | なし | L | M214、M218（提出より前に本番の中継で動いていること） |
 | M217 | Android：ログイン（個人の Google）、招待の「Google で参加」と復帰リンク、設定「ログイン方法」（Apple は表示と解除だけ）、再確認、削除の後の案内 | なし | M | M214 |
-| M218 | 中継：`POST /api/v1/apple/revoke`（Sign in with Apple の鍵、client secret、code の交換と取り消し、何も保存しない、上限）、PUSH_RELAY.md に節を足す。偽の Apple でテスト | なし | S | なし |
-| M219 | ほかの端末で承認してログイン：サーバ（`device_login_requests`、5 つの API）と 4 クライアント（コード・QR の表示、承認の画面、`chikuwachat://approve`） | あり（0142 の次） | M | M214、M215〜M217 |
+| M218（**実装 2026-12-03**、§14、PUSH_RELAY.md §6） | 中継：`POST /api/v1/apple/revoke`（Sign in with Apple の鍵、client secret、code の交換と取り消し、何も保存しない、上限）、PUSH_RELAY.md に節を足す。偽の Apple でテスト | なし | S | なし |
+| M219 | ほかの端末で承認してログイン：サーバ（`device_login_requests`、5 つの API）と 4 クライアント（コード・QR の表示、承認の画面、`chikuwachat://approve`） | あり（0144 の次） | M | M214、M215〜M217 |
 
 順序：M214 → M218 → M215・M216・M217（並べて）→ M219。研究室の本番で `SSO_GOOGLE_PERSONAL_ACCOUNTS=invite` にするのは、M215〜M217 が出て
 M216 が App Store に出た後（§12 の 1）。
 
-## 12. 利用者に確かめること
+## 12. 利用者に確かめること（決定 2026-12-03）
 
-| # | 問い | 推奨 |
-|---|---|---|
-| 1 | 研究室の本番サーバで個人の Google（と Apple）をいつオンにするか | M215〜M217 が出て、M216 の iOS が App Store に出てから。古い iOS は `app_update_required` で守られるが、先にオンにすると古いアプリでは招待で Google を選べず混乱する |
-| 2 | Apple をどのサーバで出すか（`SSO_APPLE`） | 既定の `auto`（個人の Google を受けるサーバだけ）。パスワードだけのサーバでも Apple を使いたいときだけ `on` |
-| 3 | 2 要素認証はパスワードのログインだけ（今のまま）でよいか | はい。Google・Apple・端末の承認には求めない（それぞれの 2 段階認証と承認した端末に任せる）。設定の画面で説明する |
-| 4 | すでに大学のアカウントを失った卒業生のための「復帰リンク」（管理者だけ、1 回、既定 72 時間）を作るか | 作る（M214）。今の仮パスワードのリセットでも代わりになるが、個人の Google・Apple を直接結べる |
-| 5 | 年度更新の画面に「組織の Google でしかログインできない卒業生」と DM のボタンを出すか | 出す（小さい。M214・M215） |
-| 6 | Android・Desktop・Web で Apple をどうするか | ボタンは出さず、「ほかの端末で承認してログイン」（M219）とパスワードの設定で代える。中継の固定ドメインでの Web の Apple は作らない |
-| 7 | Apple の取り消しは削除のときだけでよいか（解除・管理者の削除では取り消さない） | はい。取り消しは Taylis 全体の許可を消し、ほかのサーバの Apple のログインにも響くため |
-| 8 | 取り消しを開発者の中継（プッシュの中継と同じサーバ）で行い、プライバシーポリシーに 1 行足してよいか | はい。中継は一時的な code を受けるだけで何も保存しない |
-| 9 | 個人の Google・Apple のアドレスをプロフィール（`users.email`）に写すか | 写さない（記録用に `user_identities` にだけ置く。要る人は本人が入れる） |
-| 10 | ログイン方法の追加・解除・端末の承認を、モデレーションのボットの DM で本人に知らせるか | 知らせる（盗まれたセッションで結び付けられたときに気づける） |
-| 11 | Google Cloud の OAuth 同意画面を「外部」「本番環境」に変えるか（研究室の本番の Google のクライアント） | 変える（「内部」のままでは個人のアカウントが Google の画面で止まる）。ロゴ・名前を出すならブランドの確認が要る |
+11 項目すべて推奨どおりに決定（利用者「１１項目は推奨で」、2026-12-03）。
+
+| # | 問い | 推奨 | 決定 |
+|---|---|---|---|
+| 1 | 研究室の本番サーバで個人の Google（と Apple）をいつオンにするか | M215〜M217 が出て、M216 の iOS が App Store に出てから。古い iOS は `app_update_required` で守られるが、先にオンにすると古いアプリでは招待で Google を選べず混乱する | 推奨どおり（決定 2026-12-03） |
+| 2 | Apple をどのサーバで出すか（`SSO_APPLE`） | 既定の `auto`（個人の Google を受けるサーバだけ）。パスワードだけのサーバでも Apple を使いたいときだけ `on` | 推奨どおり（決定 2026-12-03） |
+| 3 | 2 要素認証はパスワードのログインだけ（今のまま）でよいか | はい。Google・Apple・端末の承認には求めない（それぞれの 2 段階認証と承認した端末に任せる）。設定の画面で説明する | 推奨どおり（決定 2026-12-03） |
+| 4 | すでに大学のアカウントを失った卒業生のための「復帰リンク」（管理者だけ、1 回、既定 72 時間）を作るか | 作る（M214）。今の仮パスワードのリセットでも代わりになるが、個人の Google・Apple を直接結べる | 推奨どおり（決定 2026-12-03。M214 で実装） |
+| 5 | 年度更新の画面に「組織の Google でしかログインできない卒業生」と DM のボタンを出すか | 出す（小さい。M214・M215） | 推奨どおり（決定 2026-12-03。サーバは M214 で実装） |
+| 6 | Android・Desktop・Web で Apple をどうするか | ボタンは出さず、「ほかの端末で承認してログイン」（M219）とパスワードの設定で代える。中継の固定ドメインでの Web の Apple は作らない | 推奨どおり（決定 2026-12-03） |
+| 7 | Apple の取り消しは削除のときだけでよいか（解除・管理者の削除では取り消さない） | はい。取り消しは Taylis 全体の許可を消し、ほかのサーバの Apple のログインにも響くため | 推奨どおり（決定 2026-12-03） |
+| 8 | 取り消しを開発者の中継（プッシュの中継と同じサーバ）で行い、プライバシーポリシーに 1 行足してよいか | はい。中継は一時的な code を受けるだけで何も保存しない | 推奨どおり（決定 2026-12-03。中継は M218 で実装。プライバシーポリシーの 1 行は M216 の提出のとき） |
+| 9 | 個人の Google・Apple のアドレスをプロフィール（`users.email`）に写すか | 写さない（記録用に `user_identities` にだけ置く。要る人は本人が入れる） | 推奨どおり（決定 2026-12-03） |
+| 10 | ログイン方法の追加・解除・端末の承認を、モデレーションのボットの DM で本人に知らせるか | 知らせる（盗まれたセッションで結び付けられたときに気づける） | 推奨どおり（決定 2026-12-03） |
+| 11 | Google Cloud の OAuth 同意画面を「外部」「本番環境」に変えるか（研究室の本番の Google のクライアント） | 変える（「内部」のままでは個人のアカウントが Google の画面で止まる）。ロゴ・名前を出すならブランドの確認が要る | 推奨どおり（決定 2026-12-03。変えるのは 1 のとき） |
 
 ## 13. 参考
 
@@ -618,3 +620,161 @@ M216 が App Store に出た後（§12 の 1）。
 - [Processing changes for Sign in with Apple accounts](https://developer.apple.com/documentation/signinwithapple/processing-changes-for-sign-in-with-apple-accounts)
 - [Google：Submit for brand verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification)
 - docs/SSO.md（M48・M105）、SECURITY.md §2、MODERATION.md、PUSH_RELAY.md、ROLES.md、MEMBERSHIP.md §6、LAB.md L7、store/REVIEW_NOTES.md
+
+## 14. 実装（M214・M218、2026-12-03）
+
+### 14.1 作ったもの
+
+サーバ（移行 `0144_sign_in`、`down_revision` 0143）。コードは `server/app/modules/sso/` に足した：
+
+| ファイル | 中身 |
+|---|---|
+| `config.py` | 設定から「このサーバで使えるもの」（Google・組織のドメイン・個人の Google・Apple・Apple の `aud`）を毎回求める `SignInConfig`。4.8 の不変条件と起動時のログ |
+| `apple.py` | Apple の ID トークンの検証（`AppleIdTokens`。JWKS は `PyJWKClient`、テストは手元の鍵）と、発行元に結ぶ nonce（`nonce_for_apple`） |
+| `service.py` | 種類の見分け、`purpose`・`apple_shown`、claim チケットの発行、§5.4 のユーザーの決め方、交換（login チケットだけ）、Apple の nonce・verify |
+| `claims.py` | claim チケットを使う（先に使用済みにして commit）・覗く（`ticket-info`）、結び付け（`identity_in_use`・`too_many_identities`、監査） |
+| `methods.py` | 「ログイン方法」：一覧・連携・解除・パスワードの設定と削除・再確認の窓、使えるログイン方法の数え方、管理者の解除、年度更新の案内 |
+| `notices.py` | モデレーションのボットから本人への DM（本人の言語） |
+| `apple_revoke.py` | M218 の中継の `POST /api/v1/apple/revoke`（`AppleRevoker`） |
+
+招待（`invites/`）に `sso` での参加・復帰リンク、`auth` にセッションの `auth_method`・`reauth_at`、TOTP にセッション中の 422 の
+確かめ、管理者の一覧に `sign_in_methods`・`can_sign_in`、年度更新に `org_google_only`・`graduates_org_only` と案内の口を足した。
+
+### 14.2 API（すべて `/api/v1`）
+
+| API | 内容 |
+|---|---|
+| `GET /auth/methods` | `google.personal`（`off` / `invite`）、`apple.enabled`。`device_approval` は M219 まで返さない |
+| `GET /auth/sso/google/start` | `purpose`（`login` / `claim`）、`apple_shown=1`（`true` も可） |
+| `POST /auth/sso/apple/nonce` | `{platform, challenge, purpose}` → `{request_id, nonce, iss, expires_in: 600}` |
+| `POST /auth/sso/apple/verify` | `{request_id, identity_token, full_name?}` → `{ticket}` |
+| `POST /auth/sso/ticket-info` | `{ticket, verifier}` → `{provider, kind, email, is_private_email, name}`（使用済みにしない） |
+| `POST /auth/sso/exchange` | login チケットだけ。Google も Apple も無効なら 404 |
+| `POST /auth/reauth` | `{password, totp_code?}` か `{sso: {ticket, verifier}}` → `{reauth_until}` |
+| `GET /users/me/sign-in-methods` | §5.7 の形 |
+| `POST /users/me/identities` | `{ticket, verifier}` → 201 と一覧 |
+| `DELETE /users/me/identities/{id}` | 204 |
+| `PUT /users/me/password` | パスワードの無い人は `{new_password}` だけ（窓の中）。`current_password` は省略できる形になった |
+| `DELETE /users/me/password` | `{current_password, totp_code?}` |
+| `GET /invites/{token}` | `kind`、`account`、`methods` |
+| `POST /invites/{token}/accept` | `password` か `sso`（どちらか 1 つ） |
+| `POST /invites/{token}/recover` | `{password?, sso?, device}`（`password` か `sso` のどちらか 1 つ） |
+| `POST /admin/users/{id}/recovery-invite` | `{expires_in_hours?}` → `{invite, token}`（`users.manage`） |
+| `GET /admin/users/{id}/sign-in-methods`・`DELETE /admin/users/{id}/identities/{identity_id}` | `users.manage` |
+| `GET /admin/users` | `sign_in_methods`・`can_sign_in`（`users.manage` の人にだけ。ほかは null） |
+| `GET /admin/invites` | `kind`（`join` / `recover`）・`target_user_id` |
+| `POST /lab/rollover/preview` | 行ごとの `org_google_only` と `graduates_org_only` |
+| `POST /lab/rollover/sign-in-reminder` | `{user_ids}` → `{sent, skipped}`（`lab.rollover`） |
+| `POST /apple/revoke`（M218） | 中継だけ。OpenAPI に載せない（PUSH_RELAY.md §6） |
+
+### 14.3 設定
+
+| 変数 | 既定 | 意味 |
+|---|---|---|
+| `SSO_GOOGLE_PERSONAL_ACCOUNTS` | `off` | §3 |
+| `SSO_APPLE` | `auto` | §3 |
+| `SSO_APPLE_AUDIENCES` | `jp.chikuwachat.ios` | §3（apps/ios/project.yml の `PRODUCT_BUNDLE_IDENTIFIER`） |
+| `SIGN_IN_METHODS_RATE_LIMIT_PER_HOUR` | 10 | 連携・解除・パスワードの設定と削除（人ごと） |
+| `APPLE_REVOKE_SERVE` | `false` | M218 の中継（開発者のサーバだけ） |
+| `APPLE_SIWA_TEAM_ID`・`APPLE_SIWA_KEY_ID` | 空 | Sign in with Apple の鍵の Team ID・Key ID |
+| `APPLE_SIWA_KEY_FILE` | 空（= `/run/secrets/apple-siwa/AuthKey_<KEY_ID>.p8`） | 鍵のファイル（DB・リポジトリに入れない） |
+| `APPLE_SIWA_CLIENT_IDS` | `jp.chikuwachat.ios` | 取り消しを受けるアプリ |
+| `APPLE_REVOKE_RATE_PER_IP_PER_MINUTE`・`APPLE_REVOKE_RATE_PER_HOUR` | 10・600 | 中継の上限 |
+
+infra/.env.example に説明、infra/docker-compose.yml に `infra/secrets/apple-siwa` の読み取り専用のマウント、deploy.sh にそのフォルダの
+作成、infra/secrets/README.md に鍵の行を足した。
+
+### 14.4 エラーコード
+
+足したもの：`identity_not_linked`、`identity_in_use`、`identity_not_found`、`too_many_identities`、`last_sign_in_method`、
+`reauth_required`、`apple_sign_in_disabled`、`apple_token_invalid`、`app_update_required`、`invite_kind_mismatch`（ja・en・zh-Hans）。
+文言を直したもの（Google の名前を外した）：`invalid_ticket`、`provider_error`、`password_not_set`。`gen_errors.py` で 3 つの
+クライアントとサーバの表を作り直した（iOS の SsoTests の文字の比較も直した）。
+
+### 14.5 設計からの違いと理由
+
+1. **`ticket-info` は `platform` を見ない**：本文に端末が無いため。verifier は要る。使用済みにしないので、使う口（受諾など）で
+   `platform` を確かめる。
+2. **Apple の verify の誤り**：要求が無い・使用済み・期限切れは `401 invalid_ticket`（トークンの誤りの `apple_token_invalid` と分けた。
+   「もう一度最初から」の文がそのまま合う）。ログインの用途で結び付いていなければ `401 identity_not_linked`、無効化された人は
+   `401 account_disabled`（ブラウザを通らないので JSON の誤り）。
+3. **古い iOS の制限は結び付けの前**：§5.4 は 1 の中に書いたが、`apple_shown` の無い iOS からの個人の Google は、結び付いていなくても
+   `app_update_required` にした（古いアプリには招待・連携の道が無く、`identity_not_linked` の案内に従えないため）。
+4. **`SSO_APPLE=auto` の意味**：「個人の Google が実際に有効なとき」（Google の設定がそろい、`invite`、Apple が使える）。`invite` でも
+   Google の ID・secret が無ければ Apple も出ない。`on` は Google と関係なく出す。
+5. **claim を使う時点でも設定を確かめる**：claim の後で設定が変わったら、個人の Google は `403 domain_not_allowed`、Apple が無効なら
+   `404 apple_sign_in_disabled`、Google が無効なら `404 sso_disabled`。
+6. **復帰リンク**：無効化された人のリンクは表示（`GET /invites/{token}`）も `403 account_disabled`（設計は使うときだけ書いていた）。
+   ボットには作れない（`404 user_not_found`）。行の `role` は形だけ `member`（使わない）。復帰は 2 要素認証を求めない（リンク自体が
+   管理者の発行した証明。2 要素認証の設定は残る）。ほかのセッションは失効させない。
+7. **年度更新**：`graduates_org_only`（提案が卒業の人）に加え、行ごとの `org_google_only` を返す（管理者が行ごとに卒業に変えても画面が
+   追える）。案内の口は `POST /lab/rollover/sign-in-reminder {user_ids}` → `{sent, skipped}`。今も組織の Google だけの人にだけ送り、
+   ほかは数えて飛ばす（押した回ごとに 1 人 1 通）。
+8. **`identity_not_found`（404）を足した**：自分（管理者はその人）のものでない外部アカウントの id。
+9. **本人への DM**：場所は決まった言葉（iPhone・iPad / Android / デスクトップ版 / ブラウザ版）だけで、端末名は使わない（盗んだ
+   セッションの持ち主が書ける文を本人への警告に載せないため）。時刻は DM の時刻で分かるので本文に入れない。アドレスはコードの書式。
+   管理者が外したときも本人に DM（`removed_by_admin`）。
+10. **`user_identities.email` はログインのたびには更新しない**（§5.4 のとおり `hosted_domain`・`kind` だけ）。`last_login_at` は招待・
+    復帰で結び付けたとき（その場でサインインしている）と、再確認で使ったときにも動く。設定からの連携では動かない。
+11. **セッション中の 2 要素のコード**：再確認とパスワードの削除では、コードが無ければ `422 totp_required`、違えば `422 invalid_totp`
+    （ログインの 401 と同じコードを 422 で。セッションを捨てさせない）。パスワードの削除はパスワードに加えてコードも求める。
+12. **`PUT /users/me/password`**：パスワードのある人が `current_password` を省いたら `422 invalid_password`（今までは形の誤りの 422）。
+13. **パスワードで参加したとき**：受諾の後のログインに `Accept-Language` の言語を渡すようにした（端末の言語が覚えられる）。
+14. **移行を戻すとき**：未使用の復帰リンクを取り消し（`target_user_id` が無いとふつうの招待に見えて新しいアカウントを作れるため）、
+    claim チケットと Apple の要求を消す。
+15. **M218 の答え**：`invalid_code`・`failed`・`revoked` のほかに、許可の無い `client_id` は `400 invalid_client`、形の誤りは
+    `400 invalid_request`、上限は `429 rate_limited`。鍵が無い・読めないときは Apple に何も送らず `502 failed`（ログに error）。
+    上限は設定で変えられる。
+
+### 14.6 テスト
+
+- `server/tests/test_sign_in.py`（26）：設定（4.8 の不変条件、ドメインの無い Google）、個人のアカウントをメール・自動作成で
+  結び付けない、古い iOS、claim チケット（`ticket-info`、交換が断る、verifier・`platform`・期限・1 回）、個人・組織の Google での参加、
+  ほかの人に結び付いたアカウント、招待の使い回し、ゲストの招待、個人の Google を `off` にした後の claim、連携・解除と再確認の窓
+  （窓の外の `reauth_required`、パスワード・外部アカウントでの再確認、ほかの人の外部アカウントでは `identity_not_linked`、Bearer の口の
+  誤りは 422）、最後の 1 つ、ドメインが外れた組織のアカウントは数えない、5 つまで、無効化された人と失効したセッション、管理者の一覧・
+  閲覧・解除（運営には出さない）、復帰リンク（作成・前のリンクの取り消し・取り違え・パスワード・Google・仮パスワードの消去・
+  無効化・匿名化）、年度更新の案内、本人への DM と監査。
+- `server/tests/test_sign_in_apple.py`（10）：ID トークンの署名・`iss`・`aud`・期限・`sub`、別のサーバに結んだ nonce、要求の 1 回・期限・
+  Google の state との取り違え、結び付いていない Apple のログイン、Apple で参加してログイン、Apple の `subject` は本人の一覧だけ、
+  Apple を無効にしたときの `usable`、無効化された人、設定からの連携と Apple での再確認、別の端末の種類の claim。
+- `server/tests/test_apple_revoke.py`（8）：PUSH_RELAY.md §6 の表。
+- 既存の `test_sso.py` は `GET /auth/methods` の新しい項目と、パスワードの無い人のパスワードの設定に合わせて直した。
+- サーバ全体：pytest 2236（`-n auto`）、ruff・mypy。Desktop：型を作り直し（`npm run gen:api`）、テストの固定値に新しい項目を足して `tsc` と
+  vitest（4199）。iOS・Android はエラーの表を作り直しただけ（ビルドはクライアントのマイルストーンで）。
+- 本物の Google（個人のアカウント）と Apple（M216 のアプリ、中継の鍵）での確かめはまだ。
+
+### 14.7 クライアント（M215〜M217）への申し送り
+
+- **ログイン画面**：`GET /auth/methods` の `google.personal == "invite"` なら「Google でログイン」（G の印）。iOS は `apple.enabled` なら
+  `SignInWithAppleButton(.signIn)` を Google の上に同じ大きさで出し、Google の開始 URL に `apple_shown=1` を付ける（付けないと個人の
+  Google は `app_update_required`）。古いサーバには `personal`・`apple` が無い（= off）。生成した型では `personal` は必須に見えるが、
+  古いサーバでは `undefined` になる。
+- **Apple（iOS だけ）**：`POST /auth/sso/apple/nonce` → 答えの `iss` が接続中のサーバ URL（末尾の / なし）と同じか確かめる（違えば
+  「別のサーバからの応答です」）→ `request.nonce = hex(SHA-256("taylis-apple-v1|" + iss + "|" + nonce))`、scope は claim なら
+  `[.fullName, .email]`、login・再確認なら `[]` → `POST /auth/sso/apple/verify {request_id, identity_token, full_name?}`（`full_name` は
+  `PersonNameComponentsFormatter` で 80 字まで）→ login なら `POST /auth/sso/exchange`、claim なら下の API。
+- **claim の流れ**：Google は `GET /auth/sso/google/start?purpose=claim&platform=…&challenge=…`（戻り方は今の SSO と同じ。
+  Web は `#sso_ticket=`、アプリは `chikuwachat://sso?ticket=…&iss=…`）。待っている claim（招待トークン・用途・verifier）は今の SSO と同じく
+  メモリ（Web は sessionStorage）。チケットは 10 分・1 回で、どの口でも一度使えば（失敗しても）使えない。招待の画面は
+  `POST /auth/sso/ticket-info` で「Google（taro@gmail.com）で参加します」と表示名の初期値を出す（これは使用済みにしない）。
+- **招待**：`GET /invites/{token}` の `kind`（`join` / `recover`）と `methods`。参加は `POST /invites/{token}/accept` に `password` か
+  `sso: {ticket, verifier}` のどちらか 1 つ（`device.platform` は claim を始めた端末と同じに）。復帰リンクは `account` を出し、
+  `POST /invites/{token}/recover`（`password` か `sso` と `device`、`TokenResponse`）。`409 invite_kind_mismatch`、
+  `409 identity_in_use`、`409 email_taken`（組織の Google のアドレスが使用中）、`403 account_disabled`、`401 invalid_ticket`
+  （もう一度 Google / Apple から）。
+- **設定「ログイン方法」**：`GET /users/me/sign-in-methods`。`reauth_until` が null か過ぎていたら、先に `POST /auth/reauth`
+  （パスワードとコード、または自分に結び付いた Google / Apple の claim）。操作が `403 reauth_required` を返したら
+  `details.methods`（`password` / `google` / `apple`）から選ばせ、再確認の後でやり直す。連携 `POST /users/me/identities`、解除
+  `DELETE /users/me/identities/{id}`、パスワードの設定（無い人）`PUT /users/me/password {new_password}`、削除
+  `DELETE /users/me/password {current_password, totp_code?}`。`409 last_sign_in_method` は操作を灰色にして「ほかのログイン方法を
+  追加してから外せます」。`usable: false` の行（ドメインが外れた組織のアカウント、無効にされた個人の Google・Apple）は数えない。
+  Bearer の口の誤りはすべて 422（セッションを捨てない）。
+- **iOS の削除（M216）**：一覧の Apple の行の `subject` と `ASAuthorizationAppleIDCredential.user` を比べてから、中継の
+  `POST <TaylisAppleRevokeURL> {client_id: "jp.chikuwachat.ios", authorization_code}`。答えの `outcome` が `revoked` 以外（`invalid_code`・
+  `failed`・`rate_limited`・届かない）なら §6.4 の案内。中継の URL は開発者の本番の中継の `https://…/api/v1/apple/revoke`。
+- **管理（M215）**：一覧の `sign_in_methods`・`can_sign_in`（null なら出さない：運営）、「ログイン方法」の表示と外す（最後の 1 つは注意と
+  復帰リンクの勧め）、`POST /admin/users/{id}/recovery-invite`（リンクは招待と同じ `<server>/invite/<token>`）、招待の一覧の
+  `kind = recover` は「復帰：@<target_user_id の名前>」。年度更新の画面は `org_google_only`（管理者の選択で卒業の人）の人数・名前と
+  `POST /lab/rollover/sign-in-reminder`。
+- **エラーの文言**：新しいコードは apps/shared/errors.json から生成済み（クライアントの表は作り直した）。

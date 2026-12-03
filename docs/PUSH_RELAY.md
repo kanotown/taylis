@@ -106,3 +106,36 @@ sequenceDiagram
 | R2 | 依頼元の認証は鍵ファイルの HMAC | 在室状況・操作ボタンと同じ形で、鍵を DB に入れない。サーバの数は少なく、手で配れる |
 | R3 | 中継は何も保存しない | 1 件ごとに結果を返せば、待ち行列・やり直し・トークンの削除は依頼元の今の仕組みのまま。中継に秘密や個人情報が溜まらない |
 | R4 | 中継の不調は `retry` | 中継の設定の誤りで端末を消すと、直した後も通知が届かなくなる。待ち行列の期限（`PUSH_ALERT_TTL_SECONDS`）で古い通知は捨てられる |
+
+## 6. Sign in with Apple のトークンの取り消し（M218、2026-12-03 実装）
+
+設計は docs/SIGN_IN.md §6.2。iOS のアプリでアカウントを削除するとき、アプリは Apple でもう一度確かめて（scope なし）
+得た authorization code（5 分・1 回）を、アプリを配っている開発者の中継に直接送る。取り消しには開発者の
+Sign in with Apple の鍵が要り、その鍵は研究室のサーバに配れないため、プッシュの中継と同じ Taylis サーバが受け持つ（R1 と同じ考え方）。
+
+| 項目 | 内容 |
+| --- | --- |
+| 設定 | `APPLE_REVOKE_SERVE=true`、`APPLE_SIWA_TEAM_ID`、`APPLE_SIWA_KEY_ID`、`APPLE_SIWA_KEY_FILE`（空なら `/run/secrets/apple-siwa/AuthKey_<APPLE_SIWA_KEY_ID>.p8`。compose が `infra/secrets/apple-siwa` を読み取り専用でマウント）、`APPLE_SIWA_CLIENT_IDS`（既定 `jp.chikuwachat.ios`）、`APPLE_REVOKE_RATE_PER_IP_PER_MINUTE`（既定 10）、`APPLE_REVOKE_RATE_PER_HOUR`（既定 600）。オフなら 404 |
+| 鍵 | Apple Developer の Keys で「Sign in with Apple」を有効にした鍵（APNs の鍵と分ける）。App ID `jp.chikuwachat.ios` を primary に。鍵・Team ID・Key ID はリポジトリにも DB にも入れない（`infra/.env` と `infra/secrets/`） |
+| 口 | `POST /api/v1/apple/revoke {client_id, authorization_code}`。OpenAPI には載せない（研究室のサーバの API ではない）。認証なし：有効な code は本人がこのアプリで今 Apple で確かめた証で、使えても本人の許可が消えるだけ |
+| 手順 | `client_id` が許可の一覧に無ければ `400 {outcome: "invalid_client"}` → client secret（ES256 の JWT：`kid` = Key ID、`iss` = Team ID、`aud = https://appleid.apple.com`、`sub` = client_id、`exp` 1 日。メモリに終わりの 1 時間前まで持つ）→ `https://appleid.apple.com/auth/token`（`grant_type=authorization_code`、`redirect_uri` なし）→ `refresh_token`（無ければ `access_token`）を `token_type_hint` 付きで `https://appleid.apple.com/auth/revoke` |
+| 答え | `200 {outcome: "revoked"}`。code が無効・期限切れ・使用済み（Apple の `invalid_grant`）は `400 {outcome: "invalid_code"}`。Apple に届かない・5xx・`invalid_client`（鍵・Team ID・Key ID・App ID の設定の誤り。ログに error）・鍵が読めない は `502 {outcome: "failed"}`。形の誤り `400 {outcome: "invalid_request"}`（本文 4 KB まで） |
+| 上限 | IP ごと 10 回 / 分、全体 600 回 / 時（どちらも `429 {outcome: "rate_limited"}` と `Retry-After`。プロセスごと） |
+| 残すもの | 何も保存しない（code・トークン・client secret・Apple の `sub` を DB にもログにも出さない）。ログは結果と `client_id` だけ |
+| アプリ | Info.plist の `TaylisAppleRevokeURL`（M216）。自分でビルドする人は自分の中継にするか空にする（空なら SIGN_IN.md §6.4 の手で止める案内だけ） |
+| テスト | `server/tests/test_apple_revoke.py`：偽の Apple（httpx の MockTransport）と手元で作った P-256 の鍵。client secret の中身、refresh / access token の選び方、`invalid_grant`・`invalid_client`・5xx・届かない、許可の無い client_id、形の誤り、鍵が無いときは Apple に何も送らない、IP ごとの上限、ログに code・トークン・secret が出ないこと |
+
+本番の中継で有効にする手順（M216 の提出より前）：
+
+1. Apple Developer → Certificates, Identifiers & Profiles → Keys で、Sign in with Apple を有効にした鍵を作り（Configure で
+   primary App ID に `jp.chikuwachat.ios`）、`.p8` を中継のサーバの `infra/secrets/apple-siwa/AuthKey_<KEY_ID>.p8`（権限 644）に置く。
+   `.p8` は再ダウンロードできないので、パスワードマネージャにも控える。
+2. App ID `jp.chikuwachat.ios` の Capabilities に Sign in with Apple を足す（M216 と同じ作業）。
+3. 中継の `infra/.env` に `APPLE_REVOKE_SERVE=true`、`APPLE_SIWA_TEAM_ID`、`APPLE_SIWA_KEY_ID` を書き、`docker compose … up -d app`。
+4. 確かめ：`curl -s -X POST https://<中継>/api/v1/apple/revoke -H 'Content-Type: application/json' -d '{"client_id":"jp.chikuwachat.ios","authorization_code":"x"}'`
+   が `{"outcome":"invalid_code"}`（`failed` なら鍵・ID の設定をログで確かめる）。
+
+| # | 決めたこと | 理由 |
+| --- | --- | --- |
+| R5 | 取り消しの口は認証しない | アプリは中継の鍵を持てない（配ったアプリに秘密は置けない）。有効な code は Apple が本人のこの端末にだけ出すもので、悪用されても本人の Apple の許可が消えるだけ。IP ごと・全体の上限で叩き続けられない |
+| R6 | 何も保存しない | refresh token を保存して 1 日 1 回確かめる TN3194 の推奨は、どのサーバの人か分からない中継では意味がなく、溜めれば漏れの的になる。Taylis のセッションは Apple のトークンに頼らない |

@@ -38,10 +38,10 @@
 | `users.view` | ○ | ○ | 「管理 → ユーザー」の一覧（`GET /admin/users`）。運営にはメール・最終ログイン・最終利用・2 段階認証の有無を出さない（`users.view_private`） |
 | `users.view_private` | ○ | — | 上の一覧のメールアドレス・最終ログイン・最終利用・2 段階認証の有無（個人の行動がわかる） |
 | `users.edit_profile` | ○ | ○ | 他人の表示名・肩書き（`PATCH /admin/users/{id}` の `display_name` / `title`）。運営は member と guest のアカウントだけ（管理者・運営・ボット・自分は不可） |
-| `users.manage` | ○ | — | アカウントの直接作成（仮パスワードの発行）、ロールの変更（運営にする・外すを含む）、ユーザー名の変更、無効化・再有効化、パスワードのリセット、セッションの失効、2 段階認証のリセット、削除（匿名化）、管理者・運営を招待するリンク |
+| `users.manage` | ○ | — | アカウントの直接作成（仮パスワードの発行）、ロールの変更（運営にする・外すを含む）、ユーザー名の変更、無効化・再有効化、パスワードのリセット、セッションの失効、2 段階認証のリセット、削除（匿名化）、管理者・運営を招待するリンク。M214：ほかの人のログイン方法の一覧（`GET /admin/users` の `sign_in_methods`・`can_sign_in` と `/admin/users/{id}/sign-in-methods`。個人のアドレスにつながるので運営には出さない）、外部アカウントを外す、復帰リンクの作成（docs/SIGN_IN.md §5.8） |
 | `invites.manage` | ○ | ○ | 招待リンクの作成・一覧・取り消し（`/admin/invites`）。運営が作れるのは member と guest の招待だけ（admin / manager の招待は `users.manage`）。名簿のプリセットは自分が入っている管理グループの範囲だけ（§4.2） |
 | `roster.manage` | ○ | ○ | 名簿の行（所属・職位・学年・指導教員・研究テーマ）の変更と削除（`PUT/DELETE /lab/roster/{id}`）。運営は自分の行と管理者の行は変えない。管理グループへの出し入れは自分が入っているグループだけ（§4.2） |
-| `lab.rollover` | ○ | — | 年度更新（`/lab/rollover*`）：ロールを変え（卒業生をゲストに）チャンネルから外すため |
+| `lab.rollover` | ○ | — | 年度更新（`/lab/rollover*`）：ロールを変え（卒業生をゲストに）チャンネルから外すため。M214：組織の Google でしかログインできない卒業生への案内の DM（`/lab/rollover/sign-in-reminder`） |
 | `channels.manage` | ○ | ○ | チャンネルの名前・トピック・説明・投稿制限・公開 → 非公開、アーカイブと戻す、メンバーの除外、オーナーの付け外し（owner と同じ操作）、times の持ち主の設定、既定のチャンネル（`PATCH /admin/workspace-settings` の `default_channel_ids`、`POST …/apply-default-channels`）。運営は公開チャンネルと、自分がメンバーの非公開チャンネルだけ |
 | `channels.manage_any` | ○ | — | 上の操作を、自分がメンバーでない非公開チャンネルにも（今までの管理者のまま） |
 | `channels.make_public` | ○ | — | 非公開 → 公開（さらにそのチャンネルのメンバーであること。L4） |

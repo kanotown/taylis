@@ -95,6 +95,14 @@ PUBLIC_BASE_URL=https://chat.example.com
 理由が出て、SSO なしで起動します（パスワードでのログインは常に使えます）。詳しくは
 [docs/SSO.md](https://github.com/kanotown/taylis/blob/main/docs/SSO.md) をご覧ください。
 
+### 卒業生の個人の Google・Sign in with Apple（準備中）
+
+卒業すると大学の Google アカウントは使えなくなります。サーバには、招待した人が個人の Google アカウント（Gmail など）や
+iPhone の Sign in with Apple でもログインできる設定（`SSO_GOOGLE_PERSONAL_ACCOUNTS=invite`）が入りましたが、アプリの画面
+（招待の「Google で続ける」、設定「ログイン方法」など）はこれからの版で対応します。**アプリが対応するまでは `off`（既定）のまま**に
+してください。それまでは、パスワードの設定（仮パスワードのリセット）で卒業生のログインを続けられます。仕様は
+[docs/SIGN_IN.md](https://github.com/kanotown/taylis/blob/main/docs/SIGN_IN.md) にあります。
+
 ## グループ { #groups }
 
 管理 →「グループ」で、`@lab` や `@m2` のようなグループを作れます。メッセージで `@グループ名` とメンションすると、
