@@ -1558,7 +1558,12 @@ CREATE TABLE wiki_databases (
   page_id uuid PRIMARY KEY REFERENCES wiki_pages(id) ON DELETE CASCADE,
   schema jsonb NOT NULL,          -- {"properties": [{"id","name","type","options":[{"id","name","color"}],"number_format","relation":{"database_id","pair_id","primary"}}]}
   views jsonb NOT NULL,           -- [{"id","name","type": table | calendar | board | list | gallery,"columns","sort","filter","date_prop_id",
-                                  --   M147: "group_by": {"prop_id","date_unit","hidden":[group key],"hide_empty"} | null,"cover": body | none,"card_size"}]
+                                  --   M147: "group_by": {"prop_id","date_unit","hidden":[group key],"hide_empty"} | null,"cover": body | none,"card_size",
+                                  --   M221: "calcs": {prop_id: fn}}]  (docs/WIKI.md §34.9。移行なし。無いビューは {})
+                                  -- "filter": {"combinator": and | or,"conditions":[{"prop_id","op","value"}],
+                                  --   M221: "groups":[{"combinator","conditions":[…]}]}  (1 段だけ、条件は合わせて 20 まで。無いものは [])
+                                  -- M221: 日付の条件の "value" は "YYYY-MM-DD" か {"relative": today | … | past_days | next_days,"n"?}
+                                  --   (保存は印のまま、問い合わせのたびに要求の tz の今日から計算)
                                   -- M147: ボードのカードの手での並びは行の wiki_pages.position (列を足さない。移行なし)
   schema_version bigint NOT NULL DEFAULT 1,  -- スキーマ・ビューの変更ごとに +1 (古い版を元にした変更は 409)
   default_template_id uuid REFERENCES wiki_pages(id) ON DELETE SET NULL  -- M145：「新規」が使う行のテンプレート (ゴミ箱にあれば無いものとして扱う)

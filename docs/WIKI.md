@@ -363,8 +363,9 @@ CSV の書き出し：ビューの今の並べ替え・絞り込み・列で、U
   検索の `props_text` に関係の題名を入れない（つながった行から読めない題名を探せないように）。CSV も読める題名と「アクセスできないページ」。
 - **保存したビューの絞り込みも同じ**（REVIEW-v0.1.43 #2）：ビューの関係の条件の値（行の id）が、見る人の読めない行（ゴミ箱の行・
   消えた行も）なら、`GET /wiki/databases/{id}` と `GET /wiki/rows/{id}` の `views[].filter.conditions[].value` を
-  `"restricted:<n>"`（`n` は保存したビューの中のその条件の番号）に置き換えて返す。サーバに保存した条件はそのまま（実際の
-  絞り込みはサーバが持つ）。条件を消したり「どの行でも」に広げたりはしない。
+  `"restricted:<n>"`（`n` は保存したビューの中のその条件の番号。M221 からはグループ（`filter.groups[].conditions[]`）の中も
+  深さ優先で通して数える、§34.9.1）に置き換えて返す。サーバに保存した条件はそのまま（実際の絞り込みはサーバが持つ）。条件を
+  消したり「どの行でも」に広げたりはしない。
   - その人がこの印のままビューを保存し直すと（`PUT …/views/{view_id}`）、サーバは同じビューの `n` 番目の条件（同じプロパティ）の
     行の id に戻して保存する。権限の弱い人が名前や列を変えて保存しても、見えない条件は失われない（条件の順を入れ替えてもよい。
     条件そのものを消すのは、その人が画面で「アクセスできないページ」の条件を消した、という明示の操作）。どの条件も指さない印
@@ -3957,8 +3958,8 @@ Notion の今の振る舞いで設計に効くもの（2026-12-03 に developers
    `RowQuery` に足す。（a）**相対の日付**：日付の演算子の値に `{"relative": "today" | "tomorrow" | "yesterday" | "this_week" |
    "last_week" | "next_week" | "this_month" | "last_month" | "next_month" | "past_days" | "next_days", "n"?: 1〜365}`。週は月曜
    始まり（§5.8）、日は要求の `tz`（無ければ Asia/Tokyo）。保存したビューは印のまま持ち、問い合わせのたびに計算する。
-   （b）**入れ子のグループ**：`FilterGroup.conditions` に `FilterGroup` を 1 段だけ（Notion と同じ 2 段）。条件は全体で 20 個のまま。
-   §5.7 の `"restricted:<n>"` の `n` は深さ優先の通し番号にする。（c）**ビューの中の検索**：`RowQuery.q`（200 字、保存しない）。題名と
+   （b）**入れ子のグループ**：`FilterGroup.conditions` に `FilterGroup` を 1 段だけ（Notion と同じ 2 段。実装では古い Android の
+   ため別の配列 `groups`、§34.9.2）。条件は全体で 20 個のまま。§5.7 の `"restricted:<n>"` の `n` は深さ優先の通し番号にする。（c）**ビューの中の検索**：`RowQuery.q`（200 字、保存しない）。題名と
    `props_text` を NFKC・casefold して部分一致（5,000 行を Python で、PGroonga は使わない）。（d）**列の集計**：ビューの
    `calcs {prop_id: fn}`（保存する）。どれでも `count_all`・`count_values`・`count_empty`・`count_not_empty`・`count_unique`・
    `percent_empty`・`percent_not_empty`、数 `sum`・`average`・`median`・`min`・`max`・`range`、日付 `earliest`・`latest`・`date_range`、
@@ -4132,7 +4133,7 @@ Notion の今の振る舞いで設計に効くもの（2026-12-03 に developers
 | # | 名前 | サーバ | Desktop / Web | iOS / Android | 方言 | 移行 | 大きさ | 依存 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | M220 | 同期の取りこぼしを減らす（**実装済み 2026-12-04**、§34.8） | §34.3-1 の変換、報告の `dropped` | 報告に「取り込めなかったもの」の表 | — | なし | なし | サーバ 2〜3 日 | 一部は M156・M157 の後（先に出せる分を先に） |
-| M221 | データベースの問い合わせ | 相対の日付・入れ子・`q`・`calcs` | 集計の行・グループ・相対・🔍 | — | なし | なし | サーバ 2 日 + Desktop 3 日 | — |
+| M221 | データベースの問い合わせ（**実装済み** 2026-12-04、サーバ・Desktop / Web、§34.9） | 相対の日付・入れ子・`q`・`calcs` | 集計の行・グループ・相対・🔍 | — | なし | なし | サーバ 2 日 + Desktop 3 日 | — |
 | M222 | Notion のビューとページだけのビュー | `host_page_id`、ビューの同期 | 埋め込みの「このページだけ」 | 確かめるだけ | なし | なし | サーバ 3〜4 日 + Desktop 2 日 | M221 |
 | M223 | ファイルのブロックと外部の埋め込み | CSP、`embed-providers.json` | ファイルのカード・再生・PDF、「▶ 読み込む」 | ファイルのカード・再生、埋め込みはアプリの中のブラウザ | 解釈 | なし | Desktop 3 日 + 各 OS 2 日 | M156、M153b / c、U6 |
 | M224 | ⌘K・最近・ページの情報と記録 | `wiki_page_visits`、`/wiki/recent`、`…/activity` | ⌘K、「最近」、⋯「ページの情報」 | 「移動・検索」にページ、最近 | なし | あり | サーバ 1.5 日 + Desktop 2 日 + 各 OS 1 日 | M157 |
@@ -4221,3 +4222,208 @@ SECURITY.md（閲覧の記録、埋め込みの `frame-src` と `sandbox`、公�
   views・comments・アイコン・カバー・`is_inline`。Desktop `tests/notionSync.test.tsx`（+2）。
 - **利用者がすること**：インテグレーションに Read comments を足す（任意、U9）。最初の回の表で U2（数式の関数）・U3（文字・背景の
   色）・U4（列を使うページが 10 以上か）を決める。
+
+### 34.9 M221 の実装（データベースの問い合わせ：サーバ・Desktop / Web、2026-12-04）
+
+§34.3-2 のとおり。**移行なし**（ビューは `wiki_databases.views` の JSON）、方言なし、新しいエラーコードなし（`wiki_invalid_view` 400 と
+検証の 422 のまま）、新しいイベントなし。スマホは変えていない（その場の絞り込み・検索は M225）。計算するもの（相対の日付・検索・集計）は
+サーバだけ（§34.2）。
+
+#### 34.9.1 ビューと問い合わせの形（すべて `/api/v1`）
+
+**絞り込み**（`ViewIn.filter`・`RowQuery.filter`・`CsvExportIn.filter`。`FilterGroup`）：
+
+```json
+{
+  "combinator": "and",
+  "conditions": [{"prop_id": "score", "op": "gte", "value": 3}],
+  "groups": [
+    {
+      "combinator": "or",
+      "conditions": [
+        {"prop_id": "due", "op": "equals", "value": {"relative": "this_month"}},
+        {"prop_id": "due", "op": "on_or_after", "value": {"relative": "past_days", "n": 7}}
+      ]
+    }
+  ]
+}
+```
+
+- `groups`（`FilterSubGroup {combinator, conditions}` の配列、10 個まで）は 1 段だけ（グループの中にグループは 422）。絞り込みは
+  `conditions` のすべてと各グループを `combinator` で結ぶ。条件は**グループの中も合わせて 20 個まで**（422、保存は 400）。条件の無い
+  グループは無いものとして扱う。`groups` を省いた今までの形（M221 より前の保存したビューと端末）はそのまま同じ意味。
+- **相対の日付**：日付の条件（日付・作成日時・更新日時）の `value` に `{"relative": 種類, "n"?: 1〜365}`。保存したビューは印のまま持ち、
+  問い合わせのたびに「今日」から計算する。
+
+| `relative` | 範囲（今日が 2026-12-04（金）のとき） |
+| --- | --- |
+| `today` / `tomorrow` / `yesterday` | その日 |
+| `this_week` / `last_week` / `next_week` | 月曜〜日曜（§5.8 と同じ月曜始まり）。今週は 11-30〜12-06 |
+| `this_month` / `last_month` / `next_month` | その月の 1 日〜末日 |
+| `this_year` / `last_year` / `next_year` | 1 月 1 日〜12 月 31 日 |
+| `past_days`（`n` が要る） | 今日の `n` 日前〜今日（Notion の「過去 1 週間」＝ `n: 7` と同じく今日を含む） |
+| `next_days`（`n` が要る） | 今日〜`n` 日後 |
+
+- 演算子と範囲：`equals` は範囲に触れる日付（今週の中のどれか。行の日付が範囲のときは重なれば）、`before` は範囲の最初の日より前に
+  始まるもの、`after` は最後の日より後に終わるもの、`on_or_before` は最後の日まで、`on_or_after` は最初の日から。`between`
+  （`{start, end}`）は両端のどちらにも相対の日付を置ける（`start` の最初の日〜`end` の最後の日）。決まった 1 日は今までどおり
+  （最初の日 = 最後の日）。`n` の無い `past_days`・`n` の付いた `today`・知らない種類は 400 `wiki_invalid_view`。
+- **日と時間帯**：「今日」は要求の `tz`（IANA。無ければ Asia/Tokyo）の今日。時刻つきの値（作成日時・時刻つきの日付）は `tz` の日に
+  して比べる。`tz` の無い要求で**決まった日付**の条件だけは今までどおり値自身のオフセットの日（相対の日付は Asia/Tokyo の日）。
+  日と週は日付で数えるので、夏時間の切り替わり（`America/New_York` の 2026-03-08 など）でもずれない（日本は夏時間なし）。
+- **ビューの中の検索**：`RowQuery.q`（200 字まで、保存しない）と `CsvExportIn.q`。題名と `props_text`（保存した値の文字。選択肢・人の
+  名前・数・日付を含み、**関係の題名は含まない**：§5.7）を NFKC・casefold して、空白で分けた語の**すべて**を部分一致で含む行。
+  データベースの行（5,000 まで）を Python で見る（PGroonga は使わない。絞り込みの「含む」と同じく語の途中でも当たる）。
+- **列の集計**：ビューに `calcs: {prop_id: fn}`（保存する。`ViewIn` / `ViewOut`、既定 `{}`）。問い合わせは `RowQuery.calcs`
+  （省くとビューのもの、`{}` で無し）を送れる（保存しない並べ替えと同じ）。答えは：
+
+```json
+{
+  "rows": ["…"],
+  "total": 17,
+  "aggregates": {
+    "score": {"fn": "sum", "value": 112.8},
+    "title": {"fn": "count_all", "value": 17}
+  },
+  "groups": [
+    {"key": "o1", "count": 14, "hidden": false,
+     "aggregates": {"score": {"fn": "sum", "value": 51.2}, "title": {"fn": "count_all", "value": 14}}},
+    {"key": "o2", "count": 3, "hidden": true, "aggregates": null}
+  ]
+}
+```
+
+| 型 | 使える `fn` |
+| --- | --- |
+| どれでも（チェック以外） | `count_all`・`count_values`（値の数。マルチ・人・関係は中の数）・`count_empty`・`count_not_empty`・`count_unique`・`percent_empty`・`percent_not_empty` |
+| 数 | ＋ `sum`・`average`・`median`・`min`・`max`・`range` |
+| 日付・作成日時・更新日時 | ＋ `earliest`・`latest`（範囲の日付は終わり）・`date_range`（最も早い日〜最も遅い日の日数） |
+| チェック | `count_all`・`checked`・`unchecked`・`percent_checked`（チェックの「空」はオフ） |
+
+- `value`：件数は整数、割合は 0〜1 の小数、数は数（和と平均は末尾の誤差を丸める：0.1 + 0.2 → 0.3）、日付は保存した形の文字
+  （`YYYY-MM-DD` か ISO 8601）、`date_range` は日数。計算するものが無ければ `null`（行が無い・数が無い）。
+- `aggregates` は絞り込み（と `q`・`range`）に合う**全行**（ページ送りに関係なく毎回同じ。まとめるときは見せるグループの行を 1 回ずつ）、
+  `RowGroup.aggregates` は見せるグループごと（複数の値の行は入るグループのそれぞれで数える）。隠したグループは `null`。集計の無い
+  問い合わせは `aggregates: null`。
+- 問い合わせの `calcs` が型に合わない・無いプロパティは 400 `wiki_invalid_view`、ビューの保存も 400、知らない `fn` は 422。保存した
+  `calcs` が古くなったもの（プロパティを消した・型を変えた）は飛ばす（古い `group_by` と同じ）。
+- **権限**：行はデータベースの権限なので、読めるデータベースの行はすべて読める。集計に入るのは生きた行だけ（ゴミ箱・行のテンプレートは
+  入らない）。**関係は読める行だけを数える**（`count_values`・`count_unique`）。読めない行へのつながりがあるマスは「空でない」（マスに
+  「アクセスできないページ」が出るのと同じ。件数・id は出ない）。
+- **スキーマの変更**：プロパティを消すと、絞り込み（グループの中も）・`calcs` から外す。条件の無くなったグループは消す。型を変えると
+  その条件は外し、`calcs` は新しい型で使えるものだけ残す。選択肢を消すとその条件を外す（グループの中も）。
+- `"restricted:<n>"`（§5.7）の `n` は**深さ優先の通し番号**：ビューの `conditions` が 0 から、続けて `groups[0].conditions`、
+  `groups[1].conditions`…。保存し直しの規則は今までどおり（印の条件と同じプロパティでなければ 400）。
+
+#### 34.9.2 古い端末（設計からの違い：グループは `conditions` の中でなく `groups`）
+
+§34.3-2 は「`FilterGroup.conditions` に `FilterGroup` を 1 段」としたが、**別の配列 `groups` にした**。Android（1.0.48 まで）は
+保存したビューの条件を `DbFilterCondition(propId, op, value)` として厳密に読み（`prop_id`・`op` が要る）、`conditions` の中に
+グループがあると `GET /wiki/databases/{id}`（と行のページの `database`）全体を読めず、データベースが開けなくなる。`groups` なら
+知らない鍵として読み飛ばす（`ignoreUnknownKeys`）。
+
+- **iOS・Android（M225 より前）**：ビューを `view_id` で問い合わせるだけで、絞り込みはサーバが全部（グループ・相対の日付）当てるので
+  **行は新しい端末と同じ**。相対の日付の `value`（オブジェクト）は Android も `JsonElement` のまま、iOS は絞り込みを読まない。`calcs`・
+  `aggregates`・`RowGroup.aggregates`・`groups` は知らない鍵として無視する（集計の行は出ない）。`tz` を送らない古い問い合わせの相対の
+  日付は Asia/Tokyo の今日。
+- **M221 より前の Desktop（Tauri の古い版）**：画面は `conditions` だけを出し、問い合わせに画面の下書きの絞り込み（`conditions`
+  だけ）を送るので、グループの条件が効かず行が多く見える。その版で絞り込みを変えて保存するとグループが消える（名前・列だけの保存は
+  ビューの JSON をそのまま送るので残る）。相対の日付の条件は空の日付の欄に見えるが、送り返す値はそのままでサーバが計算する。Web は
+  サーバと同じ版なので起きない。
+- 1 つの形の中で順番が分かれる（条件が先、グループが後）ので、Desktop の絞り込みも条件の下にグループを並べる。AND / OR は順に
+  よらないので意味は変わらない。
+
+#### 34.9.3 サーバ
+
+- `wiki/db_schemas.py`：`RelativeDate`・`CalcFn`、`FilterSubGroup`、`FilterGroup.groups`（合計 20 の検査）、`ViewIn.calcs`、
+  `RowQuery.q`・`calcs`、`CsvExportIn.q`、`Aggregate {fn, value}`、`RowGroup.aggregates`、`RowQueryOut.aggregates`。
+- `wiki/dbschema.py`（純粋な関数）：`relative_span`（相対の日付 → 最初の日・最後の日）、`day_in` / `date_span(value, zone)`
+  （時刻を時間帯の日に）、`iter_conditions`（深さ優先）・`prune_conditions`（スキーマの変更）、`compile_filter`（グループ）、
+  `check_view` に条件の数と `check_calcs`、`fold`・`search_words`（検索）、`calcs_for`・`live_calcs`・`aggregate`（同じ行の値を
+  プロパティごとに 1 回だけ読む `memo`。グループと全体の計算で使い回す）。`Ctx` に `zone`・`today`。
+- `wiki/databases.py`：`_select` に `tz`・`search`（`_search` は `props_text` を 1 回読む）、`query` は `calcs` と `_aggregates`
+  （関係の集計があるときだけ全行のつながりを読む）、CSV に `q` と `tz`、印の付け替え（`_relation_values`・`_views_out`・
+  `_keep_restricted`）は `iter_conditions`、`_forget_in_views`・`_retype`・`_clear_options` は `prune_conditions` と `calcs`。
+  今日はサーバの時計（`utcnow`）から。
+
+#### 34.9.4 Desktop / Web
+
+- `ui/DbQuery.tsx`（新）：
+  - **絞り込み**（「絞り込み」の棒。数はグループの中も合わせた条件の数）：条件の行（プロパティ・演算子・値・×）、その下に**グループ**
+    （細い枠、「グループ」・「すべてに当てはまる / どれかに当てはまる」・×、中に条件と「絞り込みを追加」）、下に「絞り込みを追加」
+    「グループを追加」（新しいグループは「どれか」で条件 1 つ）。20 個で追加を止めて「条件は全部で 20 個までです」。
+  - **日付の値**：「日付を指定」（日付の欄）・今日・明日・昨日・今週・先週・来週・今月・先月・来月・今年・去年・来年・「過去 n 日」・
+    「今後 n 日」（日数の欄、最初は 7）の選択。新しい日付の条件は「今日」（Notion と同じ）。「期間」との切り替えで値の種類を直す
+    （期間は今日〜今日、ほかは「今日」）。期間の両端も同じ選択。
+  - **🔍**（ビューの棒の左端）：押すと欄が開き、打つのが 250 ms 止まったら `q` で問い合わせ直す。Esc・× で消して閉じる。保存しない
+    （「ビューを保存」は出ない）。ビューのタブを変えると消える。CSV もこの検索の行だけ。
+  - **集計のマス**（`CalcCell`）：表の下の行（`tfoot`）に列ごと。設定の無い列は行に乗せると「計算 ▾」、押すと「なし」・数える・割合・
+    数 / 日付の選択（型に合うものだけ、選んだものに ✓）。値は「合計 112.8」のように短い名前と値（数はプロパティの形：円・%・整数、
+    割合は %、日付は日付、日付の範囲は「n 日」）。グループのある表は、開いている各グループの行の下にもその行（ビューに集計があるとき
+    だけ）。カレンダーには出さない。ボード・リスト・ギャラリーにはまだ出さない（チャート M237 で使う）。
+- `ui/DatabaseView.tsx`：検索と集計の状態、問い合わせに `filter`（`readyFilter`：値の入った条件と、条件の残るグループ）・`calcs`
+  （プロパティの型に合うものだけ。カレンダーは `{}`）・`q`。下書きの `calcs` は「ビューを保存」に入る。
+- `ui/wikiDb.ts`：`readyFilter`・`filterSize`・`RELATIVE_DATES`・`isRelativeDate`・`calcsFor`・`takesCalc`・`aggregateText`、
+  `readyConditions` は相対の日付（日数）と期間の両端も見る、`viewBody` / `viewDiffers` に `calcs` とグループ（`groups` を省いた
+  側と同じに見る、`calcs` は鍵の順によらない）、`csvExportOf` に `q`、`sectionsOf` にグループの `aggregates`。
+- 文言（ja / en / zh-Hans）：`docs.db.addFilterGroup`・`filterGroup`・`removeFilterGroup`・`filterLimit`・`dateKind`・
+  `rel.*`・`search`・`searchPlaceholder`・`clearSearch`・`calculate`・`calcOf`・`calcDays`・`calcGroup.*`・`calc.*`・`calcShort.*`。
+
+#### 34.9.5 設計からの違い・足したもの（理由）
+
+- **グループは `groups`**（§34.9.2）。
+- **年**（`this_year`・`last_year`・`next_year`）を足した：Notion の相対の日付にあり、年度の締切・業績の一覧で使う。
+- **`between` の両端に相対の日付**：「昨日〜月末」のような範囲を同じ形で書ける（追加の型は要らない）。
+- **`tz` のある要求では、決まった日付の条件も時刻を `tz` の日にする**：以前は作成日時（UTC で保存）が UTC の日で比べられ、日本の朝 9 時
+  前に作った行が前の日になっていた。Desktop / Web と M148 のスマホは `tz` を送るので、画面に出る日と絞り込みの日が合う。`tz` の無い
+  古い要求の決まった日付は今までどおり。
+- **検索は語のすべて**：「bert 再現」のように空白で分けた語を全部含む行（Notion の検索と同じ感覚。日本語は分かち書きしないので語の
+  途中でも当たる）。
+- **集計はページ送りに関係なく毎回返す**：「さらに読み込む」の後も同じ値で、端末が最初の答えを覚えておかなくてよい。計算は 5,000 行で
+  数 ms。
+- `percent_unchecked` は入れていない（設計の表のとおり。`unchecked` と `count_all` で分かる）。
+
+#### 34.9.6 性能（`tests/test_wiki_db_perf.py`、5,000 行、M5 Max の開発機の Docker の PostgreSQL、中央値）
+
+| 問い合わせ | 目標 | 実測 |
+| --- | --- | --- |
+| 数の降順 + セレクトの「等しくない」 + グループ（今月 or 過去 30 日 or 2020 年以降）、`tz` | 50 ms | 約 21 ms |
+| ビューの中の検索（「論 note」、題名と `props_text`）+ 題名で並べ替え | 50 ms | 約 23 ms |
+| 全行の集計 5 つ（中央値・一意の数 2 つ・日付の範囲・件数） | 50 ms | 約 25 ms |
+| ボード（セレクトで 1,000 枚）+ グループごとと全体の集計 3 つ | 50 ms | 約 28 ms |
+
+今までの 6 つ（§18.5・§25.2）は約 16〜21 ms のまま。テストは目標の 2 倍を上限にする。
+
+#### 34.9.7 テスト
+
+- server `tests/test_wiki_db_query.py`（14）：相対の日付の純粋な関数（すべての種類・月と年の境・うるう年・月曜と日曜・不正な値）、
+  時刻を時間帯の日にする、すべての演算子と相対の日付（範囲に触れる・前・後・以前・以降・相対の両端の期間・決まった日付は今まで
+  どおり・400）、時間帯（Asia/Tokyo と America/Los_Angeles で今日と時刻の日が変わる、`tz` なしは Tokyo、決まった日付は `tz` なしで
+  今まで、`tz` ありで Tokyo の日）、夏時間（America/New_York の 2026-03-08 の前後と Tokyo）、保存した相対の日付は問い合わせのたびに
+  計算（`view_id` だけの古い問い合わせ）、入れ子のグループ（AND の中の OR・OR の中の AND・グループ 2 つ・グループだけ・空のグループ・
+  今までの平らな形・2 段は 422・合計 21 個は 422・20 個は可・グループの中の不正な条件は 400）、古いスマホの読み方（`conditions` の
+  項目は `prop_id`・`op`・`value` だけ、`groups`・`calcs`、`view_id` だけの問い合わせで同じ行と集計、M221 より前の保存したビュー）、
+  スキーマの変更（選択肢の削除で空のグループが消える、型の変更で条件と `sum` が外れ `count_unique` は残る、削除で `calcs` と
+  グループから外れる）、印の深さ優先の番号（`restricted:2`、読めない人には行が当たらない、保存し直しで元の id が残る、別の
+  条件を指す印は 400）、ビューの中の検索（題名・全角・テキスト・セレクトの名前・人の名前・数・語のすべて・関係の題名は当たらない・
+  空白だけは全部・絞り込みと一緒・CSV・201 字は 422）、すべての集計（各型の 19 種類・計算するものが無いと null・ページ送りに関係なく
+  全行・集計なしは null・型に合わない集計は 400・知らない `fn` は 422・保存とその場の上書き・`{}`・0.1 + 0.2）、グループごとの集計
+  （セレクト・マルチと隠したグループ・人と `hide_empty`・古い端末は全体だけで隠したグループの行を除く）、見えるものだけ数える（読め
+  ない行への関係は数えないが空でもない、ゴミ箱と行のテンプレートは入らない、データベースを読めない人は断られる）。`tests/test_wiki_db_perf.py` に 4 つ。
+  pytest 全体 2,251。
+- vitest `tests/dbQuery.test.tsx`（11）：新しい日付の条件は「今日」、値の入った相対の日付だけ送る、`readyFilter`・`filterSize`、
+  `viewDiffers`（グループ・`calcs`、省いた鍵と鍵の順）、CSV の `groups` と `q`、型ごとの集計、値の文字（数・円・整数・%・割合・件数・
+  日付・日数・—）、画面：グループを足して日付を今週・過去 30 日・決まった日付に、棒の数、グループを消す、保存したグループの表示と
+  「すべて / どれか」の変更の保存、🔍（250 ms 後に 1 回だけ、保存しない、CSV、Esc）、集計（「計算」→ 合計、セレクトに合計が無い、
+  空の割合、保存、「なし」）、グループごとの集計の行と閉じたグループ。`tests/wikiDb.test.ts` の CSV の形に `groups`。vitest 全体
+  4,247 件が通る（`canvasTableEditor.test.tsx` の 1 件が全体の実行の負荷で落ち、単独では通る：M221 と関係なし）。
+- ブラウザ（自分の uvicorn 8221 と使い捨てのデータベース、Vite 1422、ヘッドレス Chrome 9444）：40 行のデータベースで、グループと
+  相対の日付の絞り込み（数 3）、「計算」のメニューと下の行（件数・合計・最も遅い日付）、🔍（2 行に絞られ集計も変わる）、セレクトで
+  まとめた表のグループごとの集計の行、ダーク。
+
+#### 34.9.8 残り
+
+- スマホのその場の絞り込み・並べ替え・検索（M225、`q` とこの形をそのまま使う）。集計の行をスマホに出すかは M225 で決める。
+- Notion のビューの `filter`（`and` / `or` の 2 段・相対の日付）をこの形へ移す（M222）。Notion の `past_week` などは `past_days`
+  の `n` に、`one_week_ago` などの 1 日は今の種類に無いので M222 で必要なら足す。
+- ボード・リスト・ギャラリーの集計の表示（チャート M237 と一緒に）。
