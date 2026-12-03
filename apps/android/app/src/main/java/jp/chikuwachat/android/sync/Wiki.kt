@@ -6,6 +6,7 @@ import jp.chikuwachat.android.api.CanvasConflictDetails
 import jp.chikuwachat.android.api.CanvasOut
 import jp.chikuwachat.android.api.CanvasSaveOut
 import jp.chikuwachat.android.api.Codec
+import jp.chikuwachat.android.api.FavoritesOut
 import jp.chikuwachat.android.api.PageConflictDetails
 import jp.chikuwachat.android.api.PageItem
 import jp.chikuwachat.android.api.PageOut
@@ -57,6 +58,14 @@ interface WikiApi {
     suspend fun resolveWikiPages(ids: List<String>): List<PageRef>
     suspend fun wikiBacklinks(pageId: String): List<PageItem>
     suspend fun searchPages(q: String, limit: Int, offset: Int): PageSearchOut
+
+    // M157 (WIKI.md §33.2): the page's look and lock, and my favorites.
+    /** PATCH /wiki/pages/{id} with `locked` (full access; the other fields of the look stay on the computer). */
+    suspend fun setWikiPageLocked(pageId: String, locked: Boolean): PageOut
+    suspend fun wikiFavorites(): FavoritesOut
+    /** PUT …/favorite: adds it (or, with a neighbour, moves it before / after that favorite); my whole list back. */
+    suspend fun favoriteWikiPage(pageId: String, beforeId: String? = null, afterId: String? = null): FavoritesOut
+    suspend fun unfavoriteWikiPage(pageId: String): FavoritesOut
 }
 
 /** A page's copy for offline reading: what the server last gave, and when (CachedCanvas's counterpart). */
@@ -93,6 +102,16 @@ class WikiPageSource(val id: String, private val api: WikiApi, private val onPag
         val known = _page.value
         _page.value = if (next.breadcrumbs == null && known != null) next.copy(breadcrumbs = known.breadcrumbs, children = known.children) else next
         onPage(_page.value!!)
+    }
+
+    /**
+     * M157: a wiki.page.updated (or a PATCH's answer) — its title, icon, cover, look and lock at once (a lock or a look
+     * changes no version, so no read follows). The body and its version stay the save loop's.
+     */
+    fun applyMeta(meta: PageItem) {
+        val known = _page.value ?: return
+        if (meta.id != id || meta.version < known.version) return
+        _page.value = known.withLook(meta).copy(title = meta.title, icon = meta.icon, metaSeq = maxOf(known.metaSeq, meta.metaSeq))
     }
 
     override suspend fun getCanvas(canvasId: String, knownVersion: Long?): CanvasOut? {
@@ -242,6 +261,8 @@ class WikiHub(
             known == null || wiki.changeSeq < known -> sync(tree = true)
             wiki.changeSeq > known || loadError != null -> sync(tree = false)
         }
+        // M157: after (re)connecting the favorites are read again (wiki.favorites.updated may have been missed).
+        reloadFavorites()
         emit()
     }
 
@@ -313,7 +334,13 @@ class WikiHub(
         cursor = changes.cursor
         changes.removed.forEach(::vanished)
         changes.pages.forEach { page -> refs.remove(page.id) }
+        // M157: an open page takes a lock or look the feed brings (an event missed while away).
+        changes.pages.forEach { page -> sources[page.id]?.applyMeta(page) }
         persist()
+        // M157 (WIKI.md §33.3): a page gone from the feed leaves the favorites at once; what else changed (a share taken
+        // away, a page back from the trash) the favorites' read says.
+        favorites = WikiLook.withoutRemoved(favorites, changes.removed)
+        if (changes.pages.isNotEmpty() || changes.removed.isNotEmpty()) reloadFavorites()
     }
 
     /** A page left my tree (trash, purged, no longer mine to read): an open one reads again and finds out (404). */
@@ -326,10 +353,70 @@ class WikiHub(
         store.saveWikiTree(WikiTreeSnapshot(pages.values.toList(), cursor ?: 0, etag))
     }
 
-    /** wiki.page.updated: the tree's row takes the new title and icon; an open page reads again unless typing. */
+    /**
+     * wiki.page.updated: the tree's row takes the new title and icon; an open page reads again unless typing. M157: the
+     * open page takes its cover, look and lock at once too.
+     */
     fun pageUpdated(meta: PageItem) {
         pages = WikiTree.applyMeta(pages, meta)
+        sources[meta.id]?.applyMeta(meta)
         savers[meta.id]?.remoteVersion(meta.version)
+        emit()
+    }
+
+    // --- M157: favorites (WIKI.md §33.2 / §33.3) ------------------------------------------------------
+
+    /** My favorites in my order (live pages I can read); null until read. */
+    var favorites: List<PageItem>? = null
+        private set
+    private var favoritesRead: Job? = null
+    private var favoritesAgain = false
+
+    /** GET /wiki/favorites again (after connecting, wiki.changed and wiki.favorites.updated); one read at a time. */
+    fun reloadFavorites() {
+        val api = api ?: return
+        if (!supported) return
+        if (favoritesRead?.isActive == true) {
+            favoritesAgain = true
+            return
+        }
+        favoritesRead = scope.launch {
+            do {
+                favoritesAgain = false
+                try {
+                    favorites = api.wikiFavorites().pages
+                    emit()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("WikiHub", "could not read the favorites", e)
+                }
+            } while (favoritesAgain)
+        }
+    }
+
+    fun isFavorite(pageId: String): Boolean = favorites?.any { it.id == pageId } == true
+
+    /** ☆: adds or removes the page; the list is the server's answer. Throws what the server said. */
+    suspend fun setFavorite(pageId: String, on: Boolean) {
+        val api = api ?: return
+        favorites = (if (on) api.favoriteWikiPage(pageId) else api.unfavoriteWikiPage(pageId)).pages
+        emit()
+    }
+
+    /** A favorite one place up or down (PUT with `before_id` / `after_id`). */
+    suspend fun moveFavorite(pageId: String, up: Boolean) {
+        val api = api ?: return
+        val (before, after) = WikiLook.moveTarget(favorites.orEmpty(), pageId, up) ?: return
+        favorites = api.favoriteWikiPage(pageId, before, after).pages
+        emit()
+    }
+
+    /** M157: a lock's PATCH answered: the tree's row and the open page take it at once (the event follows). */
+    fun noteMeta(page: PageOut) {
+        noteItem(page.item)
+        pages = WikiTree.applyMeta(pages, page.item)
+        sources[page.id]?.applyMeta(page.item)
         emit()
     }
 
@@ -476,6 +563,8 @@ class WikiHub(
     fun stop() {
         changesTimer?.cancel()
         running?.cancel()
+        favoritesRead?.cancel()
+        favorites = null
         savers.values.forEach { it.dispose() }
         savers.clear()
         sources.clear()

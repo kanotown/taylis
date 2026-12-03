@@ -715,7 +715,14 @@ class RowSession(
     val version: StateFlow<Int> = _version
 
     val level: String? get() = detail?.database?.myLevel
-    val editable: Boolean get() = WikiDb.canEditRows(level)
+    /** M157 (WIKI.md §33.4): the row's own page is locked (its cells and title stay; the database's lock does not count). */
+    var locked = false
+        set(value) {
+            if (field == value) return
+            field = value
+            emit()
+        }
+    val editable: Boolean get() = WikiDb.canEditRows(level) && !locked
 
     private fun emit() {
         _version.value = _version.value + 1
@@ -751,6 +758,7 @@ class RowSession(
 
     suspend fun save(propId: String, value: JsonElement): Boolean {
         val known = detail ?: return false
+        if (locked) return false
         val prop = known.database.properties.firstOrNull { it.id == propId }
         if (propId != WikiDb.TITLE && (prop == null || !WikiDb.canEditCell(known.database.myLevel, prop))) return false
         val before = known.row

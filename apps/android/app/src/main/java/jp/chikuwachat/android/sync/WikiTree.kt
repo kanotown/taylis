@@ -123,7 +123,10 @@ object WikiTree {
         return next
     }
 
-    /** A wiki.page.updated's PageMeta over what is known: title, icon, version and the rest; place, level and privacy stay. */
+    /**
+     * A wiki.page.updated's PageMeta over what is known: title, icon, version and the rest; place, level and privacy stay.
+     * M157 (WIKI.md §33.3): the cover, the look and the lock all come from the event (never a lock kept from before).
+     */
     fun applyMeta(pages: Map<String, PageItem>, meta: PageItem): Map<String, PageItem> {
         val known = pages[meta.id] ?: return pages
         if (meta.version < known.version) return pages
@@ -131,6 +134,9 @@ object WikiTree {
         next[meta.id] = known.copy(
             title = meta.title, icon = meta.icon, version = meta.version, headRevId = meta.headRevId, taskTotal = meta.taskTotal,
             taskDone = meta.taskDone, updatedBy = meta.updatedBy, updatedAt = meta.updatedAt, inheritAccess = meta.inheritAccess,
+            coverAttachmentId = meta.coverAttachmentId, coverOffset = meta.coverOffset, fullWidth = meta.fullWidth,
+            smallText = meta.smallText, font = meta.font, locked = meta.locked, lockedBy = meta.lockedBy, lockedAt = meta.lockedAt,
+            metaSeq = maxOf(known.metaSeq, meta.metaSeq),
         )
         return next
     }

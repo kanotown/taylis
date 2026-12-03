@@ -26,8 +26,15 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
@@ -143,6 +150,9 @@ fun DocsPane(
     val sharedRows = remember(pages, open) { WikiTree.rows(pages, sections.shared, open) }
     val privateRows = remember(pages, open) { WikiTree.rows(pages, sections.private, open) }
     val filtered = remember(pages, query) { WikiTree.filter(pages, query) }
+    // M157: the tree's row when it has the page (its title and icon follow the feed), else the favorites' answer.
+    val favorites = remember(wikiVersion) { hub.favorites.orEmpty().map { pages[it.id] ?: it } }
+    val scope = rememberCoroutineScope()
     val canCreateTop = WikiLevels.canCreateTopLevel(store.me?.role) && hub.available
     val submit = { val q = query.trim(); if (q.isNotEmpty()) onSearchBodies(q) }
     val offline = hub.loadError?.let { CanvasSaver.temporary(it) } == true
@@ -203,6 +213,23 @@ fun DocsPane(
                 }
             }
             else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                // M157 (WIKI.md §33.2): my favorites first (only when there are any), in my order, with today's titles.
+                if (favorites.isNotEmpty()) {
+                    item(key = "h:favorites") {
+                        Text(
+                            stringResource(R.string.docs_favorite_section), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 4.dp).semantics { heading() },
+                        )
+                    }
+                    items(favorites, key = { "fav:" + it.id }) { page ->
+                        val at = favorites.indexOf(page)
+                        FavoriteRow(
+                            controller, version, page, canUp = at > 0, canDown = at < favorites.size - 1, onOpen = { onOpen(page.id) },
+                            onMove = { up -> scope.launch { controller.moveWikiFavorite(page.id, up) } },
+                            onRemove = { scope.launch { controller.setWikiFavorite(page.id, false) } },
+                        )
+                    }
+                }
                 item(key = "h:shared") {
                     SectionHeading(stringResource(R.string.docs_shared), if (canCreateTop) stringResource(R.string.docs_new_shared_page) else null) {
                         creating = NewPageTarget(null, null, "workspace")
@@ -295,6 +322,39 @@ private fun PageRow(
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             PageTitleText(controller, version, page.icon, page.title, MaterialTheme.typography.bodyLarge, kind = page.kind)
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/**
+ * M157: a favorite — its icon and title (a tap opens it) and ⋮ with 上へ / 下へ (my order; the desktop drags) and
+ * 「お気に入りから外す」.
+ */
+@Composable
+private fun FavoriteRow(
+    controller: AppController, version: Int, page: PageItem, canUp: Boolean, canDown: Boolean,
+    onOpen: () -> Unit, onMove: (up: Boolean) -> Unit, onRemove: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.docs_open_page), onClick = onOpen)
+            .heightIn(min = 44.dp).padding(start = 20.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Star, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            PageTitleText(controller, version, page.icon, page.title, MaterialTheme.typography.bodyLarge, kind = page.kind)
+        }
+        Box {
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(R.string.docs_page_actions), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (canUp) DropdownMenuItem(text = { Text(stringResource(R.string.common_move_up)) }, leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null) }, onClick = { menu = false; onMove(true) })
+                if (canDown) DropdownMenuItem(text = { Text(stringResource(R.string.common_move_down)) }, leadingIcon = { Icon(Icons.Outlined.ArrowDownward, null) }, onClick = { menu = false; onMove(false) })
+                DropdownMenuItem(text = { Text(stringResource(R.string.docs_favorite_remove)) }, leadingIcon = { Icon(Icons.Outlined.StarOutline, null) }, onClick = { menu = false; onRemove() })
+            }
         }
     }
 }

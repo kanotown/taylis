@@ -39,6 +39,17 @@ data class PageItem(
     val private: Boolean = false,
     /** M145/M146: a template (a top-level page, or a database's row template); never in the tree. */
     val isTemplate: Boolean = false,
+    /** M157 (WIKI.md §33.1): the cover (an image of the page; null: none) and where it is cut (0 top … 100 bottom). */
+    val coverAttachmentId: String? = null,
+    val coverOffset: Int = 50,
+    /** M157: the page's look (everyone sees the same): full width, small text, font default | serif | mono. */
+    val fullWidth: Boolean = false,
+    val smallText: Boolean = false,
+    val font: String = "default",
+    /** M157 (§33.4): locked against changes by mistake (not a permission), by whom and when. */
+    val locked: Boolean = false,
+    val lockedBy: String? = null,
+    val lockedAt: String? = null,
 )
 
 /** An ancestor in the breadcrumbs (root first). One I cannot read has no id, title or icon (「…」). */
@@ -73,13 +84,34 @@ data class PageOut(
     /** Absent from a save's answer and a conflict's head (PageContent). */
     val breadcrumbs: List<PageCrumb>? = null,
     val children: List<PageItem>? = null,
+    /** M157 (WIKI.md §33.1): as [PageItem]'s. */
+    val coverAttachmentId: String? = null,
+    val coverOffset: Int = 50,
+    val fullWidth: Boolean = false,
+    val smallText: Boolean = false,
+    val font: String = "default",
+    val locked: Boolean = false,
+    val lockedBy: String? = null,
+    val lockedAt: String? = null,
 ) {
     val item: PageItem
         get() = PageItem(
             id, parentId, position, kind, title, icon, version, headRevId, metaSeq, inheritAccess, taskTotal, taskDone,
             createdBy, updatedBy, createdAt, updatedAt, deletedAt, myLevel, private, isTemplate,
+            coverAttachmentId = coverAttachmentId, coverOffset = coverOffset, fullWidth = fullWidth, smallText = smallText,
+            font = font, locked = locked, lockedBy = lockedBy, lockedAt = lockedAt,
         )
+
+    /** M157: the page with the look and lock of `meta` (a wiki.page.updated or the tree's newer row): all of them, never a stale lock. */
+    fun withLook(meta: PageItem): PageOut = copy(
+        coverAttachmentId = meta.coverAttachmentId, coverOffset = meta.coverOffset, fullWidth = meta.fullWidth,
+        smallText = meta.smallText, font = meta.font, locked = meta.locked, lockedBy = meta.lockedBy, lockedAt = meta.lockedAt,
+    )
 }
+
+/** M157 (WIKI.md §33.2): GET /wiki/favorites and the answers of PUT / DELETE …/favorite — my favorites, in my order. */
+@Serializable
+data class FavoritesOut(val pages: List<PageItem> = emptyList())
 
 /** GET /wiki/tree: every page I can read and where the change feed goes on from. */
 @Serializable

@@ -445,7 +445,7 @@ private fun GalleryCard(
         Column {
             if (covers) {
                 Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).background(MaterialTheme.colorScheme.surfaceVariant)) {
-                    row.cover?.let { cover -> CoverImage(controller, cover.attachmentId, cover.thumbnail) }
+                    row.cover?.let { cover -> CoverImage(controller, cover.attachmentId, cover.thumbnail, cover.offset) }
                 }
             }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -458,9 +458,12 @@ private fun GalleryCard(
     }
 }
 
-/** A card's picture, fetched with the session (the thumbnail, else the image scaled down); nothing on failure. */
+/**
+ * A card's picture, fetched with the session (the thumbnail, else the image scaled down); nothing on failure. M157: a
+ * page cover is cut where its page says (`offset` 0 top … 100 bottom; a body's image is 50, the middle).
+ */
 @Composable
-private fun BoxScope.CoverImage(controller: AppController, attachmentId: String, thumbnail: Boolean) {
+private fun BoxScope.CoverImage(controller: AppController, attachmentId: String, thumbnail: Boolean, offset: Int = 50) {
     var bitmap by remember(attachmentId) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(attachmentId, thumbnail) {
         val path = if (thumbnail) "/api/v1/attachments/$attachmentId/thumbnail" else "/api/v1/attachments/$attachmentId/content?inline=1"
@@ -480,7 +483,12 @@ private fun BoxScope.CoverImage(controller: AppController, attachmentId: String,
             null
         }
     }
-    bitmap?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize()) }
+    bitmap?.let {
+        Image(
+            it, contentDescription = null, contentScale = ContentScale.Crop,
+            alignment = androidx.compose.ui.BiasAlignment(0f, jp.chikuwachat.android.sync.WikiLook.coverBias(offset)), modifier = Modifier.matchParentSize(),
+        )
+    }
 }
 
 /** A cover is decoded at about this many pixels (a card is half a phone's width). */

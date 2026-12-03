@@ -540,6 +540,9 @@ class SyncEngine(
     private val typingSent = HashMap<String, Long>()
     /** M73: what this device last said of the canvases it edits (`canvas_presence`, CANVAS.md §18.2). */
     private val canvasPresence = CanvasPresenceSender()
+    /** M157: what this device says of the Docs pages on screen (`wiki_presence`, WIKI.md §33.3), and its refresh timer. */
+    private val wikiPresence = WikiPresenceSender()
+    private var wikiPresenceTimer: Job? = null
 
     // --- serial work queue --------------------------------------------------------------------
 
@@ -587,6 +590,8 @@ class SyncEngine(
         stopped = true
         canvases.stop()
         wiki.stop()
+        wikiPresenceTimer?.cancel()
+        wikiPresenceTimer = null
         calendar.stop()
         tasks.stop()
         ai.stop()
@@ -804,6 +809,9 @@ class SyncEngine(
         when (frame) {
             is ServerFrame.Hello -> if (ws === connection.socket) {
                 canvasPresence.reset() // a new connection knows nothing of what the last one said
+                // M157: the pages on screen are said again at once (the server forgot them with the last connection).
+                wikiPresence.reset()
+                if (isActive()) wikiPresence.due(options.clock()).forEach { runCatching { connection.socket.send(ClientFrame.wikiPresence(it)) } }
                 startHeartbeat(connection, frame.heartbeatIntervalSec * 1000L)
                 // The server counts a new connection as in use (PUSH_NOTIFICATIONS.md §4.1): one that is not says so at
                 // once, not a heartbeat later (the reader's pushes were held back meanwhile).
@@ -821,6 +829,10 @@ class SyncEngine(
             // M73: volatile 「編集中」 (CANVAS.md §18.2), dropped after 45 s without a refresh.
             is ServerFrame.CanvasPresence -> if (frame.userId != store.me?.id) {
                 store.noteCanvasEditing(frame.canvasId, frame.userId, frame.editing, frame.section, System.currentTimeMillis(), frame.caret)
+            }
+            // M157 (WIKI.md §33.3): who else is on a Docs page, dropped after 45 s without a refresh.
+            is ServerFrame.WikiPresence -> if (frame.userId != store.me?.id) {
+                store.notePagePresence(frame.pageId, frame.userId, frame.state, System.currentTimeMillis())
             }
         }
     }
@@ -975,6 +987,36 @@ class SyncEngine(
         canvasPresence.editing().forEach { setCanvasEditing(it, false) }
     }
 
+    /**
+     * M157 (WIKI.md §33.3): a screen shows the Docs page (`viewing`, or `editing` while its editor is open) or let go
+     * (null). A change goes out at once, the same state every 20 s while the app is in front, `left` when the last screen
+     * lets go. Volatile: what could not go out (offline) is said again after the next hello.
+     */
+    fun setPagePresence(pageId: String, holder: String, state: WikiPresenceState?) {
+        val frame = wikiPresence.hold(pageId, holder, state, options.clock())
+        if (frame != null && (frame.state == null || isActive())) sendPagePresence(frame)
+        if (wikiPresence.holding && wikiPresenceTimer?.isActive != true) {
+            wikiPresenceTimer = scope.launch {
+                while (wikiPresence.holding) {
+                    delay(WIKI_PRESENCE_CHECK_MS)
+                    if (isActive()) wikiPresence.due(options.clock()).forEach(::sendPagePresence)
+                }
+            }
+        }
+    }
+
+    /** M157: the app went to the background (`left` for the pages said) or came back (said again at once). */
+    fun pagePresenceForeground(active: Boolean) {
+        if (active) wikiPresence.due(options.clock()).forEach(::sendPagePresence)
+        else wikiPresence.leaveAll().forEach(::sendPagePresence)
+    }
+
+    private fun sendPagePresence(frame: WikiPresenceOut) {
+        val socket = ws ?: return
+        if (_status.value != EngineStatus.ONLINE) return
+        runCatching { socket.send(ClientFrame.wikiPresence(frame)) } // volatile: the others drop it after 45 s anyway
+    }
+
     fun sendTyping(channelId: String, parentId: String? = null) {
         val socket = ws ?: return
         if (_status.value != EngineStatus.ONLINE) return
@@ -1060,6 +1102,8 @@ class SyncEngine(
             )
             "drive.location.updated" -> drive.reloadLocations()
             "wiki.changed" -> frame.data["seq"]?.jsonPrimitive?.longOrNull?.let { wiki.changed(it) }
+            // M157 (WIKI.md §33.3): my favorites changed (here or on another device): read them again.
+            "wiki.favorites.updated" -> wiki.reloadFavorites()
             "wiki.page.updated" -> {
                 val page = frame.data["page"]?.let { runCatching { Codec.snake.decodeFromJsonElement(jp.chikuwachat.android.api.PageItem.serializer(), it) }.getOrNull() } ?: return
                 wiki.pageUpdated(page)

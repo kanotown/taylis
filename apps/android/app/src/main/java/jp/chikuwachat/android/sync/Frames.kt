@@ -29,6 +29,8 @@ sealed class ServerFrame {
         /** CANVAS.md §25: where their caret is in the stored body (null: not said, or not editing). */
         val caret: CanvasCaret? = null,
     ) : ServerFrame()
+    /** M157 (WIKI.md §33.3): someone else on a Docs page (`state` null: left). Volatile: dropped 45 s after the last refresh. */
+    data class WikiPresence(val pageId: String, val userId: String, val state: WikiPresenceState?) : ServerFrame()
 
     companion object {
         fun parse(text: String): ServerFrame? {
@@ -59,6 +61,11 @@ sealed class ServerFrame {
                         if (line != null && column != null && line >= 0 && column >= 0) CanvasCaret(line, column) else null
                     }.takeIf { obj.bool("editing") == true },
                 )
+                // M157: an unknown state is no frame (a later server's words are not read as a leave or a stay).
+                "wiki_presence" -> WikiPresence(
+                    obj.str("page_id") ?: return null, obj.str("user_id") ?: return null,
+                    PagePeople.parseState(obj.str("state")).getOrElse { return null },
+                )
                 else -> null
             }
         }
@@ -87,6 +94,12 @@ object ClientFrame {
         },
     )
 }
+
+/** M157 (WIKI.md §33.3): `{type: "wiki_presence", page_id, state: "viewing" | "editing" | "left"}`. */
+fun ClientFrame.wikiPresence(frame: WikiPresenceOut): String = Codec.plain.encodeToString(
+    JsonObject.serializer(),
+    buildJsonObject { put("type", "wiki_presence"); put("page_id", frame.pageId); put("state", frame.stateKey) },
+)
 
 const val CLOSE_RECONNECT = 4000
 const val CLOSE_AUTH_FAILED = 4001

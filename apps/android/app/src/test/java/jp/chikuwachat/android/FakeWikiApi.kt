@@ -109,5 +109,41 @@ class FakeWikiApi : WikiApi {
 
     override suspend fun wikiBacklinks(pageId: String): List<PageItem> = emptyList()
 
+    // M157: the lock and the favorites (kept out of `calls`, which the tree's tests compare whole).
+    var locked = false
+    val favorites = ArrayList<PageItem>()
+    val favoriteCalls = ArrayList<String>()
+
+    override suspend fun setWikiPageLocked(pageId: String, locked: Boolean): PageOut {
+        favoriteCalls.add("lock $pageId $locked")
+        if (level != "full") throw ApiException.Api(403, "page_manage_restricted", "Full access only")
+        this.locked = locked
+        return pageOut().copy(locked = locked, lockedBy = if (locked) "u1" else null, lockedAt = if (locked) "2026-12-03T00:00:00Z" else null)
+    }
+
+    override suspend fun wikiFavorites(): jp.chikuwachat.android.api.FavoritesOut {
+        favoriteCalls.add("favorites")
+        return jp.chikuwachat.android.api.FavoritesOut(favorites.toList())
+    }
+
+    override suspend fun favoriteWikiPage(pageId: String, beforeId: String?, afterId: String?): jp.chikuwachat.android.api.FavoritesOut {
+        favoriteCalls.add("favorite $pageId ${beforeId ?: "-"} ${afterId ?: "-"}")
+        val item = favorites.firstOrNull { it.id == pageId } ?: page(pageId)
+        favorites.removeAll { it.id == pageId }
+        val at = when {
+            beforeId != null -> favorites.indexOfFirst { it.id == beforeId }
+            afterId != null -> favorites.indexOfFirst { it.id == afterId } + 1
+            else -> favorites.size
+        }
+        favorites.add(at.coerceIn(0, favorites.size), item)
+        return jp.chikuwachat.android.api.FavoritesOut(favorites.toList())
+    }
+
+    override suspend fun unfavoriteWikiPage(pageId: String): jp.chikuwachat.android.api.FavoritesOut {
+        favoriteCalls.add("unfavorite $pageId")
+        favorites.removeAll { it.id == pageId }
+        return jp.chikuwachat.android.api.FavoritesOut(favorites.toList())
+    }
+
     override suspend fun searchPages(q: String, limit: Int, offset: Int): PageSearchOut = PageSearchOut()
 }

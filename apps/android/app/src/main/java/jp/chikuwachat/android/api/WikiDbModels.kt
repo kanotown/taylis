@@ -95,6 +95,8 @@ data class DatabaseOut(
     /** M146: the row templates (oldest first) and the one 「＋ 新規」 uses when nothing is chosen. */
     val templates: List<DbTemplateRef> = emptyList(),
     val defaultTemplateId: String? = null,
+    /** M157 (WIKI.md §33.4): the database's page is locked (its properties and views stay; rows can still change). */
+    val locked: Boolean = false,
 )
 
 /** M146: a row template of a database (GET /wiki/databases/{id}'s `templates`). */
@@ -124,7 +126,11 @@ data class DbRow(
 
 /** M147: the first image of a row's body (attached to the row): `/attachments/{id}/thumbnail` when `thumbnail`, else …/content. */
 @Serializable
-data class DbRowCover(val attachmentId: String, val thumbnail: Boolean = false, val width: Int? = null, val height: Int? = null)
+data class DbRowCover(
+    val attachmentId: String, val thumbnail: Boolean = false, val width: Int? = null, val height: Int? = null,
+    /** M157 (WIKI.md §33.2): where a page cover is cut, 0 (top) … 100 (bottom); a body's image is 50. */
+    val offset: Int = 50,
+)
 
 /** M147: a group of a grouped answer (named on the phone from the option, the person, the checkbox or the date). */
 @Serializable

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -35,7 +36,11 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -90,6 +96,8 @@ import jp.chikuwachat.android.sync.CanvasSaver
 import jp.chikuwachat.android.sync.WikiHub
 import jp.chikuwachat.android.sync.WikiLevels
 import jp.chikuwachat.android.sync.WikiLinks
+import jp.chikuwachat.android.sync.WikiLook
+import jp.chikuwachat.android.sync.WikiPresenceState
 import jp.chikuwachat.android.sync.WikiPageSource
 import jp.chikuwachat.android.sync.WikiTree
 import jp.chikuwachat.android.sync.DuplicateOutcome
@@ -134,6 +142,12 @@ object DocPageText {
      */
     fun level(tree: PageItem?, page: PageOut?): String? = tree?.myLevel ?: page?.myLevel
 
+    /** M157: the page's look and lock from the open page or the tree's row, whichever the server changed last (metaSeq). */
+    fun look(page: PageOut?, tree: PageItem?): PageItem? {
+        val fromPage = page?.item ?: return tree
+        return if (tree != null && tree.metaSeq > fromPage.metaSeq) tree else fromPage
+    }
+
     /** The subpages: the tree's when it knows them (current, ordered), else the page's answer (ordered the same way). */
     fun children(pages: Map<String, PageItem>, page: PageOut?, pageId: String): List<PageItem> {
         val fromTree = pages.values.filter { it.parentId == pageId && it.kind != "row" }
@@ -174,6 +188,11 @@ private fun DocPageView(
     val treeItem = remember(wikiVersion, pageId) { hub.pages[pageId] }
     val level = DocPageText.level(treeItem, page)
     val rights = PageRights.of(level)
+    // M157 (WIKI.md §33): the page's cover, look and lock — the open page's or the tree's, whichever is newer (both follow
+    // wiki.page.updated and the feed). A locked page never opens the editor and nothing in it changes here.
+    val look = remember(page, treeItem) { DocPageText.look(page, treeItem) }
+    val locked = look?.locked == true
+    val canChange = WikiLook.canChange(level, locked)
     val status = saver.status
     var mode by rememberSaveable(pageId) { mutableStateOf(CanvasMode.VIEW) }
     var section by remember(pageId) { mutableStateOf<CanvasSections.Key?>(null) }
@@ -240,7 +259,13 @@ private fun DocPageView(
     val loadError = saver.loadError?.takeIf { status != CanvasSaveStatus.GONE }
     val gone = status == CanvasSaveStatus.GONE
     val usable = status != CanvasSaveStatus.LOADING && !gone && loadError == null
-    val editing = rights.edit && mode == CanvasMode.EDIT && usable
+    // M157 (§33.4): a lock that comes while editing takes the page back to reading (what was typed is saved first; a
+    // save the lock refused stays here with 「本文をコピー」).
+    val editing = canChange && mode == CanvasMode.EDIT && usable
+    LaunchedEffect(locked) {
+        if (locked && mode == CanvasMode.EDIT) changeMode(CanvasMode.VIEW)
+        if (locked) section = null
+    }
     // M153a: the bundled editor takes the page while editing in 見たまま (any width: it needs no preview beside it).
     val editorHost = if (editing && wysiwygEnabled && wysiwyg) host?.takeIf { it.failed == null } else null
     val keyboardWasUp = remember(pageId) { booleanArrayOf(false) }
@@ -255,7 +280,7 @@ private fun DocPageView(
     // M153c: landscape with the keyboard up: the bar gives its rows to the editor (they come back with the keyboard gone).
     val tight = editorHost != null && imeUp && editorCompactHeight()
     // WIKI.md §4.1: view may not even tick (no canvas-style 「チェックだけは誰でも」).
-    val onToggle: ((Int, Boolean) -> Unit)? = if (rights.edit && usable) { line, done ->
+    val onToggle: ((Int, Boolean) -> Unit)? = if (canChange && usable) { line, done ->
         CanvasText.toggleTaskLine(saver.text, line, done)?.let { next ->
             saver.edit(next, external = true)
             saver.flush() // a tick is saved at once
@@ -272,10 +297,29 @@ private fun DocPageView(
     val dbSession = if (kind == "database") rememberDatabaseSession(controller, hub, pageId) else null
     val dbVersion = dbSession?.version?.collectAsState()?.value ?: 0
     val rowSession = if (kind == "row") rememberRowSession(controller, hub, pageId) else null
+    // M157: a locked row keeps its cells (the database's own lock leaves rows editable, §33.4).
+    SideEffect { rowSession?.locked = locked }
+    // M157 (§33.3): this screen is on the page — editing while an editor (the page's or a section's) is open.
+    PagePresenceEffect(
+        controller, pageId,
+        when {
+            !usable -> null
+            editing || section != null -> WikiPresenceState.EDITING
+            else -> WikiPresenceState.VIEWING
+        },
+    )
+    val favorite = remember(wikiVersion, pageId) { hub.isFavorite(pageId) }
+    val canLock = WikiLook.canLock(level) && usable
     var selectedRow by rememberSaveable(pageId) { mutableStateOf<String?>(null) }
     var addingRow by remember(pageId) { mutableStateOf(false) }
     var refreshing by remember(pageId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    fun lock(next: Boolean) {
+        scope.launch {
+            if (next) saver.flush() // what is typed goes out before the lock
+            controller.setWikiPageLocked(pageId, next)
+        }
+    }
     val onRefresh: (() -> Unit)? = if (dbSession != null || rowSession != null) ({
         refreshing = true
         scope.launch {
@@ -303,14 +347,20 @@ private fun DocPageView(
             // The bar: where it is (breadcrumbs), the save state, 閲覧 | 編集, the outline, ⋮.
             if (!tight) Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Breadcrumbs(crumbs, Modifier.weight(1f), onOpenCrumb)
+                // M157: 🔒, who else is here, ☆.
+                if (locked) LockMark()
                 if (oneRow) {
+                    PagePeopleBar(controller, pageId)
                     if (rights.edit || status != CanvasSaveStatus.SAVED) SaveState(saver, onOpenConflict = { conflictOpen = true })
                     if (!wide && !editing && headings.size >= 3) OutlineMenu(headings) { entry -> navigator.jump(entry.line) }
-                    if (rights.edit && !gone && loadError == null) ModeSwitch(mode, ::changeMode)
+                    if (canChange && !gone && loadError == null) ModeSwitch(mode, ::changeMode)
                     if (editing && wysiwygEnabled && host != null && host.failed == null) EditorChoiceSwitch(wysiwyg, ::switchEditor)
                 }
+                if (usable) FavoriteButton(controller, pageId, favorite)
                 PageMenu(
-                    controller, pageId, title, rights, gone, saver,
+                    controller, pageId, title, rights.copy(edit = canChange), gone, saver,
+                    favorite = favorite.takeIf { usable }, onFavorite = { on -> scope.launch { controller.setWikiFavorite(pageId, on) } },
+                    lock = if (canLock) locked else null, database = kind == "database", onLock = ::lock,
                     onRename = { renaming = true }, onNewChild = { creatingChild = true }, onReload = { saver.online() },
                     onDuplicate = if (kind != "database" && !gone && loadError == null) ({
                         scope.launch {
@@ -326,9 +376,10 @@ private fun DocPageView(
             if (!oneRow && !tight) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (rights.edit || status != CanvasSaveStatus.SAVED) SaveState(saver, onOpenConflict = { conflictOpen = true })
+                    PagePeopleBar(controller, pageId)
                     Spacer(Modifier.weight(1f))
                     if (!editing && headings.size >= 3) OutlineMenu(headings) { entry -> navigator.jump(entry.line) }
-                    if (rights.edit && !gone && loadError == null) ModeSwitch(mode, ::changeMode)
+                    if (canChange && !gone && loadError == null) ModeSwitch(mode, ::changeMode)
                     if (editing && wysiwygEnabled && host != null && host.failed == null) EditorChoiceSwitch(wysiwyg, ::switchEditor)
                 }
             }
@@ -336,6 +387,9 @@ private fun DocPageView(
             val offlineSince = remember(revision) { saver.cachedAt?.takeIf { saver.unreachable } }
             if (offlineSince != null && loadError == null) OfflineCopyNotice(offlineSince) { saver.online() }
             if (loadError == null) PageNotice(controller, rights, saver, status, level)
+            if (loadError == null && !gone && locked && look != null) {
+                LockBanner(controller, look, database = kind == "database", canUnlock = canLock) { lock(false) }
+            }
             val banner = WikiTemplates.banner(page)
             if (loadError == null && banner != null) {
                 val databaseId = page?.parentId
@@ -373,7 +427,7 @@ private fun DocPageView(
                         controller, saver, version, icon, title, page, rights, onToggle, null, previewState,
                         Modifier.weight(1f).fillMaxHeight().drivesScroll(sync, ScrollDriver.PREVIEW), preview = true,
                         children = emptyList(), backlinks = null, onOpenPage = onOpenPage, onStartWriting = {}, spans = spans,
-                        navigator = rememberBodyNavigator(previewState, text, headings),
+                        navigator = rememberBodyNavigator(previewState, text, headings), look = look,
                     )
                 }
                 editing -> CanvasEditorField(controller, saver, null, Modifier.fillMaxSize(), autoFocus = keyboardOnSwitch, presence = false, caret = markdownCaret)
@@ -382,12 +436,12 @@ private fun DocPageView(
                     val sideBySide = wide && dbSession != null
                     val openRow: (String) -> Unit = if (sideBySide) ({ id -> selectedRow = id }) else onOpenPage
                     PageReader(
-                        controller, saver, version, icon, title, page, rights, onToggle,
-                        onEditSection = if (rights.edit && usable) ({ line -> section = CanvasSections.keyAt(saver.text, line) }) else null,
+                        controller, saver, version, icon, title, page, rights.copy(edit = canChange), onToggle,
+                        onEditSection = if (canChange && usable) ({ line -> section = CanvasSections.keyAt(saver.text, line) }) else null,
                         listState = listState, modifier = Modifier.weight(1f).fillMaxHeight(), preview = false,
                         children = children, backlinks = backlinks, onOpenPage = onOpenPage, onStartWriting = { changeMode(CanvasMode.EDIT) },
-                        kind = kind,
-                        onStartFromTemplate = if (WikiTemplates.canStartFromTemplate(rights.edit && usable, kind, text) && page?.isTemplate != true) ({ applyingTemplate = true }) else null,
+                        kind = kind, look = look,
+                        onStartFromTemplate = if (WikiTemplates.canStartFromTemplate(canChange && usable, kind, text) && page?.isTemplate != true) ({ applyingTemplate = true }) else null,
                         header = rowSession?.let { session -> { RowPropertiesSection(controller, session, version, onOpenPage) } },
                         extra = dbSession?.let { session ->
                             { databaseItems(controller, session, dbVersion, version, selectedRow.takeIf { sideBySide }, openRow) { addingRow = true } }
@@ -551,6 +605,8 @@ private fun PageReader(
     refreshing: Boolean = false,
     /** M156: this list's way to a heading (`[[toc]]`); null: none. */
     navigator: BodyNavigator? = null,
+    /** M157: the page's cover, font, small text and full width (null: none known yet). */
+    look: PageItem? = null,
 ) {
     val revision by saver.revision.collectAsState()
     val text = remember(revision) { saver.text }
@@ -564,12 +620,17 @@ private fun PageReader(
         customEmoji = store.customEmoji, emojiImages = store.emojiImages, emojiAnimations = store.emojiAnimations,
         onNeedEmojiImage = { controller.loadEmojiImage(it) }, groups = store.groups, version = version,
     )
+    // M157: a full-width page's text takes a tablet's width (a phone's column is its screen either way).
+    val column = if (look?.fullWidth == true) Modifier.fillMaxWidth().widthIn(max = FULL_WIDTH_TEXT) else Modifier.canvasColumn()
     val list = @Composable { listModifier: Modifier -> LazyColumn(
         listModifier.semantics { contentDescription = if (preview) L10n.str(R.string.docs_page_preview) else L10n.str(R.string.docs_page_content) },
         state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        item(key = "title") {
-            Column(Modifier.canvasColumn()) {
+        item(key = "title") { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            // M157: the cover, edge to edge over the list's padding (it scrolls with the page).
+            val cover = look?.coverAttachmentId?.takeIf { !preview }
+            if (cover != null) PageCover(controller, cover, look.coverOffset, Modifier.bleed(LIST_SIDE, LIST_TOP).padding(bottom = 16.dp))
+            Column(column) {
                 if (preview) Text(stringResource(R.string.common_preview), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
                 else {
                     PageTitleText(controller, version, icon, title, MaterialTheme.typography.headlineSmall, Modifier.semantics { heading() }, maxLines = 3, fontWeight = FontWeight.Bold, kind = kind)
@@ -597,9 +658,9 @@ private fun PageReader(
                     }
                 }
             }
-        }
+        } }
         itemsIndexed(blocks) { _, block ->
-            Box(Modifier.canvasColumn().padding(vertical = 1.dp)) {
+            Box(column.padding(vertical = 1.dp)) {
                 CanvasBlockView(block, inline, controller, onToggle, onEditSection)
             }
         }
@@ -616,12 +677,24 @@ private fun PageReader(
         if (!preview) extra?.invoke(this)
         item(key = "end") { Spacer(Modifier.height(48.dp)) }
     } }
-    CompositionLocalProvider(LocalBodyNavigator provides navigator) {
-        if (onRefresh != null && !preview) {
-            PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier) { list(Modifier.fillMaxSize()) }
-        } else list(modifier)
+    // M157: the page's font and small text for everything the reader draws (code keeps its own font).
+    val typography = MaterialTheme.typography
+    val pageType = remember(typography, look?.font, look?.smallText) { pageTypography(typography, look?.font ?: "default", look?.smallText == true) }
+    MaterialTheme(typography = pageType) {
+        CompositionLocalProvider(LocalBodyNavigator provides navigator) {
+            if (onRefresh != null && !preview) {
+                PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = modifier) { list(Modifier.fillMaxSize()) }
+            } else list(modifier)
+        }
     }
 }
+
+/** The reader list's padding (the cover reaches past it). */
+private val LIST_SIDE = 16.dp
+private val LIST_TOP = 12.dp
+
+/** M157: on a tablet a full-width page's text uses this much (a phone's column is the screen anyway). */
+private val FULL_WIDTH_TEXT = 1200.dp
 
 /** サブページ / このページへのリンク: a heading and the pages, each opening on a tap. */
 @Composable
@@ -689,6 +762,10 @@ private fun TopLevelDuplicateDialog(controller: AppController, pageId: String, k
 @Composable
 private fun PageMenu(
     controller: AppController, pageId: String, title: String, rights: PageRights, gone: Boolean, saver: CanvasSaver,
+    /** M157: in my favorites (null: not offered). */
+    favorite: Boolean?, onFavorite: (Boolean) -> Unit,
+    /** M157: locked now (null: I may not lock or unlock it — full access only). */
+    lock: Boolean?, database: Boolean, onLock: (Boolean) -> Unit,
     onRename: () -> Unit, onNewChild: () -> Unit, onReload: () -> Unit,
     /** M146: 「複製」 (null: not offered — a database, a page in the trash). */
     onDuplicate: (() -> Unit)? = null,
@@ -700,6 +777,16 @@ private fun PageMenu(
             if (rights.createChild && !gone) DropdownMenuItem(text = { Text(stringResource(R.string.docs_new_subpage)) }, leadingIcon = { Icon(Icons.Outlined.Add, null) }, onClick = { open = false; onNewChild() })
             if (rights.edit && !gone) DropdownMenuItem(text = { Text(stringResource(R.string.docs_rename)) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { open = false; onRename() })
             if (onDuplicate != null) DropdownMenuItem(text = { Text(stringResource(R.string.docs_tpl_duplicate)) }, leadingIcon = { Icon(Icons.Outlined.FileCopy, null) }, onClick = { open = false; onDuplicate() })
+            if (favorite != null && !gone) DropdownMenuItem(
+                text = { Text(stringResource(if (favorite) R.string.docs_favorite_remove else R.string.docs_favorite_add)) },
+                leadingIcon = { Icon(if (favorite) Icons.Outlined.StarOutline else Icons.Outlined.Star, null) },
+                onClick = { open = false; onFavorite(!favorite) },
+            )
+            if (lock != null && !gone) DropdownMenuItem(
+                text = { Text(stringResource(if (lock) R.string.docs_lock_unlock else if (database) R.string.docs_lock_lock_database else R.string.docs_lock_lock)) },
+                leadingIcon = { Icon(if (lock) Icons.Outlined.LockOpen else Icons.Outlined.Lock, null) },
+                onClick = { open = false; onLock(!lock) },
+            )
             DropdownMenuItem(text = { Text(stringResource(R.string.docs_copy_link)) }, leadingIcon = { Icon(Icons.Outlined.Link, null) }, onClick = { open = false; controller.copyPageLink(pageId) })
             DropdownMenuItem(text = { Text(stringResource(R.string.canvas_pane_copy_text_2)) }, leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) }, onClick = { open = false; controller.copyCanvasText(saver.text) })
             DropdownMenuItem(text = { Text(stringResource(R.string.common_reload)) }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) }, onClick = { open = false; onReload() })

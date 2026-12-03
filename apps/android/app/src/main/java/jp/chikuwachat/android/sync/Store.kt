@@ -1741,6 +1741,17 @@ class Store(private val persistence: Persistence? = null) {
     /** M73: who edits the canvas now (expired entries are skipped). */
     fun canvasEditors(canvasId: String, now: Long = System.currentTimeMillis()): List<CanvasEditor> = canvasEditing.of(canvasId, now)
 
+    /** M157: who is on which Docs page (volatile `wiki_presence` frames, WIKI.md §33.3). */
+    private val pagePresence = PagePeople()
+
+    /** M157: a `wiki_presence` frame from someone else (viewing / editing for 45 s unless refreshed, null: left). */
+    fun notePagePresence(pageId: String, userId: String, state: WikiPresenceState?, now: Long = System.currentTimeMillis()) {
+        if (pagePresence.note(pageId, userId, state, now)) emit()
+    }
+
+    /** M157: the others on the page now, editors first (expired entries are skipped). */
+    fun pagePeople(pageId: String, now: Long = System.currentTimeMillis()): List<PagePerson> = pagePresence.of(pageId, now)
+
     /** Users typing in this conversation right now (expired entries are skipped, not removed). */
     fun typingUsers(channelId: String, parentId: String?, now: Long = System.currentTimeMillis()): List<String> =
         typing[typingKey(channelId, parentId)]?.filterValues { it > now }?.keys?.sorted() ?: emptyList()

@@ -1116,6 +1116,22 @@ class ApiClient(
 
     override suspend fun wikiBacklinks(pageId: String): List<PageItem> = request("GET", "/api/v1/wiki/pages/$pageId/backlinks")
 
+    // --- M157 (docs/WIKI.md §33.2): the lock and my favorites ------------------------------------------
+
+    override suspend fun setWikiPageLocked(pageId: String, locked: Boolean): PageOut =
+        request("PATCH", "/api/v1/wiki/pages/$pageId", buildJsonObject { put("locked", locked) })
+
+    override suspend fun wikiFavorites(): jp.chikuwachat.android.api.FavoritesOut = request("GET", "/api/v1/wiki/favorites")
+
+    override suspend fun favoriteWikiPage(pageId: String, beforeId: String?, afterId: String?): jp.chikuwachat.android.api.FavoritesOut =
+        request("PUT", "/api/v1/wiki/pages/$pageId/favorite", buildJsonObject {
+            if (beforeId != null) put("before_id", beforeId)
+            if (afterId != null) put("after_id", afterId)
+        })
+
+    override suspend fun unfavoriteWikiPage(pageId: String): jp.chikuwachat.android.api.FavoritesOut =
+        request("DELETE", "/api/v1/wiki/pages/$pageId/favorite")
+
     override suspend fun searchPages(q: String, limit: Int, offset: Int): PageSearchOut {
         val tzOffset = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000
         return request("GET", "/api/v1/search/pages?q=" + Enc.encode(q, "UTF-8") + "&tz_offset_minutes=$tzOffset&limit=$limit&offset=$offset")

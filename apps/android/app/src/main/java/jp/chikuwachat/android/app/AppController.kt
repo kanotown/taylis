@@ -1644,6 +1644,7 @@ class AppController(private val app: Application) {
         if (!active) engine?.canvases?.flushAll() // M46 (CANVAS.md §4.4): what is typed is saved when the app goes to the background
         if (!active) engine?.wiki?.flushAll() // M122: a page's too
         if (!active) engine?.stopCanvasEditing() // M73 (§18.2): no 「編集中」 from a phone in a pocket
+        engine?.pagePresenceForeground(active) // M157 (WIKI.md §33.3): nor 「閲覧中」 on a page
         if (active) {
             // M86 (DEADLINES.md §8 1.): the deadlines' window read again (a reconnect reads it anyway).
             if (engineStatus == EngineStatus.ONLINE) engine?.tasks?.refreshDeadlines()
@@ -2859,6 +2860,28 @@ class AppController(private val app: Application) {
                 engine?.wiki?.current(pageId)?.remoteVersion(page.version)
             }
             .onFailure { report(it) }.isSuccess
+    }
+
+    // --- M157 (docs/WIKI.md §33): the lock and my favorites ---------------------------------------------
+
+    /** 「ページをロック」 / 「ロックを解除」 (full access): the page and the tree take the answer at once. */
+    suspend fun setWikiPageLocked(pageId: String, locked: Boolean): Boolean {
+        val api = api ?: return false
+        return attempt { api.setWikiPageLocked(pageId, locked) }
+            .onSuccess { page -> engine?.wiki?.noteMeta(page) }
+            .onFailure { report(it) }.isSuccess
+    }
+
+    /** ☆ 「お気に入りに追加 / 外す」. */
+    suspend fun setWikiFavorite(pageId: String, on: Boolean): Boolean {
+        val hub = engine?.wiki ?: return false
+        return attempt { hub.setFavorite(pageId, on) }.onFailure { report(it) }.isSuccess
+    }
+
+    /** A favorite one place up or down in my list. */
+    suspend fun moveWikiFavorite(pageId: String, up: Boolean): Boolean {
+        val hub = engine?.wiki ?: return false
+        return attempt { hub.moveFavorite(pageId, up) }.onFailure { report(it) }.isSuccess
     }
 
     // --- templates and duplicating (M146, docs/WIKI.md §24.3) ------------------------------------------
