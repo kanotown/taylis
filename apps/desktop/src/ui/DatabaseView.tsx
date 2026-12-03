@@ -167,7 +167,14 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
 
   const view = database ? database.views.find((v) => v.id === viewId) ?? database.views[0]! : null;
   // M144 (WIKI.md §22.2): editors shape the database (properties, options, views); deleting and retyping is full.
-  const { canEdit, canShape, canDestroy } = databaseRights(database?.my_level, controller.isGuest);
+  // M157 (WIKI.md §33): a locked database keeps its properties and views (its rows stay editable, as in Notion). The
+  // tree's newer word wins (wiki.page.updated arrives before the database is read again).
+  const listedLock = hub?.page(databaseId)?.locked;
+  const locked = listedLock ?? !!database?.locked;
+  const rights = databaseRights(database?.my_level, controller.isGuest);
+  const { canEdit } = rights;
+  const canShape = rights.canShape && !locked;
+  const canDestroy = rights.canDestroy && !locked;
 
   const embedded = embed !== null;
   const loadDatabase = useCallback(async () => {
@@ -198,8 +205,10 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
   const range = draft?.type === "calendar" && datePropId ? { prop_id: datePropId, start: grid[0]![0]!, end: grid[5]![6]! } : null;
   // M147: every view but the calendar may be grouped (a board always is, once it has its property).
   const grouped = !!draft && draft.type !== "calendar" && !!draft.group_by?.prop_id;
-  const covers = draft?.type === "gallery" && (draft.cover ?? "body") === "body";
-  const queryKey = draft ? JSON.stringify({ s: draft.sort, f: readyConditions(draft.filter?.conditions ?? []), c: draft.filter?.combinator, r: range, type: draft.type, g: grouped ? draft.group_by : null, cv: covers }) : "";
+  // M157 (WIKI.md §33): a gallery's pictures are the first image of each row's body or its page cover.
+  const coverSource = draft?.type === "gallery" ? draft.cover ?? "body" : "none";
+  const covers = coverSource !== "none";
+  const queryKey = draft ? JSON.stringify({ s: draft.sort, f: readyConditions(draft.filter?.conditions ?? []), c: draft.filter?.combinator, r: range, type: draft.type, g: grouped ? draft.group_by : null, cv: coverSource }) : "";
 
   const loadRows = useCallback(async (more = false) => {
     const api = controller.api;
@@ -223,6 +232,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
         grouped,
         group_by: grouped ? draft.group_by : null,
         covers,
+        ...(covers ? { cover: coverSource } : {}),
         tz: localZone(),
       });
       if (seq !== loadSeq.current) return;

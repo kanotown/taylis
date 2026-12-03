@@ -12,7 +12,7 @@
  *   back is one I cannot read (「アクセスできないページ」).
  */
 import { ApiError, isRetryable } from "../api/errors";
-import type { PageContent, PageItem, PageMeta, PageOut, PageRef, PageSaveIn, PageSaveOut, WikiChangesOut, WikiChanged, WikiMentioned, WikiPageUpdated, WikiRowsChanged, WikiShared, WikiTemplatesOut, WikiTreeOut } from "../api/types";
+import type { PageContent, PageItem, PageMeta, PageOut, PageRef, PageSaveIn, PageSaveOut, WikiChangesOut, WikiChanged, WikiFavoritesOut, WikiMentioned, WikiPageUpdated, WikiRowsChanged, WikiShared, WikiTemplatesOut, WikiTreeOut } from "../api/types";
 import { CanvasSaver, type CanvasSaverOptions } from "./canvasSave";
 import type { Store } from "./store";
 import { applyChanges, buildTree, type WikiTree } from "./wikiTree";
@@ -25,6 +25,8 @@ export interface WikiApi {
   resolveWikiPages(ids: string[]): Promise<PageRef[]>;
   /** M145: the page templates I can read (not in the tree) and the built-in ones. */
   wikiTemplates?(): Promise<WikiTemplatesOut>;
+  /** M157: my 「お気に入り」 (the live pages I can read, in my order). */
+  wikiFavorites?(): Promise<WikiFavoritesOut>;
 }
 
 /** idle: nothing asked yet; unsupported: a server before M120 (no `wiki` in bootstrap). */
@@ -66,6 +68,11 @@ export class WikiHub {
   templates: WikiTemplatesOut | null = null;
   private templatesRead: Promise<void> | null = null;
   private templatesTimer: ReturnType<typeof setTimeout> | null = null;
+  /** M157 (WIKI.md §33): GET /wiki/favorites as last read (null: not read yet). Read again after wiki.favorites.updated
+   * (my other devices), each wiki.changed (a page unshared, trashed or restored) and a reconnect. */
+  favorites: PageItem[] | null = null;
+  private favoritesRead: Promise<void> | null = null;
+  private favoritesTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly deps: {
@@ -221,6 +228,11 @@ export class WikiHub {
       if (this.pagesById.has(id)) continue;
       this.refs.set(id, null);
     }
+    // M157: a favorite I can no longer read (or in the trash) leaves the list at once (the list is read again too).
+    if (this.favorites && changes.removed.length > 0) {
+      const gone = new Set(changes.removed.filter((id) => !this.pagesById.has(id)));
+      if (this.favorites.some((page) => gone.has(page.id))) this.favorites = this.favorites.filter((page) => !gone.has(page.id));
+    }
     this.dropGoneSavers(changes.removed);
     this.persistTree();
     this.changed();
@@ -265,6 +277,54 @@ export class WikiHub {
     this.dropTemplate(pageId);
     this.persistTree();
     this.changed();
+  }
+
+  // --- favorites (M157) ---------------------------------------------------------------------------
+
+  /** My starred pages in my order ([] until read: call loadFavorites), with the tree's newer title and icon. */
+  favoritePages(): readonly PageItem[] {
+    return (this.favorites ?? []).map((page) => {
+      const listed = this.pagesById.get(page.id);
+      return listed && listed.version > page.version ? listed : page;
+    });
+  }
+
+  isFavorite(pageId: string): boolean {
+    return !!this.favorites?.some((page) => page.id === pageId);
+  }
+
+  /** GET /wiki/favorites (one read at a time). */
+  loadFavorites(): Promise<void> {
+    const api = this.deps.api;
+    if (!api?.wikiFavorites || this.state === "unsupported") return Promise.resolve();
+    if (this.favoritesRead) return this.favoritesRead;
+    const read = (async () => {
+      try {
+        const answer = await api.wikiFavorites!();
+        if (this.stopped) return;
+        this.setFavorites(answer);
+      } catch (err) {
+        if (!isRetryable(err)) console.warn("could not read the Docs favorites", err);
+      } finally {
+        this.favoritesRead = null;
+      }
+    })();
+    this.favoritesRead = read;
+    return read;
+  }
+
+  /** An answer of mine (PUT / DELETE …/favorite answer the whole list). */
+  setFavorites(answer: WikiFavoritesOut): void {
+    this.favorites = answer.pages;
+    this.changed();
+  }
+
+  private scheduleFavorites(delay = this.deps.options?.feedDelayMs ?? 300): void {
+    if (this.favorites === null || this.favoritesTimer) return;
+    this.favoritesTimer = setTimeout(() => {
+      this.favoritesTimer = null;
+      void this.loadFavorites();
+    }, delay);
   }
 
   // --- templates (M145) ---------------------------------------------------------------------------
@@ -345,8 +405,13 @@ export class WikiHub {
       for (const listener of this.rowListeners.get(changed.database_id) ?? []) listener(changed);
       return;
     }
+    if (event === "wiki.favorites.updated") {
+      this.scheduleFavorites(0);
+      return;
+    }
     if (event === "wiki.changed") {
       this.scheduleTemplates();
+      this.scheduleFavorites();
       const seq = (data as WikiChanged).seq;
       if (this.cursor === null) {
         if (this.state !== "unsupported") void this.loadTree();
@@ -364,6 +429,11 @@ export class WikiHub {
 
   /** wiki.page.updated: title, icon, version and counts (its place comes from the feed: `parent_id` there is null). */
   private applyMeta(meta: PageMeta): void {
+    const favorite = this.favorites?.find((p) => p.id === meta.id);
+    if (favorite && favorite.version < meta.version) {
+      this.favorites = this.favorites!.map((p) => (p.id === meta.id ? { ...p, ...meta, parent_id: p.parent_id, position: p.position } : p));
+      this.changed();
+    }
     const template = this.templates?.pages.find((p) => p.id === meta.id);
     if (template && template.version < meta.version) {
       this.upsertTemplate({ ...template, title: meta.title, icon: meta.icon, version: meta.version, head_rev_id: meta.head_rev_id, updated_at: meta.updated_at, updated_by: meta.updated_by });
@@ -387,6 +457,15 @@ export class WikiHub {
       updated_at: meta.updated_at,
       updated_by: meta.updated_by,
       inherit_access: meta.inherit_access,
+      // M157: the cover, the look and the lock (a newer version must not keep an old lock).
+      cover_attachment_id: meta.cover_attachment_id,
+      cover_offset: meta.cover_offset,
+      full_width: meta.full_width,
+      small_text: meta.small_text,
+      font: meta.font,
+      locked: meta.locked,
+      locked_by: meta.locked_by,
+      locked_at: meta.locked_at,
     });
     this.persistTree();
     this.changed();
@@ -554,6 +633,7 @@ export class WikiHub {
     if (!this.deps.api) return;
     for (const saver of this.savers.values()) saver.online();
     for (const set of this.rowListeners.values()) for (const listener of set) listener(null);
+    this.scheduleFavorites(0); // M157: changed elsewhere while away
     for (const [pageId] of this.deps.store.pendingPages()) {
       if (!this.savers.has(pageId)) {
         const saver = this.saver(pageId);
@@ -580,8 +660,8 @@ export class WikiHub {
 
   stop(): void {
     this.stopped = true;
-    for (const timer of [this.catchUpTimer, this.resolveTimer, this.persistTimer, this.templatesTimer]) if (timer) clearTimeout(timer);
-    this.catchUpTimer = this.resolveTimer = this.persistTimer = this.templatesTimer = null;
+    for (const timer of [this.catchUpTimer, this.resolveTimer, this.persistTimer, this.templatesTimer, this.favoritesTimer]) if (timer) clearTimeout(timer);
+    this.catchUpTimer = this.resolveTimer = this.persistTimer = this.templatesTimer = this.favoritesTimer = null;
     for (const saver of this.savers.values()) saver.dispose();
     this.savers.clear();
     this.holds.clear();

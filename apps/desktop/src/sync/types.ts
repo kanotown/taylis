@@ -156,6 +156,14 @@ export interface CanvasCaret {
   column: number;
 }
 
+/** M157 (WIKI.md §33): someone is on a Docs page I can read (or left it); dropped after 45 s without a refresh. */
+export interface WikiPresenceFrame {
+  type: "wiki_presence";
+  page_id: string;
+  user_id: string;
+  state: "viewing" | "editing" | "left";
+}
+
 export type ServerFrame =
   | HelloFrame
   | { type: "pong"; server_time: string }
@@ -163,6 +171,7 @@ export type ServerFrame =
   | EventFrame
   | TypingFrame
   | PresenceFrame
-  | CanvasPresenceFrame;
+  | CanvasPresenceFrame
+  | WikiPresenceFrame;
 
 export const LOCAL_PREFIX = "local:";

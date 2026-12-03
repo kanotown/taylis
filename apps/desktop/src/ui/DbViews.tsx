@@ -21,6 +21,9 @@ import { PageIcon } from "./PageIcon";
 import { Button, cn, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, PopoverContent, PopoverRoot, PopoverTrigger } from "./primitives";
 import { cellValue, type Column, formatDate, groupableProps, groupDate, isDateish, NONE_GROUP, type Section } from "./wikiDb";
 
+/** M147 / M157 (WIKI.md §33): a gallery card's picture — the body's first image, the page cover, or none. */
+export type GalleryCover = NonNullable<DbViewIn["cover"]>;
+
 export function viewIcon(type: DbViewType) {
   switch (type) {
     case "calendar":
@@ -149,8 +152,9 @@ export function LayoutButton({ ctx, draft, groups, onChange }: { ctx: DbCtx; dra
           <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3">
             <label className="text-xs font-semibold text-muted">
               {t("docs.db.cardImage")}
-              <select className={cn(selectClass, "mt-1 w-full font-normal text-ink")} value={draft.cover ?? "body"} onChange={(event) => onChange({ ...draft, cover: event.target.value as "body" | "none" })}>
+              <select className={cn(selectClass, "mt-1 w-full font-normal text-ink")} value={draft.cover ?? "body"} onChange={(event) => onChange({ ...draft, cover: event.target.value as GalleryCover })}>
                 <option value="body">{t("docs.db.cover.body")}</option>
+                <option value="page_cover">{t("docs.db.cover.pageCover")}</option>
                 <option value="none">{t("docs.db.cover.none")}</option>
               </select>
             </label>
@@ -313,12 +317,12 @@ function Cover({ ctx, cover }: { ctx: DbCtx; cover: DbRowCover | null | undefine
   }, [ctx.controller, seen, cover?.attachment_id, cover?.thumbnail]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={box} className="flex aspect-[16/10] items-center justify-center overflow-hidden border-b border-line bg-panel" data-cover={cover?.attachment_id ?? ""}>
-      {url ? <img src={url} alt="" className="h-full w-full object-cover" draggable={false} /> : failed ? <ImageOff size={18} className="text-muted/60" /> : null}
+      {url ? <img src={url} alt="" className="h-full w-full object-cover" style={{ objectPosition: `50% ${cover?.offset ?? 50}%` }} draggable={false} /> : failed ? <ImageOff size={18} className="text-muted/60" /> : null}
     </div>
   );
 }
 
-export function GalleryView({ ctx, columns, rows, grouping, cover, size }: { ctx: DbCtx; columns: readonly Column[]; rows: DbRow[]; grouping: Grouping | null; cover: "body" | "none"; size: "small" | "medium" | "large" }) {
+export function GalleryView({ ctx, columns, rows, grouping, cover, size }: { ctx: DbCtx; columns: readonly Column[]; rows: DbRow[]; grouping: Grouping | null; cover: GalleryCover; size: "small" | "medium" | "large" }) {
   return (
     <div className="mt-1" data-db-gallery data-card-size={size}>
       <Grouped ctx={ctx} rows={rows} grouping={grouping} render={(list, key) => (
@@ -326,7 +330,7 @@ export function GalleryView({ ctx, columns, rows, grouping, cover, size }: { ctx
           {list.map((row) => (
             <li key={`${key}:${row.id}`} data-row={row.id}>
               <button type="button" className="flex h-full w-full flex-col overflow-hidden rounded-lg border border-line bg-canvas text-left shadow-sm transition-colors hover:border-accent/50 hover:bg-panel/40" onClick={() => ctx.openRow(row.id)}>
-                {cover === "body" && <Cover ctx={ctx} cover={row.cover} />}
+                {cover !== "none" && <Cover ctx={ctx} cover={row.cover} />}
                 <div className="min-w-0 p-2.5">
                   <RowTitle ctx={ctx} row={row} />
                   <CardProps ctx={ctx} row={row} columns={columns} />

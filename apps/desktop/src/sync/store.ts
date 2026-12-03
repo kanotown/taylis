@@ -5,6 +5,7 @@ import { statusKey } from "../ui/actions";
 // M49: the preview's rule is plain text work shared with the rows that show it (no React, no store).
 import { lastMessageOf, type PreviewSource, sameLastMessage } from "../ui/dmPreview";
 import { type CanvasEditor, CanvasEditors } from "./canvasPresence";
+import { type PagePerson, PagePeople, type WikiPresenceState } from "./wikiPresence";
 import type { CanvasPendingState } from "./canvasSave";
 import { ChannelMembers } from "./channelMembers";
 import { restoredDmPins } from "./dmCloses";
@@ -130,6 +131,8 @@ export class Store {
   readonly typing = new Map<string, Map<string, number>>();
   /** M72: who edits which canvas (volatile `canvas_presence` frames, CANVAS.md §18.2). */
   readonly canvasEditing = new CanvasEditors();
+  /** M157: who is on which Docs page (volatile `wiki_presence` frames, WIKI.md §33). */
+  readonly pagePeople = new PagePeople();
   /** My saved message ids (M11c); from bookmark and bookmark.updated, not persisted. */
   readonly bookmarks = new Set<string>();
   /** My starred channel ids (M12a); from bootstrap and favorite.updated, not persisted. */
@@ -1388,6 +1391,16 @@ export class Store {
   /** M72: who edits the canvas now; pure (called during render), expired entries are skipped. */
   canvasEditors(canvasId: string, now: number): CanvasEditor[] {
     return this.canvasEditing.of(canvasId, now);
+  }
+
+  /** M157: a `wiki_presence` frame from someone else (shown for 45 s unless refreshed; `left` ends it). */
+  noteWikiPresence(pageId: string, userId: string, state: WikiPresenceState | "left", now: number = Date.now()): void {
+    if (this.pagePeople.note(pageId, userId, state, now)) this.emit();
+  }
+
+  /** M157: who is on the page now (editors first); pure (called during render), expired entries are skipped. */
+  pagePresence(pageId: string, now: number): PagePerson[] {
+    return this.pagePeople.of(pageId, now);
   }
 
   /** Users typing in this conversation right now; pure (called during render), expired entries are skipped. */

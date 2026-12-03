@@ -4,22 +4,27 @@
  * actions, and pages dragged to another place (between two pages, or onto one to go inside it). A drop asks the server
  * first who would gain or lose access (DocsView's move dialog); only pages I have full access to can be dragged.
  * M145 (WIKI.md §22.3): 「テンプレート」 below them (above the trash) lists the page templates I can read, with ＋ for a new one.
+ * M157 (WIKI.md §33): 「お気に入り」 at the top (my starred pages in my order, dragged to reorder), a page renamed in place
+ * (double-click or F2: Enter keeps it, Esc goes back, IME-safe), and ⋯ 「お気に入りに追加」 / 「移動先…」.
  */
-import { ChevronRight, Copy, FilePlus2, FolderInput, LayoutTemplate, Lock, MoreHorizontal, Pencil, Plus, Trash2, Users } from "lucide-react";
-import { type DragEvent, type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { ChevronRight, Copy, FilePlus2, FolderInput, LayoutTemplate, Lock, MoreHorizontal, MoveRight, Pencil, Plus, Star, StarOff, Trash2, Users } from "lucide-react";
+import { type DragEvent, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { PageItem } from "../api/types";
 import type { AppController } from "../state/app";
 import type { WikiHub } from "../sync/wiki";
 import { ancestorIds, dropTarget, type DropZone, type MoveTarget, readExpanded, rootTarget, writeExpanded } from "../sync/wikiTree";
 import { levelRank } from "./docsAccess";
-import { pageTitle, updatePage } from "./docsActions";
+import { moveFavorite, pageTitle, setFavorite, updatePage } from "./docsActions";
 import { clickOrNewTab, middleClickProps, NewTabContextMenu } from "./DesktopTabBar";
+import { isPlainEnter } from "./ime";
 import { PageIcon } from "./PageIcon";
-import { Button, cn, Input, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Modal } from "./primitives";
+import { cn, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "./primitives";
 import { t } from "../i18n";
 
 const DRAG_TYPE = "application/x-taylis-page";
+/** M157: a favorite dragged within 「お気に入り」 (never a move of the page itself). */
+const FAVORITE_DRAG = "application/x-taylis-favorite";
 
 type Over = { id: string; zone: DropZone } | { section: "shared" | "private" } | null;
 
@@ -29,7 +34,7 @@ export function useWikiHub(controller: AppController): WikiHub | null {
   return hub;
 }
 
-export function DocsTree({ controller, selectedId, onOpen, onCreate, onNewTemplate = null, onMove, onTrash, onOpenTrash, onOpenInNewTab, className }: {
+export function DocsTree({ controller, selectedId, onOpen, onCreate, onNewTemplate = null, onMove, onMoveTo = null, onTrash, onOpenTrash, onOpenInNewTab, className }: {
   controller: AppController;
   /** MOBILE_UI.md §19: a page in a new tab (its menus, a middle click, ⌘-click; true: in front). */
   onOpenInNewTab?: (pageId: string, foreground: boolean) => void;
@@ -41,6 +46,8 @@ export function DocsTree({ controller, selectedId, onOpen, onCreate, onNewTempla
   onNewTemplate?: (() => void) | null;
   /** A drop: DocsView asks the server who would gain or lose access, then moves. */
   onMove: (pageId: string, target: MoveTarget) => void;
+  /** M157: 「移動先…」 (DocsView's search dialog; null: not offered). */
+  onMoveTo?: ((page: PageItem) => void) | null;
   onTrash: (page: PageItem) => void;
   onOpenTrash: () => void;
   className?: string;
@@ -52,9 +59,11 @@ export function DocsTree({ controller, selectedId, onOpen, onCreate, onNewTempla
   const [expanded, setExpanded] = useState<Set<string>>(() => readExpanded(accountKey));
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<Over>(null);
-  const [renaming, setRenaming] = useState<PageItem | null>(null);
+  // M157: the page whose title is being edited in place.
+  const [renaming, setRenaming] = useState<string | null>(null);
   const guest = controller.isGuest;
   useEffect(() => { void hub?.loadTemplates(); }, [hub]);
+  useEffect(() => { void hub?.loadFavorites(); }, [hub]);
 
   // The open page's branches open (a link or a notification may open a page deep inside).
   const path = useMemo(() => (selectedId ? ancestorIds(pages, selectedId) : []), [pages, selectedId]);
@@ -133,7 +142,7 @@ export function DocsTree({ controller, selectedId, onOpen, onCreate, onNewTempla
     const kids = tree.children.get(page.id) ?? [];
     const open = expanded.has(page.id);
     const selected = page.id === selectedId;
-    const canDrag = page.my_level === "full";
+    const canDrag = page.my_level === "full" && !page.locked; // M157: a locked page stays where it is
     const hovering = over && "id" in over && over.id === page.id ? over.zone : null;
     const newTab = onOpenInNewTab && ((foreground: boolean) => onOpenInNewTab(page.id, foreground));
     return (
@@ -172,25 +181,33 @@ export function DocsTree({ controller, selectedId, onOpen, onCreate, onNewTempla
           >
             <ChevronRight size={14} className={cn("transition-transform", open && "rotate-90")} />
           </button>
-          <NewTabContextMenu onOpenInNewTab={newTab && (() => newTab(true))}>
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-              {...middleClickProps(newTab)}
-              onClick={(event) => { if (!clickOrNewTab(event, newTab)) onOpen(page.id); }}
-              aria-current={selected ? "page" : undefined}
-            >
-              <PageIcon controller={controller} icon={page.icon} kind={page.kind} size={15} />
-              <span className="truncate">{pageTitle(page, t("docs.untitled"))}</span>
-            </button>
-          </NewTabContextMenu>
+          {renaming === page.id ? (
+            <InlineRename controller={controller} page={page} onDone={() => setRenaming(null)} />
+          ) : (
+            <NewTabContextMenu onOpenInNewTab={newTab && (() => newTab(true))}>
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                {...middleClickProps(newTab)}
+                onClick={(event) => { if (!clickOrNewTab(event, newTab)) onOpen(page.id); }}
+                // M157: double-click or F2 renames in place (an editor of an unlocked page).
+                onDoubleClick={canRename(page) ? (event) => { event.preventDefault(); setRenaming(page.id); } : undefined}
+                onKeyDown={(event) => { if (event.key === "F2" && canRename(page)) { event.preventDefault(); setRenaming(page.id); } }}
+                title={canRename(page) ? t("docs.renameHint") : undefined}
+                aria-current={selected ? "page" : undefined}
+              >
+                <PageIcon controller={controller} icon={page.icon} kind={page.kind} size={15} />
+                <span className="truncate">{pageTitle(page, t("docs.untitled"))}</span>
+              </button>
+            </NewTabContextMenu>
+          )}
           <span className="flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100">
             {levelRank(page.my_level) >= 2 && (
               <button type="button" aria-label={t("docs.addChild")} title={t("docs.addChild")} className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-ink/8 hover:text-ink" onClick={() => onCreate({ parentId: page.id, access: "workspace" })}>
                 <Plus size={14} />
               </button>
             )}
-            <RowMenu controller={controller} page={page} onOpen={() => onOpen(page.id)} onNewTab={newTab && (() => newTab(true))} onAddChild={() => onCreate({ parentId: page.id, access: "workspace" })} onRename={() => setRenaming(page)} onTrash={() => onTrash(page)} onTopLevel={page.parent_id && pages.has(page.parent_id) ? () => { const target = rootTarget(pages, page.id, page.private ? "private" : "shared"); if (target) onMove(page.id, target); } : null} />
+            <RowMenu controller={controller} page={page} onOpen={() => onOpen(page.id)} onNewTab={newTab && (() => newTab(true))} onAddChild={() => onCreate({ parentId: page.id, access: "workspace" })} onRename={canRename(page) ? () => setRenaming(page.id) : null} onMoveTo={onMoveTo && !page.locked ? () => onMoveTo(page) : null} onTrash={() => onTrash(page)} onTopLevel={page.parent_id && pages.has(page.parent_id) && !page.locked ? () => { const target = rootTarget(pages, page.id, page.private ? "private" : "shared"); if (target) onMove(page.id, target); } : null} />
           </span>
         </div>
         {kids.length > 0 && open && <ul role="group">{kids.map((kid) => row(kid, depth + 1))}</ul>}
@@ -223,6 +240,7 @@ export function DocsTree({ controller, selectedId, onOpen, onCreate, onNewTempla
   return (
     <nav aria-label={t("docs.tree")} className={cn("flex min-h-0 flex-col", className)}>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
+        {hub && <Favorites controller={controller} hub={hub} selectedId={selectedId} onOpen={onOpen} />}
         {section("shared", t("docs.shared"), <Users size={12} />, tree.shared, guest ? t("docs.sharedEmptyGuest") : t("docs.sharedEmpty"))}
         {section("private", t("docs.private"), <Lock size={12} />, tree.private, t("docs.privateEmpty"))}
         <section aria-label={t("docs.tpl.section")} className="mb-3" data-templates>
@@ -258,23 +276,33 @@ export function DocsTree({ controller, selectedId, onOpen, onCreate, onNewTempla
           <Trash2 size={15} /> {t("docs.trash")}
         </button>
       </div>
-      {renaming && <RenameDialog controller={controller} page={renaming} onClose={() => setRenaming(null)} />}
     </nav>
   );
 }
 
-function RowMenu({ controller, page, onOpen, onNewTab, onAddChild, onRename, onTrash, onTopLevel }: {
+
+/** M157: an editor of an unlocked page renames it (the server says the same: edit, 409 wiki_page_locked). */
+const canRename = (page: PageItem) => levelRank(page.my_level) >= 2 && !page.locked;
+
+function RowMenu({ controller, page, onOpen, onNewTab, onAddChild, onRename, onMoveTo, onTrash, onTopLevel }: {
   controller: AppController;
   page: PageItem;
   onOpen: () => void;
   onNewTab?: () => void;
   onAddChild: () => void;
-  onRename: () => void;
+  /** null: not mine to rename (view access, locked). */
+  onRename: (() => void) | null;
+  /** M157: 「移動先…」 (null: not offered, or the page is locked). */
+  onMoveTo: (() => void) | null;
   onTrash: () => void;
   onTopLevel: (() => void) | null;
 }) {
+  const hub = useWikiHub(controller);
   const edit = levelRank(page.my_level) >= 2;
   const full = page.my_level === "full";
+  const starred = hub?.isFavorite(page.id) ?? false;
+  // The in-place title box takes the focus: the menu must not hand it back to ⋯ when it closes.
+  const keepFocus = useRef(false);
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -282,15 +310,19 @@ function RowMenu({ controller, page, onOpen, onNewTab, onAddChild, onRename, onT
           <MoreHorizontal size={15} />
         </button>
       </MenuTrigger>
-      <MenuContent align="start">
+      <MenuContent align="start" onCloseAutoFocus={(event) => { if (keepFocus.current) { keepFocus.current = false; event.preventDefault(); } }}>
         <MenuLabel>{pageTitle(page, t("docs.untitled"))}</MenuLabel>
         <MenuItem onSelect={onOpen}>{t("docs.open")}</MenuItem>
         {onNewTab && <MenuItem data-open-new-tab="" onSelect={onNewTab}>{t("tabs.openInNewTab")}</MenuItem>}
+        <MenuItem onSelect={() => void setFavorite(controller, page.id, !starred)}>
+          {starred ? <StarOff size={14} /> : <Star size={14} />} {starred ? t("docs.favorite.remove") : t("docs.favorite.add")}
+        </MenuItem>
         {edit && <MenuItem onSelect={onAddChild}><FilePlus2 size={14} /> {t("docs.addChild")}</MenuItem>}
-        {edit && <MenuItem onSelect={onRename}><Pencil size={14} /> {t("docs.rename")}</MenuItem>}
+        {onRename && <MenuItem onSelect={() => { keepFocus.current = true; onRename(); }}><Pencil size={14} /> {t("docs.rename")}</MenuItem>}
         <MenuItem onSelect={() => void controller.copyPageLink(page.id)}><Copy size={14} /> {t("canvas.copyLink")}</MenuItem>
+        {full && onMoveTo && <MenuItem onSelect={onMoveTo}><MoveRight size={14} /> {t("docs.moveTo.menu")}</MenuItem>}
         {full && onTopLevel && <MenuItem onSelect={onTopLevel}><FolderInput size={14} /> {t("docs.moveToTop")}</MenuItem>}
-        {full && (
+        {full && !page.locked && (
           <>
             <MenuSeparator />
             <MenuItem className="text-danger" onSelect={onTrash}><Trash2 size={14} /> {t("canvas.moveToTrash")}</MenuItem>
@@ -301,29 +333,122 @@ function RowMenu({ controller, page, onOpen, onNewTab, onAddChild, onRename, onT
   );
 }
 
-export function RenameDialog({ controller, page, onClose }: { controller: AppController; page: Pick<PageItem, "id" | "title">; onClose: () => void }) {
+/**
+ * M157 (WIKI.md §33): the title edited in its row — Enter (not while converting Japanese) or leaving the box keeps it,
+ * Esc goes back. An empty or unchanged title changes nothing.
+ */
+export function InlineRename({ controller, page, onDone }: { controller: AppController; page: Pick<PageItem, "id" | "title" | "icon" | "kind">; onDone: () => void }) {
   const [title, setTitle] = useState(page.title);
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
+  const input = useRef<HTMLInputElement>(null);
+  const finished = useRef(false);
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.focus();
+    el.select();
+  }, []);
+  const finish = (keep: boolean) => {
+    if (finished.current) return;
+    finished.current = true;
     const trimmed = title.trim();
-    if (!trimmed || trimmed === page.title) {
-      onClose();
-      return;
-    }
-    setBusy(true);
-    const done = await updatePage(controller, page.id, { title: trimmed });
-    setBusy(false);
-    if (done) onClose();
+    onDone();
+    if (keep && trimmed && trimmed !== page.title) void updatePage(controller, page.id, { title: trimmed });
   };
   return (
-    <Modal title={t("docs.rename")} onClose={onClose}>
-      <form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <Input aria-label={t("docs.titleLabel")} value={title} maxLength={200} autoFocus onChange={(event) => setTitle(event.target.value)} />
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button type="submit" disabled={busy || title.trim() === ""}>{t("common.change")}</Button>
-        </div>
-      </form>
-    </Modal>
+    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+      <PageIcon controller={controller} icon={page.icon} kind={page.kind} size={15} />
+      <input
+        ref={input}
+        aria-label={t("docs.titleLabel")}
+        value={title}
+        maxLength={200}
+        data-inline-rename={page.id}
+        className="h-6 min-w-0 flex-1 rounded border border-accent bg-canvas px-1 text-[13.5px] outline-none"
+        onChange={(event) => setTitle(event.target.value)}
+        onBlur={() => finish(true)}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (isPlainEnter(event)) {
+            event.preventDefault();
+            finish(true);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            finish(false);
+          }
+        }}
+      />
+    </span>
+  );
+}
+
+/**
+ * M157 (WIKI.md §33): 「お気に入り」 — my starred pages in my order (the server lists only those I can still read), opened
+ * with a click, dragged within the section to reorder, unstarred with ☆. Shown only when there is one.
+ */
+function Favorites({ controller, hub, selectedId, onOpen }: { controller: AppController; hub: WikiHub; selectedId: string | null; onOpen: (pageId: string) => void }) {
+  const pages = hub.favoritePages();
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<{ id: string; zone: "before" | "after" } | null>(null);
+  if (pages.length === 0) return null;
+  const zoneOf = (event: DragEvent<HTMLElement>): "before" | "after" => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return event.clientY - box.top < box.height / 2 ? "before" : "after";
+  };
+  const end = () => {
+    setDrag(null);
+    setOver(null);
+  };
+  return (
+    <section aria-label={t("docs.favorite.section")} className="mb-3" data-favorites="">
+      <div className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[11px] font-semibold uppercase tracking-wide text-muted">
+        <Star size={12} />
+        <span className="flex-1">{t("docs.favorite.section")}</span>
+      </div>
+      <ul aria-label={t("docs.favorite.section")}>
+        {pages.map((page) => {
+          const zone = over?.id === page.id ? over.zone : null;
+          return (
+            <li key={page.id} data-favorite-row={page.id}
+              className={cn("group/fav relative flex h-8 items-center gap-1 rounded-lg pl-2 pr-1 text-[13.5px]", page.id === selectedId ? "bg-accent-soft font-medium text-ink" : "hover:bg-panel-2", drag === page.id && "opacity-50")}
+              draggable
+              title={t("docs.favorite.reorderHint")}
+              onDragStart={(event) => {
+                event.dataTransfer.setData(FAVORITE_DRAG, page.id);
+                event.dataTransfer.effectAllowed = "move";
+                setDrag(page.id);
+              }}
+              onDragEnd={end}
+              onDragOver={(event) => {
+                if (!drag || drag === page.id) return;
+                event.preventDefault();
+                const next = zoneOf(event);
+                if (over?.id !== page.id || over.zone !== next) setOver({ id: page.id, zone: next });
+              }}
+              onDragLeave={() => { if (zone) setOver(null); }}
+              onDrop={(event) => {
+                const dragged = drag ?? event.dataTransfer.getData(FAVORITE_DRAG);
+                const where = zoneOf(event);
+                event.preventDefault();
+                end();
+                if (!dragged || dragged === page.id) return;
+                void moveFavorite(controller, dragged, where === "before" ? { before_id: page.id } : { after_id: page.id });
+              }}
+            >
+              {zone === "before" && <span aria-hidden className="pointer-events-none absolute inset-x-1 top-0 h-0.5 rounded bg-accent" />}
+              {zone === "after" && <span aria-hidden className="pointer-events-none absolute inset-x-1 bottom-0 h-0.5 rounded bg-accent" />}
+              <button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 text-left" aria-current={page.id === selectedId ? "page" : undefined} onClick={() => onOpen(page.id)}>
+                <PageIcon controller={controller} icon={page.icon} kind={page.kind} size={15} />
+                <span className="truncate">{pageTitle(page, t("docs.untitled"))}</span>
+              </button>
+              <button type="button" aria-label={t("docs.favorite.remove")} title={t("docs.favorite.remove")}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-opacity hover:bg-ink/8 hover:text-ink focus-visible:opacity-100 group-hover/fav:opacity-100 pointer-coarse:opacity-100"
+                onClick={() => void setFavorite(controller, page.id, false)}>
+                <StarOff size={13} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

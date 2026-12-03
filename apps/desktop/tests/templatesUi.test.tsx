@@ -250,7 +250,7 @@ const TABLE = [{ id: "v1", name: "", type: "table" as const, columns: [], sort: 
 
 function database(extra: Partial<DatabaseOut> = {}): DatabaseOut {
   return {
-    page_id: "db", schema_version: 1, properties: PROPS, views: TABLE, my_level: "edit", row_count: 1,
+    page_id: "db", schema_version: 1, properties: PROPS, views: TABLE, my_level: "edit", row_count: 1, locked: false,
     limits: { rows: 5000, properties: 50, options: 200, views: 20 },
     templates: [{ id: "t1", title: "週報", icon: null }, { id: "t2", title: "実験ノート", icon: null }],
     default_template_id: "t1",

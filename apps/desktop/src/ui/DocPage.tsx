@@ -9,12 +9,16 @@
  * (users.docs_editor_mode); the page's 「見たまま / Markdown」 switch changes the setting, the caret kept on its line.
  * M154 (WIKI.md §30.1): Enter in the title puts the caret at the start of the body (from the reading view it opens
  * the editor there); ↑ on the body's first line (← at its very start) goes back to the end of the title.
+ * M157 (WIKI.md §33): the cover (PageCover.tsx) and 「アイコンを追加 / カバーを追加」 over the title, the page's look for
+ * everyone (⋯ → フォント・小さな文字・全幅), the lock (🔒 in the bar, a banner with 「ロックを解除」 for full access; a
+ * locked page never opens its editor), ☆ 「お気に入り」, 「移動先…」, who else is on the page (PagePresence.tsx) and
+ * 「最終更新」 in the bar while editing.
  */
-import { ChevronRight, CloudOff, Copy, CopyPlus, Download, FilePlus2, History, LayoutTemplate, Link2, ListTree, Loader2, MoreHorizontal, Share2, SmilePlus, Table2, Trash2 } from "lucide-react";
+import { ChevronRight, CloudOff, Copy, CopyPlus, Download, FilePlus2, History, ImagePlus, LayoutTemplate, Link2, ListTree, Loader2, Lock, LockOpen, MoreHorizontal, MoveRight, Share2, SmilePlus, Star, Table2, Trash2 } from "lucide-react";
 import { lazy, type MutableRefObject, type ReactNode, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { describeError } from "../api/errors";
-import type { PageContent, PageItem, PageOut } from "../api/types";
+import type { PageContent, PageFont, PageItem, PageOut } from "../api/types";
 import type { AppController } from "../state/app";
 import type { PageSaver } from "../sync/wiki";
 import { isPlainEnter } from "./ime";
@@ -27,7 +31,7 @@ import { outline, toggleTaskLine } from "./canvasText";
 import { useCompact } from "./compact";
 import { pageRights } from "./docsAccess";
 import { DatabaseView } from "./DatabaseView";
-import { applyTemplate, createChildRef, createPage, firstViewId, lookupDatabases, lookupPages, pageTitle, trashPage, updatePage, wikiCall } from "./docsActions";
+import { applyTemplate, createChildRef, createPage, firstViewId, lookupDatabases, lookupPages, pageTitle, setFavorite, trashPage, updatePage, wikiCall } from "./docsActions";
 import { DuplicateDialog, type DuplicateMode, TemplateBanner, TemplateGallery } from "./DocsTemplates";
 import { RowProperties } from "./RowProperties";
 import { PageRow } from "./DocsDialogs";
@@ -35,11 +39,13 @@ import { useWikiHub } from "./DocsTree";
 import { EmojiPicker } from "./EmojiPicker";
 import { sinceLabel } from "./format";
 import { PageIcon } from "./PageIcon";
+import { CoverPicker, PageCover } from "./PageCover";
 import type { PageEditorHandle } from "./PageEditor";
+import { PagePeople, usePagePresence } from "./PagePresence";
 import { desktopPageEditorEnv } from "./pageEditorDesktopEnv";
 import { PageFindBar, type PageFindHandle, usePageFindKeys } from "./PageFind";
 import { CANVAS_SPLIT_DEFAULT, CANVAS_SPLIT_MAX, CANVAS_SPLIT_MIN, clampCanvasSplit, type DocsEditorMode, docsEditorModeOf, readCanvasSplit, writeCanvasSplit } from "./prefs";
-import { Button, cn, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, PopoverContent, PopoverRoot, PopoverTrigger } from "./primitives";
+import { Button, cn, Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, PopoverContent, PopoverRoot, PopoverTrigger } from "./primitives";
 import { useCanvasScrollSync } from "./useCanvasScrollSync";
 import { t } from "../i18n";
 
@@ -48,7 +54,7 @@ type Mode = "view" | "edit";
 /** M150: the 見たまま editor, its own chunk (TipTap with it): loaded the first time a page is edited that way. */
 const LazyPageEditor = lazy(() => import("./PageEditor"));
 
-export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing = false, onShare, onTrash, onAddChild, embedded = false, onClosed, onUseTemplate }: {
+export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing = false, onShare, onMoveTo, onTrash, onAddChild, embedded = false, onClosed, onUseTemplate }: {
   controller: AppController;
   pageId: string;
   onOpenPage: (pageId: string) => void;
@@ -57,6 +63,8 @@ export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing =
   /** A page just made here opens in the editor. */
   startEditing?: boolean;
   onShare: (page: Pick<PageItem, "id" | "title" | "icon">) => void;
+  /** M157: 「移動先…」 (DocsView's search dialog; absent: not offered here). */
+  onMoveTo?: (page: Pick<PageItem, "id" | "title" | "icon">) => void;
   onTrash: (page: PageItem) => void;
   onAddChild: (parentId: string) => void;
   /** M123: a database row beside its table (narrower, no outline). */
@@ -75,14 +83,14 @@ export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing =
     return held.release;
   }, [hub, pageId]);
   if (!hub || !saver) return <Centre><Loader2 size={22} className="animate-spin text-muted" /></Centre>;
-  return <PageView key={pageId} controller={controller} saver={saver} pageId={pageId} onOpenPage={onOpenPage} onBack={onBack ?? null} startEditing={startEditing} onShare={onShare} onTrash={onTrash} onAddChild={onAddChild} embedded={embedded} onClosed={onClosed} onUseTemplate={onUseTemplate} />;
+  return <PageView key={pageId} controller={controller} saver={saver} pageId={pageId} onOpenPage={onOpenPage} onBack={onBack ?? null} startEditing={startEditing} onShare={onShare} onMoveTo={onMoveTo} onTrash={onTrash} onAddChild={onAddChild} embedded={embedded} onClosed={onClosed} onUseTemplate={onUseTemplate} />;
 }
 
 function Centre({ children }: { children: ReactNode }) {
   return <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center text-sm text-muted">{children}</div>;
 }
 
-function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing, onShare, onTrash, onAddChild, embedded, onClosed, onUseTemplate }: {
+function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing, onShare, onMoveTo, onTrash, onAddChild, embedded, onClosed, onUseTemplate }: {
   controller: AppController;
   saver: PageSaver;
   pageId: string;
@@ -90,6 +98,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   onBack: (() => void) | null;
   startEditing: boolean;
   onShare: (page: Pick<PageItem, "id" | "title" | "icon">) => void;
+  onMoveTo?: (page: Pick<PageItem, "id" | "title" | "icon">) => void;
   onTrash: (page: PageItem) => void;
   onAddChild: (parentId: string) => void;
   embedded: boolean;
@@ -121,10 +130,23 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   // The newest of the tree's metadata, the loop's answer and the page as last read.
   const meta: PageItem | PageContent | PageOut | null = [listed, loaded, cached].filter((p): p is PageItem => !!p).sort((a, b) => b.version - a.version)[0] ?? null;
   const rights = pageRights(meta, controller.isGuest);
+  // M157 (WIKI.md §33): a locked page changes nothing of itself until someone with full access unlocks it (the server
+  // refuses with 409 wiki_page_locked); it never opens its editor here.
+  const locked = !!meta?.locked;
+  const canWrite = rights.edit && !locked;
   const offlineCopy = !loaded && cached && (saver.status === "offline" || saver.status === "loading");
   const text = loaded ? saver.text : offlineCopy ? cached!.body : "";
   const [mode, setMode] = useState<Mode>(startEditing ? "edit" : "view");
-  const editing = rights.edit && mode === "edit" && !!loaded && saver.status !== "gone";
+  const editing = canWrite && mode === "edit" && !!loaded && saver.status !== "gone";
+  useEffect(() => {
+    if (locked) setMode("view");
+  }, [locked]);
+  // M157: who else is on the page sees me here (editing while the editor is open).
+  usePagePresence(controller, pageId, loaded && saver.status !== "gone" ? (editing ? "editing" : "viewing") : null);
+  const starred = hub.isFavorite(pageId);
+  useEffect(() => {
+    if (hub.favorites === null) void hub.loadFavorites();
+  }, [hub]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [conflictOpen, setConflictOpen] = useState(true);
   // M150: 見たまま or Markdown (mine, users.docs_editor_mode); switching keeps the caret's line.
@@ -154,7 +176,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
       }
       return;
     }
-    if (!rights.edit || !loaded || saver.status === "gone") return;
+    if (!canWrite || !loaded || saver.status === "gone") return;
     setCaretLine(0);
     setMode("edit");
   };
@@ -165,7 +187,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
     if (saver.status === "conflict" || saver.status === "expired") setConflictOpen(true);
   }, [saver.status]);
 
-  const onToggleTask = rights.edit && loaded && saver.status !== "gone"
+  const onToggleTask = canWrite && loaded && saver.status !== "gone"
     ? (line: number, done: boolean) => {
         const next = toggleTaskLine(saver.text, line, done);
         if (next === null) return;
@@ -196,6 +218,23 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   }), [controller, pageId]);
   const kind = meta?.kind ?? "page";
   const isTemplate = !!meta?.is_template;
+  // M157: the page's look (everyone sees the same) and its cover.
+  const font: PageFont = meta?.font ?? "default";
+  const fullWidth = !!meta?.full_width && !embedded;
+  const coverId = meta?.cover_attachment_id ?? null;
+  const setLook = (patch: { font?: PageFont; small_text?: boolean; full_width?: boolean }) => void updatePage(controller, pageId, patch);
+  const setLocked = async (on: boolean) => {
+    const page = await updatePage(controller, pageId, { locked: on });
+    if (page) controller.setNotice(on ? t("docs.lock.badge") : t("docs.lock.unlock"));
+  };
+  const coverPicker = canWrite && loaded && !coverId ? (
+    <CoverPicker controller={controller} pageId={pageId} body={text} current={null} trigger={(
+      <button type="button" className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs text-muted hover:bg-ink/6 hover:text-ink" data-add-cover="">
+        <ImagePlus size={14} /> {t("docs.cover.add")}
+      </button>
+    )} />
+  ) : null;
+  const cover = coverId ? <PageCover controller={controller} pageId={pageId} coverId={coverId} offset={meta?.cover_offset ?? 50} body={text} canEdit={canWrite && !!loaded} compact={compact} /> : null;
   // A template is not in the tree: the page as read is what the trash and the dialogs take.
   const item: PageItem | null = listed ?? (meta && "my_level" in meta ? meta : null);
   const setTemplate = async (on: boolean) => {
@@ -255,6 +294,8 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
         : loaded && !rights.edit
           ? { text: t("docs.readOnlyNote"), tone: "info" as const }
           : null;
+  const lockedBy = meta?.locked_by ? controller.store.users.get(meta.locked_by)?.display_name ?? t("common.member") : t("common.member");
+  const lockText = locked && meta ? t(kind === "database" ? "docs.lock.bannerDatabase" : "docs.lock.banner", { who: lockedBy, when: sinceLabel(meta.locked_at ?? meta.updated_at) }) : null;
 
   if (!loaded && !offlineCopy) {
     if (saver.status === "gone" || saver.status === "blocked") {
@@ -281,14 +322,21 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
           </button>
         )}
         <Breadcrumbs controller={controller} crumbs={crumbs} title={title} icon={meta?.icon ?? null} onOpenPage={onOpenPage} />
+        {locked && (
+          <span className="inline-flex shrink-0 items-center text-muted" title={lockText ?? undefined} aria-label={t("docs.lock.badge")} data-page-locked="">
+            <Lock size={14} />
+          </span>
+        )}
         <div className="min-w-0 flex-1" />
+        {editing && !compact && meta && <LastEdited controller={controller} page={meta} />}
+        <PagePeople controller={controller} pageId={pageId} />
         {loaded && <SaveState saver={saver} onOpenConflict={() => setConflictOpen(true)} />}
         {meta && (
           <button type="button" title={t("canvas.history")} aria-label={t("canvas.history")} onClick={() => setHistoryOpen(true)} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink transition-colors hover:bg-ink/6 max-md:hidden">
             <History size={16} />
           </button>
         )}
-        {rights.edit && loaded && saver.status !== "gone" && (
+        {canWrite && loaded && saver.status !== "gone" && (
           <div role="tablist" aria-label={t("canvas.mode")} className="flex shrink-0 rounded-lg bg-panel-2 p-0.5 text-xs font-medium">
             {(["view", "edit"] as const).map((value) => (
               <button key={value} type="button" role="tab" aria-selected={mode === value} onClick={() => { setCaretLine(null); setMode(value); }} className={cn("rounded-md px-2.5 py-1 transition-colors", mode === value ? "bg-canvas text-ink shadow-sm" : "text-muted hover:text-ink")}>
@@ -312,6 +360,12 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
             <span className="max-md:sr-only">{t("docs.share.button")}</span>
           </button>
         )}
+        {meta && saver.status !== "gone" && (
+          <button type="button" aria-pressed={starred} onClick={() => void setFavorite(controller, pageId, !starred)} title={starred ? t("docs.favorite.remove") : t("docs.favorite.add")} aria-label={starred ? t("docs.favorite.remove") : t("docs.favorite.add")}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink transition-colors hover:bg-ink/6 max-md:hidden" data-favorite-toggle="">
+            <Star size={16} className={cn(starred && "fill-amber-400 text-amber-500")} />
+          </button>
+        )}
         {meta && (
           <Menu>
             <MenuTrigger asChild>
@@ -320,7 +374,27 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
               </button>
             </MenuTrigger>
             <MenuContent align="end">
+              {canWrite && loaded && kind !== "database" && (
+                <>
+                  <MenuLabel>{t("docs.style.title")}</MenuLabel>
+                  <div role="group" aria-label={t("docs.style.title")} className="grid grid-cols-3 gap-1 px-1.5 pb-1">
+                    {(["default", "serif", "mono"] as const).map((value) => (
+                      <button key={value} type="button" aria-pressed={font === value} onClick={() => setLook({ font: value })} data-font-choice={value}
+                        className={cn("flex flex-col items-center rounded-lg border px-2 py-1 text-[11px] text-muted hover:bg-panel", font === value ? "border-accent text-accent" : "border-transparent")}>
+                        <span className={cn("text-lg leading-6 text-ink", value === "serif" && "font-serif", value === "mono" && "font-mono")}>Ag</span>
+                        {t(`docs.style.font.${value}`)}
+                      </button>
+                    ))}
+                  </div>
+                  <MenuCheckboxItem checked={!!meta.small_text} onCheckedChange={(on) => setLook({ small_text: on })} onSelect={(event) => event.preventDefault()}>{t("docs.style.smallText")}</MenuCheckboxItem>
+                  {!embedded && <MenuCheckboxItem checked={!!meta.full_width} onCheckedChange={(on) => setLook({ full_width: on })} onSelect={(event) => event.preventDefault()}>{t("docs.style.fullWidth")}</MenuCheckboxItem>}
+                  <MenuSeparator />
+                </>
+              )}
               <MenuItem onSelect={() => void controller.copyPageLink(pageId)}><Link2 size={14} /> {t("canvas.copyLink")}</MenuItem>
+              {saver.status !== "gone" && (
+                <MenuItem onSelect={() => void setFavorite(controller, pageId, !starred)}><Star size={14} /> {starred ? t("docs.favorite.remove") : t("docs.favorite.add")}</MenuItem>
+              )}
               <MenuItem onSelect={() => setHistoryOpen(true)}><History size={14} /> {t("canvas.historyMenu")}</MenuItem>
               <MenuItem onSelect={() => void exportMarkdown()}><Download size={14} /> {t("docs.exportMarkdown")}</MenuItem>
               {rights.edit && kind === "page" && !isTemplate && <MenuItem onSelect={() => onAddChild(pageId)}><FilePlus2 size={14} /> {t("docs.addChild")}</MenuItem>}
@@ -328,15 +402,21 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
               {item && kind !== "database" && saver.status !== "gone" && <MenuItem onSelect={() => setDuplicating("copy")}><CopyPlus size={14} /> {t("docs.tpl.duplicate")}</MenuItem>}
               {item && kind === "page" && !isTemplate && !controller.isGuest && saver.status !== "gone" && <MenuItem onSelect={() => setDuplicating("template")}><LayoutTemplate size={14} /> {t("docs.tpl.saveAs")}</MenuItem>}
               {isTemplate && kind === "page" && <MenuItem onSelect={() => void useTemplate()}><FilePlus2 size={14} /> {t("docs.tpl.use")}</MenuItem>}
-              {rights.edit && kind === "row" && !isTemplate && <MenuItem onSelect={() => void setTemplate(true)}><LayoutTemplate size={14} /> {t("docs.tpl.makeRow")}</MenuItem>}
-              {rights.edit && isTemplate && <MenuItem onSelect={() => void setTemplate(false)}><LayoutTemplate size={14} /> {t("docs.tpl.unset")}</MenuItem>}
-              {rights.edit && kind === "row" && (
+              {canWrite && kind === "row" && !isTemplate && <MenuItem onSelect={() => void setTemplate(true)}><LayoutTemplate size={14} /> {t("docs.tpl.makeRow")}</MenuItem>}
+              {canWrite && isTemplate && <MenuItem onSelect={() => void setTemplate(false)}><LayoutTemplate size={14} /> {t("docs.tpl.unset")}</MenuItem>}
+              {rights.manage && onMoveTo && !locked && kind !== "row" && !isTemplate && <MenuItem onSelect={() => onMoveTo({ id: pageId, title, icon: meta.icon })}><MoveRight size={14} /> {t("docs.moveTo.menu")}</MenuItem>}
+              {rights.manage && saver.status !== "gone" && (
+                <MenuItem onSelect={() => void setLocked(!locked)} data-lock-toggle="">
+                  {locked ? <LockOpen size={14} /> : <Lock size={14} />} {locked ? t("docs.lock.unlock") : kind === "database" ? t("docs.lock.lockDatabase") : t("docs.lock.lock")}
+                </MenuItem>
+              )}
+              {canWrite && kind === "row" && (
                 <>
                   <MenuSeparator />
                   <MenuItem className="text-danger" onSelect={() => void trashRow()}><Trash2 size={14} /> {t("docs.db.trashRow")}</MenuItem>
                 </>
               )}
-              {rights.manage && item && kind !== "row" && (
+              {rights.manage && item && kind !== "row" && !locked && (
                 <>
                   <MenuSeparator />
                   <MenuItem className="text-danger" onSelect={() => onTrash(item)}><Trash2 size={14} /> {t("canvas.moveToTrash")}</MenuItem>
@@ -356,13 +436,27 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
           )}
         </div>
       )}
+      {lockText && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-line bg-panel px-4 py-1.5 text-xs text-muted" role="status" data-lock-banner="">
+          <Lock size={13} className="shrink-0" />
+          <span className="min-w-0 flex-1">{lockText}</span>
+          {rights.manage ? (
+            <button type="button" className="inline-flex shrink-0 items-center gap-1 font-medium text-accent hover:underline" onClick={() => void setLocked(false)}>
+              <LockOpen size={12} /> {t("docs.lock.unlock")}
+            </button>
+          ) : (
+            <span className="shrink-0 max-md:hidden">{t("docs.lock.askFull")}</span>
+          )}
+        </div>
+      )}
       {isTemplate && kind === "page" && (
         <TemplateBanner kind="page" canEdit={rights.edit} isDefault={null} onUse={() => void useTemplate()} onUnset={() => void setTemplate(false)} onDefault={null} />
       )}
       {editing && editorMode === "wysiwyg" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("docs.content")} data-wysiwyg-page="" data-find-root="">
-          <article className={cn("mx-auto max-w-3xl px-6 pb-16 pt-6 max-md:px-4 max-md:pt-4", embedded && "px-4 pt-4")}>
-            <TitleRow controller={controller} pageId={pageId} title={meta?.title ?? ""} icon={meta?.icon ?? null} editable onEnter={enterBody} handle={titleRow} />
+        <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("docs.content")} data-wysiwyg-page="" data-find-root="" {...lookAttrs(font, !!meta?.small_text)}>
+          {cover}
+          <article className={cn("mx-auto px-6 pb-16 pt-6 max-md:px-4 max-md:pt-4", fullWidth ? "max-w-none px-12" : "max-w-3xl", embedded && "px-4 pt-4")}>
+            <TitleRow controller={controller} pageId={pageId} title={meta?.title ?? ""} icon={meta?.icon ?? null} editable onEnter={enterBody} handle={titleRow} addCover={coverPicker} />
             {kind === "row" && <RowProperties controller={controller} rowId={pageId} version={meta?.version ?? 0} onOpenPage={onOpenPage} template={isTemplate} />}
             <Suspense fallback={(
               <div className="mt-4" role="status" aria-label={t("docs.wysiwyg.loading")}>
@@ -388,15 +482,16 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
         </>
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("docs.content")} data-find-root="">
-            <article className={cn("mx-auto px-6 py-6 max-md:px-4 max-md:py-4", kind === "database" ? "max-w-none" : "max-w-3xl", embedded && "px-4 py-4")}>
-              <TitleRow controller={controller} pageId={pageId} title={meta?.title ?? ""} icon={meta?.icon ?? null} editable={rights.edit && !!loaded} onEnter={enterBody} handle={titleRow} />
+          <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("docs.content")} data-find-root="" {...lookAttrs(font, !!meta?.small_text)}>
+            {cover}
+            <article className={cn("mx-auto px-6 py-6 max-md:px-4 max-md:py-4", kind === "database" || fullWidth ? "max-w-none" : "max-w-3xl", fullWidth && kind !== "database" && "px-12", embedded && "px-4 py-4")}>
+              <TitleRow controller={controller} pageId={pageId} title={meta?.title ?? ""} icon={meta?.icon ?? null} editable={canWrite && !!loaded} onEnter={enterBody} handle={titleRow} addCover={coverPicker} />
               {meta && <Byline controller={controller} page={meta} />}
               {kind === "row" && <RowProperties controller={controller} rowId={pageId} version={meta?.version ?? 0} onOpenPage={onOpenPage} template={isTemplate} />}
               {text.trim() === "" ? (kind === "database" ? null : (
                 <div className="mt-6 text-sm text-muted">
-                  <p>{t("canvas.emptyBody")}{rights.edit && loaded && <button type="button" className="text-accent hover:underline" onClick={() => setMode("edit")}>{t("canvas.startWriting")}</button>}</p>
-                  {rights.edit && loaded && kind === "page" && (
+                  <p>{t("canvas.emptyBody")}{canWrite && loaded && <button type="button" className="text-accent hover:underline" onClick={() => setMode("edit")}>{t("canvas.startWriting")}</button>}</p>
+                  {canWrite && loaded && kind === "page" && (
                     <Button size="sm" variant="secondary" className="mt-3" onClick={() => setApplying(true)}><LayoutTemplate size={14} /> {t("docs.tpl.applyTitle")}</Button>
                   )}
                 </div>
@@ -481,8 +576,19 @@ interface TitleHandle {
   focus(): void;
 }
 
-/** The icon (a picker for an editor) and the title (edited in place: saved on Enter or when leaving it; M154: Enter then goes to the body). */
-function TitleRow({ controller, pageId, title, icon, editable, compact = false, onEnter, handle }: { controller: AppController; pageId: string; title: string; icon: string | null; editable: boolean; compact?: boolean; onEnter?: () => void; handle?: MutableRefObject<TitleHandle | null> }) {
+/** M157: the page's font and small text as attributes of its scroll box (app.css draws them; the title too). */
+function lookAttrs(font: PageFont, small: boolean): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (font !== "default") out["data-page-font"] = font;
+  if (small) out["data-page-small"] = "";
+  return out;
+}
+
+/**
+ * The icon (a picker for an editor) and the title (edited in place: saved on Enter or when leaving it; M154: Enter then
+ * goes to the body). M157: above the title, on hover, 「アイコンを追加」 (when it has none) and 「カバーを追加」 (`addCover`).
+ */
+function TitleRow({ controller, pageId, title, icon, editable, compact = false, onEnter, handle, addCover = null }: { controller: AppController; pageId: string; title: string; icon: string | null; editable: boolean; compact?: boolean; onEnter?: () => void; handle?: MutableRefObject<TitleHandle | null>; addCover?: ReactNode }) {
   const [value, setValue] = useState(title);
   const focused = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -518,9 +624,34 @@ function TitleRow({ controller, pageId, title, icon, editable, compact = false, 
     await updatePage(controller, pageId, { icon: next });
   };
   const size = compact ? 20 : 30;
-  return (
+  // M157: without an icon the wide title row offers 「アイコンを追加」 on hover (Notion), not a placeholder glyph.
+  const hoverIcon = editable && !compact && !icon;
+  const iconPicker = (trigger: ReactNode) => (
+    <PopoverRoot open={pickerOpen} onOpenChange={setPickerOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent align="start" className="w-[340px] p-2">
+        <EmojiPicker controller={controller} custom={[...controller.store.customEmoji.values()]} onPick={(entry) => void setIcon(entry.category === "custom" || !entry.glyph ? `:${entry.shortcode}:` : entry.glyph)} />
+        {icon && (
+          <div className="mt-2 border-t border-line pt-2 text-right">
+            <Button size="sm" variant="secondary" onClick={() => void setIcon("")}>{t("docs.removeIcon")}</Button>
+          </div>
+        )}
+      </PopoverContent>
+    </PopoverRoot>
+  );
+  const hoverRow = !compact && editable && (hoverIcon || addCover) ? (
+    <div className="flex h-7 items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/title:opacity-100 pointer-coarse:opacity-100" data-title-hover="">
+      {hoverIcon && iconPicker(
+        <button type="button" className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-xs text-muted hover:bg-ink/6 hover:text-ink" data-add-icon="">
+          <SmilePlus size={14} /> {t("docs.addIcon")}
+        </button>,
+      )}
+      {addCover}
+    </div>
+  ) : null;
+  const row = (
     <div className={cn("flex items-center gap-2", compact ? "shrink-0 border-b border-line px-4 py-1.5" : "mb-1")}>
-      {editable ? (
+      {editable && !hoverIcon ? (
         <PopoverRoot open={pickerOpen} onOpenChange={setPickerOpen}>
           <PopoverTrigger asChild>
             <button type="button" aria-label={icon ? t("docs.changeIcon") : t("docs.addIcon")} title={icon ? t("docs.changeIcon") : t("docs.addIcon")} className="flex shrink-0 items-center justify-center rounded-lg p-1 hover:bg-ink/6">
@@ -561,12 +692,26 @@ function TitleRow({ controller, pageId, title, icon, editable, compact = false, 
             }
           }}
           className={cn("min-w-0 flex-1 rounded-md bg-transparent font-bold leading-tight outline-none placeholder:text-muted/60 focus:bg-panel/60", compact ? "py-1 text-lg" : "py-0.5 text-[26px] max-md:text-[22px]")}
+          data-page-title=""
         />
       ) : (
-        <h1 className={cn("min-w-0 flex-1 font-bold leading-tight", compact ? "text-lg" : "text-[26px] max-md:text-[22px]")}>{title || t("docs.untitled")}</h1>
+        <h1 className={cn("min-w-0 flex-1 font-bold leading-tight", compact ? "text-lg" : "text-[26px] max-md:text-[22px]")} data-page-title="">{title || t("docs.untitled")}</h1>
       )}
     </div>
   );
+  if (compact) return row;
+  return (
+    <div className="group/title" data-page-title-area="">
+      {hoverRow}
+      {row}
+    </div>
+  );
+}
+
+/** M157 (audit row D): 「最終更新」 in the bar while the editor hides the byline. */
+function LastEdited({ controller, page }: { controller: AppController; page: PageItem | PageContent }) {
+  const who = controller.store.users.get(page.updated_by)?.display_name ?? t("common.member");
+  return <span className="shrink truncate px-1 text-xs text-muted" data-last-edited="">{t("canvas.lastUpdated", { who, when: sinceLabel(page.updated_at) })}</span>;
 }
 
 function Byline({ controller, page }: { controller: AppController; page: PageItem | PageContent }) {

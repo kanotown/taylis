@@ -44,7 +44,7 @@ const PROPS: DbProperty[] = [
 ];
 const COLUMNS = PROPS.length;
 const VIEW: DatabaseOut["views"] = [{ id: "v1", name: "", type: "table", columns: [], sort: [], filter: null, date_prop_id: null, cover: "body", card_size: "medium" }];
-const DATABASE: DatabaseOut = { page_id: "db", schema_version: 1, properties: PROPS, views: VIEW, my_level: "full", row_count: ROWS_ON_PAGE, limits: { rows: 5000, properties: 50, options: 200, views: 20 } };
+const DATABASE: DatabaseOut = { page_id: "db", schema_version: 1, properties: PROPS, views: VIEW, my_level: "full", row_count: ROWS_ON_PAGE, locked: false, limits: { rows: 5000, properties: 50, options: 200, views: 20 } };
 const ROWS: DbRow[] = Array.from({ length: ROWS_ON_PAGE }, (_, i) => ({
   id: `r${i}`, database_id: "db", title: `Row ${i}`, icon: null, position: String(i).padStart(4, "0"), version: 1, head_rev_id: "r",
   props: { stage: i % 2 ? "o1" : "o2", done: i % 3 === 0, due: { start: "2026-10-05", end: null, time: false }, note: `note ${i}` } as DbRow["props"],

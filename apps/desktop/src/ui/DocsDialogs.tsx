@@ -10,17 +10,18 @@
  *   with full access who is not a guest changes it; everyone else sees it read only. Guests are added by name only.
  * - Trash: the pages I moved there (or could have), restorable; an administrator can delete one for good.
  */
-import { AlertTriangle, ArrowRight, Copy, RotateCcw, Trash2, Users, UsersRound, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, ArrowUpToLine, Copy, RotateCcw, Trash2, Users, UsersRound, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import type { PageItem, PageMeta, WikiAccessChange, WikiAccessOut, WikiAccessUpdate, WikiLevel, WikiMoveOut } from "../api/types";
 import type { AppController } from "../state/app";
-import type { MoveTarget } from "../sync/wikiTree";
+import { endOf, type MoveTarget, moveTargets } from "../sync/wikiTree";
 import { Avatar } from "./Avatar";
 import { addGrant, changeLevel, LEVELS, levelRank, type Principal, principalKey, removeGrant, setInherit, sortedEntries } from "./docsAccess";
 import { movePage, pageTitle, restorePage, setAccess, wikiCall } from "./docsActions";
 import { sinceLabel } from "./format";
 import { PageIcon } from "./PageIcon";
+import { isPlainEnter } from "./ime";
 import { Badge, Button, cn, Input, Modal } from "./primitives";
 import { t } from "../i18n";
 
@@ -128,6 +129,94 @@ export function MoveDialog({ controller, page, target, dry, onClose, onMoved }: 
         <Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button>
         <Button disabled={busy} onClick={() => void move()}>{t("docs.move.confirm")}</Button>
       </div>
+    </Modal>
+  );
+}
+
+/**
+ * M157 (WIKI.md §33): 「移動先…」 — a search box over the pages I can move this one under (pages I can edit, not inside
+ * it; the same words as `[[`), each with the titles above it, and 「最上位」 for someone who may make top-level pages.
+ * Choosing one hands the place to DocsView's move (the server's dry run, then MoveDialog when anyone's access changes).
+ */
+export function MoveToDialog({ controller, page, onPick, onClose }: {
+  controller: AppController;
+  page: Pick<PageItem, "id" | "title" | "icon">;
+  onPick: (target: MoveTarget) => void;
+  onClose: () => void;
+}) {
+  const hub = controller.engine?.wiki ?? null;
+  const pages = hub?.pages ?? new Map<string, PageItem>();
+  const [q, setQ] = useState("");
+  const [active, setActive] = useState(0);
+  const atTop = pages.get(page.id)?.parent_id == null || !pages.has(pages.get(page.id)?.parent_id ?? "");
+  const top = !controller.isGuest && !atTop && q.trim() === "";
+  const found = useMemo(() => moveTargets(pages, page.id, q), [pages, page.id, q]);
+  const choices: { key: string; target: () => MoveTarget; node: ReactNode }[] = [
+    ...(top ? [{
+      key: "top",
+      target: () => endOf(pages, page.id, null),
+      node: (
+        <>
+          <ArrowUpToLine size={15} className="shrink-0 text-muted" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium">{t("docs.moveTo.top")}</span>
+            <span className="block truncate text-xs text-muted">{t("docs.moveTo.topHint")}</span>
+          </span>
+        </>
+      ),
+    }] : []),
+    ...found.map((choice) => ({
+      key: choice.page.id,
+      target: () => endOf(pages, page.id, choice.page.id),
+      node: (
+        <>
+          <PageIcon controller={controller} icon={choice.page.icon} kind={choice.page.kind} size={15} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">{pageTitle(choice.page, t("docs.untitled"))}</span>
+            {choice.path.length > 0 && <span className="block truncate text-xs text-muted">{choice.path.map((title) => title || t("docs.untitled")).join(" / ")}</span>}
+          </span>
+        </>
+      ),
+    })),
+  ];
+  const index = Math.min(active, Math.max(0, choices.length - 1));
+  const pick = (i: number) => {
+    const choice = choices[i];
+    if (!choice) return;
+    onClose();
+    onPick(choice.target());
+  };
+  return (
+    <Modal title={t("docs.moveTo.title", { title: pageTitle(page, t("docs.untitled")) })} onClose={onClose} className="w-[520px]" growsDown>
+      <Input
+        autoFocus
+        aria-label={t("docs.moveTo.search")}
+        placeholder={t("docs.moveTo.search")}
+        className="mt-3"
+        value={q}
+        onChange={(event) => { setQ(event.target.value); setActive(0); }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            setActive((index + step + choices.length) % Math.max(1, choices.length));
+          } else if (isPlainEnter(event)) {
+            event.preventDefault();
+            pick(index);
+          }
+        }}
+      />
+      <ul role="listbox" aria-label={t("docs.moveTo.search")} className="mt-2 max-h-[50vh] overflow-y-auto" data-move-to-list="">
+        {choices.length === 0 && <li className="px-2 py-3 text-sm text-muted">{t("docs.moveTo.empty")}</li>}
+        {choices.map((choice, i) => (
+          <li key={choice.key} role="option" aria-selected={i === index} data-move-to={choice.key}>
+            <button type="button" onMouseEnter={() => setActive(i)} onClick={() => pick(i)}
+              className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm", i === index ? "bg-accent-soft" : "hover:bg-panel")}>
+              {choice.node}
+            </button>
+          </li>
+        ))}
+      </ul>
     </Modal>
   );
 }

@@ -6,6 +6,7 @@ import type { AttendanceAdminSettingsOut, AttendanceBoardOut, AttendanceDelivery
 import type { ActivityFilter, ActivityListOut, ActivitySummaryOut, AckPendingOut, AckRemindOut, AdminUserCreate, AdminUserCreated, AdminUserOut, AdminUserUpdate, AttachmentOut, AuthMethodsOut, BookmarkListOut, BookmarkStateOut, BootstrapOut, LegacyCallOut, CalendarEventCreate, CalendarEventOut, CalendarEventUpdate, CalendarFeedCreated, CalendarFeedOut, CalendarFeedScope, CalendarOccurrenceUpdate, CanvasCreate, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasSaveIn, CanvasSaveOut, CanvasSearchOut, CanvasTemplateCreate, CanvasTemplateOut, CanvasTemplateUpdate, CanvasUpdate, ChannelLinkOut, ChannelOut, ChannelReadStateOut, ChannelUpdate, CustomEmojiOut, CustomEmojiUpdate, DeltaOut, DmCloseStateOut, DmPinStateOut, EmojiPackImportOut, EmojiPackOut, TextEmojiCreate, DraftOut, FavoriteStateOut, FeedBotOut, FeedBotUpdate, FeedCreate, FeedOut, FeedUpdate, FileListOut, GroupCreate, GroupOut, GroupUpdate, HistoryOut, InviteAccept, InviteCreate, InviteCreated, InviteOut, InvitePreviewOut, LabProfileOut, LabProfilePut, LinkPreviewOut, MemberOut, MemberRole, MentionListOut, MessageOut, MessagePreviewsOut, MessageRevisionOut, MyLabProfileUpdate, NotificationLevel, NotificationPreferenceOut, OccurrenceScope, PollAnswersIn, PollCreate, PoolCreate, PoolOut, PoolUpdate, ReadAllScope, ReadStateOut, RecurringPostCreate, RecurringPostOut, RecurringPostUpdate, RecurringRunOut, ReminderCreate, ReminderOut, RolloverApply, RolloverOut, RolloverPreviewOut, ScheduledCreate, ScheduledOut, SearchOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarDefaultOut, SidebarSort, SidebarSectionOut, TemplateCreate, TemplateOut, SubtaskUpdate, TaskColumnCreate, TaskColumnOut, TaskColumnUpdate, TaskCreate, TaskMove, TaskOut, TaskUpdate, TemplateUpdate, TemporaryPasswordOut, ThreadFilter, ThreadListOut, ThreadState, ThreadsReadAllOut, TimesFeedOut, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UnreadSummaryOut, UserMe, UserPublic, UserUpdate, WebhookCreate, WebhookCreated, WebhookOut, WebhookUpdate, AdminWorkspaceSettingsOut, WorkspaceSettingsUpdate, DefaultChannelsApplyOut, WorkflowCreate, WorkflowOut, WorkflowSubmit, WorkflowTemplateOut, WorkflowUpdate, AdminPageOut, PageCreate, PageItem, PageMeta, PageMove, PageOut, PageRef, PageRevisionMeta, PageRevisionOut, PageRevisionPage, PageSaveIn, PageSaveOut, PageSearchOut, PageUpdate, WikiAccessOut, WikiAccessUpdate, WikiChangesOut, WikiMoveOut, WikiTreeOut, DatabaseOut, DbSchemaChange, DbViewIn, DbRowQuery, DbCsvExport, DbRowQueryOut, DbRowCreate, DbRowWithRefs, DbRowMove, DbRowDetail, DbRowRef, WikiTemplatesOut, PageDuplicate, PageDuplicateOut, PageTemplateApply } from "./types";
 import type { AiAgentCreate, AiAgentOut, AiAgentUpdate, AiAskCreate, AiAskTargetOut, AiProviderOut, AiRunOut, AiStatusOut, AiSummaryCreate, AiSummaryTargetOut, AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskUpdate, AiUsageOut, AiVenueOut, KeyProvider, ProviderKeyOut, ProviderKeysOut } from "./ai";
 import type { NotionSyncIn, NotionSyncItemOut, NotionSyncOut, NotionSyncRunOut } from "./types";
+import type { WikiFavoritesOut } from "./types";
 import type { McpOAuthRedirectOut, McpOAuthRequestOut, McpScope, McpStatusOut, McpTokenCreate, McpTokenCreated, McpTokenOut } from "./types";
 import type { SendOptions } from "../sync/types";
 import type { PresenceUpdate, TestNotificationOut } from "./types";
@@ -823,9 +824,23 @@ export class ApiClient {
     }
   }
 
-  /** Title and icon (`icon: ""` removes it). */
+  /** Title and icon (`icon: ""` removes it); M157: the cover, the look (全幅・小さな文字・フォント) and `locked`. */
   updateWikiPage(pageId: string, patch: PageUpdate): Promise<PageOut> {
     return this.request("PATCH", `/api/v1/wiki/pages/${pageId}`, patch);
+  }
+
+  /** M157 (WIKI.md §33): my 「お気に入り」 in my order (only the live pages I can read). */
+  wikiFavorites(): Promise<WikiFavoritesOut> {
+    return this.request("GET", "/api/v1/wiki/favorites");
+  }
+
+  /** M157: star a page (at the end), or move a starred one before / after another of mine. Answers my list. */
+  favoriteWikiPage(pageId: string, place: { before_id?: string | null; after_id?: string | null } = {}): Promise<WikiFavoritesOut> {
+    return this.request("PUT", `/api/v1/wiki/pages/${pageId}/favorite`, place);
+  }
+
+  unfavoriteWikiPage(pageId: string): Promise<WikiFavoritesOut> {
+    return this.request("DELETE", `/api/v1/wiki/pages/${pageId}/favorite`);
   }
 
   /** Move (or with `dry_run` only say who would gain or lose access). */

@@ -51,7 +51,7 @@ const R3 = row("r3", "調査", { stage: "o1" });
 const R4 = row("r4", "雑務", {});
 
 function database(views: DbView[], level: DatabaseOut["my_level"] = "edit"): DatabaseOut {
-  return { page_id: "db", schema_version: 3, properties: PROPS, views, my_level: level, row_count: 4, limits: { rows: 5000, properties: 50, options: 200, views: 20 } };
+  return { page_id: "db", schema_version: 3, properties: PROPS, views, my_level: level, row_count: 4, locked: false, limits: { rows: 5000, properties: 50, options: 200, views: 20 } };
 }
 
 function boardAnswer(): DbRowQueryOut {
@@ -218,7 +218,7 @@ describe("the list, the gallery and the table's groups", () => {
   });
 
   it("a gallery asks for the pictures and shows each card's first image", async () => {
-    const pictured = row("r1", "設計", {}, { cover: { attachment_id: "a1", thumbnail: true, width: 40, height: 30 } });
+    const pictured = row("r1", "設計", {}, { cover: { attachment_id: "a1", thumbnail: true, width: 40, height: 30, offset: 50 } });
     const { queries, fake } = setup([view({ id: "g", type: "gallery", card_size: "large" })], () => ({ rows: [pictured, R2], refs: [], total: 2, next_cursor: null, schema_version: 3 }));
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
     await settle();

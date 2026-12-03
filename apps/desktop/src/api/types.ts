@@ -514,6 +514,14 @@ export type DbTemplateRef = components["schemas"]["TemplateRef"];
 export type PageDuplicate = components["schemas"]["PageDuplicate"];
 export type PageDuplicateOut = components["schemas"]["PageDuplicateOut"];
 export type PageTemplateApply = components["schemas"]["TemplateApply"];
+// M157 (WIKI.md §33): 「お気に入り」, the page's font, who is on a page.
+export type WikiFavoritesOut = components["schemas"]["FavoritesOut"];
+export type PageFont = NonNullable<PageMeta["font"]>;
+/** wiki.favorites.updated (to me only): my 「お気に入り」 changed on some device; read GET /wiki/favorites again. */
+export interface WikiFavoritesUpdated {
+  page_id: string;
+  favorite: boolean;
+}
 /** wiki.rows.changed (who can read the database): its rows, values, schema or views changed. */
 export interface WikiRowsChanged {
   database_id: string;

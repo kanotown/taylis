@@ -555,3 +555,15 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
    rail went off the screen. `clip` cannot be scrolled at all; where it is unknown (WebKit before Safari 16) the
    Tailwind `overflow-hidden` stays. */
 .desk-root { overflow: clip; }
+
+/* M157 (WIKI.md §33): a Docs page's look, the same for everyone — its font (セリフ / 等幅) and 小さな文字, on the reading
+   view, the 見たまま editor (its textbox inside [data-page-editor]) and the title (DocPage sets data-page-font /
+   data-page-small on the scroll box). Code keeps its own font. */
+:root { --font-page-serif: "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", YuMincho, ui-serif, Georgia, serif; }
+[data-page-font="serif"] :is(.canvas-body, [data-page-editor] [role="textbox"], [data-page-title]) { font-family: var(--font-page-serif); }
+[data-page-font="mono"] :is(.canvas-body, [data-page-editor] [role="textbox"], [data-page-title]) { font-family: var(--font-code); }
+[data-page-small] :is(.canvas-body, [data-page-editor] [role="textbox"]) { font-size: 13.5px; line-height: 1.55rem; }
+[data-page-small] :is(.canvas-body .text-2xl, [data-page-editor] [role="textbox"] h1) { font-size: 1.3rem; line-height: 1.75rem; }
+[data-page-small] :is(.canvas-body .text-xl, [data-page-editor] [role="textbox"] h2) { font-size: 1.125rem; line-height: 1.6rem; }
+[data-page-small] :is(.canvas-body .text-lg, [data-page-editor] [role="textbox"] h3) { font-size: 1rem; line-height: 1.5rem; }
+[data-page-small] :is(.canvas-body .text-base, [data-page-editor] [role="textbox"] h4) { font-size: 0.875rem; line-height: 1.35rem; }

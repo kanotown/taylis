@@ -8,6 +8,7 @@ import { DraftSync } from "./drafts";
 import { CalendarHub, type CalendarApi } from "./calendar";
 import { CanvasHub } from "./canvases";
 import { type WikiApi, WikiHub, type WikiNotice } from "./wiki";
+import { WIKI_PRESENCE_REFRESH_MS, type WikiPresenceOut, WikiPresenceSender, type WikiPresenceState } from "./wikiPresence";
 import { CanvasPresenceSender } from "./canvasPresence";
 import { type TaskApi, TaskHub, type TaskNotice } from "./tasks";
 import { TimesFeedHub } from "./timesFeed";
@@ -128,6 +129,8 @@ export interface SyncApi {
   resolveWikiPages?: WikiApi["resolveWikiPages"];
   /** M145: the page templates (not in the tree). */
   wikiTemplates?: WikiApi["wikiTemplates"];
+  /** M157: my 「お気に入り」. */
+  wikiFavorites?: WikiApi["wikiFavorites"];
   /** M65: the AI status and summaries (docs/AI.md §5). Optional (older fakes). */
   aiStatus?: AiApi["aiStatus"];
   createAiSummary?: AiApi["createAiSummary"];
@@ -300,6 +303,9 @@ export class SyncEngine {
   private readonly typingSent = new Map<string, number>();
   /** M72: what this device last said of the canvases it edits (`canvas_presence`, CANVAS.md §18.2). */
   private readonly canvasPresence = new CanvasPresenceSender();
+  /** M157: the Docs pages this device shows (`wiki_presence`, WIKI.md §33), refreshed every 20 s. */
+  private readonly pagePresence = new WikiPresenceSender();
+  private pagePresenceTimer: ReturnType<typeof setInterval> | null = null;
   private ws: WsLike | null = null;
   /** Bumped by every connection attempt, stop and sign-out: the work of an older attempt is dropped (§5.3). */
   private connection = 0;
@@ -360,6 +366,7 @@ export class SyncEngine {
             saveWikiPage: (id, body) => api.saveWikiPage!(id, body),
             resolveWikiPages: (ids) => api.resolveWikiPages!(ids),
             ...(api.wikiTemplates ? { wikiTemplates: () => api.wikiTemplates!() } : {}),
+            ...(api.wikiFavorites ? { wikiFavorites: () => api.wikiFavorites!() } : {}),
           }
         : null,
       store: deps.store,
@@ -497,6 +504,7 @@ export class SyncEngine {
     this.stopped = true;
     this.connection += 1;
     this.cancelSendRetry();
+    this.stopPagePresenceTimer();
     this.dropSocket();
     this.setStatus("idle");
   }
@@ -637,6 +645,7 @@ export class SyncEngine {
     this.cancelSendRetry();
     this.canvases.stop();
     this.wiki.stop();
+    this.stopPagePresenceTimer();
     this.calendar.stop();
     this.tasks.stop();
     this.timesFeed.stop();
@@ -683,6 +692,8 @@ export class SyncEngine {
     }
     if (frame.type === "hello") {
       this.canvasPresence.reset(); // a new connection knows nothing of what the last one said
+      this.pagePresence.reset();
+      for (const out of this.pagePresence.due(Date.now())) this.sendPagePresence(ws, out); // M157: the pages on screen
       this.helloResolve?.();
       this.helloResolve = null;
       this.startHeartbeat(ws, (frame.heartbeat_interval_sec || 30) * 1000);
@@ -704,7 +715,42 @@ export class SyncEngine {
       if (frame.user_id !== this.deps.store.me?.id) {
         this.deps.store.noteCanvasEditing(frame.canvas_id, frame.user_id, frame.editing, frame.section ?? null, this.deps.now ? Date.parse(this.deps.now()) : Date.now(), frame.caret ?? null);
       }
+    } else if (frame.type === "wiki_presence") {
+      // M157: volatile 「このページを見ている人」 (WIKI.md §33), dropped after 45 s without a refresh.
+      if (frame.user_id !== this.deps.store.me?.id) {
+        this.deps.store.noteWikiPresence(frame.page_id, frame.user_id, frame.state, this.deps.now ? Date.parse(this.deps.now()) : Date.now());
+      }
     }
+  }
+
+  /**
+   * M157 (WIKI.md §33): a screen shows a Docs page (`viewing`, or `editing` while its editor is open) or let go (null).
+   * `holder` tells screens apart (tabs, a row beside its table). The page's strongest state goes out at once when it
+   * changes, again every 20 s while held, and `left` when the last screen lets go.
+   */
+  setPagePresence(pageId: string, holder: string, state: WikiPresenceState | null): void {
+    const out = this.pagePresence.hold(pageId, holder, state, Date.now());
+    if (this.pagePresence.holding && !this.pagePresenceTimer) {
+      this.pagePresenceTimer = setInterval(() => {
+        const ws = this.ws;
+        if (!ws || this.status !== "online") return;
+        for (const due of this.pagePresence.due(Date.now())) this.sendPagePresence(ws, due);
+      }, WIKI_PRESENCE_REFRESH_MS / 4);
+    } else if (!this.pagePresence.holding) this.stopPagePresenceTimer();
+    if (out && this.ws && this.status === "online") this.sendPagePresence(this.ws, out);
+  }
+
+  private sendPagePresence(ws: WsLike, out: WikiPresenceOut): void {
+    try {
+      ws.send(JSON.stringify(out));
+    } catch {
+      /* volatile: the receivers drop it after 45 s anyway */
+    }
+  }
+
+  private stopPagePresenceTimer(): void {
+    if (this.pagePresenceTimer) clearInterval(this.pagePresenceTimer);
+    this.pagePresenceTimer = null;
   }
 
   /**
@@ -1074,6 +1120,7 @@ export class SyncEngine {
       case "wiki.changed":
       case "wiki.page.updated":
       case "wiki.rows.changed":
+      case "wiki.favorites.updated":
         this.wiki.applyEvent(frame.event, frame.data);
         return;
       case "drive.changed":

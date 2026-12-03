@@ -12,7 +12,7 @@ import type { MoveTarget } from "../sync/wikiTree";
 import { BackButton } from "./compact";
 import { DocPage } from "./DocPage";
 import { createPage, moveDryRun, movePage, pageTitle, type TemplateChoice, trashPage } from "./docsActions";
-import { DocsTrashDialog, MoveDialog, ShareDialog } from "./DocsDialogs";
+import { DocsTrashDialog, MoveDialog, MoveToDialog, ShareDialog } from "./DocsDialogs";
 import { DocsSidebarSearch } from "./DocsSidebarSearch";
 import { TemplateGallery } from "./DocsTemplates";
 import { DocsTree, useWikiHub } from "./DocsTree";
@@ -34,6 +34,8 @@ export function DocsView({ controller, pageId, onOpenPage, onOpenInNewTab, compa
   const [fresh, setFresh] = useState<string | null>(null);
   const [moving, setMoving] = useState<{ page: PageItem; target: MoveTarget; dry: WikiMoveOut } | null>(null);
   const [sharing, setSharing] = useState<Pick<PageItem, "id" | "title" | "icon"> | null>(null);
+  /** M157 (WIKI.md §33): 「移動先…」 for this page. */
+  const [movingTo, setMovingTo] = useState<Pick<PageItem, "id" | "title" | "icon"> | null>(null);
   const [trashing, setTrashing] = useState<PageItem | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
   /** M145 (WIKI.md §22.3): a new page starts in the gallery (白紙, built-in templates, everyone's templates). */
@@ -67,7 +69,7 @@ export function DocsView({ controller, pageId, onOpenPage, onOpenInNewTab, compa
     const dry = await moveDryRun(controller, dragId, target);
     if (!dry) return;
     if (dry.changes.length === 0 && !dry.manager_lost) {
-      await movePage(controller, dragId, target, false);
+      if (await movePage(controller, dragId, target, false)) controller.setNotice(t("docs.moved"));
       return;
     }
     setMoving({ page, target, dry });
@@ -84,6 +86,7 @@ export function DocsView({ controller, pageId, onOpenPage, onOpenInNewTab, compa
     <>
       {moving && <MoveDialog controller={controller} page={moving.page} target={moving.target} dry={moving.dry} onClose={() => setMoving(null)} onMoved={() => controller.setNotice(t("docs.moved"))} />}
       {sharing && <ShareDialog controller={controller} page={sharing} onClose={() => setSharing(null)} />}
+      {movingTo && <MoveToDialog controller={controller} page={movingTo} onClose={() => setMovingTo(null)} onPick={(target) => void move(movingTo.id, target)} />}
       {trashing && (
         <Modal title={t("docs.trashConfirm.title")} description={t("docs.trashConfirm.text", { title: pageTitle(trashing, t("docs.untitled")) })} onClose={() => setTrashing(null)}>
           <div className="mt-4 flex justify-end gap-2">
@@ -122,6 +125,7 @@ export function DocsView({ controller, pageId, onOpenPage, onOpenInNewTab, compa
       onCreate={(where) => create(where)}
       onNewTemplate={controller.isGuest ? null : () => void createTemplate()}
       onMove={(id, target) => void move(id, target)}
+      onMoveTo={(page) => setMovingTo(page)}
       onTrash={(page) => setTrashing(page)}
       onOpenTrash={() => setTrashOpen(true)}
       onOpenInNewTab={onOpenInNewTab}
@@ -142,6 +146,7 @@ export function DocsView({ controller, pageId, onOpenPage, onOpenInNewTab, compa
       onBack={compact ? () => open(null) : null}
       startEditing={fresh === pageId}
       onShare={setSharing}
+      onMoveTo={hub?.page(pageId) ? setMovingTo : undefined}
       onTrash={(item) => setTrashing(item)}
       onAddChild={(parentId) => create({ parentId, access: "workspace" })}
       onUseTemplate={(templateId) => void createFrom({ parentId: null, access: "workspace" }, { kind: "page", id: templateId })}

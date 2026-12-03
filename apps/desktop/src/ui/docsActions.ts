@@ -3,7 +3,7 @@
  * and putting what the server answered into the tree at once (the change feed says the same a moment later).
  */
 import type { ApiClient } from "../api/client";
-import type { PageCreate, PageDuplicate, PageDuplicateOut, PageItem, PageMove, PageOut, PageRef, WikiAccessOut, WikiAccessUpdate, WikiMoveOut } from "../api/types";
+import type { PageCreate, PageDuplicate, PageDuplicateOut, PageItem, PageMove, PageOut, PageRef, PageUpdate, WikiAccessOut, WikiAccessUpdate, WikiMoveOut } from "../api/types";
 import type { AppController } from "../state/app";
 import type { MoveTarget } from "../sync/wikiTree";
 
@@ -55,7 +55,8 @@ export async function createChildRef(controller: AppController, parentId: string
   return { id: page.id, title: page.title, icon: page.icon, kind: page.kind };
 }
 
-export async function updatePage(controller: AppController, pageId: string, patch: { title?: string; icon?: string; is_template?: boolean }): Promise<PageOut | null> {
+/** Title, icon, template flag; M157 (WIKI.md §33): the cover, the look (全幅・小さな文字・フォント) and `locked`. */
+export async function updatePage(controller: AppController, pageId: string, patch: PageUpdate): Promise<PageOut | null> {
   const page = await wikiCall(controller, (api) => api.updateWikiPage(pageId, patch));
   if (page) {
     hub(controller)?.upsert(page);
@@ -150,4 +151,17 @@ export async function firstViewId(controller: AppController, databaseId: string)
 /** The display name of an item of the tree. */
 export function pageTitle(page: Pick<PageItem, "title"> | null | undefined, untitled: string): string {
   return page?.title?.trim() ? page.title : untitled;
+}
+
+/** M157 (WIKI.md §33): star or unstar a page in my 「お気に入り」 (the answer is my whole list). */
+export async function setFavorite(controller: AppController, pageId: string, on: boolean): Promise<boolean> {
+  const list = await wikiCall(controller, (api) => (on ? api.favoriteWikiPage(pageId) : api.unfavoriteWikiPage(pageId)));
+  if (list) hub(controller)?.setFavorites(list);
+  return !!list;
+}
+
+/** M157: a starred page dragged before / after another of mine. */
+export async function moveFavorite(controller: AppController, pageId: string, place: { before_id?: string; after_id?: string }): Promise<void> {
+  const list = await wikiCall(controller, (api) => api.favoriteWikiPage(pageId, place));
+  if (list) hub(controller)?.setFavorites(list);
 }

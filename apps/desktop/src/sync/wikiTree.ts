@@ -156,6 +156,47 @@ export function rootTarget(pages: ReadonlyMap<string, PageItem>, dragId: string,
   return first ? { parent_id: null, before_id: first.id } : { parent_id: null };
 }
 
+export interface MoveChoice {
+  page: PageItem;
+  /** The titles above it here, the root first (to tell pages of the same name apart). */
+  path: string[];
+}
+
+/**
+ * M157 (WIKI.md §33): the pages the 「移動先」 dialog offers for `pageId` — pages (not databases) I can edit (the server
+ * asks edit on the new parent, §4.1), outside the page's own subtree (409 wiki_move_cycle), not where it is now; those
+ * whose title (or the title above them) has every word of `q`, the title's own matches first, then shallow ones.
+ */
+export function moveTargets(pages: ReadonlyMap<string, PageItem>, pageId: string, q: string, limit = 50): MoveChoice[] {
+  const own = subtreeIds(pages, pageId);
+  const current = parentOf(pages, pageId);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const out: { choice: MoveChoice; rank: number }[] = [];
+  for (const page of pages.values()) {
+    if (page.kind !== "page" || page.is_template || page.deleted_at || own.has(page.id) || page.id === current) continue;
+    if (page.my_level !== "edit" && page.my_level !== "full") continue;
+    const path = ancestorIds(pages, page.id).map((id) => pages.get(id)?.title || "");
+    const title = (page.title || "").toLowerCase();
+    const all = `${title} ${path.join(" ").toLowerCase()}`;
+    if (!words.every((w) => all.includes(w))) continue;
+    const rank = words.length === 0 ? 0 : words.every((w) => title.includes(w)) ? (title.startsWith(words[0]!) ? 0 : 1) : 2;
+    out.push({ choice: { page, path }, rank });
+  }
+  out.sort((a, b) => a.rank - b.rank || a.choice.path.length - b.choice.path.length || (a.choice.page.title || "").localeCompare(b.choice.page.title || "") || comparePages(a.choice.page, b.choice.page));
+  return out.slice(0, limit).map((entry) => entry.choice);
+}
+
+/** M157: a page's place at the end of a new parent's children here (or of the top level's roots). */
+export function endOf(pages: ReadonlyMap<string, PageItem>, pageId: string, parentId: string | null): MoveTarget {
+  if (parentId === null) {
+    const page = pages.get(pageId);
+    return rootTarget(pages, pageId, page?.private ? "private" : "shared") ?? { parent_id: null };
+  }
+  const kids = (buildTree(pages.values()).children.get(parentId) ?? []).filter((page) => page.id !== pageId);
+  const last = kids[kids.length - 1];
+  return last ? { parent_id: parentId, after_id: last.id } : { parent_id: parentId };
+}
+
 /** The ids of the branches open on this device, per account (WIKI.md §9.1: expand / collapse is remembered here). */
 export function expandedKey(accountKey: string | null): string {
   return `chikuwa.docs.expanded:${accountKey ?? ""}`;

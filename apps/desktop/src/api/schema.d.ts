@@ -7430,6 +7430,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wiki/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wiki Favorites
+         * @description M157 (WIKI.md §33): my 「お気に入り」 in my order, only the live pages I can read now.
+         */
+        get: operations["wiki_favorites_api_v1_wiki_favorites_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wiki/pages": {
         parameters: {
             query?: never;
@@ -7519,6 +7539,9 @@ export interface paths {
          * Update Page
          * @description Title, icon and (M145) `is_template` (edit level). 400 wiki_template_invalid: a page
          *     template is a top-level page without subpages, a row template a row of its database.
+         *     M157 (WIKI.md §33): the cover and its position, 全幅・小さな文字・フォント (edit), and
+         *     `locked` (full: 403 page_manage_restricted otherwise). A locked page refuses everything but
+         *     the lock (409 wiki_page_locked) unless the same request unlocks it; 400 invalid_page_cover.
          */
         patch: operations["update_page_api_v1_wiki_pages__page_id__patch"];
         trace?: never;
@@ -7645,6 +7668,31 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/{page_id}/favorite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Favorite Page
+         * @description M157: star a page I can read (at the end of my list; 201), or move a starred one just
+         *     before / after another of mine (200). Answers my whole list; wiki.favorites.updated to me.
+         */
+        put: operations["favorite_page_api_v1_wiki_pages__page_id__favorite_put"];
+        post?: never;
+        /**
+         * Unfavorite Page
+         * @description M157: take a page out of my favorites (no change when it was not there).
+         */
+        delete: operations["unfavorite_page_api_v1_wiki_pages__page_id__favorite_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -11632,6 +11680,11 @@ export interface components {
             default_template_id?: string | null;
             limits: components["schemas"]["DatabaseLimits"];
             /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
+            /**
              * My Level
              * @enum {string}
              */
@@ -13075,6 +13128,17 @@ export interface components {
              */
             hours: number;
         };
+        /**
+         * FavoriteIn
+         * @description PUT /wiki/pages/{id}/favorite (M157): star the page (at the end of my 「お気に入り」), or
+         *     move a starred one just before / after another of mine.
+         */
+        FavoriteIn: {
+            /** After Id */
+            after_id?: string | null;
+            /** Before Id */
+            before_id?: string | null;
+        };
         /** FavoriteStateOut */
         FavoriteStateOut: {
             /**
@@ -13084,6 +13148,16 @@ export interface components {
             channel_id: string;
             /** Favorite */
             favorite: boolean;
+        };
+        /**
+         * FavoritesOut
+         * @description GET /wiki/favorites (M157): my starred pages in my order, only the live ones I can read
+         *     now (a page unshared or in the trash is left out, and comes back if it is readable again).
+         *     Database rows and templates can be starred too (they are not in the tree).
+         */
+        FavoritesOut: {
+            /** Pages */
+            pages: components["schemas"]["PageItem"][];
         };
         /** FeedBotCandidate */
         FeedBotCandidate: {
@@ -15415,6 +15489,13 @@ export interface components {
         PageContent: {
             /** Body */
             body: string;
+            /** Cover Attachment Id */
+            cover_attachment_id?: string | null;
+            /**
+             * Cover Offset
+             * @default 50
+             */
+            cover_offset: number;
             /**
              * Created At
              * Format: date-time
@@ -15427,6 +15508,17 @@ export interface components {
             created_by: string;
             /** Deleted At */
             deleted_at?: string | null;
+            /**
+             * Font
+             * @default default
+             * @enum {string}
+             */
+            font: "default" | "serif" | "mono";
+            /**
+             * Full Width
+             * @default false
+             */
+            full_width: boolean;
             /**
              * Head Rev Id
              * Format: uuid
@@ -15451,6 +15543,15 @@ export interface components {
              * @enum {string}
              */
             kind: "page" | "database" | "row";
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
+            /** Locked At */
+            locked_at?: string | null;
+            /** Locked By */
+            locked_by?: string | null;
             /** Meta Seq */
             meta_seq: number;
             /**
@@ -15464,6 +15565,11 @@ export interface components {
             position: string;
             /** Private */
             private: boolean;
+            /**
+             * Small Text
+             * @default false
+             */
+            small_text: boolean;
             /** Task Done */
             task_done: number;
             /** Task Total */
@@ -15588,6 +15694,13 @@ export interface components {
          * @description A page as one person sees it: the tree, the change feed, search.
          */
         PageItem: {
+            /** Cover Attachment Id */
+            cover_attachment_id?: string | null;
+            /**
+             * Cover Offset
+             * @default 50
+             */
+            cover_offset: number;
             /**
              * Created At
              * Format: date-time
@@ -15600,6 +15713,17 @@ export interface components {
             created_by: string;
             /** Deleted At */
             deleted_at?: string | null;
+            /**
+             * Font
+             * @default default
+             * @enum {string}
+             */
+            font: "default" | "serif" | "mono";
+            /**
+             * Full Width
+             * @default false
+             */
+            full_width: boolean;
             /**
              * Head Rev Id
              * Format: uuid
@@ -15624,6 +15748,15 @@ export interface components {
              * @enum {string}
              */
             kind: "page" | "database" | "row";
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
+            /** Locked At */
+            locked_at?: string | null;
+            /** Locked By */
+            locked_by?: string | null;
             /** Meta Seq */
             meta_seq: number;
             /**
@@ -15637,6 +15770,11 @@ export interface components {
             position: string;
             /** Private */
             private: boolean;
+            /**
+             * Small Text
+             * @default false
+             */
+            small_text: boolean;
             /** Task Done */
             task_done: number;
             /** Task Total */
@@ -15661,6 +15799,13 @@ export interface components {
          * @description A page without its body, the same for everyone (the wiki.page.updated event).
          */
         PageMeta: {
+            /** Cover Attachment Id */
+            cover_attachment_id?: string | null;
+            /**
+             * Cover Offset
+             * @default 50
+             */
+            cover_offset: number;
             /**
              * Created At
              * Format: date-time
@@ -15673,6 +15818,17 @@ export interface components {
             created_by: string;
             /** Deleted At */
             deleted_at?: string | null;
+            /**
+             * Font
+             * @default default
+             * @enum {string}
+             */
+            font: "default" | "serif" | "mono";
+            /**
+             * Full Width
+             * @default false
+             */
+            full_width: boolean;
             /**
              * Head Rev Id
              * Format: uuid
@@ -15697,12 +15853,26 @@ export interface components {
              * @enum {string}
              */
             kind: "page" | "database" | "row";
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
+            /** Locked At */
+            locked_at?: string | null;
+            /** Locked By */
+            locked_by?: string | null;
             /** Meta Seq */
             meta_seq: number;
             /** Parent Id */
             parent_id: string | null;
             /** Position */
             position: string;
+            /**
+             * Small Text
+             * @default false
+             */
+            small_text: boolean;
             /** Task Done */
             task_done: number;
             /** Task Total */
@@ -15753,6 +15923,13 @@ export interface components {
             breadcrumbs: components["schemas"]["Crumb"][];
             /** Children */
             children: components["schemas"]["PageItem"][];
+            /** Cover Attachment Id */
+            cover_attachment_id?: string | null;
+            /**
+             * Cover Offset
+             * @default 50
+             */
+            cover_offset: number;
             /**
              * Created At
              * Format: date-time
@@ -15765,6 +15942,17 @@ export interface components {
             created_by: string;
             /** Deleted At */
             deleted_at?: string | null;
+            /**
+             * Font
+             * @default default
+             * @enum {string}
+             */
+            font: "default" | "serif" | "mono";
+            /**
+             * Full Width
+             * @default false
+             */
+            full_width: boolean;
             /**
              * Head Rev Id
              * Format: uuid
@@ -15789,6 +15977,15 @@ export interface components {
              * @enum {string}
              */
             kind: "page" | "database" | "row";
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
+            /** Locked At */
+            locked_at?: string | null;
+            /** Locked By */
+            locked_by?: string | null;
             /** Meta Seq */
             meta_seq: number;
             /**
@@ -15802,6 +15999,11 @@ export interface components {
             position: string;
             /** Private */
             private: boolean;
+            /**
+             * Small Text
+             * @default false
+             */
+            small_text: boolean;
             /** Task Done */
             task_done: number;
             /** Task Total */
@@ -15986,12 +16188,29 @@ export interface components {
              */
             total_capped: boolean;
         };
-        /** PageUpdate */
+        /**
+         * PageUpdate
+         * @description PATCH /wiki/pages/{id}: only the fields sent change. Everything but `locked` needs edit
+         *     access and an unlocked page (409 wiki_page_locked, unless the same request unlocks it);
+         *     `locked` needs full access.
+         */
         PageUpdate: {
+            /** Cover Attachment Id */
+            cover_attachment_id?: string | null;
+            /** Cover Offset */
+            cover_offset?: number | null;
+            /** Font */
+            font?: ("default" | "serif" | "mono") | null;
+            /** Full Width */
+            full_width?: boolean | null;
             /** Icon */
             icon?: string | null;
             /** Is Template */
             is_template?: boolean | null;
+            /** Locked */
+            locked?: boolean | null;
+            /** Small Text */
+            small_text?: boolean | null;
             /** Title */
             title?: string | null;
         };
@@ -17127,7 +17346,9 @@ export interface components {
         /**
          * RowCover
          * @description M147: a gallery card's picture, the first image of the row's body (an image attached to
-         *     the row): GET /attachments/{attachment_id}/thumbnail when `thumbnail`, else …/content.
+         *     the row), or (M157) the row's page cover: GET /attachments/{attachment_id}/thumbnail when
+         *     `thumbnail`, else …/content. `offset`: the page cover's vertical position (0 … 100; 50 for a
+         *     body image).
          */
         RowCover: {
             /**
@@ -17137,6 +17358,11 @@ export interface components {
             attachment_id: string;
             /** Height */
             height: number | null;
+            /**
+             * Offset
+             * @default 50
+             */
+            offset: number;
             /** Thumbnail */
             thumbnail: boolean;
             /** Width */
@@ -17322,6 +17548,8 @@ export interface components {
          *     groups, without the rows of its hidden groups.
          */
         RowQuery: {
+            /** Cover */
+            cover?: ("body" | "none" | "page_cover") | null;
             /**
              * Covers
              * @default false
@@ -18951,7 +19179,7 @@ export interface components {
              * @default body
              * @enum {string}
              */
-            cover: "body" | "none";
+            cover: "body" | "none" | "page_cover";
             /** Date Prop Id */
             date_prop_id?: string | null;
             filter?: components["schemas"]["FilterGroup"] | null;
@@ -18985,7 +19213,7 @@ export interface components {
              * @default body
              * @enum {string}
              */
-            cover: "body" | "none";
+            cover: "body" | "none" | "page_cover";
             /** Date Prop Id */
             date_prop_id?: string | null;
             filter?: components["schemas"]["FilterGroup"] | null;
@@ -33596,6 +33824,26 @@ export interface operations {
             };
         };
     };
+    wiki_favorites_api_v1_wiki_favorites_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoritesOut"];
+                };
+            };
+        };
+    };
     create_page_api_v1_wiki_pages_post: {
         parameters: {
             query?: never;
@@ -34049,6 +34297,81 @@ export interface operations {
                 content: {
                     "application/zip": unknown;
                     "text/markdown": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    favorite_page_api_v1_wiki_pages__page_id__favorite_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FavoriteIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoritesOut"];
+                };
+            };
+            /** @description Starred now */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoritesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unfavorite_page_api_v1_wiki_pages__page_id__favorite_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoritesOut"];
                 };
             };
             /** @description Validation Error */

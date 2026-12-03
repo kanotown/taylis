@@ -31,6 +31,14 @@ export function item(id: string, patch: Partial<PageItem> = {}): PageItem {
     my_level: "full",
     private: false,
     is_template: false,
+    cover_attachment_id: null,
+    cover_offset: 50,
+    full_width: false,
+    small_text: false,
+    font: "default",
+    locked: false,
+    locked_by: null,
+    locked_at: null,
     ...patch,
   };
 }

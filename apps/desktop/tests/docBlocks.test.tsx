@@ -32,7 +32,7 @@ const settle = (ms = 40) => act(async () => { await new Promise((resolve) => set
 const DB = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const PROPS: DbProperty[] = [{ id: "title", name: "", type: "title", options: [], number_format: null, relation: null }];
 const view = (id: string, name: string): DbView => ({ id, name, type: "table", columns: [], sort: [], filter: null, date_prop_id: null, group_by: null, cover: "body", card_size: "medium" });
-const database = (): DatabaseOut => ({ page_id: DB, schema_version: 1, properties: PROPS, views: [view("v1", "すべて"), view("v2", "今週")], my_level: "view", row_count: 30, limits: { rows: 5000, properties: 50, options: 200, views: 20 } });
+const database = (): DatabaseOut => ({ page_id: DB, schema_version: 1, properties: PROPS, views: [view("v1", "すべて"), view("v2", "今週")], my_level: "view", row_count: 30, locked: false, limits: { rows: 5000, properties: 50, options: 200, views: 20 } });
 const row = (id: string, title: string): DbRow => ({
   id, database_id: DB, title, icon: null, position: id, version: 1, head_rev_id: "r", props: {}, relations: {}, hidden_relations: [],
   created_at: "2026-10-01T00:00:00Z", created_by: "u1", updated_at: "2026-10-01T00:00:00Z", updated_by: "u1",
