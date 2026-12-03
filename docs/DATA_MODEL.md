@@ -1799,6 +1799,10 @@ CREATE INDEX ai_runs_input_idx     ON ai_runs (created_at) WHERE input IS NOT NU
 - （M202、移行 0138）`ai_runs.doc_sources`（jsonb）：「AI に聞く」で送ったページとドライブのファイル（`[{n, kind, title, path,
   page_id, file_id, location_id, page_number, updated_at, excerpt, private}]`、番号はメッセージの `sources` の続き）。`private` は
   送った時点でゲスト以外の全員が読めなかったか（API には出さない。docs/AI.md §17.5）。
+- （M208、移行 0140）`ai_runs.kind` に `minutes`（録音の議事録。`thread_id` は文字起こしのメッセージ、返事はボットがその
+  スレッドに投稿する。`source_message_id` は使わない）と `ai_runs.attachment_id uuid REFERENCES attachments(id) ON DELETE
+  SET NULL`（読んだ `.md` / `.txt`）、`CREATE INDEX ai_runs_attachment_idx ON ai_runs (attachment_id) WHERE attachment_id IS
+  NOT NULL`（添付の GC が行を消すとき）。docs/RECORDING.md §4。
 
 ### ai_tasks / ai_task_runs / ai_task_items（AI のボットの定期のしごと、M196、docs/AI.md §15）
 

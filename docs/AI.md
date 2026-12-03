@@ -17,6 +17,9 @@ CLAUDE.md の「AI は最初の実装の範囲外」を、この文書を指す�
 
 API キーを管理画面（管理 →「AI」→「API キー」）で入れられるようにしたこと（M197、2026-11-29。§1 の決定を変えた）は §16。
 
+録音した会議の文字起こし（メッセージの `.md` / `.txt` の添付）から、会話のボットが議事録をそのスレッドに返す新しい種類の
+run（`kind = "minutes"`、M208、2026-12-03）は docs/RECORDING.md（送り先・上限・worker はメンションと要約の仕組みのまま）。
+
 ## 1. 決めたこと (2026-10-02)
 
 | 項目 | 決めた案 | 採らなかった案 |
@@ -210,6 +213,9 @@ AiUsageOut   = {month: "YYYY-MM", budget_usd: number, total_cost_usd: number, to
   `/admin/ai/task-runs/{id}`・`/admin/ai/venues`。§15.9。
 - （M197）API キー：`GET /admin/ai/keys`・`PUT` / `DELETE /admin/ai/keys/{provider}`・`POST /admin/ai/keys/{provider}/check`。§16.4。
   `GET /admin/ai/providers` の `configured` は、ファイルと管理画面のどちらのキーでも true。
+- （M208）録音の議事録：`GET /ai/minutes/target?channel_id=`・`POST /ai/minutes {message_id}`・`kind = "minutes"`・
+  `GET /ai/runs?kind=minutes`。`ai.run_updated` は返事をスレッドに投稿してから `done`。エラーに `409 ai_no_bot_in_channel`。
+  docs/RECORDING.md §2・§4。
 
 ## 6. 画面
 
