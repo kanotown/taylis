@@ -93,13 +93,14 @@ struct CanvasFileView: View {
     /// The cards (the file's, the sound's) are at most as wide as a link's.
     static let maxWidth: CGFloat = MessageLinkCard.maxWidth
 
-    init(name: String, attachmentId: String, controller: AppController) {
+    /// `phase`: where it starts (previews and snapshots); nil: the session's copy of the file, else loading.
+    init(name: String, attachmentId: String, controller: AppController, phase: Phase? = nil) {
         self.name = name
         self.attachmentId = attachmentId
         self.controller = controller
         // Known from this session: drawn at once (the page drawn again keeps its height).
         let kept = controller.api.flatMap { PageAttachments.shared.cached(attachmentId, server: $0.baseUrl) }
-        _phase = State(initialValue: kept.map(Phase.shown) ?? .loading)
+        _phase = State(initialValue: phase ?? kept.map(Phase.shown) ?? .loading)
     }
 
     var body: some View {
