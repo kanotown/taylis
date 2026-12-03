@@ -1795,6 +1795,9 @@ CREATE INDEX ai_runs_input_idx     ON ai_runs (created_at) WHERE input IS NOT NU
 - ボットの削除は論理削除 (ボットのユーザーは無効化、投稿はそのまま)。ai_runs はチャンネルの seq を使わない。
 - （M196、移行 0136）`ai_runs.kind` に `paper_digest`（定期のしごとのモデルの呼び出し。`requester_id` はボットのユーザー、
   `input` は保存しない）。AI の worker はこの種類を拾わない（タスクのループが自分で呼ぶ）。
+- （M202、移行 0138）`ai_runs.doc_sources`（jsonb）：「AI に聞く」で送ったページとドライブのファイル（`[{n, kind, title, path,
+  page_id, file_id, location_id, page_number, updated_at, excerpt, private}]`、番号はメッセージの `sources` の続き）。`private` は
+  送った時点でゲスト以外の全員が読めなかったか（API には出さない。docs/AI.md §17.5）。
 
 ### ai_tasks / ai_task_runs / ai_task_items（AI のボットの定期のしごと、M196、docs/AI.md §15）
 

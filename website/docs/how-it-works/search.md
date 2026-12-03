@@ -56,8 +56,9 @@ flowchart TD
 
 ## AI に聞く
 
-AI を有効にしたサーバでは、「AI に聞く」がこの全文検索で関係のありそうなメッセージを（その人の権限で）拾い、
-番号付きの出典として AI に渡して答えを作ります。埋め込み（ベクトル）はまだ使っていません。
+AI を有効にしたサーバでは、「AI に聞く」がこの全文検索で関係のありそうなメッセージと、ドキュメントのページ・ドライブの
+ファイル（名前と中身）を（その人の権限で）拾い、番号付きの出典として AI に渡して答えを作ります。埋め込み（ベクトル）は
+まだ使っていません。
 
 詳しくは [docs/DATA_MODEL.md](https://github.com/kanotown/taylis/blob/main/docs/DATA_MODEL.md) の「代表的なクエリ」と
 [docs/ARCHITECTURE.md](https://github.com/kanotown/taylis/blob/main/docs/ARCHITECTURE.md) をご覧ください。
