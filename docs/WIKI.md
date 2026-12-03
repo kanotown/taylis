@@ -3335,8 +3335,8 @@ Android の画像の数（`CanvasText.kt` の `ATTACHMENT_REF`、画像の上限
   当たらない。`==` は外さない（PGroonga の字句の分け方で中の文字は別の語になり、当たる。テストで確かめた）。`canvases_search_idx`
   も同じ式。移行の式と `BODY_SQL` が同じことをテストで確かめる（0142 の戻しは 0109 の式）。
 - **ギャラリーの表紙**（`wiki/databases.py` の `_FIRST_IMAGE`）：`#…` の付いた画像も行の最初の画像として読む。
-- **Notion の同期**（`importer/notion_blocks.py`、NOTION_SYNC.md §4.4）：コールアウトの `color`（背景・文字の色のどちらも。`default` は
-  無し）→ `tone=`、`is_toggleable` の見出し 1〜3 → トグル見出し（中身はその中。リストの項目・引用の中と 3 段目は前のとおり見出しと
+- **Notion の同期**（`importer/notion_blocks.py`、NOTION_SYNC.md §4.4）：コールアウトの `color`（背景・文字の色のどちらも。`default` と、新しいコールアウトの
+  既定の灰色（`gray`）は無し＝アイコンの色）→ `tone=`、`is_toggleable` の見出し 1〜3 → トグル見出し（中身はその中。リストの項目・引用の中と 3 段目は前のとおり見出しと
   中身）、ブックマークとリンクのプレビュー → URL だけの行（説明は空行の後の段落。素の URL として読めない URL は前のとおりリンク）、
   目次 → `[[toc]]`（リストの項目・引用の中は数えて書かない）、背景色の付いた文字（ほかの飾り・リンク・メンションでなく、`=` と改行
   を含まない）→ `==…==`。画像の説明 → alt とコードの言語は前から。
@@ -3376,7 +3376,7 @@ Android の画像の数（`CanvasText.kt` の `ATTACHMENT_REF`、画像の上限
   - URL の貼り付け：空の行に URL だけを貼るとブックマーク、その下に「貼り付け方：ブックマーク / リンク」（次の変更で消える）。
     「リンク」はリンクの行にする（上の規則でリンクのまま書かれる）。
   - ハイライト：浮くツールバーと上の書式の行にマーカー、⌘⇧H、`==文字==` と打つ。Markdown のエディタは書式の行と ⌘⇧H で `==` を巻く。
-  - HTML の貼り付け（`pagePaste.ts`）：Notion のコールアウトの色（`block-color-*`）、見出しを持つ summary（または Notion の書き出しの
+  - HTML の貼り付け（`pagePaste.ts`）：Notion のコールアウトの色（`block-color-*`。既定の灰色は無し）、見出しを持つ summary（または Notion の書き出しの
     見出しの大きさ）をトグル見出しに、`<mark>` と Notion の背景色（`highlight-*_background`）をハイライトに。貼った画像は今までどおり
     添付しないのでキャプションは無い。
   - スマホに同梱するエディタ（`mobileEditor/bridgeEnv.tsx`）：ブックマークはリンクのボタン（押すとアプリへ）、画像は幅と揃えで描く。

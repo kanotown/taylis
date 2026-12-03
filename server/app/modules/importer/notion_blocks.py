@@ -69,9 +69,10 @@ def compact(value: str) -> str:
 
 def tone_of(color: Any) -> str | None:
     """M156: a Notion colour (``blue``, ``blue_background``) as a callout's tone; None for the
-    default or anything else."""
+    default, for gray (Notion's own callout colour, every new callout has it: the icon decides as
+    before) and anything else."""
     name = str(color or "").removesuffix("_background")
-    return name if name in CALLOUT_TONES else None
+    return name if name in CALLOUT_TONES and name != "gray" else None
 
 
 def bare_url(url: str) -> bool:

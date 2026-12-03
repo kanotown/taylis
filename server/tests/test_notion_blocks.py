@@ -430,7 +430,8 @@ def test_m156_colours_toggle_headings_bookmarks_highlights() -> None:
                     color="blue_background",
                 ),
                 block("callout", rich_text=[rt("Red text")], icon=None, color="red"),
-                block("callout", rich_text=[rt("Plain")], icon=None, color="default"),
+                # gray is the colour every new callout has: none (the icon decides)
+                block("callout", rich_text=[rt("Plain")], icon=None, color="gray_background"),
                 block(
                     "heading_2",
                     rich_text=[rt("Details")],

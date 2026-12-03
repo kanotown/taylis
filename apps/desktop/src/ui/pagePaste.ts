@@ -395,10 +395,13 @@ function calloutOf(doc: Document, el: Element): void {
 /** M156: the colours a callout may have (canvas_markdown.json `m156.tones`). */
 const CALLOUT_COLORS = new Set(["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]);
 
-/** M156: a Notion block's colour from its class (`block-color-blue_background`, `block-color-red`), else null. */
+/**
+ * M156: a Notion block's colour from its class (`block-color-blue_background`, `block-color-red`), else null. Gray is
+ * Notion's own callout colour (every new callout has it): no colour, so the icon decides as before.
+ */
 function colorOf(el: Element): string | null {
   const match = /(?:^|\s)block-color-([a-z]+?)(?:_background)?(?:\s|$)/.exec(typeof el.className === "string" ? el.className : "");
-  return match && CALLOUT_COLORS.has(match[1]!) ? match[1]! : null;
+  return match && match[1] !== "gray" && CALLOUT_COLORS.has(match[1]!) ? match[1]! : null;
 }
 
 /**
