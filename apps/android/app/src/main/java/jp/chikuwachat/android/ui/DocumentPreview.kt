@@ -263,6 +263,8 @@ internal fun PdfPreviewViewer(
     hold: DocumentHold? = null,
     /** 「ダウンロード」 where the pages cannot be shown (a drive file: the drive's download). */
     onDownload: (() -> Unit)? = null,
+    /** M203 (docs/AI.md §17.5): the page (1-based) the list starts at once the pages are read; null: the first. */
+    startPage: Int? = null,
 ) {
     var pages by remember(attachment.id) { mutableStateOf<PdfPages?>(null) }
     var error by remember(attachment.id) { mutableStateOf<String?>(null) }
@@ -301,7 +303,9 @@ internal fun PdfPreviewViewer(
         val scope = rememberCoroutineScope()
         val density = LocalDensity.current.density
         val pull = remember { PullToClose(scope, density, onDismiss) }
-        val listState = rememberLazyListState()
+        // The list is first laid out with its pages (it is not composed before they are read), so it starts at that page
+        // (past the last one: the last).
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = ((startPage ?: 1) - 1).coerceAtLeast(0))
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         // The conversation shows through as the document is pulled away: the dialog's dim fades with the distance.
         LaunchedEffect(window) {

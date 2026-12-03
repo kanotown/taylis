@@ -32,7 +32,9 @@
     <string name="ai_views_cant_summarize_right_now">今は要約できません</string>
     <string name="ai_views_failed">失敗</string>
     <string name="ai_views_in_progress">作成中</string>
-    <string name="ai_views_left_out_messages_from_private">非公開の会話の %1$s 件は、このボットに送れないため除きました</string>
+    <plurals name="ai_views_left_out_private_items">
+        <item quantity="other">非公開の %1$s 件は、このボットに送れないため除きました</item>
+    </plurals>
     <string name="ai_views_left_out_older_messages">古い %1$s 件は省きました</string>
     <string name="ai_views_nothing_to_summarize">（要約する内容がありませんでした）</string>
     <string name="ai_views_only_you_can_see_this_answer">この答えはあなたにだけ表示されます。AI が書いた答えです。間違いがあるかもしれません。</string>
@@ -52,7 +54,7 @@
     <string name="ai_views_waiting_in_line">順番を待っています…</string>
     <string name="ai_views_writing_the_answer">答えを書いています…</string>
     <string name="ai_views_writing_the_summary">要約を作成しています…</string>
-    <string name="ai_views_your_question_and_the_messages_found">質問と見つかったメッセージは %1$s に送られます</string>
+    <string name="ai_views_your_question_and_the_messages_found">質問と見つかったメッセージ・ドキュメント・ファイルは %1$s に送られます</string>
     <string name="ai_youve_reached_todays_ai_usage_limit">今日の AI の利用回数の上限に達しました。明日またお試しください</string>
     <plurals name="app_controller_added_people">
         <item quantity="other">%1$s 人を追加しました</item>
@@ -95,6 +97,7 @@
     <string name="ask_views_past_questions">過去の質問</string>
     <string name="ask_views_question">（質問）</string>
     <string name="ask_views_sources">出典</string>
+    <string name="ask_views_updated">%1$s 更新</string>
     <string name="attachments_play">再生</string>
     <string name="attachments_remove">%1$s を取り消す</string>
     <string name="attachments_uploading">アップロード中</string>

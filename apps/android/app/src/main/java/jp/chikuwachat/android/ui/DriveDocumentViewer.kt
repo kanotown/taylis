@@ -37,7 +37,7 @@ private fun withPreview(item: DriveItemOut, preview: AttachmentPreviewOut?): Dri
  * 「ダウンロード」.
  */
 @Composable
-internal fun DriveDocumentViewer(controller: AppController, item: DriveItemOut, onDismiss: () -> Unit, onOpenElsewhere: () -> Unit) {
+internal fun DriveDocumentViewer(controller: AppController, item: DriveItemOut, onDismiss: () -> Unit, onOpenElsewhere: () -> Unit, startPage: Int? = null) {
     var live by remember(item.id) { mutableStateOf(item) }
     var answeredNone by remember(item.id) { mutableStateOf(false) }
     // A PDF opened from its own bytes stays on them (a preview made meanwhile would reload the pages).
@@ -78,5 +78,6 @@ internal fun DriveDocumentViewer(controller: AppController, item: DriveItemOut, 
         hold = hold,
         // The viewer closes so that the download's own dialog (progress, 「キャンセル」) is not hidden behind it.
         onDownload = { onDismiss(); controller.downloadDrive(item, AppController.DriveAction.SAVE) },
+        startPage = startPage,
     )
 }

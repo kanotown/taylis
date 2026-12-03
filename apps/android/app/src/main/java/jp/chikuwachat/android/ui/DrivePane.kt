@@ -711,13 +711,17 @@ private fun DriveDetailsSheet(
  * reads only what it shows) or a document's PDF preview; their 「ほかのアプリで開く」 streams the file to disk first.
  */
 @Composable
-fun DriveViewer(controller: AppController, item: DriveItemOut, onDismiss: () -> Unit) {
+fun DriveViewer(
+    controller: AppController, item: DriveItemOut, onDismiss: () -> Unit,
+    /** M203 (docs/AI.md §17.5): a document opened at this page (1-based; an AI answer's cited PDF page). */
+    startPage: Int? = null,
+) {
     val attachment = remember(item) { DriveNames.asAttachment(item) } ?: return
     val elsewhere = { controller.downloadDrive(item, AppController.DriveAction.OPEN) }
     when (DriveNames.viewer(item)) {
         DriveNames.Viewer.IMAGE -> ImageViewer(attachment, controller, onDismiss, onOpenElsewhere = elsewhere)
         DriveNames.Viewer.VIDEO -> VideoViewer(attachment, controller, null, onDismiss, stream = { controller.driveStreamUrl(item.id) }, onOpenElsewhere = elsewhere)
-        DriveNames.Viewer.DOCUMENT -> DriveDocumentViewer(controller, item, onDismiss, onOpenElsewhere = elsewhere) // §27.3
+        DriveNames.Viewer.DOCUMENT -> DriveDocumentViewer(controller, item, onDismiss, onOpenElsewhere = elsewhere, startPage = startPage) // §27.3
         null -> LaunchedEffect(item.id) { onDismiss() }
     }
 }

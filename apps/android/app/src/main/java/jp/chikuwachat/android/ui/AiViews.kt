@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import jp.chikuwachat.android.api.AiAgentPublic
 import jp.chikuwachat.android.api.AiAskTargetOut
+import jp.chikuwachat.android.api.AiDocSourceOut
 import jp.chikuwachat.android.api.AiRunOut
 import jp.chikuwachat.android.api.AiSourceOut
 import jp.chikuwachat.android.api.AiSummaryTargetOut
@@ -153,8 +154,11 @@ object AiTexts {
         else -> null
     }
 
-    /** §13.2 5: the private conversations' hits left out for a bot without allow_private. */
-    fun askOmittedNote(count: Int): String? = if (count > 0) L10n.str(R.string.ai_views_left_out_messages_from_private, count) else null
+    /**
+     * §13.2 5: what was left out for a bot without allow_private — since M202 (§17.2) private conversations' hits and
+     * private pages and files together, so the note counts 「件」 without saying which.
+     */
+    fun askOmittedNote(count: Int): String? = if (count > 0) L10n.plural(R.plurals.ai_views_left_out_private_items, count, count) else null
 
     /** An answer's citations: [3], [1][4], [1, 4], [1、4] (not a Markdown link's label already). */
     // i18n: keep (citation pattern)
@@ -164,19 +168,66 @@ object AiTexts {
 
     /**
      * §13.3: the answer's citations as message links on this server (`<base>/m/<id>`, which the message body opens in
-     * place), one link per number; drawn as 「[n]」 (MessageBody's `citations`). A group with a number that is not among
-     * the sources stays as it was.
+     * place), one link per number; drawn as 「[n]」 (MessageBody's `citations`). M203 (§17.3): a cited page or file links
+     * to it ([docLink]; the sheet opens those through MessageBody's `citationLinks`). A group with a number that is not
+     * among the sources stays as it was.
      */
-    fun linkCitations(output: String, sources: List<AiSourceOut>, baseUrl: String): String {
-        val byNumber = sources.filter { it.messageId.isNotBlank() }.associateBy { it.n }
-        if (byNumber.isEmpty()) return output
+    fun linkCitations(output: String, sources: List<AiSourceOut>, baseUrl: String, docSources: List<AiDocSourceOut> = emptyList()): String {
         val base = baseUrl.trimEnd('/')
+        val links = HashMap<Int, String>()
+        sources.filter { it.messageId.isNotBlank() }.forEach { links[it.n] = "$base/m/${it.messageId}" }
+        docSources.forEach { doc -> docLink(base, doc)?.let { links[doc.n] = it } }
+        if (links.isEmpty()) return output
         return CITATION.replace(output) { match ->
             val numbers = match.groupValues[1].split(CITATION_SPLIT).map { it.toIntOrNull() }
-            if (numbers.any { it == null || it !in byNumber }) match.value
-            else numbers.joinToString(" ") { n -> "[$n]($base/m/${byNumber.getValue(n!!).messageId})" }
+            if (numbers.any { it == null || it !in links }) match.value
+            else numbers.joinToString(" ") { n -> "[$n](${links.getValue(n!!)})" }
         }
     }
+
+    // --- pages and files among the sources (M203, docs/AI.md §17) ------------------------------------------------
+
+    /**
+     * Where a cited page or file opens, as this server's own links (the desktop's docSourceLink): a page
+     * `<base>/p/<id>`, a file `<base>/d/<id>`; null for one without its id or of a kind this app does not know.
+     */
+    fun docLink(baseUrl: String, doc: AiDocSourceOut): String? {
+        if (!doc.openable) return null
+        val base = baseUrl.trimEnd('/')
+        return if (doc.isPage) "$base/p/${doc.pageId}" else "$base/d/${doc.fileId}"
+    }
+
+    /**
+     * The place of a cited page or file in the UI's language: the server writes it in Japanese (「ドキュメント / 手引き」,
+     * 「ドライブ / 研究室ドライブ / 2025 年度」); its first parts are named here, the rest are titles and folder names.
+     */
+    fun docPath(doc: AiDocSourceOut): String {
+        val parts = doc.path.split(" / ").toMutableList()
+        if (doc.isPage && parts[0] == SERVER_DOCS) parts[0] = L10n.str(R.string.docs_title)
+        if (doc.isFile && parts[0] == SERVER_DRIVE) {
+            parts[0] = L10n.str(R.string.drive_title)
+            when (parts.getOrNull(1)) {
+                SERVER_WORKSPACE_DRIVE -> parts[1] = L10n.str(R.string.drive_location_workspace)
+                SERVER_MY_DRIVE -> parts[1] = L10n.str(R.string.drive_location_mine)
+            }
+        }
+        return parts.joinToString(" / ")
+    }
+
+    /** A cited page's 「9月26日 (金) 更新」 (the timeline's day words); null when the time cannot be read. */
+    fun docUpdated(iso: String, now: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): String? {
+        val at = Timeline.parse(iso, now.zone) ?: return null
+        return L10n.str(R.string.ask_views_updated, Timeline.dateLabel(at.toLocalDate(), now.toLocalDate()))
+    }
+
+    // i18n: keep (the server's Japanese names in AiDocSourceOut.path)
+    private const val SERVER_DOCS = "ドキュメント"
+    // i18n: keep
+    private const val SERVER_DRIVE = "ドライブ"
+    // i18n: keep
+    private const val SERVER_WORKSPACE_DRIVE = "研究室ドライブ"
+    // i18n: keep
+    private const val SERVER_MY_DRIVE = "マイドライブ"
 
     /** A past question that has no answer to show (yet): said beside its date in the history. */
     fun historyStatus(run: AiRunOut): String? = when (run.status) {

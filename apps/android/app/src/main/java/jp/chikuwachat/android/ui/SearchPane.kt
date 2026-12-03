@@ -762,7 +762,7 @@ fun SearchResultsPane(
     onOpenCanvas: (CanvasMeta) -> Unit,
     /** M71: a message an AI answer cites (docs/AI.md §13.3), opened like a result. */
     onOpenCited: (messageId: String, channelId: String, parentId: String?) -> Unit = { _, _, _ -> },
-    /** M122: the 「ドキュメント」 tab (the server keeps pages): its state, and a hit opening its page. */
+    /** M122: the 「ドキュメント」 tab (the server keeps pages): its state, and a hit opening its page (M203: an AI answer's cited page too). */
     docs: Boolean = false,
     docsState: LazyListState? = null,
     onLoadMorePages: () -> Unit = {},
@@ -782,7 +782,7 @@ fun SearchResultsPane(
             SEARCH_TAB_DOCS -> PageResults(controller, version, params, results, docsState ?: rememberLazyListState(), onLoadMorePages, onRetryPages, onOpenPage)
             SEARCH_TAB_FILES -> FileResults(controller, results, filesState, onLoadMoreFiles, onOpenFile)
             SEARCH_TAB_CANVASES -> CanvasResults(controller, version, params, results, onChange, canvasesState, onLoadMoreCanvases, onRetryCanvases, onOpenCanvas)
-            else -> MessageResults(controller, version, params, results, onChange, listState, onLoadMore, onRetry, onOpen, onOpenCited)
+            else -> MessageResults(controller, version, params, results, onChange, listState, onLoadMore, onRetry, onOpen, onOpenCited, onOpenPage)
         }
     }
 }
@@ -1025,11 +1025,12 @@ private fun MessageResults(
     onRetry: () -> Unit,
     onOpen: (MessageOut) -> Unit,
     onOpenCited: (messageId: String, channelId: String, parentId: String?) -> Unit,
+    onOpenPage: (String) -> Unit,
 ) {
     val words = params.q.isNotBlank()
     // M71: the 「AI に聞く」 history sheet (the answer sheet follows the controller's question).
     var askHistoryOpen by remember { mutableStateOf(false) }
-    AskSheets(controller, version, askHistoryOpen, onCloseHistory = { askHistoryOpen = false }, onOpenSource = onOpenCited)
+    AskSheets(controller, version, askHistoryOpen, onCloseHistory = { askHistoryOpen = false }, onOpenSource = onOpenCited, onOpenPage = onOpenPage)
     // Endless list: the next page once the end is near (and again after it arrived, while still near). The
     // layout must already hold the rows: a stale one would ask for page 2 before page 1 is even on screen.
     LaunchedEffect(listState, results) {

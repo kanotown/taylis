@@ -42,12 +42,24 @@ data class AiRunOut(
     val question: String? = null,
     /** M70: the messages a done ask run's answer cites as [n]; null or empty otherwise (lenient: null is accepted). */
     val sources: List<AiSourceOut>? = null,
+    /**
+     * M202 (docs/AI.md §17.2): the wiki pages and drive files it cites, numbered together with [sources]. Absent on a
+     * server before M202 (null: none).
+     */
+    val docSources: List<AiDocSourceOut>? = null,
 ) {
     /** "done" and "failed" are final: nothing changes the run after them. */
     val finished: Boolean get() = status == "done" || status == "failed"
 
     /** The cited messages that can be opened (an entry without a message id or number is dropped), by number. */
     val citedSources: List<AiSourceOut> get() = sources.orEmpty().filter { it.messageId.isNotBlank() && it.n > 0 }.sortedBy { it.n }
+
+    /** M203: the cited pages and files that can be opened (a kind this app knows, with its id and a number), by number. */
+    val citedDocs: List<AiDocSourceOut> get() = docSources.orEmpty().filter { it.n > 0 && it.openable }.sortedBy { it.n }
+
+    /** M203 (docs/AI.md §17.3): the sources list — messages, pages and files mixed in [n] order. */
+    val askSources: List<AskSource> get() =
+        (citedSources.map { AskSource.Message(it) } + citedDocs.map { AskSource.Doc(it) }).sortedBy { it.n }
 }
 
 /** M70 (docs/AI.md §13.3): a message an answer cites as [n]; `excerpt` is plain text around the first matching word. */
@@ -61,6 +73,50 @@ data class AiSourceOut(
     val createdAt: String = "",
     val excerpt: String = "",
 )
+
+/**
+ * M202 (docs/AI.md §17.2): a wiki page (`kind` "page", [pageId]) or a drive file (`kind` "file", [fileId] in
+ * [locationId]) an answer cites as [n]. `path` is the server's place in Japanese (「ドキュメント / 手引き」,
+ * 「ドライブ / 研究室ドライブ / 2025 年度」); `page_number` the cited page of a PDF (null otherwise); `updated_at` when its
+ * content last changed. Lenient like [AiSourceOut]: a kind added later decodes and is left out ([openable]).
+ */
+@Serializable
+data class AiDocSourceOut(
+    val n: Int = 0,
+    val kind: String = "",
+    val title: String = "",
+    val path: String = "",
+    val pageId: String? = null,
+    val fileId: String? = null,
+    val locationId: String? = null,
+    val pageNumber: Int? = null,
+    val updatedAt: String = "",
+    val excerpt: String = "",
+) {
+    val isPage: Boolean get() = kind == KIND_PAGE
+    val isFile: Boolean get() = kind == KIND_FILE
+
+    /** A page with its id or a file with its id: something this app can open. */
+    val openable: Boolean get() = (isPage && !pageId.isNullOrBlank()) || (isFile && !fileId.isNullOrBlank())
+
+    companion object {
+        const val KIND_PAGE = "page"
+        const val KIND_FILE = "file"
+    }
+}
+
+/** M203 (docs/AI.md §17.3): one row of an answer's sources, a message or a page / file, by its number [n]. */
+sealed interface AskSource {
+    val n: Int
+
+    data class Message(val message: AiSourceOut) : AskSource {
+        override val n: Int get() = message.n
+    }
+
+    data class Doc(val doc: AiDocSourceOut) : AskSource {
+        override val n: Int get() = doc.n
+    }
+}
 
 /** POST /ai/ask (M70, docs/AI.md §13.5): the question with its modifiers; `channel_id` when the search is narrowed to one. */
 @Serializable

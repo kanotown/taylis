@@ -32,7 +32,9 @@
     <string name="ai_views_cant_summarize_right_now">暂时无法总结</string>
     <string name="ai_views_failed">失败</string>
     <string name="ai_views_in_progress">生成中</string>
-    <string name="ai_views_left_out_messages_from_private">已排除 %1$s 条无法发送给此机器人的非公开会话消息</string>
+    <plurals name="ai_views_left_out_private_items">
+        <item quantity="other">%1$s 条私有内容无法发送给此机器人，因此已排除</item>
+    </plurals>
     <string name="ai_views_left_out_older_messages">省略了 %1$s 条较早的消息</string>
     <string name="ai_views_nothing_to_summarize">(没有可总结的内容)</string>
     <string name="ai_views_only_you_can_see_this_answer">此回答仅你可见。回答由 AI 撰写，可能有误。</string>
@@ -52,7 +54,7 @@
     <string name="ai_views_waiting_in_line">正在排队…</string>
     <string name="ai_views_writing_the_answer">正在撰写回答…</string>
     <string name="ai_views_writing_the_summary">正在生成总结…</string>
-    <string name="ai_views_your_question_and_the_messages_found">你的问题和找到的消息将发送至 %1$s</string>
+    <string name="ai_views_your_question_and_the_messages_found">你的问题和找到的消息、文档和文件将发送给 %1$s</string>
     <string name="ai_youve_reached_todays_ai_usage_limit">已达到今天的 AI 使用次数上限。请明天再试。</string>
     <plurals name="app_controller_added_people">
         <item quantity="other">已添加 %1$s 人</item>
@@ -95,6 +97,7 @@
     <string name="ask_views_past_questions">过去的问题</string>
     <string name="ask_views_question">(问题)</string>
     <string name="ask_views_sources">出处</string>
+    <string name="ask_views_updated">%1$s 更新</string>
     <string name="attachments_play">播放</string>
     <string name="attachments_remove">移除 %1$s</string>
     <string name="attachments_uploading">正在上传</string>

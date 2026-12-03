@@ -104,6 +104,12 @@ fun MessageBody(
     onOpenEvent: ((String) -> Unit)? = null,
     /** M173: equipment links on this server (`<base>/eq/<id>`) open the item in 「備品」; null (lending off): a plain link. */
     onOpenEquipment: ((String) -> Unit)? = null,
+    /**
+     * M203 (docs/AI.md §17.3): an AI answer's [n] that cite a page or a file, by their links (`<base>/p/<id>`,
+     * `<base>/d/<id>`, AiTexts.linkCitations): drawn 「[n]」 like a message's, a tap does what is given here instead of
+     * the page's or the drive's own link.
+     */
+    citationLinks: Map<String, () -> Unit> = emptyMap(),
 ) {
     if (jumbo) {
         val only = remember(text, version, customEmoji) { EmojiOnly.parse(text, customEmoji) }
@@ -112,7 +118,7 @@ fun MessageBody(
             return
         }
     }
-    val inline = bodyInline(users, internalBase, onOpenMessage, onOpenCanvas, customEmoji, emojiImages, emojiAnimations, onNeedEmojiImage, groups, version, citations, onOpenUser, onOpenEvent, onOpenEquipment)
+    val inline = bodyInline(users, internalBase, onOpenMessage, onOpenCanvas, customEmoji, emojiImages, emojiAnimations, onNeedEmojiImage, groups, version, citations, onOpenUser, onOpenEvent, onOpenEquipment, citationLinks)
     // The parse depends on the text alone (M28c: keyed on the version too, every keystroke in the composer parsed every
     // row on screen again).
     val blocks = remember(text) { parseBlocks(text) }
@@ -210,6 +216,8 @@ fun bodyInline(
     onOpenEvent: ((String) -> Unit)? = null,
     /** M173: equipment links on this server (`<base>/eq/<id>`) open the item in 「備品」. */
     onOpenEquipment: ((String) -> Unit)? = null,
+    /** M203: an AI answer's [n] for a page or a file, by link: drawn 「[n]」, opened this way (MessageBody's). */
+    citationLinks: Map<String, () -> Unit> = emptyMap(),
 ): BodyInline {
     // The Store's maps change in place, so `version` is read here on purpose: the Compose compiler leaves a parameter the
     // body never reads out of the skip check, and the body was never drawn again when only the maps had changed (custom
@@ -292,7 +300,13 @@ fun bodyInline(
                     val drive = internalBase?.let { Permalink.driveId(it, token.url) }
                     val equipment = internalBase?.let { Permalink.equipmentId(it, token.url) }
                     val written = token.label?.takeIf { it != token.url }
-                    if (page != null) {
+                    // M203: checked first — the same link elsewhere is a page's title or a drive item's name.
+                    val cited = citationLinks[token.url]
+                    if (cited != null) {
+                        withLink(LinkAnnotation.Clickable("cited:" + token.url, TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { cited() }) {
+                            append("[" + (written ?: "?") + "]")
+                        }
+                    } else if (page != null) {
                         val label = docLinks?.label?.invoke(page)
                         val text = DocLinkText.page(label, written)
                         val style = SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)

@@ -21,6 +21,7 @@ import jp.chikuwachat.android.api.LastMessageOut
 import jp.chikuwachat.android.sync.ActivityApi
 import jp.chikuwachat.android.sync.AiApi
 import jp.chikuwachat.android.api.AiAskIn
+import jp.chikuwachat.android.api.AiDocSourceOut
 import jp.chikuwachat.android.api.AiRunOut
 import jp.chikuwachat.android.api.AiSourceOut
 import jp.chikuwachat.android.api.AiRunUpdated
@@ -1443,11 +1444,13 @@ class FakeServer {
         runId: String, status: String, output: String? = null, error: String? = null, omittedCount: Int = 0, silent: Boolean = false,
         /** M71: a done ask run's cited messages. */
         sources: List<AiSourceOut>? = null,
+        /** M203: its cited pages and files (numbered with the messages). */
+        docSources: List<AiDocSourceOut>? = null,
     ): AiRunOut {
         val (owner, run) = aiRuns.getValue(runId)
         val next = run.copy(
             status = status, output = output, error = error, omittedCount = omittedCount, finishedAt = if (status == "done" || status == "failed") now() else null,
-            sources = sources ?: run.sources,
+            sources = sources ?: run.sources, docSources = docSources ?: run.docSources,
         )
         aiRuns[runId] = owner to next
         if (!silent) emit(setOf(owner), event("ai.run_updated", null, null, Codec.snake.encodeToJsonElement(AiRunUpdated.serializer(), AiRunUpdated(next)) as JsonObject))

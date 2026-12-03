@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,17 +37,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import jp.chikuwachat.android.api.AiDocSourceOut
 import jp.chikuwachat.android.api.AiRunOut
 import jp.chikuwachat.android.api.AiSourceOut
+import jp.chikuwachat.android.api.AskSource
+import jp.chikuwachat.android.api.DriveItemOut
 import jp.chikuwachat.android.app.AppController
 import jp.chikuwachat.android.sync.AiAskState
 import jp.chikuwachat.android.sync.AiSummaryPhase
+import jp.chikuwachat.android.sync.DriveLinkState
+import jp.chikuwachat.android.sync.DriveNames
 import kotlinx.coroutines.launch
 import jp.chikuwachat.android.R
 import androidx.compose.ui.res.stringResource
@@ -108,7 +115,9 @@ fun AskBar(controller: AppController, version: Int, params: SearchParams, onHist
 /**
  * The answer sheet ([AppController.aiAsk] while [AppController.aiAskShown]) and the history sheet (`historyOpen`).
  * A cited message ([n] in the answer or a source row) opens like a search result: the sheet steps aside, the question
- * is kept (「答え」 on the bar shows it again).
+ * is kept (「答え」 on the bar shows it again). M203 (docs/AI.md §17.3): a cited page opens in ドキュメント the same way;
+ * a cited file opens in the drive's viewer (a PDF at its cited page) and the answer comes back when the viewer closes,
+ * or, with no viewer for it, in 「ドライブ」 at its folder as a `/d/` link does.
  */
 @Composable
 fun AskSheets(
@@ -117,12 +126,37 @@ fun AskSheets(
     historyOpen: Boolean,
     onCloseHistory: () -> Unit,
     onOpenSource: (messageId: String, channelId: String, parentId: String?) -> Unit,
+    onOpenPage: (pageId: String) -> Unit,
 ) {
     val session = controller.aiAsk
+    // The cited file shown in the drive's viewer (here: the answer sheet is down meanwhile), and its page.
+    var viewing by remember { mutableStateOf<Pair<DriveItemOut, Int?>?>(null) }
+    val scope = rememberCoroutineScope()
+    fun openDoc(doc: AiDocSourceOut) {
+        if (doc.isPage) {
+            doc.pageId?.let(onOpenPage)
+            return
+        }
+        val fileId = doc.fileId ?: return
+        scope.launch {
+            // As a /d/ card opens it (DriveLinkCard): the viewer when there is one, else its folder in 「ドライブ」
+            // (which also says when it cannot be read any more).
+            val state = controller.drive?.link(fileId, force = true)
+            val item = (state as? DriveLinkState.Ok)?.detail?.item
+            if (item != null && !item.isFolder && DriveNames.viewer(item) != null) viewing = item to doc.pageNumber
+            else controller.openDriveLink(fileId, force = false)
+        }
+    }
     if (session != null && controller.aiAskShown) {
-        AskAnswerSheet(controller, version, session, onOpenSource)
+        AskAnswerSheet(controller, version, session, onOpenSource, ::openDoc)
     }
     if (historyOpen) AskHistorySheet(controller, onDismiss = onCloseHistory, onPick = { run -> onCloseHistory(); controller.showAskRun(run) })
+    viewing?.let { (item, page) ->
+        DriveViewer(controller, item, startPage = page, onDismiss = {
+            viewing = null
+            if (controller.aiAsk != null) controller.aiAskShown = true
+        })
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -132,12 +166,15 @@ private fun AskAnswerSheet(
     version: Int,
     state: AiAskState,
     onOpenSource: (messageId: String, channelId: String, parentId: String?) -> Unit,
+    onOpenDoc: (AiDocSourceOut) -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = controller.scope
     val store = controller.store
     val run = state.run
-    val sources = run?.takeIf { it.status == "done" }?.citedSources.orEmpty()
+    val done = run?.takeIf { it.status == "done" }
+    val sources = done?.citedSources.orEmpty()
+    val docs = done?.citedDocs.orEmpty()
     fun close() {
         scope.launch { sheet.hide() }.invokeOnCompletion { controller.closeAsk() }
     }
@@ -152,6 +189,13 @@ private fun AskAnswerSheet(
         val source = sources.firstOrNull { it.messageId.equals(messageId, ignoreCase = true) }
         if (source != null) open(source)
         else scope.launch { sheet.hide() }.invokeOnCompletion { controller.aiAskShown = false; scope.launch { controller.openPermalink(messageId) } }
+    }
+    /** M203: a cited page or file — the sheet steps aside the same way, then it opens ([AskSheets]). */
+    fun openDoc(doc: AiDocSourceOut) {
+        scope.launch { sheet.hide() }.invokeOnCompletion {
+            controller.aiAskShown = false
+            onOpenDoc(doc)
+        }
     }
     ModalBottomSheet(onDismissRequest = { controller.closeAsk() }, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
@@ -174,19 +218,23 @@ private fun AskAnswerSheet(
                     else -> {
                         val base = controller.serverBase
                         val output = run?.output?.takeIf { it.isNotBlank() } ?: stringResource(R.string.ask_views_no_answer)
-                        val body = remember(output, sources, base) { if (base != null) AiTexts.linkCitations(output, sources, base) else output }
+                        val body = remember(output, sources, docs, base) { if (base != null) AiTexts.linkCitations(output, sources, base, docs) else output }
+                        // M203: a page's or a file's [n] opens it as its row below does.
+                        val citationLinks = if (base == null) emptyMap() else docs.mapNotNull { doc -> AiTexts.docLink(base, doc)?.let { it to { openDoc(doc) } } }.toMap()
                         SelectionContainer {
                             MessageBody(
                                 body, store.users, groups = store.groups,
                                 internalBase = base, onOpenMessage = ::openId, citations = true,
                                 customEmoji = store.customEmoji, emojiImages = store.emojiImages, emojiAnimations = store.emojiAnimations,
                                 onNeedEmojiImage = { controller.loadEmojiImage(it) }, version = version,
+                                citationLinks = citationLinks,
                             )
                         }
                         AiTexts.askOmittedNote(run?.omittedCount ?: 0)?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                         }
-                        if (sources.isNotEmpty()) AskSources(controller, sources, ::open)
+                        val rows = done?.askSources.orEmpty()
+                        if (rows.isNotEmpty()) AskSources(controller, rows, ::open, ::openDoc)
                     }
                 }
             }
@@ -202,27 +250,67 @@ private fun AskAnswerSheet(
     }
 }
 
-/** The cited messages: [n], who, where, when and the excerpt; a tap opens the message (its thread for a reply). */
+/**
+ * The cited messages, pages and files in [n] order. A message: who, where, when and the excerpt; a tap opens it (its
+ * thread for a reply). M203: a page — the document icon, its title, its place and 「… 更新」, the excerpt; a file — the
+ * drive's icon for its type, its name, its place, the excerpt; a tap opens them ([AskSheets]).
+ */
 @Composable
-private fun AskSources(controller: AppController, sources: List<AiSourceOut>, onOpen: (AiSourceOut) -> Unit) {
+private fun AskSources(controller: AppController, rows: List<AskSource>, onOpen: (AiSourceOut) -> Unit, onOpenDoc: (AiDocSourceOut) -> Unit) {
     val store = controller.store
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Text(stringResource(R.string.ask_views_sources), style = MaterialTheme.typography.labelLarge, color = muted, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-    sources.forEach { source ->
-        val sender = store.users[source.senderId]?.displayName ?: "?"
-        val conversation = store.channel(source.channelId)?.let { channelTitle(it, store) } ?: stringResource(R.string.common_conversation)
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = TouchTarget.MIN)
-                .clickable(onClickLabel = if (source.parentId != null) stringResource(R.string.common_view_in_thread) else stringResource(R.string.common_view_in_conversation)) { onOpen(source) }
-                .padding(vertical = 6.dp),
-        ) {
-            Text("[${source.n}]", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(36.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    AiTexts.sourceLine(sender, conversation, source.parentId != null, Timeline.fullLabel(source.createdAt)),
-                    style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (source.excerpt.isNotBlank()) Text(source.excerpt, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    @Composable
+    fun Number(n: Int) = Text("[$n]", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(36.dp))
+    rows.forEach { row ->
+        when (row) {
+            is AskSource.Message -> {
+                val source = row.message
+                val sender = store.users[source.senderId]?.displayName ?: "?"
+                val conversation = store.channel(source.channelId)?.let { channelTitle(it, store) } ?: stringResource(R.string.common_conversation)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = TouchTarget.MIN)
+                        .clickable(onClickLabel = if (source.parentId != null) stringResource(R.string.common_view_in_thread) else stringResource(R.string.common_view_in_conversation)) { onOpen(source) }
+                        .padding(vertical = 6.dp),
+                ) {
+                    Number(source.n)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            AiTexts.sourceLine(sender, conversation, source.parentId != null, Timeline.fullLabel(source.createdAt)),
+                            style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        if (source.excerpt.isNotBlank()) Text(source.excerpt, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            is AskSource.Doc -> {
+                val doc = row.doc
+                val page = doc.isPage
+                // The drive's own icon for the file's type, known from its name (as the desktop's DriveIcon here).
+                val icon = if (page) Icons.Outlined.Description else driveIcon(DriveItemOut(id = doc.fileId.orEmpty(), name = doc.title))
+                val title = doc.title.ifBlank { if (page) stringResource(R.string.docs_untitled) else stringResource(R.string.docs_file) }
+                val updated = if (page) AiTexts.docUpdated(doc.updatedAt) else null
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = TouchTarget.MIN)
+                        .clickable(onClickLabel = if (page) stringResource(R.string.docs_open_page) else stringResource(R.string.drive_open)) { onOpenDoc(doc) }
+                        .padding(vertical = 6.dp),
+                ) {
+                    Number(doc.n)
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(icon, contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            if (page) Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            else FileNameText(title, style = MaterialTheme.typography.labelLarge)
+                        }
+                        // The place gives way before the date (a deep path on a phone).
+                        Row {
+                            Text(AiTexts.docPath(doc), style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (updated != null) Text(" · $updated", style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1)
+                        }
+                        if (doc.excerpt.isNotBlank()) Text(doc.excerpt, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
     }
