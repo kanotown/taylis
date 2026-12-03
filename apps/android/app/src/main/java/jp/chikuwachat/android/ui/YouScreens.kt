@@ -113,7 +113,6 @@ import jp.chikuwachat.android.api.Codec
 import jp.chikuwachat.android.api.NavItem
 import jp.chikuwachat.android.api.QuietHours
 import jp.chikuwachat.android.api.SessionOut
-import jp.chikuwachat.android.api.TotpStatusOut
 import jp.chikuwachat.android.api.UserMe
 import jp.chikuwachat.android.api.activeStatus
 import jp.chikuwachat.android.app.AppController
@@ -187,6 +186,7 @@ private fun SettingsScreen(controller: AppController, version: Int, page: Settin
         SettingsPage.APPEARANCE -> AppearanceScreen(controller, version)
         SettingsPage.PROFILE -> ProfileEditScreen(controller, version)
         SettingsPage.ACCOUNT -> AccountScreen(controller, onOpen)
+        SettingsPage.SIGN_IN_METHODS -> SignInMethodsScreen(controller, onOpen)
         SettingsPage.PASSWORD -> PasswordScreen(controller)
         SettingsPage.WORKSPACES -> WorkspacesPane(controller)
         SettingsPage.ADMIN -> AdminScreen(controller)
@@ -313,7 +313,7 @@ private fun rowIcon(page: SettingsPage): ImageVector = when (page) {
     SettingsPage.NOTIFICATIONS -> Icons.Outlined.Notifications
     SettingsPage.APPEARANCE -> Icons.Outlined.Palette
     SettingsPage.PROFILE -> Icons.Outlined.Person
-    SettingsPage.ACCOUNT, SettingsPage.PASSWORD -> Icons.Outlined.Lock
+    SettingsPage.ACCOUNT, SettingsPage.SIGN_IN_METHODS, SettingsPage.PASSWORD -> Icons.Outlined.Lock
     SettingsPage.WORKSPACES -> Icons.Outlined.Business
     SettingsPage.ADMIN -> Icons.Outlined.AdminPanelSettings
     SettingsPage.STATUS -> Icons.Outlined.Person
@@ -1000,21 +1000,13 @@ private fun ProfileEditScreen(controller: AppController, version: Int) {
 }
 
 /**
- * 「アカウント」: the password (its own screen), two-factor authentication (M12i, its setup and disable dialogs), and the
- * devices signed in (GET /auth/sessions): this one marked, the others signed out with confirmation. An account without a
- * password (Google sign-in only, M48 docs/SSO.md §4) has neither the password nor two-factor rows.
+ * 「アカウント」: 「ログイン方法」 (M217, docs/SIGN_IN.md §9.3: the password, two-factor authentication and the linked Google /
+ * Apple accounts, its own screen), and the devices signed in (GET /auth/sessions): this one marked, the others signed out
+ * with confirmation.
  */
 @Composable
 private fun AccountScreen(controller: AppController, onOpen: (SettingsPage) -> Unit) {
     val scope = rememberCoroutineScope()
-    val hasPassword = meOf(controller)?.hasPassword != false
-    var totp by remember { mutableStateOf<TotpStatusOut?>(null) }
-    var totpDialog by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(hasPassword) { if (hasPassword) totp = controller.totpStatus() }
-    when (totpDialog) {
-        "setup" -> TotpSetupDialog(controller, onDismiss = { totpDialog = null }, onEnabled = { totpDialog = null; scope.launch { totp = controller.totpStatus() } })
-        "disable" -> TotpDisableDialog(controller, onDismiss = { totpDialog = null }, onDisabled = { totpDialog = null; scope.launch { totp = controller.totpStatus() } })
-    }
     var sessions by remember { mutableStateOf<List<SessionOut>?>(null) }
     var sessionsError by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -1034,28 +1026,15 @@ private fun AccountScreen(controller: AppController, onOpen: (SettingsPage) -> U
             Column {
                 val me = meOf(controller)
                 if (me != null) Hint(stringResource(R.string.you_screens_username, me.username))
-                if (hasPassword) {
-                    SectionTitle(stringResource(R.string.common_password))
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.you_screens_change_password)) },
-                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.fillMaxWidth().clickable { onOpen(SettingsPage.PASSWORD) },
-                    )
-                    SectionTitle(stringResource(R.string.you_screens_two_factor_authentication))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val status = totp
-                        Column(Modifier.weight(1f)) {
-                            Text(when { status == null -> stringResource(R.string.you_screens_checking); status.enabled -> stringResource(R.string.you_screens_on); else -> stringResource(R.string.you_screens_off) })
-                            if (status != null) Hint(
-                                if (status.enabled) stringResource(R.string.you_screens_sign_in_asks_for_a_code, status.recoveryCodesLeft) else stringResource(R.string.you_screens_you_can_sign_in_with_just),
-                            )
-                        }
-                        if (status != null) TextButton(onClick = { totpDialog = if (status.enabled) "disable" else "setup" }) { Text(if (status.enabled) stringResource(R.string.common_turn_off) else stringResource(R.string.you_screens_turn_on)) }
-                    }
-                } else {
-                    Hint(stringResource(R.string.you_screens_this_account_signs_in_with_google), Modifier.padding(top = 4.dp))
-                }
+                // M217: the password and two-factor authentication moved into 「ログイン方法」 (with Google and Apple).
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.sign_in_methods)) },
+                    supportingContent = { Text(stringResource(R.string.sign_in_methods_row_detail)) },
+                    leadingContent = { Icon(Icons.Outlined.Lock, contentDescription = null) },
+                    trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp).clickable { onOpen(SettingsPage.SIGN_IN_METHODS) },
+                )
                 SectionTitle(stringResource(R.string.you_screens_signed_in_devices) + (list?.let { " (${it.size})" } ?: ""))
                 when {
                     list == null && sessionsError == null -> Hint(stringResource(R.string.common_loading))

@@ -2,7 +2,9 @@ package jp.chikuwachat.android.app
 
 import jp.chikuwachat.android.api.ApiClient
 import jp.chikuwachat.android.api.ErrorTexts
+import jp.chikuwachat.android.api.ProviderMethod
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.net.URI
@@ -39,8 +41,14 @@ object Sso {
 
     fun base64Url(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
-    fun startUrl(serverUrl: String, challenge: String): String =
-        serverUrl.trimEnd('/') + "/api/v1/auth/sso/google/start?platform=$PLATFORM&challenge=$challenge"
+    /**
+     * M214 (docs/SIGN_IN.md §5.2): a sign-in for anything but [SsoUse.LOGIN] asks for a claim ticket (`purpose=claim`): it
+     * only proves which Google account signed in; the invite, the link or the re-authentication uses it on its own API.
+     * A login's URL stays the one every server knows (an older server would refuse an unknown `purpose`).
+     */
+    fun startUrl(serverUrl: String, challenge: String, use: SsoUse = SsoUse.LOGIN): String =
+        serverUrl.trimEnd('/') + "/api/v1/auth/sso/google/start?platform=$PLATFORM&challenge=$challenge" +
+            if (use == SsoUse.LOGIN) "" else "&purpose=claim"
 
     /** [issuer]: the answering server's `iss` (its PUBLIC_BASE_URL; docs/SSO.md §3 step 6), null when it sent none. */
     sealed interface Callback {
@@ -110,7 +118,7 @@ object Sso {
      * answers 404, and an unreachable one fails; both hide the button (the password form stays).
      */
     suspend fun googleButton(api: ApiClient): GoogleButtonText? = try {
-        api.authMethods().google.takeIf { it.enabled }?.let { buttonText(it.domains, it.label) }
+        api.authMethods().google.takeIf { it.enabled }?.let { buttonText(it.domains, it.label, it.acceptsPersonal) }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -121,26 +129,81 @@ object Sso {
      * The Google button's words (App Store guideline 4.8, docs/SSO.md §6). A server restricted to Workspace domains
      * names the organisation (its label, else the first domain, 「など」 for several) over 「組織の Google Workspace
      * アカウント」, so the button reads as the organisation's login. Unrestricted, or a server before the field:
-     * 「Google でログイン」.
+     * 「Google でログイン」. M214 (docs/SIGN_IN.md §9.1): a server that takes linked personal accounts too
+     * ([personal]) says 「Google でログイン」 with Google's mark, and, when it also has organisation domains, 「組織の
+     * アカウント、または連携した Google アカウント」 below.
      */
-    fun buttonText(domains: List<String>, label: String?): GoogleButtonText {
+    fun buttonText(domains: List<String>, label: String?, personal: Boolean = false): GoogleButtonText {
         val allowed = domains.filter { it.isNotBlank() }
+        if (personal) {
+            val subtitle = if (allowed.isEmpty()) null else L10n.str(R.string.sign_in_organization_or_linked_google)
+            return GoogleButtonText(L10n.str(R.string.sso_sign_in_with_google), subtitle, organization = false)
+        }
         val first = allowed.firstOrNull() ?: return GoogleButtonText.GOOGLE
-        val org = label?.trim()?.takeIf { it.isNotEmpty() } ?: if (allowed.size > 1) L10n.str(R.string.sso_etc, first) else first
-        return GoogleButtonText(L10n.str(R.string.sso_sign_in_with_your_account, org), L10n.str(R.string.sso_your_organizations_google_workspace))
+        return GoogleButtonText(L10n.str(R.string.sso_sign_in_with_your_account, organizationName(allowed, label) ?: first), L10n.str(R.string.sso_your_organizations_google_workspace))
+    }
+
+    /**
+     * M217 (docs/SIGN_IN.md §9.2): the invite's Google button. 「Google で続ける」 with Google's mark; a server that takes
+     * only its organisation's accounts says 「<組織> のアカウントで参加」 with the building. [google] null (GET
+     * /auth/methods failed, the invite still says Google is on): 「Google で続ける」.
+     */
+    fun inviteButtonText(google: ProviderMethod?): GoogleButtonText {
+        val allowed = google?.domains?.filter { it.isNotBlank() }.orEmpty()
+        if (google == null || google.acceptsPersonal || allowed.isEmpty()) {
+            return GoogleButtonText(L10n.str(R.string.sign_in_continue_with_google), null, organization = false)
+        }
+        return GoogleButtonText(
+            L10n.str(R.string.sign_in_join_with_organization_account, organizationName(allowed, google.label) ?: allowed.first()),
+            L10n.str(R.string.sso_your_organizations_google_workspace),
+        )
+    }
+
+    /** The organisation's name for a button: the administrator's label, else the first domain (「など」 for several). */
+    private fun organizationName(allowed: List<String>, label: String?): String? {
+        val first = allowed.firstOrNull() ?: return null
+        return label?.trim()?.takeIf { it.isNotEmpty() } ?: if (allowed.size > 1) L10n.str(R.string.sso_etc, first) else first
     }
 }
 
-/** What the Google button says; `subtitle` is set when the button names the organisation. */
-data class GoogleButtonText(val title: String, val subtitle: String?) {
+/**
+ * What the Google button says; `subtitle` is a smaller second line. [organization]: the button is the organisation's
+ * own login (a neutral building mark), else Google's (its "G", docs/SSO.md §6: only with Google's own words).
+ */
+data class GoogleButtonText(val title: String, val subtitle: String?, val organization: Boolean = subtitle != null) {
     companion object {
         val GOOGLE get() = GoogleButtonText(L10n.str(R.string.sso_sign_in_with_google), null)
     }
 }
 
-/** A sign-in waiting for the browser to come back: the server it started on and the verifier behind its challenge. */
+/**
+ * What a pending Google sign-in is for (M214, docs/SIGN_IN.md §5.5). [LOGIN] exchanges a login ticket; the others start
+ * with `purpose=claim` and use the claim ticket on their own API.
+ */
 @Serializable
-data class PendingSso(val serverUrl: String, val verifier: String, val startedAt: Long)
+enum class SsoUse {
+    @SerialName("login") LOGIN,
+    /** An invite's 「Google で続ける」 (a join or a recovery link): the claim waits for the invite's form. */
+    @SerialName("invite") INVITE,
+    /** 「Google アカウントを連携」 in 「ログイン方法」. */
+    @SerialName("link") LINK,
+    /** Proving who I am again (POST /auth/reauth) before a sign-in method changes. */
+    @SerialName("reauth") REAUTH,
+}
+
+/**
+ * A sign-in waiting for the browser to come back: the server it started on and the verifier behind its challenge. M217:
+ * what it is for ([use]; a flow saved by an older version is a login) and, for an invite, the link's token (encrypted
+ * like the verifier), so that the invite's form comes back even when the process died while the browser was open.
+ */
+@Serializable
+data class PendingSso(
+    val serverUrl: String,
+    val verifier: String,
+    val startedAt: Long,
+    val use: SsoUse = SsoUse.LOGIN,
+    val inviteToken: String? = null,
+)
 
 /**
  * The one pending Google sign-in, kept outside memory because the process may die while the browser is open. The
@@ -155,8 +218,8 @@ class PendingSsoStore(
     private val json = Json { ignoreUnknownKeys = true }
 
     /** Replaces any earlier flow: only the latest start URL's ticket can be exchanged. */
-    suspend fun save(serverUrl: String, verifier: String): PendingSso =
-        PendingSso(serverUrl, verifier, clock()).also { write(json.encodeToString(PendingSso.serializer(), it)) }
+    suspend fun save(serverUrl: String, verifier: String, use: SsoUse = SsoUse.LOGIN, inviteToken: String? = null): PendingSso =
+        PendingSso(serverUrl, verifier, clock(), use, inviteToken).also { write(json.encodeToString(PendingSso.serializer(), it)) }
 
     /** The pending flow, removed from storage; null when there is none or it expired. */
     suspend fun take(): PendingSso? {

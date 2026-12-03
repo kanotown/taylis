@@ -46,6 +46,10 @@ import jp.chikuwachat.android.api.PoolOut
 import jp.chikuwachat.android.api.NavItem
 import jp.chikuwachat.android.api.ErrorTexts
 import jp.chikuwachat.android.api.InvitePreviewOut
+import jp.chikuwachat.android.api.AuthMethodsOut
+import jp.chikuwachat.android.api.InviteSecret
+import jp.chikuwachat.android.api.SignInMethodsOut
+import jp.chikuwachat.android.api.TokenResponse
 import jp.chikuwachat.android.ui.Invite
 import jp.chikuwachat.android.ui.SlashCommands
 import jp.chikuwachat.android.ui.Templates
@@ -1083,41 +1087,276 @@ class AppController(private val app: Application) {
         scope.launch {
             bootDone.await()
             val pending = ssoPending.take() ?: return@launch
+            // M217: what the sign-in was for decides where its answer goes (docs/SIGN_IN.md §5.5).
             when (val answer = Sso.answer(callback, pending)) {
-                is Sso.Answer.Refused -> error = answer.text
-                is Sso.Answer.Exchange -> exchangeSsoTicket(pending, answer.ticket)
+                is Sso.Answer.Refused -> when (pending.use) {
+                    SsoUse.LOGIN -> error = answer.text
+                    SsoUse.INVITE -> inviteGoogle = InviteGoogle(Invite.Target(pending.serverUrl, pending.inviteToken ?: ""), null, answer.text)
+                    SsoUse.LINK, SsoUse.REAUTH -> { pendingSignInChange = null; signInMethodsMessage = SignInNote(answer.text, failure = true) }
+                }
+                is Sso.Answer.Exchange -> when (pending.use) {
+                    SsoUse.LOGIN -> exchangeSsoTicket(pending, answer.ticket)
+                    SsoUse.INVITE -> inviteClaimArrived(pending, answer.ticket)
+                    SsoUse.LINK -> linkClaimArrived(pending, answer.ticket)
+                    SsoUse.REAUTH -> reauthClaimArrived(pending, answer.ticket)
+                }
             }
         }
     }
 
     private suspend fun exchangeSsoTicket(pending: PendingSso, ticket: String) {
-        val key = pending.serverUrl
         busy = true
         try {
-            // The account (and so where its refresh token is kept) is known from the answer only.
-            val client = ApiClient(key, http)
-            val tokens = client.ssoExchange(ticket, pending.verifier, Sso.PLATFORM, Build.MODEL, BuildConfig.VERSION_NAME)
-            val username = tokens.user.username
-            wire(client, key, username)
-            secrets.putSecret(account(key, username), tokens.refreshToken)
-            val info = try {
-                client.serverInfo().takeIf { it.product == Workspaces.PRODUCT }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null // the name follows when the workspace opens
-            }
-            secrets.putSetting(SERVER_KEY, key)
-            secrets.putSetting(USERNAME_KEY, username)
-            error = null
-            totpRequired = false
-            sessionLock.withLock { adoptSession(client, username, tokens.user, info) }
+            adoptAnswer(pending.serverUrl) { client -> client.ssoExchange(ticket, pending.verifier, Sso.PLATFORM, Build.MODEL, BuildConfig.VERSION_NAME) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             report(e)
         } finally {
             busy = false
+        }
+    }
+
+    /**
+     * A sign-in whose account is known from the answer only (Google, a recovery link): where its refresh token is kept
+     * follows from the answer, then the workspace opens like after a login (WORKSPACES.md §5.1).
+     */
+    private suspend fun adoptAnswer(key: String, call: suspend (ApiClient) -> TokenResponse) {
+        val client = ApiClient(key, http)
+        val tokens = call(client)
+        val username = tokens.user.username
+        wire(client, key, username)
+        secrets.putSecret(account(key, username), tokens.refreshToken)
+        val info = try {
+            client.serverInfo().takeIf { it.product == Workspaces.PRODUCT }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // the name follows when the workspace opens
+        }
+        secrets.putSetting(SERVER_KEY, key)
+        secrets.putSetting(USERNAME_KEY, username)
+        error = null
+        totpRequired = false
+        sessionLock.withLock { adoptSession(client, username, tokens.user, info) }
+    }
+
+    // --- M217: the invite with Google and the recovery link (docs/SIGN_IN.md §9.2) -------------------
+
+    /**
+     * The invite whose Google sign-in came back: the link (so its screen comes back even after the process died while
+     * the browser was open), the claim the form waits on, or why there is none.
+     */
+    data class InviteGoogle(val target: Invite.Target, val claim: InviteClaim?, val error: String?)
+
+    var inviteGoogle by mutableStateOf<InviteGoogle?>(null)
+        private set
+
+    /** 「別のリンクを使う」, 「ログイン画面に戻る」, 「変更」: the claim (if any) is dropped unused. */
+    fun clearInviteGoogle() {
+        inviteGoogle = null
+    }
+
+    /** GET /auth/methods of the invite's server, for the Google button's words (null: an older or unreachable server). */
+    suspend fun inviteAuthMethods(server: String): AuthMethodsOut? = try {
+        ApiClient(server, http).authMethods()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * 「Google で続ける」 on an invite (join or recovery link): a claim (`purpose=claim`) on the link's server, its token kept
+     * with the pending verifier. Returns the start URL for the browser; null with the reason in [inviteGoogle].
+     */
+    suspend fun beginInviteGoogle(server: String, token: String): String? {
+        val normalized = Workspaces.normalizeServerUrl(server) ?: return null
+        val key = Workspaces.findRegistered(workspaces, normalized)?.serverUrl ?: normalized
+        inviteGoogle = null
+        return startClaim(key, SsoUse.INVITE, token)
+    }
+
+    /** A new verifier for [use] on [key] (replacing any earlier pending sign-in) and the start URL with its challenge. */
+    private suspend fun startClaim(key: String, use: SsoUse, inviteToken: String? = null): String {
+        val verifier = Sso.newVerifier()
+        ssoPending.save(key, verifier, use, inviteToken)
+        // Deleted after ten minutes even when the browser never comes back (and at the next start otherwise).
+        scope.launch { delay(Sso.PENDING_TTL_MS); ssoPending.purgeExpired() }
+        return Sso.startUrl(key, Sso.challenge(verifier), use)
+    }
+
+    /** The browser could not be opened for a claim: it is dropped, and said where it was asked for. */
+    fun claimNotOpened(use: SsoUse, target: Invite.Target? = null) {
+        scope.launch { ssoPending.take() }
+        val text = L10n.str(R.string.app_controller_couldnt_open_the_browser)
+        when (use) {
+            SsoUse.LOGIN -> error = text
+            SsoUse.INVITE -> inviteGoogle = target?.let { InviteGoogle(it, null, text) }
+            SsoUse.LINK, SsoUse.REAUTH -> { pendingSignInChange = null; signInMethodsMessage = SignInNote(text, failure = true) }
+        }
+    }
+
+    /** The claim came back: whom it proves (`ticket-info`, which does not spend it) for the invite's form. */
+    private suspend fun inviteClaimArrived(pending: PendingSso, ticket: String) {
+        val target = Invite.Target(pending.serverUrl, pending.inviteToken ?: "")
+        busy = true
+        try {
+            val info = ApiClient(pending.serverUrl, http).ssoTicketInfo(ticket, pending.verifier)
+            val claim = InviteClaim(pending.serverUrl, target.token, ticket, pending.verifier, info, System.currentTimeMillis())
+            inviteGoogle = InviteGoogle(target, claim, null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            inviteGoogle = InviteGoogle(target, null, describe(e))
+        } finally {
+            busy = false
+        }
+    }
+
+    /**
+     * 「参加する」 with the claim (join link) or 「ログイン方法を設定」 (recovery link): the account is made or recovered and
+     * signed in. Returns the failure text, if any; a failure that spent the ticket drops the claim (Google again).
+     */
+    suspend fun joinWithClaim(username: String?, displayName: String?): String? = scope.async {
+        val current = inviteGoogle ?: return@async null
+        val claim = current.claim ?: return@async null
+        if (!claim.fresh(System.currentTimeMillis())) {
+            inviteGoogle = current.copy(claim = null, error = null)
+            return@async L10n.str(R.string.sign_in_claim_expired)
+        }
+        busy = true
+        try {
+            adoptAnswer(claim.serverUrl) { client ->
+                if (username == null || displayName == null) {
+                    client.recoverWithInvite(claim.token, claim.secret, Sso.PLATFORM, Build.MODEL, BuildConfig.VERSION_NAME)
+                } else {
+                    client.acceptInvite(claim.token, username, displayName, claim.secret, Sso.PLATFORM, Build.MODEL, BuildConfig.VERSION_NAME)
+                }
+            }
+            inviteGoogle = null
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val text = (e as? ApiException.Api)?.let { Invite.errorText(it.code) } ?: describe(e)
+            if (InviteClaim.keepsTicket(e)) {
+                text
+            } else {
+                inviteGoogle = current.copy(claim = null, error = null)
+                text + "\n" + L10n.str(R.string.sign_in_claim_used_start_again)
+            }
+        } finally {
+            busy = false
+        }
+    }.await()
+
+    /** A recovery link's 「新しいパスワードを決める」: the account's own password, and signed in. Returns the failure text. */
+    suspend fun recoverWithPassword(server: String, token: String, password: String): String? = scope.async {
+        val normalized = Workspaces.normalizeServerUrl(server) ?: return@async L10n.str(R.string.app_controller_the_server_url_is_not_valid)
+        val key = Workspaces.findRegistered(workspaces, normalized)?.serverUrl ?: normalized
+        busy = true
+        try {
+            adoptAnswer(key) { client -> client.recoverWithInvite(token, InviteSecret.Password(password), Sso.PLATFORM, Build.MODEL, BuildConfig.VERSION_NAME) }
+            inviteGoogle = null
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            (e as? ApiException.Api)?.let { Invite.errorText(it.code) } ?: describe(e)
+        } finally {
+            busy = false
+        }
+    }.await()
+
+    // --- M217: 「ログイン方法」 (docs/SIGN_IN.md §9.3, §5.7) -----------------------------------------
+
+    /** Bumped when 「ログイン方法」 changed from the browser's return (a Google account linked): the screen reloads. */
+    var signInMethodsVersion by mutableIntStateOf(0)
+        private set
+    /** Bumped when a re-authentication from the browser (Google) succeeded: the screen goes on with [pendingSignInChange]. */
+    var reauthVersion by mutableIntStateOf(0)
+        private set
+    /** What the browser's return did, for 「ログイン方法」 to show (an error, or 「連携しました」). */
+    var signInMethodsMessage by mutableStateOf<SignInNote?>(null)
+    /** The change waiting for a re-authentication done in the browser (memory only: a new password never leaves it). */
+    var pendingSignInChange: SignInChange? = null
+    /** M217 (§6.4, §9.4): the account just deleted had Apple linked; the app says how to stop it on the iPhone / iPad. */
+    var appleStopGuidance by mutableStateOf(false)
+
+    suspend fun signInMethods(): Result<SignInMethodsOut> = attempt { api!!.signInMethods() }
+
+    /** GET /auth/methods of the workspace on screen (whether 「Google アカウントを連携」 can show); null when unknown. */
+    suspend fun activeAuthMethods(): AuthMethodsOut? = attempt { api!!.authMethods() }.getOrNull()
+
+    /**
+     * 「Google アカウントを連携」 or 「Google で確かめる」 in 「ログイン方法」: a claim on the workspace on screen (the session's own
+     * device, so the claim's `platform` matches it). The start URL; null when not signed in.
+     */
+    suspend fun beginSessionGoogle(use: SsoUse): String? {
+        val key = api?.baseUrl ?: return null
+        signInMethodsMessage = null
+        return startClaim(key, use)
+    }
+
+    /** The session's client of the server a claim started on (the workspace may have been switched meanwhile). */
+    private fun sessionClient(serverUrl: String): ApiClient? = clients[serverUrl] ?: api?.takeIf { it.baseUrl == serverUrl }
+
+    private suspend fun linkClaimArrived(pending: PendingSso, ticket: String) {
+        val client = sessionClient(pending.serverUrl) ?: return
+        // Whom the ticket proves, for 「Google（taro@gmail.com）を連携しました」 (ticket-info does not spend it; best effort).
+        val info = try { client.ssoTicketInfo(ticket, pending.verifier) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        try {
+            client.linkIdentity(ticket, pending.verifier)
+            val text = info?.let { L10n.str(R.string.sign_in_linked, SignInMethods.accountLabel(it.provider, it.email, it.isPrivateEmail)) }
+                ?: L10n.str(R.string.sign_in_linked_plain)
+            signInMethodsMessage = SignInNote(text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            signInMethodsMessage = SignInNote(describe(e), failure = true)
+        }
+        signInMethodsVersion += 1
+    }
+
+    private suspend fun reauthClaimArrived(pending: PendingSso, ticket: String) {
+        val client = sessionClient(pending.serverUrl) ?: return
+        try {
+            client.reauthWithClaim(ticket, pending.verifier)
+            reauthVersion += 1
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            pendingSignInChange = null
+            signInMethodsMessage = SignInNote(describe(e), failure = true)
+        }
+    }
+
+    /** The password (and the code once asked for): 422 invalid_password / totp_required / invalid_totp. */
+    suspend fun reauthWithPassword(password: String, totpCode: String?): Result<Unit> =
+        attempt { api!!.reauthWithPassword(password, totpCode?.let(Totp::normalize)); Unit }
+
+    suspend fun unlinkIdentity(id: String): Result<Unit> = attempt { api!!.unlinkIdentity(id) }
+
+    /** An account without a password sets one; `me` follows (has_password) so the other screens see it. */
+    suspend fun setPassword(new: String): Result<Unit> = attempt {
+        val client = api!!
+        client.setPassword(new)
+        refreshMe(client)
+    }
+
+    suspend fun removePassword(current: String, totpCode: String?): Result<Unit> = attempt {
+        val client = api!!
+        client.removePassword(current, totpCode?.let(Totp::normalize))
+        refreshMe(client)
+    }
+
+    /** `has_password` changed: me again (the account's screens and the deletion's confirmation read it). */
+    private suspend fun refreshMe(client: ApiClient) {
+        val fresh = try { client.me() } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
+        if (api === client) {
+            me = fresh
+            store.setMe(fresh)
         }
     }
 
@@ -2759,6 +2998,9 @@ class AppController(private val app: Application) {
         val api = api ?: return L10n.str(R.string.app_controller_not_signed_in)
         val key = activeKey ?: return L10n.str(R.string.app_controller_not_signed_in)
         val hasPassword = store.me?.hasPassword ?: true
+        // M217 (docs/SIGN_IN.md §6.3, §9.4): Apple's grant cannot be revoked from Android; with Apple linked, the steps to
+        // stop it by hand follow the deletion. Asked first (the list is gone with the account); a server before M214 has none.
+        val apple = attempt { SignInMethods.hasApple(api.signInMethods()) }.getOrDefault(false)
         try {
             api.deleteAccount(password = if (hasPassword) secret else null, confirmUsername = if (hasPassword) null else secret)
         } catch (e: CancellationException) {
@@ -2767,6 +3009,7 @@ class AppController(private val app: Application) {
             return describe(e)
         }
         signOutWorkspace(key)
+        if (apple) appleStopGuidance = true
         return null
     }
 

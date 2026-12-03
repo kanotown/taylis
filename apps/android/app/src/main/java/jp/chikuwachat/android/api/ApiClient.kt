@@ -55,6 +55,18 @@ sealed class ApiException(message: String) : Exception(message) {
 
 fun Throwable.isRetryable(): Boolean = this is ApiException.Network || (this is ApiException.Api && isRetryable)
 
+/** M214 (docs/SIGN_IN.md §5.6): how an invite is accepted or a recovery link used, exactly one of the two. */
+sealed interface InviteSecret {
+    class Password(val password: String) : InviteSecret {
+        override fun toString(): String = "Password(…)"
+    }
+
+    /** A claim ticket of Google and the verifier behind its challenge. */
+    class Claim(val ticket: String, val verifier: String) : InviteSecret {
+        override fun toString(): String = "Claim(…)"
+    }
+}
+
 /**
  * 2026-11-16 (a hostile-server review): how much of an answer the app holds in memory. Whole-body reads (bytes(), string())
  * took whatever a server sent, and an answer of hundreds of MB (or a Content-Length claiming it) ran the app out of memory.
@@ -1575,17 +1587,92 @@ class ApiClient(
     suspend fun invitePreview(token: String): InvitePreviewOut = request("GET", "/api/v1/invites/$token", auth = false)
 
     /** Creates the account and logs it in (the response is the same as a login). */
-    suspend fun acceptInvite(token: String, username: String, displayName: String, password: String, platform: String, deviceName: String?, appVersion: String?): TokenResponse {
+    suspend fun acceptInvite(token: String, username: String, displayName: String, password: String, platform: String, deviceName: String?, appVersion: String?): TokenResponse =
+        acceptInvite(token, username, displayName, InviteSecret.Password(password), platform, deviceName, appVersion)
+
+    /**
+     * M214 (docs/SIGN_IN.md §5.6): the account made with a password, or with the Google account a claim ticket proves
+     * (exactly one). The claim's `device.platform` is the one its sign-in started with (this app's: "android").
+     */
+    suspend fun acceptInvite(token: String, username: String, displayName: String, secret: InviteSecret, platform: String, deviceName: String?, appVersion: String?): TokenResponse {
         val body = buildJsonObject {
             put("username", username)
             put("display_name", displayName)
-            put("password", password)
+            putSecret(secret)
             put("device", device(platform, deviceName, appVersion))
         }
         val tokens: TokenResponse = request("POST", "/api/v1/invites/$token/accept", body, auth = false)
         apply(tokens)
         return tokens
     }
+
+    /**
+     * M214: a recovery link (`kind` "recover") sets the account's new password, or links the Google account a claim ticket
+     * proves, and signs it in. 409 invite_kind_mismatch on a join link.
+     */
+    suspend fun recoverWithInvite(token: String, secret: InviteSecret, platform: String, deviceName: String?, appVersion: String?): TokenResponse {
+        val body = buildJsonObject {
+            putSecret(secret)
+            put("device", device(platform, deviceName, appVersion))
+        }
+        val tokens: TokenResponse = request("POST", "/api/v1/invites/$token/recover", body, auth = false)
+        apply(tokens)
+        return tokens
+    }
+
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putSecret(secret: InviteSecret) {
+        when (secret) {
+            is InviteSecret.Password -> put("password", secret.password)
+            is InviteSecret.Claim -> put("sso", claimBody(secret.ticket, secret.verifier))
+        }
+    }
+
+    private fun claimBody(ticket: String, verifier: String): JsonObject = buildJsonObject {
+        put("ticket", ticket)
+        put("verifier", verifier)
+    }
+
+    // --- sign-in methods (M214, docs/SIGN_IN.md §5.5, §5.7) ----------------------------------------
+
+    /** No login: which account an unspent claim ticket proves (the ticket stays usable). 401 invalid_ticket. */
+    suspend fun ssoTicketInfo(ticket: String, verifier: String): TicketInfoOut =
+        request("POST", "/api/v1/auth/sso/ticket-info", claimBody(ticket, verifier), auth = false)
+
+    /** 「ログイン方法」: my password and linked accounts, and until when this session may change them. 404 before M214. */
+    suspend fun signInMethods(): SignInMethodsOut = request("GET", "/api/v1/users/me/sign-in-methods")
+
+    /** Links the Google account a claim ticket proves (201, the new list). 403 reauth_required; errors are 4xx, never 401. */
+    suspend fun linkIdentity(ticket: String, verifier: String): SignInMethodsOut =
+        request("POST", "/api/v1/users/me/identities", claimBody(ticket, verifier))
+
+    /** 204. 403 reauth_required, 409 last_sign_in_method, 404 identity_not_found. */
+    suspend fun unlinkIdentity(id: String) {
+        requestRaw("DELETE", "/api/v1/users/me/identities/" + Enc.encode(id, "UTF-8"), null, auth = true, retry401 = true)
+    }
+
+    /** An account without a password sets one (inside the re-authentication window; 403 reauth_required). */
+    suspend fun setPassword(new: String) {
+        requestRaw("PUT", "/api/v1/users/me/password", buildJsonObject { put("new_password", new) }, auth = true, retry401 = true)
+    }
+
+    /** Removes my password (its two-factor authentication goes with it). 409 last_sign_in_method, 422 totp_required. */
+    suspend fun removePassword(current: String, totpCode: String?) {
+        requestRaw("DELETE", "/api/v1/users/me/password", buildJsonObject {
+            put("current_password", current)
+            if (!totpCode.isNullOrEmpty()) put("totp_code", totpCode)
+        }, auth = true, retry401 = true)
+    }
+
+    /** Proves who I am again with the password (and code): 422 invalid_password / totp_required / invalid_totp. */
+    suspend fun reauthWithPassword(password: String, totpCode: String?): ReauthOut =
+        request("POST", "/api/v1/auth/reauth", buildJsonObject {
+            put("password", password)
+            if (!totpCode.isNullOrEmpty()) put("totp_code", totpCode)
+        })
+
+    /** Proves who I am again with a claim of one of my linked accounts: 422 invalid_ticket / identity_not_linked. */
+    suspend fun reauthWithClaim(ticket: String, verifier: String): ReauthOut =
+        request("POST", "/api/v1/auth/reauth", buildJsonObject { put("sso", claimBody(ticket, verifier)) })
 
     // --- transport --------------------------------------------------------------------------
 

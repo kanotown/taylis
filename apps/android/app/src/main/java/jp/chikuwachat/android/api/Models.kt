@@ -183,7 +183,71 @@ data class InvitePreviewOut(
     val passwordMinLength: Int = 8,
     /** M32 (L7): the roster line the invite gives on acceptance; null for an invite without a lab preset or an older server. */
     val lab: InviteLabPreview? = null,
+    /**
+     * M214 (docs/SIGN_IN.md §5.6): "join" makes an account, "recover" (an administrator's recovery link) sets a sign-in
+     * method of [account]. A server before M214 sends neither: a join link with the password only ([methods]).
+     */
+    val kind: String = "join",
+    val account: InviteAccountOut? = null,
+    val methods: InviteMethodsOut = InviteMethodsOut(),
+) {
+    val isRecovery: Boolean get() = kind == "recover"
+}
+
+/** M214: the account a recovery link sets a sign-in method of. */
+@Serializable
+data class InviteAccountOut(val username: String, val displayName: String)
+
+/** M214: how one can join (or recover) on this server; Apple is the iOS app's only (Android never offers it). */
+@Serializable
+data class InviteMethodsOut(val password: Boolean = true, val google: Boolean = false, val apple: Boolean = false)
+
+/**
+ * POST /auth/sso/ticket-info (M214, docs/SIGN_IN.md §5.5): which account an unspent claim ticket proves, for the invite
+ * screen's 「Google（taro@gmail.com）で参加します」 and the display name's first value (`name`).
+ */
+@Serializable
+data class TicketInfoOut(
+    val provider: String,
+    val kind: String = "personal",
+    val email: String? = null,
+    val isPrivateEmail: Boolean = false,
+    val name: String? = null,
 )
+
+/** GET /users/me/sign-in-methods (M214, docs/SIGN_IN.md §5.7): 「ログイン方法」. */
+@Serializable
+data class SignInMethodsOut(
+    val password: PasswordMethodOut,
+    val identities: List<IdentityOut> = emptyList(),
+    /** Until when this session may change them without proving who I am again; null = not now (POST /auth/reauth first). */
+    val reauthUntil: String? = null,
+)
+
+/** `totp`: two-factor authentication, the password's only (SIGN_IN.md §12 3). */
+@Serializable
+data class PasswordMethodOut(@SerialName("set") val isSet: Boolean, val totp: Boolean = false)
+
+/**
+ * A linked Google or Apple account. `usable` = this server signs in with it now (Google / Apple on, the organisation's
+ * domain still allowed); an unusable one does not count as a way to sign in ([jp.chikuwachat.android.app.SignInMethods]).
+ * `subject` (Apple's, for the iOS app's deletion check) is not read here.
+ */
+@Serializable
+data class IdentityOut(
+    val id: String,
+    val provider: String,
+    val kind: String = "organization",
+    val email: String? = null,
+    val isPrivateEmail: Boolean = false,
+    val createdAt: String? = null,
+    val lastLoginAt: String? = null,
+    val usable: Boolean = true,
+)
+
+/** POST /auth/reauth: the 10-minute window in which this session may change its sign-in methods. */
+@Serializable
+data class ReauthOut(val reauthUntil: String)
 
 /**
  * The lab preset as the acceptance screen shows it (M32, DATA_MODEL.md invites). Strings, as in [LabProfileOut], so a
@@ -1173,9 +1237,13 @@ data class AuthMethodsOut(val password: Boolean = true, val google: ProviderMeth
 /**
  * `domains`: the Workspace domains the server accepts (missing before the field existed, empty when unrestricted);
  * `label`: the administrator's name for the organisation (SSO_GOOGLE_LABEL), shown instead of the domain.
+ * `personal` (M214, docs/SIGN_IN.md §5.1): "invite" when personal Google accounts that were linked sign in too; "off",
+ * and missing on a server before M214. A value this app does not know reads as "off" ([acceptsPersonal]).
  */
 @Serializable
-data class ProviderMethod(val enabled: Boolean = false, val domains: List<String> = emptyList(), val label: String? = null)
+data class ProviderMethod(val enabled: Boolean = false, val domains: List<String> = emptyList(), val label: String? = null, val personal: String = "off") {
+    val acceptsPersonal: Boolean get() = enabled && personal == "invite"
+}
 
 /** GET /sync/summary (M16c): the unread marks of a workspace that is not open (WORKSPACES.md §3.2). */
 @Serializable

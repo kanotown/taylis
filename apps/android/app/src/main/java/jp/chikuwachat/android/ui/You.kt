@@ -14,7 +14,7 @@ import jp.chikuwachat.android.L10n
 
 /**
  * M40 (MOBILE_UI.md §6.5): a screen of the 自分 tab, pushed over its list ([Route.Settings]). The list's order is
- * [listed]; [PASSWORD] opens from [ACCOUNT].
+ * [listed]; [SIGN_IN_METHODS] opens from [ACCOUNT] (M217), [PASSWORD] from [SIGN_IN_METHODS].
  */
 enum class SettingsPage(private val titleRes: Int) {
     STATUS(R.string.common_update_status),
@@ -23,6 +23,7 @@ enum class SettingsPage(private val titleRes: Int) {
     APPEARANCE(R.string.you_appearance),
     PROFILE(R.string.common_edit_profile),
     ACCOUNT(R.string.you_account),
+    SIGN_IN_METHODS(R.string.sign_in_methods),
     PASSWORD(R.string.common_change_password),
     WORKSPACES(R.string.common_workspaces),
     ADMIN(R.string.common_admin),

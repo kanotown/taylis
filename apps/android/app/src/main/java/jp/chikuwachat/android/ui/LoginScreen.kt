@@ -1,8 +1,5 @@
 package jp.chikuwachat.android.ui
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,21 +10,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,7 +38,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import jp.chikuwachat.android.app.AppController
 import jp.chikuwachat.android.app.GoogleButtonText
 import jp.chikuwachat.android.app.Workspaces
@@ -62,10 +52,13 @@ fun LoginScreen(controller: AppController) {
     val adding = controller.addingWorkspace
     val entry = if (adding) null else controller.activeWorkspace
     val others = controller.workspaces.any { it.serverUrl != controller.activeKey }
-    // M12h: 「招待リンクで参加」 replaces the login form until the account exists or the user goes back.
+    // M12h: 「招待リンクで参加」 replaces the login form until the account exists or the user goes back. M217: also when an
+    // invite's Google sign-in came back (after the process died while the browser was open, the flag is gone).
     var invite by rememberSaveable { mutableStateOf(false) }
-    if (invite && !adding) {
-        InviteScreen(controller, onBack = { invite = false })
+    val googleReturned = controller.inviteGoogle != null
+    LaunchedEffect(googleReturned) { if (googleReturned) invite = true } // stays when its claim is dropped
+    if ((invite || googleReturned) && !adding) {
+        InviteScreen(controller, onBack = { invite = false; controller.clearInviteGoogle() })
         return
     }
     var server by rememberSaveable { mutableStateOf(if (adding) "" else controller.savedServer) }
@@ -147,20 +140,9 @@ fun LoginScreen(controller: AppController) {
                 Text(stringResource(R.string.login_screen_or), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp))
                 HorizontalDivider(Modifier.weight(1f))
             }
-            OutlinedButton(onClick = ::signInWithGoogle, enabled = !controller.busy, modifier = Modifier.fillMaxWidth()) {
-                val subtitle = button.subtitle
-                if (subtitle == null) {
-                    Text(button.title)
-                } else {
-                    // The organisation's own login: a neutral building mark, not Google's "G".
-                    Icon(Icons.Outlined.Business, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(button.title, textAlign = TextAlign.Center)
-                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
+            // The organisation's own login has a neutral building mark; 「Google でログイン」 Google's "G" (M217: also
+            // a server that takes linked personal accounts, docs/SIGN_IN.md §9.1; Apple is never offered on Android).
+            GoogleButton(button, enabled = !controller.busy, onClick = ::signInWithGoogle)
         }
         if (adding) {
             TextButton(onClick = { controller.cancelAddWorkspace() }) { Text(stringResource(R.string.common_cancel)) }
@@ -170,15 +152,4 @@ fun LoginScreen(controller: AppController) {
             TextButton(onClick = { invite = true }) { Text(stringResource(R.string.login_screen_have_an_invite_link_tap_here)) }
         }
     }
-}
-
-/**
- * M48 (docs/SSO.md §1, §6): Google's page opens in a Custom Tab, never in a WebView (Google refuses embedded ones). Without
- * a Custom Tabs browser the intent goes to the default browser; false when nothing can open it.
- */
-private fun openSignInPage(context: Context, url: String): Boolean = try {
-    CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, url.toUri())
-    true
-} catch (_: ActivityNotFoundException) {
-    false
 }
