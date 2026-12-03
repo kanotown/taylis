@@ -276,7 +276,10 @@ private fun DriveBadge(icon: ImageVector, size: Dp = 40.dp) {
     ) { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(size / 2)) }
 }
 
-internal fun driveIcon(item: DriveItemOut): ImageVector = when (DriveNames.icon(item)) {
+internal fun driveIcon(item: DriveItemOut): ImageVector = driveIconVector(DriveNames.icon(item))
+
+/** The picture of a drive icon (M223: a page's file block uses it for the file's type). */
+internal fun driveIconVector(icon: DriveNames.Icon): ImageVector = when (icon) {
     DriveNames.Icon.FOLDER -> Icons.Outlined.Folder
     DriveNames.Icon.ALBUM -> Icons.Outlined.PhotoLibrary // AL4 (docs/ALBUMS.md §12): a folder that is an album
     DriveNames.Icon.CHANNEL_POSTS -> Icons.Outlined.Forum // CF1 §3.3: 「投稿のファイル」 (speech bubbles: the posts)

@@ -2796,6 +2796,20 @@ class AppController(private val app: Application) {
     }
 
     /**
+     * M223 (WIKI.md §34.3-4): a file block's metadata (GET /attachments/{id}), kept for the session with the images'
+     * ([canvasAttachment]); [fresh] reads it again (a preview still being made: a page's files get no events). The
+     * failure is the API's (403 / 404: the file cannot be shown) or the network's (worth another try).
+     */
+    suspend fun pageFile(attachmentId: String, fresh: Boolean = false): Result<AttachmentOut> {
+        if (!fresh) canvasAttachments[attachmentId]?.let { return Result.success(it) }
+        val api = api ?: return Result.failure(Refusal(L10n.str(R.string.app_controller_you_need_to_sign_in)))
+        return attempt { api.attachment(attachmentId) }.onSuccess { canvasAttachments[attachmentId] = it }
+    }
+
+    /** M223: a file block's metadata when it was read this session (the block draws at once when it scrolls back). */
+    fun peekPageFile(attachmentId: String): AttachmentOut? = canvasAttachments[attachmentId]
+
+    /**
      * M153a (WIKI.md §30.5): a picture for the bundled page editor (the WebView's `/attachment/<id>`), fetched with
      * the session off the main thread: its type and bytes (the thumbnail where there is one, as the reading view
      * shows), or null when it cannot be seen or is not an image. No error is shown: the editor draws a box instead.

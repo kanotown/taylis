@@ -318,10 +318,10 @@ internal fun rememberThumbnail(controller: AppController, attachmentId: String, 
  * M82: a video in a message. With the server's size and poster (M79) it is a tile of the clip's final shape showing the
  * poster, a play mark and 「0:42 · 1.9 MB」 at the bottom left; the clip is fetched only when the tile is tapped (the
  * in-app player). Without a poster the tile shows a film icon; with nothing known (an older server) it is the file row
- * it was before. No frame is read on the device.
+ * it was before. No frame is read on the device. M223: a page's file block of a video draws this too ([FileBlock]).
  */
 @Composable
-private fun VideoAttachment(attachment: AttachmentOut, controller: AppController) {
+internal fun VideoAttachment(attachment: AttachmentOut, controller: AppController) {
     val thumbnail = rememberThumbnail(controller, attachment.id, enabled = attachment.hasPoster)
     val poster = thumbnail.image
     var viewing by remember(attachment.id) { mutableStateOf(false) }
@@ -352,8 +352,9 @@ private fun VideoAttachment(attachment: AttachmentOut, controller: AppController
     if (viewing) VideoViewer(attachment, controller, poster, onDismiss = { viewing = false })
 }
 
+/** A photo's thumbnail (a tap opens the photo viewer); M223: a page's file block of a photo draws this too ([FileBlock]). */
 @Composable
-private fun ThumbnailImage(attachment: AttachmentOut, controller: AppController, square: Dp? = null) {
+internal fun ThumbnailImage(attachment: AttachmentOut, controller: AppController, square: Dp? = null) {
     val thumbnail = rememberThumbnail(controller, attachment.id)
     var viewing by remember(attachment.id) { mutableStateOf(false) }
     val image = thumbnail.image

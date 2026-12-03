@@ -548,6 +548,7 @@ internal fun MobileEditor(
     val dark = controller.appearance.isDark(isSystemInDarkTheme())
     val theme = if (dark) EditorTheme.DARK else EditorTheme.LIGHT
     val uriHandler = LocalUriHandler.current
+    val currentContext by rememberUpdatedState(LocalContext.current)
     val keyboard = LocalSoftwareKeyboardController.current
     val hub = controller.wiki
     // The session outlives recompositions: it reads the latest title, rights, theme and callbacks through these.
@@ -590,6 +591,9 @@ internal fun MobileEditor(
             override fun openLink(url: String) {
                 WikiLinks.idOf(url)?.let { currentOpenPage(it); return }
                 WikiLinks.attachmentOf(url)?.let { controller.openAttachmentById(it); return }
+                // M223 (WIKI.md §34.3-5): an allowed provider's URL (the editor's embed placeholder sends the URL as
+                // written) opens in Custom Tabs, as the reading view's card does; any other link as before.
+                if (EmbedProviders.match(url) != null && openInAppBrowser(currentContext, url)) return
                 if (url.startsWith("https://") || url.startsWith("http://")) runCatching { uriHandler.openUri(url) }.onFailure { Log.w(TAG, "could not open $url", it) }
                 else Log.w(TAG, "link refused: $url")
             }

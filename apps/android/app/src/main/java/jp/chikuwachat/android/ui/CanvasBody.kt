@@ -119,8 +119,10 @@ fun CanvasBlockView(
             }
         }
         is BodyBlock.Image -> CanvasImage(block.attachmentId, block.alt, controller, width = block.width, align = block.align, caption = true)
-        // M156 (WIKI.md §32): a bookmark's card, `[[toc]]`, and code with its language and 「コピー」.
-        is BodyBlock.Bookmark -> BookmarkBlock(block.url, inline, controller)
+        // M156 (WIKI.md §32): a bookmark's card, `[[toc]]`, and code with its language and 「コピー」. M223 (§34.3-5): an
+        // allowed provider's bookmark is its embed's card (opened in Custom Tabs), a file alone on its line the file.
+        is BodyBlock.Bookmark -> block.embed?.let { EmbedBlock(block.url, it, controller) } ?: BookmarkBlock(block.url, inline, controller)
+        is BodyBlock.File -> FileBlock(block, controller)
         is BodyBlock.Toc -> TocBlock()
         is BodyBlock.CodeBlock -> CanvasCodeBlock(block, controller)
         is BodyBlock.Heading -> Row(

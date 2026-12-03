@@ -209,12 +209,17 @@ object DriveNames {
     fun icon(item: DriveItemOut): Icon {
         if (item.isChannelPosts) return Icon.CHANNEL_POSTS // CF1 §3.3: its own icon (a folder of posts)
         if (item.isFolder) return if (item.album != null) Icon.ALBUM else Icon.FOLDER // AL4: an album's own icon
-        val type = item.contentType.orEmpty().lowercase()
+        return fileIcon(item.contentType, item.name)
+    }
+
+    /** A file's icon by its type and name (M223: a page's file block draws the same). */
+    fun fileIcon(contentType: String?, name: String): Icon {
+        val type = contentType.orEmpty().lowercase()
         return when {
             type.startsWith("image/") -> Icon.IMAGE
             type.startsWith("video/") -> Icon.VIDEO
-            isPdf(item) -> Icon.PDF
-            else -> OFFICE[item.name.substringAfterLast('.', "").lowercase()] ?: Icon.FILE
+            type == "application/pdf" || (extension(name) == "pdf" && (type == "" || type == "application/octet-stream")) -> Icon.PDF
+            else -> OFFICE[name.substringAfterLast('.', "").lowercase()] ?: Icon.FILE
         }
     }
 }

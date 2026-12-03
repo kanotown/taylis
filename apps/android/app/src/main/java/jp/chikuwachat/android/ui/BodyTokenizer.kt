@@ -19,6 +19,8 @@ import jp.chikuwachat.android.L10n
  * (`![label](page:<uuid>#view=<id>)`), the `containers` cases of the same file. M156 (WIKI.md §32): callout colours
  * (`tone=`), toggle headings (`::: toggle ## 見出し`), an image's width / alignment (`#w=60&align=center`), bookmarks (a
  * URL alone in its paragraph), `[[toc]]` and `==highlight==` — the `m156` cases, and inline-format.json `highlight`.
+ * M223 (WIKI.md §34.3-4 / -5): a line that is only a link to a file (`[name](attachment:<uuid>)`) is a file block, and a
+ * bookmark of an allowed provider (apps/shared/embed-providers.json) carries its embed — the `m223` cases.
  */
 sealed class BodyToken {
     data class Text(val text: String) : BodyToken()
@@ -70,8 +72,16 @@ sealed class BodyBlock {
      */
     data class Image(val alt: String, val attachmentId: String, val line: Int, val width: Int? = null, val align: ImageAlign? = null) : BodyBlock()
     data object Rule : BodyBlock()
-    /** M156: a URL alone in its paragraph (blank lines or the paragraph's ends around it), drawn as a link card. */
-    data class Bookmark(val url: String, val line: Int) : BodyBlock()
+    /**
+     * M156: a URL alone in its paragraph (blank lines or the paragraph's ends around it), drawn as a link card. M223:
+     * [embed] is the allowed provider it embeds as ([EmbedProviders]), null for any other URL.
+     */
+    data class Bookmark(val url: String, val line: Int, val embed: EmbedMatch? = null) : BodyBlock()
+    /**
+     * M223 (canvas_markdown.json `m223`): a line that is only `[name](attachment:<uuid>)` — a file of the page drawn by
+     * its type (a card, a player, a document's first page). [name] is the label as written, [attachmentId] lower case.
+     */
+    data class File(val name: String, val attachmentId: String, val line: Int) : BodyBlock()
     /** M156: `[[toc]]` on a line of its own: the page's outline ([CanvasText.outline]). */
     data class Toc(val line: Int) : BodyBlock()
     /**
@@ -186,6 +196,9 @@ val TASK_LINE = Regex("""^([ \t]*)[-*] \[([ xX])\](?: (.*))?$""")
 // (Swift writes upper case), kept in lower case. Before M156 the `)` had to follow the id: such a line showed as text.
 private val IMAGE_LINE = Regex("""^!\[([^\]\n]*)\]\(attachment:([0-9a-f-]{36})(?:#([^)\s\p{Z}]*))?\)\s*$""", RegexOption.IGNORE_CASE)
 private val RULE_LINE = Regex("""^-{3,}\s*$""")
+// M223: a link to a file alone on its line (nothing before the `[`, spaces and tabs after the `)`): a file block. An
+// empty label, a fragment after the id or anything else on the line keeps it the inline link (or text) it was.
+private val FILE_LINE = Regex("""^\[([^\[\]\n]+)\]\(attachment:([0-9a-fA-F-]{36})\)[ \t]*$""")
 
 // M107 (apps/shared/inline-format.json): `_` emphasis follows CommonMark's word rule: the opening `_` is not preceded and the
 // closing one not followed by a letter, digit or `_`, so snake_case and e-mail addresses stay as they are. `\_` `\*` `\~`
@@ -620,6 +633,7 @@ private fun readBlocks(lines: List<String>, begin: Int, depth: Int, canvas: Bool
     fun blank(index: Int) = index < 0 || index >= lines.size || lines[index].isBlank()
     fun isTask(index: Int) = canvas && TASK_LINE.matches(lines[index])
     fun isImage(index: Int) = canvas && IMAGE_LINE.matches(lines[index])
+    fun isFile(index: Int) = canvas && FILE_LINE.matches(lines[index])
     fun isRule(index: Int) = canvas && RULE_LINE.matches(lines[index]) && blank(index - 1) && blank(index + 1)
     fun fenceCloseAfter(index: Int): Int = (index + 1 until lines.size).firstOrNull { FENCE_CLOSE.matches(lines[it]) } ?: -1
     fun opensFence(index: Int) = FENCE_OPEN.matches(lines[index]) && fenceCloseAfter(index) != -1
@@ -734,6 +748,13 @@ private fun readBlocks(lines: List<String>, begin: Int, depth: Int, canvas: Bool
             i++
             continue
         }
+        if (isFile(i)) {
+            // M223: like an image line, a block of its own that ends the paragraph or list before it.
+            val m = FILE_LINE.matchEntire(line)!!
+            blocks.add(BodyBlock.File(m.groupValues[1], m.groupValues[2].lowercase(), i))
+            i++
+            continue
+        }
         if (isRule(i)) {
             blocks.add(BodyBlock.Rule)
             i++
@@ -773,7 +794,7 @@ private fun readBlocks(lines: List<String>, begin: Int, depth: Int, canvas: Bool
         }
         while (i < lines.size) {
             val current = lines[i]
-            if (i > start && (opensFence(i) || opensTable(i) || HEADING.matches(current) || QUOTE.matches(current) || BULLET.matches(current) || NUMBERED.matches(current) || isImage(i) || isEmbed(i) || isToc(i) || opensContainer(i) || isRule(i) || mathBlock(lines, i) != null)) break
+            if (i > start && (opensFence(i) || opensTable(i) || HEADING.matches(current) || QUOTE.matches(current) || BULLET.matches(current) || NUMBERED.matches(current) || isImage(i) || isFile(i) || isEmbed(i) || isToc(i) || opensContainer(i) || isRule(i) || mathBlock(lines, i) != null)) break
             i++
         }
         // M156: a URL alone in its paragraph (blank lines or the paragraph's ends around it) is a bookmark: the paragraph
@@ -790,7 +811,7 @@ private fun readBlocks(lines: List<String>, begin: Int, depth: Int, canvas: Bool
             if ((k > start && !blank(k - 1)) || (k < end - 1 && !blank(k + 1))) continue
             val url = loneUrl(lines[k]) ?: continue
             if (k > from) piece(BodyBlock.Paragraph(lines.subList(from, k).map(inlineOf)), k)
-            piece(BodyBlock.Bookmark(url, k), k + 1)
+            piece(BodyBlock.Bookmark(url, k, EmbedProviders.match(url)), k + 1) // M223: an allowed provider's embed
         }
         if (from < end) piece(BodyBlock.Paragraph(lines.subList(from, end).map(inlineOf)), end)
         start = i

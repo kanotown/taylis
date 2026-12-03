@@ -61,6 +61,7 @@ class MathTest {
             is BodyBlock.Embed -> listOf("embed")
             is BodyBlock.Bookmark -> listOf("bookmark")
             is BodyBlock.Toc -> listOf("toc")
+            is BodyBlock.File -> listOf("file")
         }.map { JsonPrimitive(it) },
     )
 

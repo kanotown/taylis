@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="docs_file_unavailable">This file can\'t be shown</string>
+    <string name="docs_file_failed">Couldn\'t load the file. Tap to try again.</string>
+    <string name="docs_embed_open">▶ Open</string>
+    <string name="docs_embed_open_label">Open %1$s</string>
+</resources>

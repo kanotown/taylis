@@ -38,6 +38,7 @@ class ListsTest {
         is BodyBlock.Embed -> "embed"
         is BodyBlock.Bookmark -> "bookmark"
         is BodyBlock.Toc -> "toc"
+        is BodyBlock.File -> "file"
     }
 
     @Test

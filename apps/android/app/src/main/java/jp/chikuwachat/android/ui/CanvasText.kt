@@ -454,12 +454,17 @@ object CanvasText {
         return Edit(before + lead + line + trail + after, caret)
     }
 
-    /** The server's excerpt is the body's plain text: an image reference reads as 「[画像]」 instead of its id. */
+    /**
+     * The server's excerpt is the body's plain text: an image reference reads as 「[画像]」 instead of its id. M223: a link
+     * to a file (a file block, or a link in a line) reads as its name.
+     */
     fun readableSnippet(snippet: String): String =
         snippet.replace(Regex("""!\[([^\]\n]*)\]\(attachment:[0-9a-fA-F-]*(?:#[^)\s]*)?\)?""")) { match ->
             val alt = match.groupValues[1]
             if (alt.isNotEmpty()) L10n.str(R.string.canvas_text_image, alt) else L10n.str(R.string.canvas_text_image_2)
-        }
+        }.replace(FILE_LINK_SNIPPET, "$1")
+
+    private val FILE_LINK_SNIPPET = Regex("""(?<!!)\[([^\[\]\n]+)\]\(attachment:[0-9a-fA-F-]*(?:#[^)\s]*)?\)?""")
 }
 
 /**

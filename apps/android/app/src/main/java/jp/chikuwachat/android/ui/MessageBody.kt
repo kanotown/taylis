@@ -490,6 +490,8 @@ fun BodyBlockView(block: BodyBlock, inline: BodyInline) {
         // M156: outside the canvas's renderer (no controller for a card or a scroll): the link, and the outline's name.
         is BodyBlock.Bookmark -> Text(inline.build(listOf(BodyToken.Link(block.url))), inlineContent = inlineContent, style = MaterialTheme.typography.bodyLarge)
         is BodyBlock.Toc -> Text(stringResource(R.string.docs_toc_label), style = MaterialTheme.typography.bodyMedium, color = muted)
+        // M223: outside the canvas's renderer (no controller to read the file): its name, as an image shows its alt.
+        is BodyBlock.File -> Text("📎 " + block.name, style = MaterialTheme.typography.bodyMedium, color = muted)
     }
 }
 

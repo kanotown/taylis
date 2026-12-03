@@ -57,7 +57,12 @@ class CanvasMarkdownTest {
             block.align?.let { put("align", it.key) }
         }
         BodyBlock.Rule -> buildJsonObject { put("kind", "hr") }
-        is BodyBlock.Bookmark -> buildJsonObject { put("kind", "bookmark"); put("url", block.url); put("line", block.line) }
+        is BodyBlock.Bookmark -> buildJsonObject {
+            put("kind", "bookmark"); put("url", block.url); put("line", block.line)
+            block.embed?.let { put("embed", it.provider.id) } // M223: an allowed provider's (absent for any other bookmark)
+        }
+        // M223: a link to a file alone on its line.
+        is BodyBlock.File -> buildJsonObject { put("kind", "file"); put("name", block.name); put("attachment_id", block.attachmentId); put("line", block.line) }
         is BodyBlock.Toc -> buildJsonObject { put("kind", "toc"); put("line", block.line) }
         is BodyBlock.Math -> buildJsonObject { put("kind", "math"); put("tex", block.tex) }
         is BodyBlock.CodeBlock -> buildJsonObject { put("kind", "codeblock"); put("text", block.text) }
@@ -122,6 +127,35 @@ class CanvasMarkdownTest {
             val got = JsonArray(parseBlocks(case["body"]!!.jsonPrimitive.content, canvas = canvas).map(::describe))
             assertEquals(name, case["blocks"]!!, got)
         }
+    }
+
+    /** M223 (WIKI.md §34.3-4 / -5): file blocks, and bookmarks of an allowed provider carrying their embed. */
+    @Test
+    fun theM223BlocksAreTheSharedOnes() {
+        val cases = fixture["m223"]!!.jsonObject["cases"]!!.jsonArray
+        check(cases.size >= 11)
+        for (case in cases.map { it.jsonObject }) {
+            val name = case["name"]!!.jsonPrimitive.content
+            val canvas = case["canvas"]?.jsonPrimitive?.boolean ?: true
+            val got = JsonArray(parseBlocks(case["body"]!!.jsonPrimitive.content, canvas = canvas).map(::describe))
+            assertEquals(name, case["blocks"]!!, got)
+        }
+    }
+
+    /** M223: a file block is counted as the attachment it names, and the search's excerpt reads it as its name. */
+    @Test
+    fun aFileBlockIsCountedAndReadsAsItsName() {
+        val body = "[実験計画.pdf](attachment:0190A2B4-0000-7000-8000-00000000F001)\n![](attachment:0190a2b4-0000-7000-8000-000000000002)"
+        assertEquals(setOf("0190a2b4-0000-7000-8000-00000000f001", "0190a2b4-0000-7000-8000-000000000002"), CanvasText.attachmentRefs(body))
+        assertEquals(listOf(BodyBlock.File::class, BodyBlock.Image::class), parseBlocks(body, canvas = true).map { it::class })
+        assertEquals("前 実験計画.pdf 後", CanvasText.readableSnippet("前 [実験計画.pdf](attachment:0190a2b4-0000-7000-8000-00000000f001) 後"))
+        // Cut off by the excerpt: still the name.
+        assertEquals("資料 a.pdf", CanvasText.readableSnippet("資料 [a.pdf](attachment:0190a2b4-0000"))
+        // A link to a page or a site stays as it is (the excerpt's other rules are the server's).
+        assertEquals("[x](https://example.com)", CanvasText.readableSnippet("[x](https://example.com)"))
+        // The outline does not list it; a message keeps it as text.
+        assertEquals(emptyList<CanvasText.OutlineEntry>(), CanvasText.outline(body))
+        assertEquals(listOf(BodyBlock.Paragraph::class), parseBlocks(body).map { it::class })
     }
 
     /** M156: the outline (the `[[toc]]` block and the side outline): headings the reader draws, toggle headings too. */

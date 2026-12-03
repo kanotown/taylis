@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="docs_file_unavailable">无法显示此文件</string>
+    <string name="docs_file_failed">无法加载文件。点按重试。</string>
+    <string name="docs_embed_open">▶ 打开</string>
+    <string name="docs_embed_open_label">打开 %1$s</string>
+</resources>
