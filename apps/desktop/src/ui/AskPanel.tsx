@@ -3,18 +3,23 @@
  * menus, as modifiers) are the question; the server searches as the asker and answers from what it found, citing [n].
  * The bar says where the question goes before asking; the panel follows the run (progress, the Markdown answer with its
  * [n] as links into the conversation, the cited messages, the provider and model) and lists past questions. Only the
- * asker sees it (nothing is posted).
+ * asker sees it (nothing is posted). M202 (§17.3): the answer may cite wiki pages and drive files too — mixed with the
+ * messages in number order; a page opens in ドキュメント, a file in the drive's viewer (at the cited PDF page).
  */
-import { History, Loader2, RotateCw, Sparkles, X } from "lucide-react";
+import { FileText, History, Loader2, RotateCw, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { aiRunCaption, askTargetLine, type AiAskTargetOut, type AiRunOut, type AiSourceOut, describeAiError, linkCitations } from "../api/ai";
+import { type AiDocSourceOut, aiRunCaption, askSources, askTargetLine, type AiAskTargetOut, type AiRunOut, type AskSource, describeAiError, docSourceLink, docSourcePath, linkCitations } from "../api/ai";
+import type { DriveItemOut } from "../api/types";
+import { viewerKind } from "../drive/listing";
 import type { AppController } from "../state/app";
 import { isFinished } from "../sync/ai";
 import { summaryAvailable, useAiHub } from "./ai";
-import { fullTimestamp } from "./format";
+import { DriveIcon } from "./DriveBrowser";
+import { DriveViewer } from "./DriveViewer";
+import { dateLabel, fullTimestamp } from "./format";
 import { channelTitle } from "./MainScreen";
-import { MessageBody } from "./MessageBody";
+import { type Citation, MessageBody } from "./MessageBody";
 import { Button, cn, IconButton } from "./primitives";
 import { askQuery, type SearchParams } from "./search";
 import { t } from "../i18n";
@@ -117,11 +122,46 @@ export function AskPanel({ controller, params, onOpenMessage }: {
   );
 }
 
+/**
+ * M202: how a cited page or file opens here — a page in ドキュメント, a file in the drive's viewer (at the cited page of a
+ * PDF), or in its folder when no viewer shows it; one that cannot be read any more says so as a drive card would.
+ */
+function useDocOpener(controller: AppController) {
+  const [viewing, setViewing] = useState<{ item: DriveItemOut; page: number | null } | null>(null);
+  const open = async (doc: AiDocSourceOut) => {
+    if (doc.kind === "page") {
+      if (doc.page_id) controller.requestOpenPage(doc.page_id);
+      return;
+    }
+    if (!doc.file_id) return;
+    const link = await controller.driveLink(doc.file_id, true);
+    if (link.state === "ok" && viewerKind(link.detail.item)) {
+      setViewing({ item: link.detail.item, page: doc.page_number ?? null });
+      return;
+    }
+    await controller.openDriveLink(doc.file_id);
+  };
+  const viewer = viewing ? (
+    <DriveViewer controller={controller} item={viewing.item} siblings={[viewing.item]} onStep={() => undefined} onClose={() => setViewing(null)} page={viewing.page} />
+  ) : null;
+  return { open, viewer };
+}
+
 function AskAnswer({ controller, run, onOpenMessage }: { controller: AppController; run: AiRunOut; onOpenMessage: (messageId: string) => void }) {
   const store = controller.store;
   const sources = run.sources ?? [];
+  const docSources = run.doc_sources ?? [];
+  const rows = askSources(run);
   const base = controller.api?.baseUrl ?? null;
   const caption = aiRunCaption(run);
+  const docs = useDocOpener(controller);
+  const openDoc = docs.open;
+  // The answer's [n] for a page or a file: their links open them here, like the rows below.
+  const citations = new Map<string, Citation>();
+  for (const doc of docSources) {
+    const link = base ? docSourceLink(base, doc) : null;
+    if (link) citations.set(link, { kind: doc.kind, open: () => void openDoc(doc) });
+  }
   return (
     <div className="space-y-2">
       {run.status === "failed" ? (
@@ -130,44 +170,77 @@ function AskAnswer({ controller, run, onOpenMessage }: { controller: AppControll
         </p>
       ) : (
         <MessageBody
-          body={base ? linkCitations(run.output ?? "", sources, base) : (run.output ?? "")}
+          body={base ? linkCitations(run.output ?? "", sources, base, docSources) : (run.output ?? "")}
           users={store.users}
           groups={store.groups}
           customEmoji={store.customEmoji}
           controller={controller}
           internalBase={base}
           onOpenMessage={onOpenMessage}
+          citations={citations}
           className="text-sm"
         />
       )}
       {run.omitted_count > 0 && (
         <p className="text-xs text-muted">{t("ask.omitted", { count: run.omitted_count })}</p>
       )}
-      {sources.length > 0 && <AskSources controller={controller} sources={sources} onOpenMessage={onOpenMessage} />}
+      {rows.length > 0 && <AskSources controller={controller} rows={rows} onOpenMessage={onOpenMessage} onOpenDoc={(doc) => void openDoc(doc)} />}
       <p className="text-[11px] text-muted">
         {t("ask.disclaimer")}
         {caption && <span data-testid="ai-run-caption" className="ml-1">({caption})</span>}
       </p>
+      {docs.viewer}
     </div>
   );
 }
 
-function AskSources({ controller, sources, onOpenMessage }: { controller: AppController; sources: AiSourceOut[]; onOpenMessage: (messageId: string) => void }) {
+const SOURCE_ROW = "flex w-full gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-panel focus-visible:bg-panel focus-visible:outline-none";
+
+function AskSources({ controller, rows, onOpenMessage, onOpenDoc }: {
+  controller: AppController;
+  rows: AskSource[];
+  onOpenMessage: (messageId: string) => void;
+  onOpenDoc: (doc: AiDocSourceOut) => void;
+}) {
   const store = controller.store;
   return (
     <div>
       <div className="mb-1 text-xs font-semibold text-muted">{t("ask.sources")}</div>
       <ol className="space-y-1" aria-label={t("ask.sources")}>
-        {sources.map((source) => {
+        {rows.map((row) => {
+          if (row.kind !== "message") {
+            const doc = row.doc;
+            return (
+              <li key={row.n}>
+                <button type="button" data-source-kind={doc.kind} className={SOURCE_ROW} onClick={() => onOpenDoc(doc)}>
+                  <span className="shrink-0 font-semibold text-accent">[{row.n}]</span>
+                  <span className="mt-px shrink-0">
+                    {doc.kind === "page" ? (
+                      <FileText size={14} className="text-muted" aria-hidden="true" />
+                    ) : (
+                      <DriveIcon item={{ kind: "file", name: doc.title, content_type: null }} size={14} />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="text-muted">
+                      <span className="font-medium text-ink">{doc.title || t("docs.untitled")}</span>
+                      {" · "}
+                      {docSourcePath(doc)}
+                      {" · "}
+                      {t("ask.updated", { date: dateLabel(doc.updated_at) })}
+                    </span>
+                    {doc.excerpt && <span className="mt-0.5 block line-clamp-2 break-words text-ink">{doc.excerpt}</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          }
+          const source = row.message;
           const channel = store.getChannel(source.channel_id);
           const sender = store.users.get(source.sender_id)?.display_name ?? "?";
           return (
-            <li key={source.n}>
-              <button
-                type="button"
-                className="flex w-full gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-panel focus-visible:bg-panel focus-visible:outline-none"
-                onClick={() => onOpenMessage(source.message_id)}
-              >
+            <li key={row.n}>
+              <button type="button" data-source-kind="message" className={SOURCE_ROW} onClick={() => onOpenMessage(source.message_id)}>
                 <span className="shrink-0 font-semibold text-accent">[{source.n}]</span>
                 <span className="min-w-0 flex-1">
                   <span className="text-muted">

@@ -67,7 +67,7 @@ describe("pure parts", () => {
 
   it("askTargetLine: where it goes, or why not", () => {
     expect(askTargetLine({ available: true, provider: "openai", model: "gpt-6.1-sol", agent_name: "ソル", reason: null })).toBe(
-      "質問と見つかったメッセージは ソル (OpenAI) に送られます",
+      "質問と見つかったメッセージ・ドキュメント・ファイルは ソル (OpenAI) に送られます",
     );
     expect(askTargetLine({ available: false, provider: "anthropic", model: "claude-opus-5-5", agent_name: "ちくわ", reason: "ai_private_not_allowed" })).toContain("非公開");
     expect(askTargetLine({ available: false, provider: null, model: null, agent_name: null, reason: "ai_unavailable" })).toBeTruthy();
@@ -151,7 +151,7 @@ const panel = () => screen.getByTestId("ai-ask");
 
 it("asks with the words and filters, follows the run, and links the answer's [n] to the messages", async () => {
   const { server, parent, reply, alice, onOpen } = await setup();
-  expect(within(panel()).getByTestId("ai-ask-target").textContent).toBe("質問と見つかったメッセージは ちくわ (Anthropic) に送られます");
+  expect(within(panel()).getByTestId("ai-ask-target").textContent).toBe("質問と見つかったメッセージ・ドキュメント・ファイルは ちくわ (Anthropic) に送られます");
   fireEvent.click(within(panel()).getByRole("button", { name: "AI に聞く" }));
   await settle();
   expect(server.aiAsks).toEqual([expect.objectContaining({ q: "ゼミの発表順", channel_id: null })]);
@@ -181,7 +181,7 @@ it("asks with the words and filters, follows the run, and links the answer's [n]
   });
   await settle();
   expect(within(panel()).getByText(/発表順は山田さん/)).toBeTruthy();
-  expect(within(panel()).getByText("非公開の会話の 2 件は、このボットに送れないため除きました")).toBeTruthy();
+  expect(within(panel()).getByText("非公開の 2 件は、このボットに送れないため除きました")).toBeTruthy();
   expect(within(panel()).getByTestId("ai-run-caption").textContent).toContain("Anthropic · claude-opus-5-5");
   // [2] in the text: a link that opens the reply (in its thread).
   fireEvent.click(within(panel()).getByRole("button", { name: "2" }));

@@ -87,6 +87,8 @@ export interface AiRunOut {
   question?: string | null;
   /** M70: the messages a done ask run's answer cites as [n] (empty otherwise). Absent on an older server. */
   sources?: AiSourceOut[];
+  /** M202 (docs/AI.md §17.2): the pages and drive files it cites, numbered together with `sources`. Absent on an older server. */
+  doc_sources?: AiDocSourceOut[];
 }
 
 /** M70 (docs/AI.md §13.3): a message an answer cites as [n]. */
@@ -99,6 +101,46 @@ export interface AiSourceOut {
   created_at: string;
   /** Plain text around the first matching word. */
   excerpt: string;
+}
+
+/** M202 (docs/AI.md §17.2): a wiki page or a drive file an answer cites as [n]. From the OpenAPI. */
+export type AiDocSourceOut = components["schemas"]["AiDocSourceOut"];
+
+/** One row of an answer's sources: a message, a page or a file, in number order (§17.3). */
+export type AskSource = { kind: "message"; n: number; message: AiSourceOut } | { kind: "page" | "file"; n: number; doc: AiDocSourceOut };
+
+/** M202: the messages, pages and files a run cites, mixed in number order. */
+export function askSources(run: Pick<AiRunOut, "sources" | "doc_sources">): AskSource[] {
+  const rows: AskSource[] = [
+    ...(run.sources ?? []).map((message): AskSource => ({ kind: "message", n: message.n, message })),
+    ...(run.doc_sources ?? []).map((doc): AskSource => ({ kind: doc.kind, n: doc.n, doc })),
+  ];
+  return rows.sort((a, b) => a.n - b.n);
+}
+
+/**
+ * M202 (docs/AI.md §17.3): where a cited page or file opens, as the app's own links: a page `<base>/p/<id>`, a file
+ * `<base>/d/<id>` (null without its id).
+ */
+export function docSourceLink(baseUrl: string, doc: Pick<AiDocSourceOut, "kind" | "page_id" | "file_id">): string | null {
+  const base = baseUrl.replace(/\/+$/, "");
+  if (doc.kind === "page") return doc.page_id ? `${base}/p/${doc.page_id}` : null;
+  return doc.file_id ? `${base}/d/${doc.file_id}` : null;
+}
+
+/**
+ * M202 (docs/AI.md §17.3): the place of a cited page or file in the UI's language: the server writes it in Japanese
+ * (「ドキュメント / 手引き」, 「ドライブ / 研究室ドライブ / 2025 年度」); its first parts are named here, the rest are titles.
+ */
+export function docSourcePath(doc: Pick<AiDocSourceOut, "kind" | "path">): string {
+  const parts = doc.path.split(" / ");
+  if (doc.kind === "page" && parts[0] === "ドキュメント") parts[0] = t("nav.docs");
+  if (doc.kind === "file" && parts[0] === "ドライブ") {
+    parts[0] = t("search.tab.drive");
+    if (parts[1] === "研究室ドライブ") parts[1] = t("drive.location.workspace");
+    else if (parts[1] === "マイドライブ") parts[1] = t("drive.location.mine");
+  }
+  return parts.join(" / ");
 }
 
 /** POST /ai/ask (docs/AI.md §13.5): the question with its modifiers (in:# from:@ before: after: …). */
@@ -291,15 +333,20 @@ const CITATION = /\[(\d+(?:\s*[,、]\s*\d+)*)\]/g;
 
 /**
  * M70 (docs/AI.md §13.3): the answer's citations as message links on this server (`<base>/m/<id>`, which MessageBody
- * opens in place), one link per number. A group with a number that is not among the sources stays as it was.
+ * opens in place), one link per number. M202 (§17.3): a cited page or file links to it (docSourceLink; AskPanel opens
+ * those in place too). A group with a number that is not among the sources stays as it was.
  */
-export function linkCitations(output: string, sources: readonly AiSourceOut[], baseUrl: string): string {
-  const byNumber = new Map(sources.map((s) => [s.n, s]));
+export function linkCitations(output: string, sources: readonly AiSourceOut[], baseUrl: string, docSources: readonly AiDocSourceOut[] = []): string {
   const base = baseUrl.replace(/\/+$/, "");
+  const links = new Map<number, string>(sources.map((s) => [s.n, `${base}/m/${s.message_id}`]));
+  for (const doc of docSources) {
+    const link = docSourceLink(base, doc);
+    if (link) links.set(doc.n, link);
+  }
   return output.replace(CITATION, (whole, group: string) => {
     const numbers = group.split(/\s*[,、]\s*/).map(Number);
-    if (!numbers.every((n) => byNumber.has(n))) return whole;
-    return numbers.map((n) => `[${n}](${base}/m/${byNumber.get(n)!.message_id})`).join(" ");
+    if (!numbers.every((n) => links.has(n))) return whole;
+    return numbers.map((n) => `[${n}](${links.get(n)!})`).join(" ");
   });
 }
 

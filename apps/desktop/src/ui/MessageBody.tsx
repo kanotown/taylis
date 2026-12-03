@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CalendarDays, ListChecks, MessageSquareText, Package } from "lucide-react";
+import { CalendarDays, File as FileIcon, FileText, ListChecks, MessageSquareText, Package } from "lucide-react";
 import type { CustomEmojiOut, GroupOut, UserPublic } from "../api/types";
 import type { AppController } from "../state/app";
 import { type Block, type EmphasisPiece, emphasisPieces, type ListItem, paragraphLayout, parseBlocks, type Token } from "./markdown";
@@ -41,7 +41,7 @@ function JumboEmoji({ body, only, customEmoji, controller, className }: { body: 
 }
 
 /** Renders the light markdown subset (DATA_MODEL.md "本文の形式"); mentions resolve to display names. */
-export function MessageBody({ body, users, className, internalBase, onOpenMessage, customEmoji, controller, keywords, groups, jumbo = false }: {
+export function MessageBody({ body, users, className, internalBase, onOpenMessage, customEmoji, controller, keywords, groups, jumbo = false, citations }: {
   body: string;
   users: Map<string, UserPublic>;
   className?: string;
@@ -56,10 +56,12 @@ export function MessageBody({ body, users, className, internalBase, onOpenMessag
   groups?: ReadonlyMap<string, GroupOut>;
   /** M101 (docs/EMOJI.md §7): an emoji-only body is shown large (the timeline and threads only, not previews). */
   jumbo?: boolean;
+  /** M202 (docs/AI.md §17.3): an AI answer's [n] that cite a page or a file, by their links (AskPanel). */
+  citations?: ReadonlyMap<string, Citation>;
 }) {
   const only = jumbo ? emojiOnly(body, customEmoji ?? NO_CUSTOM) : null;
   if (only) return <JumboEmoji body={body} only={only} customEmoji={customEmoji ?? NO_CUSTOM} controller={controller} className={className} />;
-  const options: InlineOptions = { internalBase, onOpenMessage, customEmoji, controller, keywords, groups };
+  const options: InlineOptions = { internalBase, onOpenMessage, customEmoji, controller, keywords, groups, citations };
   return (
     <div className={cn("body text-[14.5px] leading-6", className)}>
       {parseBlocks(body).map((block, i) => (
@@ -237,6 +239,16 @@ export interface InlineOptions {
   /** M12g: my notification keywords, highlighted where they occur. */
   keywords?: readonly string[];
   groups?: ReadonlyMap<string, GroupOut>;
+  citations?: ReadonlyMap<string, Citation>;
+}
+
+/**
+ * M202 (docs/AI.md §17.3): what an AI answer's [n] for a page or a file opens. Drawn like a message's [n] (a small chip
+ * with the number), not as the page's chip or the drive's card that the same link is elsewhere.
+ */
+export interface Citation {
+  kind: "page" | "file";
+  open: () => void;
 }
 
 /**
@@ -247,6 +259,7 @@ export interface InlineOptions {
 function isCard(token: Token | undefined, options: InlineOptions): boolean {
   const { internalBase, controller } = options;
   if (!token || token.kind !== "link" || !internalBase || !controller) return false;
+  if (options.citations?.has(token.url)) return false;
   return !!(parseDriveLink(internalBase, token.url) ?? parseCanvasLink(internalBase, token.url));
 }
 
@@ -341,6 +354,26 @@ export function inline(tokens: Token[], users: Map<string, UserPublic>, options:
       case "codeblock":
         return <pre key={i}>{token.text}</pre>;
       case "link": {
+        // M202: an AI answer's [n] for a page or a file (the same chip as a message's [n]).
+        const cited = options.citations?.get(token.url);
+        if (cited) {
+          const Icon = cited.kind === "page" ? FileText : FileIcon;
+          return (
+            <button
+              key={i}
+              type="button"
+              data-citation={cited.kind}
+              className="inline-flex items-center gap-1 rounded-md border border-line bg-panel px-1.5 py-0.5 align-baseline text-[13px] leading-5 text-accent hover:bg-accent-soft/40"
+              title={token.url}
+              onClick={(event) => {
+                event.stopPropagation();
+                cited.open();
+              }}
+            >
+              <Icon size={13} /> {token.label || token.url}
+            </button>
+          );
+        }
         // M121: a Docs page (`page:<id>` in a page or canvas, `<server>/p/<id>` anywhere) and a page's file.
         const pageId = controller ? (pageRefId(token.url) ?? (internalBase ? parsePageLink(internalBase, token.url) : null)) : null;
         if (pageId && controller) return <PageLinkChip key={i} controller={controller} pageId={pageId} label={token.label && token.label !== token.url ? token.label : undefined} />;

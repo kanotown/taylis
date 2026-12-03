@@ -8912,6 +8912,39 @@ export interface components {
             reason: string | null;
         };
         /**
+         * AiDocSourceOut
+         * @description A wiki page or a drive file an answer cites as [n] (M202, docs/AI.md §17.2). Apart from
+         *     AiSourceOut, whose fields older apps read as required.
+         */
+        AiDocSourceOut: {
+            /** Excerpt */
+            excerpt: string;
+            /** File Id */
+            file_id: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "page" | "file";
+            /** Location Id */
+            location_id: string | null;
+            /** N */
+            n: number;
+            /** Page Id */
+            page_id: string | null;
+            /** Page Number */
+            page_number: number | null;
+            /** Path */
+            path: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
          * AiProviderOut
          * @description docs/AI.md §12 (admin only): a provider, whether its key file is configured, its models.
          */
@@ -8937,6 +8970,8 @@ export interface components {
             created_at: string;
             /** Days */
             days: number | null;
+            /** Doc Sources */
+            doc_sources?: components["schemas"]["AiDocSourceOut"][];
             /** Error */
             error: string | null;
             /** Finished At */
