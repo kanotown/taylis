@@ -780,6 +780,9 @@ System Console と同じ）。守り方：
 - **監査**：`ai.key_set`（事業者・最後の 4 文字）・`ai.key_deleted`・`ai.key_checked`（事業者・ファイルか入れたものか・結果）。
 - **確かめ**：決まったホスト（api.anthropic.com・api.openai.com・api.openalex.org・eutils.ncbi.nlm.nih.gov）へ 1 回だけ、
   全体 15 秒で打ち切り、リダイレクトを追わない。管理者ごとに 1 分 6 回。URL を利用者が決められないので SSRF の心配は無い。
+  M212：Notion のトークン（`notion`）も同じ仕組みで入れる。確かめは api.notion.com の `GET /v1/users/me` と
+  `POST /v1/search`（1 ページ）の 2 回で、成功の答えだけを読む（ワークスペースの名前と共有されたページの数。トークンは
+  答えに入らない）。§21。
 
 | 漏れたもの | 起きること |
 | --- | --- |
@@ -808,6 +811,8 @@ System Console と同じ）。守り方：
   改名があれば `times_channel {from, to}`) に残る (M96、§2.9)。
 - 管理画面で入れる API キーの保存・削除・確かめも `audit_logs` に記録する（`ai.key_set` / `ai.key_deleted` /
   `ai.key_checked`。キーは書かない。最後の 4 文字だけ。M197、§7.1）。
+- Notion からの同期（M212、§21）：設定の変更 `wiki.notion_sync_updated`、回ごとの `wiki.notion_synced`（数と結果。トークンや
+  ページの中身は書かない）、「Notion の内容で上書き」の `wiki.notion_overwritten`（ページと Notion の id、結果）。
 - キャンバスの削除・復元・編集の制限の変更・版の本文の消去も `audit_logs` に記録する (`canvas.delete` / `canvas.restore` /
   `canvas.edit_policy` / `canvas.revision_erased`、M41)。ゴミ箱からの完全削除は周期ジョブが `canvas.purge` (actor なし、
   会話・題名・削除者・版の数) を残す (M42)。
@@ -1148,3 +1153,35 @@ DRIVE.md §23.3 の表の各項目に試験がある（`server/tests/test_drive_
 - [x] 返すのは今読めるメッセージだけ：非公開チャンネル・DM・未参加の公開（ゲスト）・削除済みは出ない（テスト）
 - [x] ベクトルを返す API が無い。ログに本文・問いの語を出さない
 - [x] 件数は `ai.manage` の人だけ
+
+## 21. Notion からの同期（M212〜M213、docs/NOTION_SYNC.md）
+
+- **トークン**：Notion の内部インテグレーションのトークン（`ntn_…`、古いものは `secret_…`）を 管理 →「ドキュメント」→
+  「Notion から同期」で入れる。保存・書き込み専用・監査は API キーと同じ（`provider_keys` の `notion`、§7.1）。画面に出るのは
+  最後の 4 文字だけ。インテグレーションは**読み取りだけ**の能力（Read content と、人をメールで対応させるための Read user
+  information including email addresses）で作るよう案内する（書き込みの能力を付けても、Taylis は Notion に書かない：N1）。
+  トークンで読めるのは、Notion で利用者がそのインテグレーションに「接続」したページだけ。
+- **外への通信**：api.notion.com（Notion-Version 2026-03-11 に固定）と、ページの画像・ファイルの署名付きのリンク（Notion が
+  答えに入れる S3 の URL。1 時間で切れる）だけ。トークンは api.notion.com への `Authorization` にだけ付け、ファイルの取得には
+  付けない。ファイルは https のリンクだけを取り（http・IP の直書きのローカル・プライベートのアドレス・認証情報入りの URL は
+  断る。リダイレクトは追わない）、大きさは添付の上限（`ATTACHMENT_MAX_BYTES`）まで、超えたら途中で止めて報告。取ったものは
+  アップロードと同じ検査（中身から形式、画像の画素数）を通す。平均 3 回/秒に抑え、429 は `Retry-After` を待つ。
+- **ログ**：トークンはどのログ・エラー・例外の文・監査にも出さない（クライアントの `repr` も出さない。テストで確かめる）。
+  Notion のエラーの答えは `code` だけを読み、`message` は読まない。ログに出るのはパス（ページの id）と状態と `code`。
+- **権限**：API はすべて管理者だけ（`docs.admin`。ほかは `403 admin_required`）。同期で作るページの作者は「今すぐ同期」を
+  押した管理者か、設定を最後に保存した管理者。最初に作る根の共有は管理者が選ぶ（全員が編集・全員が閲覧・自分だけ）。
+  **全員に見えてはいけないページが Notion 側にあるときは「自分だけ」で同期し、確かめてから共有を広げる**（zip の取り込みと同じ）。
+  ページの下に置くときはそのページの共有を受け継ぐ。
+- **保存するもの**：ページ・行・添付（ふつうのドキュメントと同じ）、`import_refs` の対応と Notion の版（`last_edited_time`）、
+  回の報告（題名・Notion の id・結果。最近 20 回）、ワークスペースの名前と共有の数。Notion の人のメールは保存しない（その回の
+  対応に使うだけ）。
+- **消さない**：Notion で消した・アーカイブした・共有を外したページは Taylis では消さない（報告だけ。N10）。Taylis で編集した
+  ページは上書きしない（「Notion の内容で上書き」を管理者が選んだときだけ。前の版は履歴に残る：N14）。
+
+### 21.1 レビュー用チェックリスト
+
+- [x] トークンは書き込み専用で、応答・ログ・監査・例外の文に出ない（テスト：`test_notion_blocks.py`・`test_notion_sync.py`）
+- [x] ファイルの取得にトークンを付けない（偽の Notion が `Authorization` の無いことを確かめる）
+- [x] https 以外・ローカルのアドレスのファイルのリンクは取らない。大きさの上限で止める
+- [x] 管理者だけ（メンバーは 403）。Notion で消えたものは Taylis で消さない
+- [ ] 本物の Notion のワークスペースでの確かめ（M212 の時点で未実施。NOTION_SYNC.md §4.8）

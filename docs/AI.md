@@ -980,6 +980,12 @@ AiVenueOut      = {name, issn, openalex_id, publisher, type, works_count}
 
 ### 16.2 データ（移行 0137）
 
+- M212（docs/NOTION_SYNC.md N4、移行 0141）：事業者に `notion`（Notion のインテグレーションのトークン。`ntn_` か `secret_` で
+  始まる）を足した。入れる・確かめる・消すのは同じ `/admin/ai/keys/notion` だが、画面は 管理 →「ドキュメント」→「Notion から
+  同期」（管理 →「AI」の「API キー」には出さない）。確かめは `GET https://api.notion.com/v1/users/me` と `POST /v1/search`（1 ページ）
+  で、答え（ワークスペースの名前・共有の数。トークンは入らない）を同期の設定に覚える（`provider_keys.set_key_hook`）。秘密
+  ファイルの設定は無い（画面で入れるだけ）。
+
 - `provider_keys`：`provider`（主キー。`anthropic` / `openai` / `openalex` / `ncbi`）, `ciphertext`（GCM のタグ付き）,
   `nonce`（12 バイト、保存のたびに新しい乱数）, `key_hint`（最後の 4 文字）, `set_by`（users、SET NULL）, `set_at`,
   `last_checked_at`, `last_check_ok`, `last_check_error`（短い符号だけ。§16.4）。
@@ -1009,7 +1015,7 @@ ProviderKeyOut  = {provider: "anthropic"|"openai"|"openalex"|"ncbi",
                    source: "file"|"admin"|"none"|"unreadable",
                    hint: string|null（使っているキーの最後の 4 文字）, stored: bool（入れたキーの行がある。ファイルに隠れていても）,
                    set_at, set_by, last_checked_at, last_check_ok: bool|null, last_check_error: string|null}
-ProviderKeysOut = {can_store: bool, providers: ProviderKeyOut[]（いつも 4 つ、この順）}
+ProviderKeysOut = {can_store: bool, providers: ProviderKeyOut[]（いつも 4 つ、この順。M212 から 5 つ目に notion）}
 ProviderKeyIn   = {key: string}（書き込み専用。OpenAPI では writeOnly・format password）
 ```
 

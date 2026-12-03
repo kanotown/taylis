@@ -31,7 +31,9 @@ audit_logs *---1 users (actor)
 users 1---* mcp_tokens   (M195-1。MCP の入口 /mcp でだけ使うアクセストークン。M195-2: OAuth の接続も)
 mcp_oauth_clients 1---* mcp_tokens (kind 'oauth') 1---* mcp_oauth_tokens   (M195-2。OAuth のクライアントと発行したトークン)
 mcp_oauth_clients 1---* mcp_oauth_requests *---0..1 users   (M195-2。同意を待つ要求と使い捨てのコード)
-provider_keys *---0..1 users (set_by)   (M197。管理画面で入れた外のサービスの API キー。暗号化して事業者ごとに 1 行)
+provider_keys *---0..1 users (set_by)   (M197。管理画面で入れた外のサービスの API キー。暗号化して事業者ごとに 1 行。M212 で Notion のトークンも)
+notion_sync 0..1---0..1 wiki_pages (parent_page_id)   (M212。Notion からの同期の設定。1 行だけ)
+notion_sync_runs *---0..1 users (requested_by)   (M212。同期の回ごとの報告。最近 20 回)
 messages 1---0..1 message_embeddings   （M204。意味検索のベクトル。オンのサーバだけ）
 ```
 
@@ -1875,7 +1877,7 @@ CREATE UNIQUE INDEX ai_task_items_key_uniq ON ai_task_items (task_id, key);
 
 ```sql
 CREATE TABLE provider_keys (
-  provider varchar(16) PRIMARY KEY,                -- anthropic / openai / openalex / ncbi
+  provider varchar(16) PRIMARY KEY,                -- anthropic / openai / openalex / ncbi / notion（M212）
   ciphertext bytea NOT NULL,                       -- AES-256-GCM（タグ付き）。鍵は SECRET_KEY から HKDF-SHA256、AAD は provider
   nonce bytea NOT NULL,                            -- 12 バイト。保存のたびに新しい乱数
   key_hint varchar(4) NOT NULL,                    -- 最後の 4 文字（平文で残すのはこれだけ）
@@ -1883,7 +1885,7 @@ CREATE TABLE provider_keys (
   set_at timestamptz NOT NULL DEFAULT now(),
   last_checked_at timestamptz, last_check_ok boolean,
   last_check_error varchar(32),                    -- invalid_key / forbidden / rate_limited / server_error / timeout / network / http_<状態>
-  CONSTRAINT ck_provider_keys_provider_values CHECK (provider IN ('anthropic', 'openai', 'openalex', 'ncbi')),
+  CONSTRAINT ck_provider_keys_provider_values CHECK (provider IN ('anthropic', 'openai', 'openalex', 'ncbi', 'notion')),
   CONSTRAINT ck_provider_keys_nonce_length CHECK (octet_length(nonce) = 12)
 );
 ```
@@ -1892,6 +1894,45 @@ CREATE TABLE provider_keys (
   出さない。復号できない行（`SECRET_KEY` が違う）は「読めない」で、キーは無いのと同じ。
 - 置き換えると確かめの結果（`last_*`）は空になる。消すと行ごと消える。バックアップ（`pg_dump`）には暗号文のまま入り、読めるのは
   同じ `SECRET_KEY` のサーバだけ。
+- M212（移行 0141）：`notion` を足した（Notion のインテグレーションのトークン。docs/NOTION_SYNC.md N4）。戻すと Notion の行は消える。
+
+### notion_sync・notion_sync_runs（Notion からの同期、M212、docs/NOTION_SYNC.md、移行 0141）
+
+```sql
+CREATE TABLE notion_sync (                         -- 1 行だけ。無ければ既定（毎日 04:00・最上位・全員が編集）
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  parent_page_id uuid REFERENCES wiki_pages(id) ON DELETE SET NULL,   -- Notion の最上位のページを置くページ（NULL：最上位）
+  root_access varchar(16) NOT NULL DEFAULT 'workspace-edit',          -- workspace-edit / workspace-view / private
+  schedule_kind varchar(8) NOT NULL DEFAULT 'daily',                  -- daily / hourly / off
+  schedule_time varchar(5) DEFAULT '04:00',                           -- daily の HH:MM（tz の時刻）
+  tz varchar(64) NOT NULL DEFAULT 'Asia/Tokyo',                       -- ワークスペースの時間帯の設定が無いので固定
+  next_run_at timestamptz,                                            -- 次の予定（off は NULL）
+  workspace_name varchar(200), shared_count integer, shared_more boolean NOT NULL DEFAULT false,
+  checked_at timestamptz,                                             -- トークンの確かめ（か最後の回）が読んだもの
+  failures integer NOT NULL DEFAULT 0,                                -- 続けて失敗した回数（3 で管理者へ知らせる）
+  actor_id uuid REFERENCES users(id) ON DELETE SET NULL,              -- 設定を最後に保存した管理者（予定の回の作者）
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE notion_sync_runs (
+  id uuid PRIMARY KEY,
+  trigger varchar(8) NOT NULL CHECK (trigger IN ('schedule', 'manual')),
+  status varchar(8) NOT NULL CHECK (status IN ('running', 'done', 'failed')),
+  requested_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), started_at timestamptz, finished_at timestamptz,
+  locked_until timestamptz,                         -- リース（running で NULL は待ち。期限切れはプロセスが止まった）
+  attempts integer NOT NULL DEFAULT 0,
+  added / updated / skipped_edited / deleted_in_notion / failed integer NOT NULL DEFAULT 0,
+  incomplete boolean NOT NULL DEFAULT false,        -- 30 分で打ち切った（続きは次の回）
+  items jsonb NOT NULL DEFAULT '[]',                -- [{kind, title, notion_id, page_id, result, reason}]（1,000 件まで）
+  error varchar(64)                                 -- notion_unauthorized などの短い符号（Notion の文は入れない）
+);
+CREATE UNIQUE INDEX notion_sync_runs_one_running ON notion_sync_runs (status) WHERE status = 'running';  -- 同時に 1 つ
+CREATE INDEX notion_sync_runs_created_idx ON notion_sync_runs (created_at DESC);
+```
+
+- 回が終わるたびに最近 20 回を残して古いものを消す。トークンそのものは `provider_keys`（暗号化）にあり、ここには無い。
+- 戻すと 2 つの表は消える（同期で作ったページはそのまま残る）。
 
 ### drafts (端末間で共有する下書き、M15d)
 
@@ -2833,9 +2874,15 @@ CREATE TABLE import_refs (
   source_id   varchar(64) NOT NULL,   -- 移行元の id (Mattermost の 26 文字の id、Slack は下記)
   target_id   uuid NOT NULL,          -- 作った行 (users / channels / messages / attachments / custom_emoji) の id
   created_at  timestamptz NOT NULL DEFAULT now(),
+  source_version varchar(40),         -- M212: Notion の同期が最後に読んだ版（last_edited_time）。'deleted' は Notion から消えたと報告済み
   PRIMARY KEY (source, kind, source_id)
 );
 ```
+
+M212（docs/NOTION_SYNC.md N3・N6）：Notion の zip の取り込み（M125）と API の同期は `source = 'notion'` の行を共有する
+（ページ・データベース・行は 32 桁の Notion の id、`kind = 'page'`）。同期はページ・行・データベースの `last_edited_time` を
+`source_version` に覚え、変わったものだけ読み直す。取り込みが書いた行（`source_version` が NULL）は次の同期で読み直す。
+同期が取ってきたファイルは `kind = 'file'`、`source_id` は「ページの id:f:ブロックと保存先のハッシュ」（64 文字まで）。
 
 移行 (`app.cli import-mattermost`、infra/README.md「Mattermost からの移行」) で作った行ごとに 1 行。もう一度
 実行すると、ここにある移行元の行は飛ばす (後から増えた投稿だけを足す)。外部キーは張らない (移行元ごとに
@@ -3002,7 +3049,8 @@ LIMIT $limit OFFSET $offset;
 | sessions / devices | ユーザー × 端末 | 失効 / 無効化から 30 日で削除 |
 | user_activity_hours (M116) | 1 人 1 日最大 24 行 (50 人 × 120 日で最大 14 万行、実際はずっと少ない) | 120 日で削除 |
 | ai_runs | 1 回ごとに 1 行 (入力は最大 6 万字) | 行は無期限 (費用の記録)。入力の本文は 90 日で消す (M65) |
-| provider_keys（M197） | 事業者ごとに 1 行（今は 4 行まで） | 管理者が消すまで |
+| provider_keys（M197） | 事業者ごとに 1 行（今は 5 行まで。M212 で notion） | 管理者が消すまで |
+| notion_sync_runs（M212） | 同期の回ごとに 1 行（items は 1,000 件まで） | 最近 20 回 |
 | message_embeddings（M204、意味検索をオンにしたサーバだけ） | 1 行 ≈ 256 B（ruri の int8）+ 約 60 B。10 万件で 30 MB ほど | メッセージと同じ（削除で消える） |
 | ai_task_runs / ai_task_items (M196) | タスクの 1 回ごとに 1 行 / 投稿した論文ごとに 1 行 (週 1 回 5 件で年 260 行) | 行は無期限。run の候補は終わったら、本文と覚える論文は 1 日で消す |
 | canvases / canvas_revisions | 版 1 つ ≈ 本文の圧縮後 (約 1 万字で 9.6 KB)。1 時間の自動保存で約 700 版 | キャンバスは無期限 (ゴミ箱は 30 日で完全削除)。版は 24 時間後に整理 (M42) |
