@@ -495,7 +495,7 @@ describe("the native side's controls", () => {
     caretAtEndOf(editor, 0);
     p.receive({ type: "command", name: "turnInto" });
     const list = screen.getByRole("menu", { name: "ブロックを変換" });
-    fireEvent.click(within(list).getByRole("menuitemradio", { name: /見出し 2/ }));
+    fireEvent.click(within(list).getByRole("menuitemradio", { name: /^見出し 2/ }));
     expect(p.requestBody().body).toBe("## 本文");
     p.receive({ type: "command", name: "pageLink" });
     await settle(150);
