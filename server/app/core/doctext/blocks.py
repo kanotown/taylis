@@ -33,7 +33,7 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 # does not know fenced code (a `:::` line in code is not found by a search, which is fine).
 # A capturing group on purpose: in `(?:callout` SQLAlchemy's text() reads `:callout` as a bind
 # parameter (the migration runs through op.execute, the tests EXPLAIN through text()).
-# M156 (migration 0142): also a callout opener's colour word, a toggle heading's #s, a `[[toc]]`
+# M156 (migration 0143): also a callout opener's colour word, a toggle heading's #s, a `[[toc]]`
 # line and an image's fragment after its id (lookbehinds keep them to their lines). The highlight's
 # `==` need not go: PGroonga's tokenizer reads the text between them as words of its own.
 CONTAINER_SQL = (

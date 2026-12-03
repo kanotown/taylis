@@ -1,6 +1,6 @@
 """M156 (docs/WIKI.md §32, apps/shared/canvas_markdown.json `m156`): the dialect's new signs on
 the server. The plain-text readings (search snippets, mention excerpts, the AI's reading of a page)
-and the search indexes (migration 0142) keep the content and leave out a callout's colour word, a
+and the search indexes (migration 0143) keep the content and leave out a callout's colour word, a
 toggle heading's #s, `[[toc]]`, an image's fragment and a highlight's `==`; a gallery's cover still
 finds an image with a fragment; the zip import writes Notion's background colours as highlights."""
 

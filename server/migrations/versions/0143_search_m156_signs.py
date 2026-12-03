@@ -1,7 +1,7 @@
 """検索の索引から M156 の方言の印を外す (docs/WIKI.md §32)
 
-Revision ID: 0142
-Revises: 0141
+Revision ID: 0143
+Revises: 0142
 Create Date: 2026-12-03
 
 - canvases_search_idx and wiki_pages_search_idx (0109: the body without the task markers and the
@@ -18,8 +18,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0142"
-down_revision: str | None = "0141"
+revision: str = "0143"
+down_revision: str | None = "0142"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

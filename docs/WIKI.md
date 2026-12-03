@@ -3300,7 +3300,7 @@ Claude（claude.ai・Claude Code）から、MCP の道具でページを探し�
 足すので、先に 3 端末の契約になる共通のケース（`apps/shared/canvas_markdown.json` の `m156`（26 ケースと `outline` の 3 ケース）、
 `apps/shared/inline-format.json` の `highlight`（12 ケース））を書き、Desktop / Web とサーバをそれに合わせた。iOS / Android の描画は
 次の段で、同じケースに合わせる。古いケース（`blocks`・`containers` など）の形は変えていない（新しい項目は新しい節だけ）。
-API・イベント・エラーコードの変更なし（OpenAPI は変わらない）。移行 0142（検索の索引の式だけ）。
+API・イベント・エラーコードの変更なし（OpenAPI は変わらない）。移行 0143（検索の索引の式だけ）。
 
 ### 32.1 書き方（`m156` の `_comment` が 3 端末の契約）
 
