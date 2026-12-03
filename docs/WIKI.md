@@ -4362,7 +4362,7 @@ SECURITY.md（閲覧の記録、埋め込みの `frame-src` と `sandbox`、公�
     割合は %、日付は日付、日付の範囲は「n 日」）。グループのある表は、開いている各グループの行の下にもその行（ビューに集計があるとき
     だけ）。カレンダーには出さない。ボード・リスト・ギャラリーにはまだ出さない（チャート M237 で使う）。
 - `ui/DatabaseView.tsx`：検索と集計の状態、問い合わせに `filter`（`readyFilter`：値の入った条件と、条件の残るグループ）・`calcs`
-  （プロパティの型に合うものだけ。カレンダーは `{}`）・`q`。下書きの `calcs` は「ビューを保存」に入る。
+  （プロパティの型に合うものだけ。集計の行を出す表のときだけ、ほかの種類は `{}`）・`q`。下書きの `calcs` は「ビューを保存」に入る。
 - `ui/wikiDb.ts`：`readyFilter`・`filterSize`・`RELATIVE_DATES`・`isRelativeDate`・`calcsFor`・`takesCalc`・`aggregateText`、
   `readyConditions` は相対の日付（日数）と期間の両端も見る、`viewBody` / `viewDiffers` に `calcs` とグループ（`groups` を省いた
   側と同じに見る、`calcs` は鍵の順によらない）、`csvExportOf` に `q`、`sectionsOf` にグループの `aggregates`。

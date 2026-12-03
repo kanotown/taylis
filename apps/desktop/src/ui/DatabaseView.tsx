@@ -218,7 +218,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
     }
     return out;
   }, [draft?.calcs, database?.properties]);
-  const queryKey = draft ? JSON.stringify({ s: draft.sort, f: readyFilter(draft.filter), r: range, type: draft.type, g: grouped ? draft.group_by : null, cv: coverSource, k: draft.type === "calendar" ? {} : calcs, q: search }) : "";
+  const queryKey = draft ? JSON.stringify({ s: draft.sort, f: readyFilter(draft.filter), r: range, type: draft.type, g: grouped ? draft.group_by : null, cv: coverSource, k: draft.type === "table" ? calcs : {}, q: search }) : "";
 
   const loadRows = useCallback(async (more = false) => {
     const api = controller.api;
@@ -235,8 +235,8 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
         view_id: view.id,
         sort: draft.sort ?? [],
         filter: readyFilter(draft.filter),
-        // M221: the draft's calculations (none on a calendar) and the search in the view.
-        calcs: draft.type === "calendar" ? {} : calcs,
+        // M221: the draft's calculations (only a table shows them) and the search in the view.
+        calcs: draft.type === "table" ? calcs : {},
         ...(search ? { q: search } : {}),
         range,
         cursor: more ? cursor : null,
