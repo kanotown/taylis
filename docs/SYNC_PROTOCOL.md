@@ -212,6 +212,7 @@
 | `ping` | `{ active: bool }`。`heartbeat_interval_sec` ごとに送る。`active` はウィンドウがフォーカスされている / アプリがフォアグラウンドなら true (プッシュ抑制の判定に使う。PUSH_NOTIFICATIONS.md §4.1) |
 | `typing` | `{ channel_id, parent_id? }`。揮発。入力中に 3 秒に 1 回まで送る (サーバは 1 接続あたり 2 秒に 1 回だけ中継し、メンバーでなければ捨てる) |
 | `canvas_presence` | `{ canvas_id, editing, section?, caret? }` (M72、CANVAS.md §18.2)。揮発。キャンバスの編集欄にフォーカスがある間 `editing: true` (見出しが変わればすぐ、そのままなら 20 秒ごと)、やめたら false。`caret` (2026-10-24、CANVAS.md §25) は `{line, column}`：保存される形の本文の行 (0 始まり) と UTF-16 の桁。カーソルが動いたら 300 ms に 1 回まで (最後の位置は必ず送る)。サーバは 1 接続・1 キャンバスにつき同じ内容を 2 秒に 1 回、カーソルだけの変化を 0.2 秒に 1 回だけ中継し、キャンバスが無い・ゴミ箱・メンバーでなければ捨てる |
+| `wiki_presence` | `{ page_id, state: "viewing" \| "editing" \| "left" }`（M157、docs/WIKI.md §33.3）。揮発。ドキュメントのページを開いている間 `viewing`、そのページのエディタを開いている間 `editing`（変わればすぐ、そのままなら 20 秒ごと）、閉じたら `left`。再接続の後は開いているページの分を送り直す。サーバは 1 接続・1 ページにつき同じ状態を 2 秒に 1 回だけ中継し、ページが無い・ゴミ箱・送った人が読めなければ捨てる（`left` は読めなくても中継する） |
 
 サーバ → クライアント:
 
@@ -222,6 +223,7 @@
 | `event` | `{ id, event, ts, channel_id?, seq?, data }`。`event` がイベント名 (§6)、`id` は outbox の id |
 | `typing` | `{ channel_id, parent_id, user_id }`。揮発 (M11b)。送った本人以外のメンバーに届く。クライアントは 5 秒で消す。AI ボットがメンションに応える準備をしている間は、サーバがボットの `user_id` で 3 秒ごとに同じ形を送る（docs/AI.md §2.2 の 6） |
 | `canvas_presence` | `{ canvas_id, channel_id, user_id, editing, section, caret }` (M72)。揮発。キャンバスの会話の、送った本人以外のメンバーに届く。クライアントは 45 秒送り直しが無ければ消す。送った接続が切れると、その接続が最後に `editing: true` を送ったキャンバスに `editing: false` が届く。`caret` (CANVAS.md §25) は `editing: false` では null。DB には書かない |
+| `wiki_presence` | `{ page_id, user_id, state }`（M157）。揮発。送る時点でそのページを読める、接続中の人（送った本人を除く）に届く。ゲストの接続には、その人が見てよい相手（presence と同じ `visible`）の分だけ。あるページに来た接続（その接続で初めての `viewing` / `editing`）には、そのページに今いるほかの人の分も 1 人 1 つずつ届く（45 秒以内の状態。`editing` が優先）。クライアントは 45 秒送り直しが無ければ消す。送った接続が切れると、その接続がいたページに `left` が届く。DB には書かない（プロセス内の状態） |
 | `presence` | `{ user_id, status: "online" \| "away" \| "offline" }`。揮発 (M11b)。接続 / 切断、`ping` の `active: true`、5 分間 active な ping が無いときの away 判定 (30 秒ごとの sweep) で、接続中の全員に届く。在席を隠した人 (`users.presence_hidden`、L4。メニューの「オフライン表示」) は常に offline として配り、bootstrap の `presence` にも載せない (本人にも offline に見える)。自分で「離席中」を選んだ人 (`users.presence_manual = 'away'`、PRESENCE.md §11) は、つながっている間は使っていても away として配る。値は今も online / away / offline の 3 つだけ。「取り込み中」はこのフレームではなく、UserPublic の `dnd_until` から端末が描く (PRESENCE.md §11.3)。プロセス内の状態なので、複数プロセス化するときは Redis に移す (ARCHITECTURE.md §12) |
 | `error` | `{ code, message }`。`auth_required` / `invalid_token` / `invalid_frame` / `already_authenticated` など |
 
@@ -282,6 +284,7 @@
 | `wiki.mentioned` | user（読める人だけ） | — | `{ page_id, rev_id, title, by_user_id }`（M120）。ページの保存で新しくメンションされた |
 | `wiki.shared` | user（読める人だけ） | — | `{ page_id, title, level, by_user_id }`（M120）。名前を挙げて共有された |
 | `wiki.rows.changed` | page（送る時点でデータベースを読める人） | — | `{ database_id, seq, schema_version }`（M123）。行・値・題名・ゴミ箱・スキーマ・ビューが変わった。開いている表を読み直す（§17） |
+| `wiki.favorites.updated` | user（本人だけ） | — | `{ page_id, favorite }`（M157、docs/WIKI.md §33）。自分の「お気に入り」が変わった（足した・外した・並べ替えた。ほかの端末から）。`GET /wiki/favorites` を読み直す |
 | `drive.changed` | drive（送る時点でその場所を読める人） | — | `{ location_id, folder_ids, seq }`（M160、§18）。名前を載せない。`folder_ids` のフォルダを開いていれば 300 ms まとめて読み直す。ゴミ箱を開いていれば読み直す。CF1：チャンネルにファイルを投稿したときも（「投稿のファイル › 年月」とその上の作ったフォルダ）、メッセージの削除が投稿のファイルをゴミ箱に入れたときも出す |
 | `drive.upload.updated` | user（上げた本人） | — | `{ upload: DriveUploadOut }`（M160、§18）。バックグラウンドで完了した・完了できなかった（`error`）・期限切れになった |
 | `drive.location.updated` | drive（送る時点でその場所を読める人） | — | `{ location_id }`（M162、§18）。場所の設定（容量の上限）が変わった。場所の一覧を読み直す |
@@ -1364,6 +1367,11 @@ base・送られた本文・head を 3-way マージする。
   （値と行の並び（`position`）を 1 回で書く。値の変更は `client_op_id` で 1 回だけ効き、並びは送り直しても同じ所に置き直すだけ）。
   知らせは今までと同じ `wiki.rows.changed`（と値が変われば `wiki.page.updated`、`change: "props"`）。新しいイベントは無い。
   `grouped` を送らない古い端末には、ビューのグループの順で 1 行ずつ（隠したグループの行は除く）返す。
+- **体裁・ロック・お気に入り・気配（M157、WIKI.md §33）**：カバー・全幅・小さな文字・フォント・ロックは `PageMeta` の項目で、
+  変われば `wiki.page.updated`（`change: "meta"`）と `wiki.changed` が来る（行なら `wiki.rows.changed`）。木の手元のページも
+  これらを新しい版で置き換える（古いロックを残さない）。「お気に入り」は `GET /wiki/favorites`（読める生きたページだけ、自分の順）で
+  読み、`wiki.favorites.updated`（本人だけ）・`wiki.changed`（読めなくなった・ゴミ箱・戻った）・再接続で読み直す。フィードの
+  `removed` に来たページは手元の一覧からもすぐ外す。だれがページにいるかは WS の `wiki_presence`（§5.2、揮発）。
 
 ## 18. ドライブ（M160、docs/DRIVE.md §14）
 

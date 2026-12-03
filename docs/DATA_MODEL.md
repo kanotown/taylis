@@ -1454,6 +1454,14 @@ CREATE TABLE wiki_pages (
   task_total      integer NOT NULL DEFAULT 0,
   task_done       integer NOT NULL DEFAULT 0,
   is_template     boolean NOT NULL DEFAULT false,           -- M145 (移行 0108)：ページのテンプレート (最上位、木・検索・バックリンクに出さない) か行のテンプレート (問い合わせ・件数・CSV・候補に出さない)
+  cover_attachment_id uuid REFERENCES attachments(id) ON DELETE SET NULL,  -- M157 (移行 0142)：カバー。このページに付いた画像 (attachments.page_id = id)
+  cover_offset    smallint NOT NULL DEFAULT 50,             -- M157：カバーを切り出す縦の位置 (0 上端 … 100 下端。CSS の object-position の y)
+  full_width      boolean NOT NULL DEFAULT false,           -- M157：全幅 (全員に同じ)
+  small_text      boolean NOT NULL DEFAULT false,           -- M157：小さな文字
+  font            varchar(8) NOT NULL DEFAULT 'default',    -- M157：default | serif | mono
+  locked          boolean NOT NULL DEFAULT false,           -- M157：ロック (フルアクセスの人が外すまで、ページ自身の変更は 409 wiki_page_locked)
+  locked_by       uuid REFERENCES users(id) ON DELETE SET NULL,  -- M157：ロックした人
+  locked_at       timestamptz,                              -- M157：ロックした時刻
   created_by      uuid NOT NULL REFERENCES users(id),
   updated_by      uuid NOT NULL REFERENCES users(id),
   created_at      timestamptz NOT NULL DEFAULT now(),
@@ -1463,8 +1471,11 @@ CREATE TABLE wiki_pages (
   trash_root_id   uuid,                                     -- 一緒にゴミ箱に入った部分木の根 (戻す・消すのはこのまとまり)
   CHECK (kind IN ('page', 'database', 'row')),
   CHECK ((kind = 'row') = (props IS NOT NULL)),
-  CHECK (NOT is_template OR kind IN ('page', 'row'))         -- M145
+  CHECK (NOT is_template OR kind IN ('page', 'row')),        -- M145
+  CHECK (cover_offset BETWEEN 0 AND 100),                   -- M157
+  CHECK (font IN ('default', 'serif', 'mono'))              -- M157
 );
+CREATE INDEX wiki_pages_cover_idx ON wiki_pages (cover_attachment_id) WHERE cover_attachment_id IS NOT NULL;  -- M157
 CREATE INDEX wiki_pages_templates_idx ON wiki_pages (parent_id, created_at) WHERE is_template AND deleted_at IS NULL;  -- M145
 CREATE INDEX wiki_pages_children_idx ON wiki_pages (parent_id, position) WHERE deleted_at IS NULL;
 CREATE INDEX wiki_pages_path_idx ON wiki_pages USING gin (path);
@@ -1521,6 +1532,16 @@ CREATE TABLE wiki_props_legacy (  -- 型の変更で変換できなかった値 
   prop_id varchar(24) NOT NULL, prop_type varchar(16) NOT NULL, value jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX wiki_pages_rows_idx ON wiki_pages (parent_id, position, id) WHERE kind = 'row' AND deleted_at IS NULL;
+-- M157 (移行 0142、docs/WIKI.md §33)：一人ひとりの「お気に入り」。一覧に出すのは今読める生きたページだけ (行は残る)
+CREATE TABLE wiki_favorites (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  page_id    uuid NOT NULL REFERENCES wiki_pages(id) ON DELETE CASCADE,
+  position   text COLLATE "C" NOT NULL,                     -- その人の中の分数の索引 (wiki/ordering.py。サーバが作る)
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, page_id)
+);
+CREATE INDEX wiki_favorites_order_idx ON wiki_favorites (user_id, position);
+CREATE INDEX wiki_favorites_page_idx ON wiki_favorites (page_id);
 CREATE SEQUENCE wiki_rows_seq;    -- wiki.rows.changed の seq
 ALTER TABLE attachments ADD COLUMN page_id uuid REFERENCES wiki_pages(id) ON DELETE SET NULL;
 ```
@@ -1535,6 +1556,12 @@ ALTER TABLE attachments ADD COLUMN page_id uuid REFERENCES wiki_pages(id) ON DEL
   に id と番号）。別に先にゴミ箱に入っていた子は、最上位に移して実効の項目を自前の項目に写す。
 - **ファイル**：本文の `attachment:<uuid>` が指す保存した本人の pending のアップロードを bind（`attachments.page_id`、1 ページ 200 件
   まで）。読むのはページを読める人だけ。どの版も参照しなくなって 24 時間後に deleted。
+- **カバー（M157）**：`cover_attachment_id` はそのページに付いた画像（png・jpeg・gif・webp）だけ。本人の pending のアップロードを
+  渡せば、その場でページに bind する。本文に無くても、カバーである間は整理（上の 24 時間）で消さない。複製・テンプレートから作った
+  ページには、カバーの写し（オブジェクトストアの中で複製）と位置・全幅・小さな文字・フォントが付く（ロックは付かない）。
+- **ロック（M157）**：`locked` の間、本文・題名・アイコン・カバー・体裁・テンプレートの印・行の値・移動・ゴミ箱・版の復元は
+  409 `wiki_page_locked`（ロック・解除は full、監査 `wiki.lock` / `wiki.unlock`）。データベースではスキーマ・ビュー・既定の
+  テンプレートも。行はデータベースがロックされていても変えられる（行自身のロックは別）。
 
 ### calendar_events / calendar_event_alarms (カレンダー、M51、CALENDAR.md §2)
 
