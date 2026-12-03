@@ -165,7 +165,9 @@ export function CommentsPanel({ controller, pageId, comments, rights, draft, act
     const api = controller.api;
     if (!api || !data || !newest || data.unread_count === 0) return;
     if (data.read_at && data.read_at >= newest) return;
-    void api.readWikiComments(pageId, newest).catch(() => {});
+    // Read again after: the bar's dot goes (the cards keep theirs until the panel closes: `seenFrom`).
+    api.readWikiComments(pageId, newest).then(() => comments.reload(), () => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller, pageId, data, newest]);
   // A thread asked for (a mark clicked, a notification) is on its tab and in view.
   useEffect(() => {
@@ -336,7 +338,7 @@ function ThreadCard({ controller, thread, rights, active, seenFrom, nameOf, onSe
       {thread.resolved_at ? (
         <div className="mt-2 text-[11px] text-muted">{t("docs.comments.resolvedBy", { who: nameOf(thread.resolved_by), when: sinceLabel(thread.resolved_at) })}</div>
       ) : replying || active ? (
-        <div className="mt-2"><CommentBox controller={controller} placeholder={t("docs.comments.replyPlaceholder")} compact autoFocus={replying} onSend={onReply} onCancel={() => setReplying(false)} /></div>
+        <div className="mt-2"><CommentBox controller={controller} placeholder={t("docs.comments.replyPlaceholder")} compact autoFocus={replying} onSend={onReply} onCancel={replying ? () => setReplying(false) : undefined} /></div>
       ) : (
         <button type="button" onClick={() => setReplying(true)} className="mt-1.5 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-muted hover:bg-ink/6 hover:text-ink" data-comment-reply="">
           <CornerDownRight size={12} /> {t("docs.comments.replyPlaceholder")}

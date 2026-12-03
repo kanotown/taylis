@@ -66,7 +66,7 @@ import { EditorToc, ImageBlock } from "./pageEditorAtoms";
 import { editorMarkdown, type ImageAttrs, markdownSlice, pageExtensions, type PageEditorHost, PortalRegistry, sliceMarkdown, SourceMap, untied } from "./pageEditorSchema";
 import { BlockSelection, clearedSelection, extendTo, pasteAfterBlocks } from "./pageEditorSelection";
 import type { CommentMark, NewAnchor } from "./commentAnchors";
-import { commentsPlugin, type LeafText, selectionAnchor, setCommentMarks } from "./pageEditorComments";
+import { commentsKey, commentsPlugin, type LeafText, selectionAnchor, setCommentMarks } from "./pageEditorComments";
 import { containerDepthAt, kindOf, mathSelectable, SelectionToolbar, setKind, slashIcon, stepMenuFocus, toolbarState, type ToolbarPlace, turnBlocks, TurnIntoList, type TurnKey, turnOptions, turnRange, wrapMath } from "./pageEditorToolbar";
 import { pageHtmlFromPaste } from "./pagePaste";
 import { cn, modKey } from "./primitives";
@@ -347,6 +347,9 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
         timer.current = setTimeout(() => commitRef.current(), WRITE_DELAY_MS);
       },
       onTransaction: ({ editor: current, transaction }) => {
+        // M226: new comment marks change nothing the menus, the toolbar or the handle look at (and must not bring back
+        // a toolbar the focus left behind).
+        if (transaction.getMeta(commentsKey) !== undefined) return;
         findMenu(current);
         findBubble(current);
         live.current.env.onSelection?.(current);
