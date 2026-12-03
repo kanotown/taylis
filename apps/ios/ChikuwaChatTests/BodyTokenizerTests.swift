@@ -50,8 +50,32 @@ final class InlineFormatFixtureTests: XCTestCase {
             case .mentionAll(let target): return ["mention_all", target]
             case .math(let tex, let display): return display ? ["math", tex, "display"] : ["math", tex]
             case .newline: return ["newline"]
+            case .highlight(let text): return ["highlight", text]
             }
         }
+    }
+
+    private struct Highlights: Decodable {
+        struct Case: Decodable { let name: String; let line: String; let tokens: [[String]]; let canvas: Bool? }
+        struct Section: Decodable { let cases: [Case] }
+        let highlight: Section
+    }
+
+    /// M156 (`highlight`): `==text==` in the canvas dialect only (canvases and Docs pages); `\=` is a literal `=` there.
+    func testHighlights() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/inline-format.json")
+        let fixture = try JSONDecoder().decode(Highlights.self, from: Data(contentsOf: url))
+        XCTAssertEqual(fixture.highlight.cases.count, 12)
+        for c in fixture.highlight.cases {
+            XCTAssertEqual(simple(BodyTokenizer.tokenizeInline(c.line, canvas: c.canvas ?? true)), c.tokens, c.name)
+        }
+        // Messages never read a highlight, whatever the rest of the body is.
+        XCTAssertEqual(simple(BodyTokenizer.tokenize("==a== b")), [["text", "==a== b"]])
+        // Linear time: an opener repeated without a closer.
+        let started = Date()
+        _ = BodyTokenizer.tokenizeInline(String(repeating: "==a ", count: 5000), canvas: true)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1.0)
     }
 
     func testTheSharedCases() throws {
@@ -193,6 +217,8 @@ final class ListsFixtureTests: XCTestCase {
         case .callout: "callout"
         case .toggle: "toggle"
         case .embed: "embed"
+        case .bookmark: "bookmark"
+        case .toc: "toc"
         case .math: "math"
         }
     }
@@ -399,6 +425,7 @@ final class MathFixtureTests: XCTestCase {
             case .mentionGroup(let id): return ["mention_group", id]
             case .mentionAll(let target): return ["mention_all", target]
             case .newline: return ["newline"]
+            case .highlight(let text): return ["highlight", text]
             }
         }
     }
@@ -418,6 +445,8 @@ final class MathFixtureTests: XCTestCase {
         case .callout: ["callout"]
         case .toggle: ["toggle"]
         case .embed: ["embed"]
+        case .bookmark: ["bookmark"]
+        case .toc: ["toc"]
         }
     }
 

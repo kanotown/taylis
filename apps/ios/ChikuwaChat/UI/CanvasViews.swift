@@ -509,6 +509,8 @@ private struct CanvasReader: View {
     let onEditSection: ((Int) -> Void)?
     let onStartWriting: (() -> Void)?
     var onMakeTask: ((Int) -> Void)? = nil
+    /// M156: the open toggles (the outline and `[[toc]]` open the ones around a heading).
+    @State private var toggles = CanvasToggles()
 
     var body: some View {
         let headings = CanvasText.outline(saver.text)
@@ -536,12 +538,14 @@ private struct CanvasReader: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .refreshable { await saver.refresh() }
+            .environment(\.canvasToggles, toggles)
+            .environment(\.canvasJump, { line in toggles.jump(to: line, body: saver.text, proxy: proxy) })
             .overlay(alignment: .bottomTrailing) {
                 if headings.count >= 3 {
                     Menu {
                         ForEach(headings) { entry in
                             Button(String(repeating: "  ", count: entry.level - 1) + entry.text) {
-                                withAnimation { proxy.scrollTo(CanvasBodyView.anchor(CanvasBodyView.anchorLine(saver.text, line: entry.line)), anchor: .top) }
+                                toggles.jump(to: entry.line, body: saver.text, proxy: proxy)
                             }
                         }
                     } label: {

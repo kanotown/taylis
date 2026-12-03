@@ -54,8 +54,9 @@ enum CanvasText {
     /// The server binds at most this many attachments to one canvas (too_many_canvas_images).
     static let maxImages = 100
 
+    /// M156: an image's fragment after the id (`#w=60`) too, as the server counts it (it does not look past the id).
     private static let attachmentRef = try! NSRegularExpression(
-        pattern: #"\(attachment:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\)"#)
+        pattern: #"\(attachment:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:#[^)\s]*)?\)"#)
 
     /// The distinct attachments a body names (`attachment:<id>`, as the server counts them when it binds).
     static func attachmentRefs(_ body: String) -> Set<String> {
@@ -223,25 +224,74 @@ enum CanvasText {
         var id: Int { line }
     }
 
-    private static let headingLine = try! NSRegularExpression(pattern: #"^(#{1,4})\s+(\S.*)$"#)
-
-    /// The headings of a body (outside code fences), for the outline of a long canvas.
+    /// The headings of a body, for the outline of a long canvas or page and the `[[toc]]` block. M156
+    /// (apps/shared/canvas_markdown.json `m156.outline`, the desktop's canvasText.outline): the headings the reader draws —
+    /// at any depth in callouts and toggles, and toggle headings (`::: toggle ## 見出し`, their opener's line) — never in
+    /// code, quotes or lists; the text as the reader sees it. Before, a line pattern (it lost the headings after an
+    /// unclosed ```). Once per body (the editor asks for the caret's heading as it moves).
     static func outline(_ body: String) -> [OutlineEntry] {
+        let key = body as NSString
+        if let hit = outlineCache.object(forKey: key) { return hit.entries }
         var entries: [OutlineEntry] = []
-        var fenced = false
-        for (index, line) in body.components(separatedBy: "\n").enumerated() {
-            if line.hasPrefix("```") {
-                fenced.toggle()
-                continue
-            }
-            if fenced { continue }
-            let ns = line as NSString
-            if let match = headingLine.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) {
-                let text = CanvasMarkers.stripStandIns(CanvasMarkers.strip(ns.substring(with: match.range(at: 2)))).replacingOccurrences(of: #"[*_~`]"#, with: "", options: .regularExpression)
-                entries.append(OutlineEntry(level: match.range(at: 1).length, text: text.trimmingCharacters(in: .whitespaces), line: index))
+        func walk(_ blocks: [BodyLinedBlock]) {
+            for entry in blocks {
+                switch entry.block {
+                case .heading(let level, let tokens):
+                    entries.append(OutlineEntry(level: level, text: visibleText(tokens), line: entry.line))
+                case .toggle(let title, let heading, let inner):
+                    if let heading { entries.append(OutlineEntry(level: heading, text: visibleText(title), line: entry.line)) }
+                    walk(inner)
+                case .callout(_, _, let inner):
+                    walk(inner)
+                default:
+                    break
+                }
             }
         }
+        walk(BodyTokenizer.parseLinedBlocks(body, canvas: true).map { BodyLinedBlock(block: $0.block, line: $0.line) })
+        outlineCache.setObject(Outline(entries), forKey: key, cost: key.length)
         return entries
+    }
+
+    private final class Outline {
+        let entries: [OutlineEntry]
+        init(_ entries: [OutlineEntry]) { self.entries = entries }
+    }
+
+    private static let outlineCache: NSCache<NSString, Outline> = {
+        let cache = NSCache<NSString, Outline>()
+        cache.countLimit = 8
+        return cache
+    }()
+
+    /// What a reader sees of inline tokens as one line (a link's label, emphasis and highlights without their marks; the
+    /// editor's stand-ins gone).
+    static func visibleText(_ tokens: [BodyToken]) -> String {
+        let text = tokens.map { $0 == .newline ? " " : BodyTokenizer.inlineText($0) }.joined()
+        return CanvasMarkers.stripStandIns(text).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// M156: the toggles a heading on `line` is inside (their openers' lines, outermost first): the outline and `[[toc]]`
+    /// open them before scrolling to it.
+    static func togglesAround(_ body: String, line: Int) -> [Int] {
+        func path(_ blocks: [BodyLinedBlock]) -> [Int]? {
+            for entry in blocks {
+                switch entry.block {
+                case .heading where entry.line == line:
+                    return []
+                case .toggle(_, _, let inner):
+                    if entry.line == line { return [] }
+                    if let inside = path(inner) { return [entry.line] + inside }
+                case .callout(_, _, let inner):
+                    if entry.line == line { return [] }
+                    if let inside = path(inner) { return inside }
+                default:
+                    break
+                }
+            }
+            return nil
+        }
+        return path(BodyTokenizer.parseLinedBlocks(body, canvas: true).map { BodyLinedBlock(block: $0.block, line: $0.line) }) ?? []
     }
 
     /// The line holding UTF-16 offset `offset` (0-based).

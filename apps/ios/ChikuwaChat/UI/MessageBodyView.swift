@@ -15,6 +15,9 @@ enum BodyToken: Equatable {
     /// TeX math (apps/shared/math.json): the formula as written; `display` for `$$…$$` within a line.
     case math(String, display: Bool = false)
     case newline
+    /// M156 (apps/shared/inline-format.json `highlight`): `==text==`, one marker colour, in the canvas dialect only
+    /// (canvases and Docs pages); its text as written (marks inside stay text, mentions are drawn as mentions).
+    case highlight(String)
 }
 
 /// One list item (apps/shared/lists.json): its level (0–2), its kind, its number (0 for a bullet) and the marker drawn.
@@ -47,17 +50,30 @@ enum BodyBlock: Equatable {
     case table(align: [BodyTableAlign], header: [[BodyToken]], rows: [[[BodyToken]]])
     // The canvas dialect (CANVAS.md §4.2, `canvas: true`; messages keep these as text).
     case task([BodyTaskItem])
-    /// `![alt](attachment:<uuid>)` on a line of its own: an image of the canvas (other image URLs stay text).
-    case image(alt: String, attachmentId: String, line: Int)
+    /// `![alt](attachment:<uuid>)` on a line of its own: an image of the canvas (other image URLs stay text). M156: a
+    /// fragment after the id (`#w=60&align=center`) gives its width (10–100 % of the text column) and alignment; the
+    /// alt text is its caption.
+    case image(alt: String, attachmentId: String, line: Int, width: Int? = nil, align: BodyImageAlign? = nil)
     /// `---` between blank lines.
     case rule
     // M149 (WIKI.md §22.5, apps/shared/canvas_markdown.json `containers`): the containers and the embedded database.
     /// `::: callout [icon]` … `:::`: its blocks (each with its line in the whole body) in a tinted box.
     case callout(icon: String?, tone: CalloutTone, blocks: [BodyLinedBlock])
-    /// `::: toggle [title]` … `:::`: a title that opens and closes its blocks (the state is the device's).
-    case toggle(title: [BodyToken], blocks: [BodyLinedBlock])
+    /// `::: toggle [title]` … `:::`: a title that opens and closes its blocks (the state is the device's). M156:
+    /// `heading` 1–3 for a toggle heading (`::: toggle ## 見出し`), nil for a plain toggle.
+    case toggle(title: [BodyToken], heading: Int? = nil, blocks: [BodyLinedBlock])
     /// `![label](page:<uuid>#view=<id>)` on a line of its own: a database (its view, nil: the first one); the id lower case.
     case embed(label: String, pageId: String, viewId: String?, line: Int)
+    // M156 (WIKI.md §32, apps/shared/canvas_markdown.json `m156`).
+    /// A bare URL alone in its paragraph (blank lines or the paragraph's ends around it): a bookmark card.
+    case bookmark(url: String, line: Int)
+    /// `[[toc]]` on a line of its own: the page's headings (`CanvasText.outline`).
+    case toc(line: Int)
+}
+
+/// M156: an image's alignment (`#align=`); left when not written.
+enum BodyImageAlign: String, Equatable {
+    case left, center, right
 }
 
 /// A block with the line it starts on in the whole body (0-based): a container's blocks keep their lines (tasks tick
@@ -68,9 +84,10 @@ struct BodyLinedBlock: Equatable {
 }
 
 /// M149: a callout's tint, from its icon (apps/shared/canvas_markdown.json `containers.tones`): the icon without U+FE0F
-/// looked up; anything else, a custom `:name:` and no icon are gray.
+/// looked up; anything else, a custom `:name:` and no icon are gray. M156: Notion's nine colours (`m156.tones`, in the
+/// desktop menu's order), written `tone=<name>` after the icon.
 enum CalloutTone: String, Equatable, CaseIterable {
-    case gray, yellow, red, green, blue
+    case gray, brown, orange, yellow, green, blue, purple, pink, red
 
     static let icons: [CalloutTone: [String]] = [
         .yellow: ["💡", "⚠", "⭐", "🔔", "✨"],
@@ -91,6 +108,20 @@ enum CalloutTone: String, Equatable, CaseIterable {
         scalars.append(contentsOf: icon.unicodeScalars.filter { $0 != "\u{FE0F}" })
         return byIcon[String(scalars)] ?? .gray
     }
+
+    private static let toneWord = try! NSRegularExpression(pattern: #"(?:^|[ \t]+)tone=([a-z]+)$"#)
+
+    /// M156: a callout opener's rest as its icon and colour: a last word `tone=<name>` is taken off (a name not in the
+    /// palette is ignored: the icon decides); upper case or a word after it stays part of the icon.
+    static func parts(_ rest: String) -> (icon: String?, color: CalloutTone?) {
+        let trimmed = rest.trimmingCharacters(in: .whitespaces)
+        let ns = trimmed as NSString
+        guard let match = toneWord.firstMatch(in: trimmed, range: NSRange(location: 0, length: ns.length)) else {
+            return (trimmed.isEmpty ? nil : trimmed, nil)
+        }
+        let icon = ns.substring(to: match.range.location).trimmingCharacters(in: .whitespaces)
+        return (icon.isEmpty ? nil : icon, CalloutTone(rawValue: ns.substring(with: match.range(at: 1))))
+    }
 }
 
 /// M15g: a column's alignment from its separator cell (":--" left, ":-:" center, "--:" right).
@@ -108,6 +139,11 @@ enum BodyTokenizer {
     // searched to the end of the line: a body of `_a ` repeated took seconds to draw.
     private static let inline = #"(\*\*((?:\\.|[^*\n\\])+?)\*\*)|(``(?!`)(?:[^`\n]|`(?!`))+?``(?!`)|`([^`\n]+)`)|(\*((?:\\.|[^*\n\\])+)\*)|((?<![\p{L}\p{N}_])_(?![\s\u3000_])((?:\\.|[^\n\\_]|(?<=[\p{L}\p{N}])_)*?(?:\\.|[^\s\u3000_\\]))_(?![\p{L}\p{N}_]))|(~~((?:\\.|[^~\n\\])+)~~)|(\[([^\[\]\n]+)\]\((https?://[^\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\))|(<@group:([0-9a-f-]{36})>)|(<@([0-9a-f-]{36})>)|(<!(channel|here)>)|(https?://[^\s<>\u3000-\u303F\uFF00-\uFFEF]+)|(\\([_*~`$]))|([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}|¯\\_\(ツ\)_/¯)|(\$\$((?:\\.|[^$\n\\])+?)\$\$)|(\$(?![\s$])((?:\\.|[^$\n\\])*?(?:\\.|[^\s$\\]))\$(?![0-9A-Za-z]))"#
     private static let escaped = try! NSRegularExpression(pattern: #"\\([_*~`$])"#)
+    /// M156 (apps/shared/inline-format.json `highlight`): the canvas dialect also reads `==text==` (groups 28–29, after
+    /// every other construct, so the leftmost one wins as everywhere) and `\=` as a literal `=`. Messages keep both as text.
+    private static let inlineCanvas = inline.replacingOccurrences(of: #"(\\([_*~`$]))"#, with: #"(\\([_*~`$=]))"#)
+        + #"|(==(?![\s=])((?:\\.|[^=\n\\])*?(?:\\.|[^\s=\\]))==)"#
+    private static let escapedCanvas = try! NSRegularExpression(pattern: #"\\([_*~`$=])"#)
     /// The mention tokens, as the inline pattern reads them (groups 14–19 there).
     private static let mentionTokens = try! NSRegularExpression(pattern: #"<@group:([0-9a-f-]{36})>|<@([0-9a-f-]{36})>|<!(channel|here)>"#)
 
@@ -139,6 +175,7 @@ enum BodyTokenizer {
     /// line, and display blocks (`mathBlock`). A formula longer than this stays text.
     static let mathMaxLength = 2000
     private static let inlinePattern = try! NSRegularExpression(pattern: inline)
+    private static let inlineCanvasPattern = try! NSRegularExpression(pattern: inlineCanvas)
     private static let fullPattern = try! NSRegularExpression(pattern: #"(```([\s\S]*?)```)|"# + inline + #"|(\n)"#)
     private static let fenceOpen = try! NSRegularExpression(pattern: #"^```([A-Za-z0-9_+#.-]{0,20})\s*$"#)
     private static let fenceClose = try! NSRegularExpression(pattern: #"^```\s*$"#)
@@ -148,7 +185,14 @@ enum BodyTokenizer {
     private static let heading = try! NSRegularExpression(pattern: #"^(#{1,4})\s+(\S.*)$"#)
     private static let tableSeparator = try! NSRegularExpression(pattern: #"^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$"#)
     // The canvas dialect (CANVAS.md §4.2), as markdown.ts: tasks as the server counts them, images of the canvas, rules.
-    private static let imageLine = try! NSRegularExpression(pattern: #"^!\[([^\]\n]*)\]\(attachment:([0-9a-f-]{36})\)\s*$"#)
+    // M156: a fragment after the id (`#w=60&align=center`); an upper-case id too (the desktop's `/i`, M44). Before, the
+    // `)` had to follow the id, so an image with a fragment was a line of text.
+    private static let imageLine = try! NSRegularExpression(pattern: #"^!\[([^\]\n]*)\]\(attachment:([0-9a-f-]{36})(#[^)\s]*)?\)\s*$"#,
+                                                            options: [.caseInsensitive])
+    /// M156: `[[toc]]` on a line of its own (lower case, nothing before it, spaces or tabs after it).
+    private static let tocLine = try! NSRegularExpression(pattern: #"^\[\[toc\]\][ \t]*$"#)
+    /// M156: a toggle's title that is a heading (`## 見出し`).
+    private static let toggleHeading = try! NSRegularExpression(pattern: #"^(#{1,3})[ \t]+(\S.*)$"#)
     private static let ruleLine = try! NSRegularExpression(pattern: #"^-{3,}\s*$"#)
     // M149 (apps/shared/canvas_markdown.json `containers`): callouts and toggles (two deep at most), embedded databases.
     private static let containerOpen = try! NSRegularExpression(pattern: #"^:::[ \t]*(callout|toggle)(?:[ \t]+(.*?))?[ \t]*$"#)
@@ -194,10 +238,12 @@ enum BodyTokenizer {
     /// Whole-body tokens (inline markup, fenced code and newlines); kept for the search highlighter and tests.
     static func tokenize(_ body: String) -> [BodyToken] { scan(body, pattern: fullPattern, withBlocks: true) }
 
-    /// Inline tokens of a single line.
-    static func tokenizeInline(_ line: String) -> [BodyToken] { scan(line, pattern: inlinePattern, withBlocks: false) }
+    /// Inline tokens of a single line. `canvas`: the canvas dialect (M156: `==highlight==` and `\=`).
+    static func tokenizeInline(_ line: String, canvas: Bool = false) -> [BodyToken] {
+        scan(line, pattern: canvas ? inlineCanvasPattern : inlinePattern, withBlocks: false, canvas: canvas)
+    }
 
-    private static func scan(_ body: String, pattern: NSRegularExpression, withBlocks: Bool) -> [BodyToken] {
+    private static func scan(_ body: String, pattern: NSRegularExpression, withBlocks: Bool, canvas: Bool = false) -> [BodyToken] {
         var tokens: [BodyToken] = []
         let ns = body as NSString
         var last = 0
@@ -205,8 +251,9 @@ enum BodyTokenizer {
             guard !value.isEmpty else { return }
             if case .text(let previous)? = tokens.last { tokens[tokens.count - 1] = .text(previous + value) } else { tokens.append(.text(value)) }
         }
+        let escapes = canvas ? escapedCanvas : escaped
         func unescape(_ value: String) -> String {
-            escaped.stringByReplacingMatches(in: value, range: NSRange(location: 0, length: (value as NSString).length), withTemplate: "$1")
+            escapes.stringByReplacingMatches(in: value, range: NSRange(location: 0, length: (value as NSString).length), withTemplate: "$1")
         }
         // One match at a time from where the last token ended (transparent bounds: the lookbehinds still see the text
         // before), since a bare URL may end before its match does and the rest is read again (bareUrl).
@@ -256,6 +303,7 @@ enum BodyTokenizer {
                     tokens.append(.math(tex, display: display))
                 }
             }
+            else if canvas, group(28) != nil { tokens.append(.highlight(unescape(group(29) ?? ""))) }
             else { tokens.append(.newline) }
             last = match.range.location + match.range.length
         }
@@ -291,7 +339,7 @@ enum BodyTokenizer {
     /// What a reader sees of an inline token as text; mention tokens stay as they are (callers name them first).
     static func inlineText(_ token: BodyToken) -> String {
         switch token {
-        case .text(let text), .bold(let text), .italic(let text), .strike(let text), .code(let text): return text
+        case .text(let text), .bold(let text), .italic(let text), .strike(let text), .code(let text), .highlight(let text): return text
         case .codeBlock(let text, _): return text
         case .link(let url, let label): return label ?? url
         case .mention(let id): return "<@\(id)>"
@@ -411,9 +459,9 @@ enum BodyTokenizer {
     }
 
     /// List lines as list blocks (`from`: the row of its first item): a top-level item of the other kind starts a new
-    /// list (as in CommonMark).
-    static func listBlocks(_ rows: [ListLine]) -> [(block: BodyBlock, from: Int)] {
-        let items = listItems(rows)
+    /// list (as in CommonMark). `canvas`: the items' text in the canvas dialect.
+    static func listBlocks(_ rows: [ListLine], canvas: Bool = false) -> [(block: BodyBlock, from: Int)] {
+        let items = listItems(rows, canvas: canvas)
         var out: [(block: BodyBlock, from: Int)] = []
         var from = 0
         for k in 1...max(items.count, 1) where !items.isEmpty {
@@ -428,7 +476,7 @@ enum BodyTokenizer {
     /// A quote's lines (its ">" and one space stripped) as paragraphs and lists, read as at the top level: a run of list
     /// lines is a list (nested by indent, numbered, the other kind a new list); any other line, a blank one too, is a
     /// paragraph line (apps/shared/lists.json `quoted`, as markdown.ts quoteBlocks).
-    static func quoteBlocks(_ quoted: [String]) -> [BodyBlock] {
+    static func quoteBlocks(_ quoted: [String], canvas: Bool = false) -> [BodyBlock] {
         var out: [BodyBlock] = []
         var i = 0
         while i < quoted.count {
@@ -438,12 +486,12 @@ enum BodyTokenizer {
                 i += 1
             }
             if !rows.isEmpty {
-                out += listBlocks(rows).map(\.block)
+                out += listBlocks(rows, canvas: canvas).map(\.block)
                 continue
             }
             var paragraph: [[BodyToken]] = []
             while i < quoted.count, paragraph.isEmpty || listLine(quoted[i]) == nil {
-                paragraph.append(tokenizeInline(quoted[i]))
+                paragraph.append(tokenizeInline(quoted[i], canvas: canvas))
                 i += 1
             }
             out.append(.paragraph(paragraph))
@@ -477,7 +525,7 @@ enum BodyTokenizer {
     /// a smaller indent goes back to the level it matches. Each run of items of one kind at one level under one parent
     /// is a list of its own: it starts at the number its first item is written with and counts on by one; a nested
     /// list starts again under every parent item. Numbers are 1. / a. / i. by level, bullets • / ◦ / ▪.
-    static func listItems(_ rows: [ListLine]) -> [BodyListItem] {
+    static func listItems(_ rows: [ListLine], canvas: Bool = false) -> [BodyListItem] {
         var indents: [Int] = []
         var counters: [(ordered: Bool, next: Int)?] = []
         return rows.map { row in
@@ -494,7 +542,7 @@ enum BodyTokenizer {
             if !row.ordered { number = 0 } else if let counter = counters[level], counter.ordered { number = counter.next } else { number = row.written }
             counters[level] = (row.ordered, number + 1)
             return BodyListItem(level: level, ordered: row.ordered, number: number, marker: listMarker(ordered: row.ordered, level: level, number: number),
-                                tokens: tokenizeInline(row.text))
+                                tokens: tokenizeInline(row.text, canvas: canvas))
         }
     }
 
@@ -574,6 +622,8 @@ enum BodyTokenizer {
         func isTask(_ index: Int) -> Bool { canvas && index < hi && firstMatch(CanvasText.taskLine, lines[index]) != nil }
         func isImage(_ index: Int) -> Bool { canvas && firstMatch(imageLine, lines[index]) != nil }
         func isEmbed(_ index: Int) -> Bool { canvas && firstMatch(embedLine, lines[index]) != nil }
+        func isToc(_ index: Int) -> Bool { canvas && firstMatch(tocLine, lines[index]) != nil }
+        func inline(_ text: String) -> [BodyToken] { tokenizeInline(text, canvas: canvas) }
         func isRule(_ index: Int) -> Bool { canvas && firstMatch(ruleLine, lines[index]) != nil && blank(index - 1) && blank(index + 1) }
         func fenceCloseAfter(_ index: Int) -> Int? {
             ((index + 1)..<max(index + 1, hi)).first { firstMatch(fenceClose, lines[$0]) != nil }
@@ -621,11 +671,21 @@ enum BodyTokenizer {
                 let rest = group(open, 2, in: line).trimmingCharacters(in: .whitespaces)
                 let inner = linedBlocks(lines, from: i + 1, to: close, canvas: canvas, depth: depth + 1).map { BodyLinedBlock(block: $0.block, line: $0.line) }
                 if group(open, 1, in: line) == "callout" {
-                    append(.callout(icon: rest.isEmpty ? nil : rest, tone: CalloutTone.of(rest.isEmpty ? nil : rest), blocks: inner))
+                    // M156: `tone=<name>` after the icon is the callout's colour.
+                    let parts = CalloutTone.parts(rest)
+                    append(.callout(icon: parts.icon, tone: parts.color ?? CalloutTone.of(parts.icon), blocks: inner))
+                } else if let h = firstMatch(toggleHeading, rest) {
+                    // M156: `::: toggle ## 見出し` is a toggle heading.
+                    append(.toggle(title: inline(group(h, 2, in: rest)), heading: group(h, 1, in: rest).count, blocks: inner))
                 } else {
-                    append(.toggle(title: tokenizeInline(rest), blocks: inner))
+                    append(.toggle(title: inline(rest), blocks: inner))
                 }
                 i = close + 1
+                continue
+            }
+            if isToc(i) {
+                append(.toc(line: i))
+                i += 1
                 continue
             }
             if isEmbed(i), let m = firstMatch(embedLine, line) {
@@ -640,7 +700,7 @@ enum BodyTokenizer {
                 continue
             }
             if let h = firstMatch(heading, line) {
-                append(.heading(group(h, 1, in: line).count, tokenizeInline(group(h, 2, in: line))))
+                append(.heading(group(h, 1, in: line).count, inline(group(h, 2, in: line))))
                 i += 1
                 continue
             }
@@ -649,14 +709,16 @@ enum BodyTokenizer {
                 while i < hi, let m = firstMatch(CanvasText.taskLine, lines[i]) {
                     let indent = group(m, 1, in: lines[i]).replacingOccurrences(of: "\t", with: "  ").count
                     items.append(BodyTaskItem(level: indent >= 2 ? 1 : 0, done: group(m, 2, in: lines[i]) != " ",
-                                              tokens: tokenizeInline(group(m, 3, in: lines[i])), line: i))
+                                              tokens: inline(group(m, 3, in: lines[i])), line: i))
                     i += 1
                 }
                 append(.task(items))
                 continue
             }
             if isImage(i), let m = firstMatch(imageLine, line) {
-                append(.image(alt: group(m, 1, in: line), attachmentId: group(m, 2, in: line), line: i))
+                let fragment = imageFragment(String(group(m, 3, in: line).dropFirst()))
+                append(.image(alt: group(m, 1, in: line), attachmentId: group(m, 2, in: line).lowercased(), line: i,
+                              width: fragment.width, align: fragment.align))
                 i += 1
                 continue
             }
@@ -672,7 +734,7 @@ enum BodyTokenizer {
                     quoted.append(group(q, 1, in: lines[i]))
                     i += 1
                 }
-                append(.quote(quoteBlocks(quoted)))
+                append(.quote(quoteBlocks(quoted, canvas: canvas)))
                 continue
             }
             if opensTable(i) {
@@ -682,10 +744,10 @@ enum BodyTokenizer {
                 i += 2
                 while i < hi, lines[i].contains("|"),!lines[i].trimmingCharacters(in: .whitespaces).isEmpty {
                     let cells = splitTableRow(lines[i])
-                    rows.append(header.indices.map { tokenizeInline($0 < cells.count ? cells[$0] : "") }) // short rows pad, long rows are cut (GFM)
+                    rows.append(header.indices.map { inline($0 < cells.count ? cells[$0] : "") }) // short rows pad, long rows are cut (GFM)
                     i += 1
                 }
-                append(.table(align: align, header: header.map(tokenizeInline), rows: rows))
+                append(.table(align: align, header: header.map(inline), rows: rows))
                 continue
             }
             if listLine(line) != nil {
@@ -695,19 +757,59 @@ enum BodyTokenizer {
                     i += 1
                 }
                 // Each list keeps the line of its first item.
-                for run in listBlocks(rows) { lined.append((run.block, first + run.from)) }
+                for run in listBlocks(rows, canvas: canvas) { lined.append((run.block, first + run.from)) }
                 continue
             }
-            var paragraph: [[BodyToken]] = []
             while i < hi {
                 let current = lines[i]
-                if !paragraph.isEmpty, opensFence(i) || opensTable(i) || firstMatch(heading, current) != nil || firstMatch(quote, current) != nil || firstMatch(bullet, current) != nil || firstMatch(numbered, current) != nil || isImage(i) || isEmbed(i) || isRule(i) || mathBlock(lines, at: i, limit: hi) != nil || containerEnd(i) != nil { break }
-                paragraph.append(tokenizeInline(current))
+                if i > first, opensFence(i) || opensTable(i) || firstMatch(heading, current) != nil || firstMatch(quote, current) != nil || firstMatch(bullet, current) != nil || firstMatch(numbered, current) != nil || isImage(i) || isEmbed(i) || isToc(i) || isRule(i) || mathBlock(lines, at: i, limit: hi) != nil || containerEnd(i) != nil { break }
                 i += 1
             }
-            append(.paragraph(paragraph))
+            // M156: a URL alone in its paragraph (blank lines or the paragraph's ends around it) is a bookmark: the
+            // paragraph is split around it, as around a rule.
+            var from = first
+            for k in first..<i where canvas {
+                if (k > first && !blank(k - 1)) || (k < i - 1 && !blank(k + 1)) { continue }
+                guard let url = loneUrl(lines[k]) else { continue }
+                if k > from { lined.append((.paragraph(lines[from..<k].map(inline)), from)) }
+                lined.append((.bookmark(url: url, line: k), k))
+                from = k + 1
+            }
+            if from < i { lined.append((.paragraph(lines[from..<i].map(inline)), from)) }
         }
         return lined
+    }
+
+    /// M156: an image's fragment (`w=60&align=center`, without its `#`): the first piece with each key counts; a width of
+    /// 10–100 written without a leading zero and left / center / right are read, anything else is ignored.
+    static func imageFragment(_ fragment: String) -> (width: Int?, align: BodyImageAlign?) {
+        var width: Int?
+        var align: BodyImageAlign?
+        var seen: Set<String> = []
+        for piece in fragment.split(separator: "&", omittingEmptySubsequences: false) {
+            guard let at = piece.firstIndex(of: "="), at > piece.startIndex else { continue }
+            let key = String(piece[..<at])
+            guard seen.insert(key).inserted else { continue }
+            let value = String(piece[piece.index(after: at)...])
+            if key == "w", value.range(of: #"^[1-9][0-9]{0,2}$"#, options: .regularExpression) != nil, let n = Int(value), (10...100).contains(n) {
+                width = n
+            } else if key == "align" {
+                align = BodyImageAlign(rawValue: value)
+            }
+        }
+        return (width, align)
+    }
+
+    private static let loneUrlStart = try! NSRegularExpression(pattern: #"^[ \t]*https?://"#)
+
+    /// M156: a line that is only a bare URL (spaces and tabs around it, as the bare-URL rule takes it): the URL, else nil.
+    /// A line starting with a zero-width space (the editor's 「リンク」) is not one.
+    static func loneUrl(_ line: String) -> String? {
+        guard firstMatch(loneUrlStart, line) != nil else { return nil }
+        let trimmed = line.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+        let tokens = tokenizeInline(trimmed, canvas: true)
+        guard tokens.count == 1, case .link(let url, .none) = tokens[0], url == trimmed else { return nil }
+        return trimmed
     }
 
     /// How a paragraph block is drawn (apps/shared/body-paragraphs.json, the same in the three clients).
@@ -905,7 +1007,7 @@ struct MessageBodyView: View {
             tableView(align: align, header: header, rows: rows)
         case .math(let tex):
             MathBlockView(tex: tex)
-        case .task, .image, .rule, .callout, .toggle, .embed:
+        case .task, .image, .rule, .callout, .toggle, .embed, .bookmark, .toc:
             EmptyView() // the canvas dialect: drawn by CanvasBodyView (messages never parse these)
         case .codeBlock(let code, let lang):
             VStack(alignment: .trailing, spacing: 0) {
@@ -1090,6 +1192,39 @@ struct MessageBodyView: View {
         }
     }
 
+    /// M156: the marker colour of `==text==` (the desktop's `--mark`, soft in the dark appearance too).
+    static let markColor = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(red: 0x6b / 255, green: 0x5a / 255, blue: 0x1a / 255, alpha: 1)
+            : UIColor(red: 1, green: 0xe5 / 255, blue: 0x8a / 255, alpha: 1)
+    })
+
+    /// M156: a highlight's text on the marker colour; mentions in it are drawn as mentions (as in emphasis), custom emoji
+    /// as their images (without the colour behind them).
+    private func highlighted(_ text: String, textSize: CGFloat) -> Text {
+        func marked(_ run: String, tinted: Bool = false) -> Text {
+            var attributed = AttributedString(run)
+            attributed.backgroundColor = Self.markColor
+            if tinted { attributed.foregroundColor = Color.accentColor }
+            return Text(attributed)
+        }
+        return BodyTokenizer.emphasisPieces(text).reduce(Text(verbatim: "")) { sum, piece in
+            switch piece {
+            case .mention(let id): return sum + marked("@" + (users[id]?.displayName ?? "unknown"), tinted: true)
+            case .mentionGroup(let id): return sum + marked("@" + (groups[id]?.name ?? tr("グループ")), tinted: true)
+            case .mentionAll(let target): return sum + marked("@" + target, tinted: true)
+            case .text(let value):
+                let pieces = CustomEmoji.split(Emoji.replaceShortcodes(Self.untabbed(value)), known: { customEmoji[$0] != nil })
+                return pieces.reduce(sum) { acc, part in
+                    switch part {
+                    case .text(let run): return acc + marked(run)
+                    case .emoji(let name): return acc + plainEmojiText(":\(name):", textSize: textSize)
+                    }
+                }
+            default: return sum
+            }
+        }
+    }
+
     /// M188: emphasis' text with its mentions drawn as mentions (the style is put on the whole by the caller).
     private func emphasis(_ text: String, textSize: CGFloat) -> Text {
         let pieces = BodyTokenizer.emphasisPieces(text)
@@ -1167,6 +1302,7 @@ struct MessageBodyView: View {
         case .mentionAll(let target): return Text("@" + target).foregroundStyle(Color.accentColor)
         case .math(let tex, let display): return MathRender.inlineText(tex, display: display)
         case .newline: return Text("\n")
+        case .highlight(let text): return highlighted(text, textSize: textSize)
         }
     }
 }

@@ -194,6 +194,8 @@ struct CanvasEditor: View {
                 tool("lightbulb", tr("コールアウト")) { CanvasText.insertCallout($0) }
                 tool("chevron.right.square", tr("トグル")) { CanvasText.insertToggle($0) }
                 tool("bold", tr("太字")) { CanvasText.toggleWrap($0, "**") }
+                // M156 (WIKI.md §32): `==text==`, as the desktop's Markdown editor wraps it.
+                tool("highlighter", tr("ハイライト")) { CanvasText.toggleWrap($0, "==") }
                 tool("link", tr("リンク")) { CanvasText.insertLink($0) }
                 tool("at", tr("メンション")) { CanvasText.insertMentionMark($0) }
                 tool("minus", tr("区切り線")) { CanvasText.insertRule($0) }

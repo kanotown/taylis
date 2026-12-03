@@ -286,6 +286,7 @@ enum TopicText {
             case .mentionAll(let target): text("@" + target)
             case .math(let tex, let display): text(display ? "$$\(tex)$$" : "$\(tex)$")
             case .newline: text(" ")
+            case .highlight(let value): text(value) // the canvas dialect's only (a topic is a message's)
             }
         }
         return out

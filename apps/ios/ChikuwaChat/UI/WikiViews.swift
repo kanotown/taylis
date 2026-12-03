@@ -561,6 +561,8 @@ struct WikiPageDocument: View {
     @State private var switchLine: Int?
     @State private var markdownCaret: Int?
     @State private var leaving = false
+    /// M156: the open toggles of the body (the outline and `[[toc]]` open the ones around a heading).
+    @State private var toggles = CanvasToggles()
 
     private var item: WikiPageItem? { hub.item(pageId) }
     private var editorMode: MobileEditorMode { MobileEditorMode(rawValue: editorModeRaw) ?? .wysiwyg }
@@ -899,12 +901,14 @@ struct WikiPageDocument: View {
                 await saver.refresh()
                 await loadBacklinks()
             }
+            .environment(\.canvasToggles, toggles)
+            .environment(\.canvasJump, { line in toggles.jump(to: line, body: saver.text, proxy: proxy) })
             .overlay(alignment: .bottomTrailing) {
                 if headings.count >= 3 {
                     Menu {
                         ForEach(headings) { entry in
                             Button(String(repeating: "  ", count: entry.level - 1) + entry.text) {
-                                withAnimation { proxy.scrollTo(CanvasBodyView.anchor(CanvasBodyView.anchorLine(saver.text, line: entry.line)), anchor: .top) }
+                                toggles.jump(to: entry.line, body: saver.text, proxy: proxy)
                             }
                         }
                     } label: {

@@ -1,5 +1,53 @@
 import SwiftUI
 
+/// M156 (WIKI.md §32): which toggles of a body on screen are open, by their opener's line — held by the reading screen,
+/// so the outline and a `[[toc]]` block can open the toggles around a heading before scrolling to it. A toggle with no
+/// such state around it (the history) keeps its own.
+@MainActor
+@Observable
+final class CanvasToggles {
+    var open: Set<Int> = []
+
+    /// Scrolls the reader to the heading on `line` (its anchor), opening the toggles around it first; when one had to be
+    /// opened, after a moment (the heading is drawn once its toggle is open).
+    func jump(to line: Int, body: String, proxy: ScrollViewProxy) {
+        let around = CanvasText.togglesAround(body, line: line)
+        let closed = around.filter { !open.contains($0) }
+        open.formUnion(around)
+        guard !closed.isEmpty else {
+            withAnimation { proxy.scrollTo(CanvasBodyView.anchor(line), anchor: .top) }
+            return
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            withAnimation { proxy.scrollTo(CanvasBodyView.anchor(line), anchor: .top) }
+        }
+    }
+}
+
+private struct CanvasTogglesKey: EnvironmentKey {
+    static let defaultValue: CanvasToggles? = nil
+}
+
+private struct CanvasJumpKey: EnvironmentKey {
+    static let defaultValue: ((Int) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// M156: the open toggles of the body on screen (nil: each toggle keeps its own state).
+    var canvasToggles: CanvasToggles? {
+        get { self[CanvasTogglesKey.self] }
+        set { self[CanvasTogglesKey.self] = newValue }
+    }
+
+    /// M156: scrolls the reading screen to a heading (its line), opening the toggles around it; nil where nothing scrolls
+    /// (a `[[toc]]` block's entries are then plain text).
+    var canvasJump: ((Int) -> Void)? {
+        get { self[CanvasJumpKey.self] }
+        set { self[CanvasJumpKey.self] = newValue }
+    }
+}
+
 /// M45: a canvas rendered (CANVAS.md §4.2): the message renderer's blocks plus tasks with boxes that tick (§4.4
 /// 「チェックの切り替え」), the canvas's images (the authenticated loader) and rules. Headings carry ids for the outline and,
 /// for those who may edit, 「このセクションを編集」 (§5).
@@ -16,15 +64,18 @@ struct CanvasBodyView: View {
     var onOpenPage: ((String) -> Void)?
     /// M122: a page's file link, downloaded and shown.
     @State private var openedFile: URL?
+    /// M157 (WIKI.md §33): the page's font and small text (a canvas: the default).
+    var look = CanvasLook()
 
     init(body: String, controller: AppController, onToggleTask: ((Int, Bool) -> Void)?, onEditSection: ((Int) -> Void)? = nil,
-         onMakeTask: ((Int) -> Void)? = nil, onOpenPage: ((String) -> Void)? = nil) {
+         onMakeTask: ((Int) -> Void)? = nil, onOpenPage: ((String) -> Void)? = nil, look: CanvasLook = CanvasLook()) {
         self.body_ = body
         self.controller = controller
         self.onToggleTask = onToggleTask
         self.onEditSection = onEditSection
         self.onMakeTask = onMakeTask
         self.onOpenPage = onOpenPage
+        self.look = look
     }
 
     static func anchor(_ line: Int) -> String { "canvas-h-\(line)" }
@@ -40,9 +91,10 @@ struct CanvasBodyView: View {
     }
 
     var body: some View {
-        CanvasBlocksView(entries: BodyTokenizer.parseLinedBlocks(body_, canvas: true).map { BodyLinedBlock(block: $0.block, line: $0.line) },
-                         controller: controller, onToggleTask: onToggleTask, onEditSection: onEditSection, onMakeTask: onMakeTask,
-                         onOpenPage: onOpenPage)
+        let entries = BodyTokenizer.parseLinedBlocks(body_, canvas: true).map { BodyLinedBlock(block: $0.block, line: $0.line) }
+        CanvasBlocksView(entries: entries, controller: controller, onToggleTask: onToggleTask, onEditSection: onEditSection, onMakeTask: onMakeTask,
+                         onOpenPage: onOpenPage, outline: entries.contains(where: Self.holdsToc) ? CanvasText.outline(body_) : [])
+        .modifier(CanvasLookStyle(look: look))
         .environment(\.openURL, OpenURLAction { url in
             if url.scheme == CanvasLink.scheme, let id = url.host {
                 controller.canvasLink = CanvasLinkTarget(id: id)
@@ -77,6 +129,51 @@ struct CanvasBodyView: View {
             await wiki.resolveLinks(in: body_)
         }
     }
+
+    /// M156: whether a `[[toc]]` is among these blocks (inside callouts and toggles too).
+    static func holdsToc(_ entry: BodyLinedBlock) -> Bool {
+        switch entry.block {
+        case .toc: return true
+        case .callout(_, _, let inner), .toggle(_, _, let inner): return inner.contains(where: holdsToc)
+        default: return false
+        }
+    }
+}
+
+/// M157 (WIKI.md §33): a page's look as its reader draws it — the font (default | serif | mono) and the small text.
+/// The same for everyone (the page's setting); a canvas has the default.
+struct CanvasLook: Equatable {
+    var font: String = "default"
+    var small = false
+
+    /// The text's design: serif (New York, with Japanese in the system's Mincho) or monospaced. Code keeps its own.
+    var design: Font.Design {
+        switch font {
+        case "serif": .serif
+        case "mono": .monospaced
+        default: .default
+        }
+    }
+
+    /// The text size the small text draws with: two steps below the reader's own (the body 17 → 15 pt at the default
+    /// size, about the desktop's 15 → 13.5 px), headings with it; never below the smallest.
+    static func smaller(_ size: DynamicTypeSize) -> DynamicTypeSize {
+        let all = DynamicTypeSize.allCases
+        guard let index = all.firstIndex(of: size) else { return size }
+        return all[max(all.startIndex, index - 2)]
+    }
+}
+
+/// M157: the page's font and small text on what it wraps (the reader's body, the title).
+struct CanvasLookStyle: ViewModifier {
+    let look: CanvasLook
+    @Environment(\.dynamicTypeSize) private var size
+
+    func body(content: Content) -> some View {
+        content
+            .fontDesign(look.design)
+            .environment(\.dynamicTypeSize, look.small ? CanvasLook.smaller(size) : size)
+    }
 }
 
 /// The blocks of a body, or of a container's inside (M149): the same renderer all the way down, with the lines of the
@@ -89,6 +186,9 @@ struct CanvasBlocksView: View {
     var onEditSection: ((Int) -> Void)?
     var onMakeTask: ((Int) -> Void)?
     var onOpenPage: ((String) -> Void)?
+    /// M156: the whole body's headings, for a `[[toc]]` block (empty when the body has none).
+    var outline: [CanvasText.OutlineEntry] = []
+    @Environment(\.canvasJump) private var jump
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -100,17 +200,22 @@ struct CanvasBlocksView: View {
 
     private func inner(_ blocks: [BodyLinedBlock]) -> CanvasBlocksView {
         CanvasBlocksView(entries: blocks, controller: controller, onToggleTask: onToggleTask, onEditSection: nil, onMakeTask: onMakeTask,
-                         onOpenPage: onOpenPage)
+                         onOpenPage: onOpenPage, outline: outline)
     }
 
-    /// M149: a callout's tint, faint enough for the text in light and dark mode.
+    /// M149: a callout's tint, faint enough for the text in light and dark mode (the system colours follow the
+    /// appearance). M156: Notion's nine colours.
     static func tint(_ tone: CalloutTone) -> Color {
         switch tone {
         case .gray: Color.secondary.opacity(0.12)
+        case .brown: Color.brown.opacity(0.16)
+        case .orange: Color.orange.opacity(0.15)
         case .yellow: Color.yellow.opacity(0.18)
-        case .red: Color.red.opacity(0.13)
         case .green: Color.green.opacity(0.14)
         case .blue: Color.blue.opacity(0.12)
+        case .purple: Color.purple.opacity(0.13)
+        case .pink: Color.pink.opacity(0.13)
+        case .red: Color.red.opacity(0.13)
         }
     }
 
@@ -135,10 +240,12 @@ struct CanvasBlocksView: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Text("コールアウト"))
             .id(CanvasBodyView.anchor(line))
-        case .toggle(let title, let blocks):
-            CanvasToggle(label: title.map(BodyTokenizer.inlineText).joined(),
-                         title: { message([.paragraph([title])]) },
+        case .toggle(let title, let heading, let blocks):
+            // M156: a toggle heading's title is drawn as a heading of its level.
+            CanvasToggle(line: line, label: title.map(BodyTokenizer.inlineText).joined(), heading: heading != nil,
+                         title: { message([heading.map { .heading($0, title) } ?? .paragraph([title])]) },
                          content: { inner(blocks) })
+                .padding(.top, heading != nil ? 6 : 0)
                 .id(CanvasBodyView.anchor(line))
         case .embed(_, let pageId, let viewId, _):
             // The label is never shown (§22.5): the title is the database's own, or nothing I may not read.
@@ -147,10 +254,16 @@ struct CanvasBlocksView: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(items, id: \.line) { item in taskRow(item) }
             }
-        case .image(let alt, let attachmentId, _):
-            CanvasImageView(attachmentId: attachmentId, alt: alt, controller: controller)
+        case .image(let alt, let attachmentId, _, let width, let align):
+            CanvasImageView(attachmentId: attachmentId, alt: alt, width: width, align: align ?? .left, controller: controller)
         case .rule:
             Divider().padding(.vertical, 6)
+        case .bookmark(let url, _):
+            CanvasBookmarkView(url: url, controller: controller) { message([.paragraph([[.link(url)]])]) }
+        case .toc:
+            CanvasTocView(outline: outline, jump: jump)
+        case .codeBlock(let code, let lang):
+            CanvasCodeBlock(code: code, lang: lang, controller: controller)
         case .heading:
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 message([block])
@@ -201,6 +314,115 @@ struct CanvasBlocksView: View {
     }
 }
 
+/// M156: a code block of a canvas or page in the reader — the language over it (when written) and 「コピー」, the code
+/// as the message renderer draws it.
+private struct CanvasCodeBlock: View {
+    let code: String
+    let lang: String?
+    @Bindable var controller: AppController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                if let lang { Text(verbatim: lang).font(.caption2.monospaced()).foregroundStyle(.secondary) }
+                Spacer(minLength: 0)
+                Button { controller.copyToClipboard(code) } label: {
+                    Label("コピー", systemImage: "doc.on.doc").font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(Text("コードをコピー"))
+            }
+            Text(MessageBodyView.untabbed(code)).font(MessageBodyView.codeBlockFont)
+                .lineSpacing(3)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(MessageBodyView.codeBackground, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.2), lineWidth: 0.5))
+    }
+}
+
+/// M156: `[[toc]]` — the page's headings (the reader's outline), indented by level; a tap scrolls to the heading,
+/// opening the toggles around it. Without headings, a line that says how to get one.
+struct CanvasTocView: View {
+    let outline: [CanvasText.OutlineEntry]
+    let jump: ((Int) -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if outline.isEmpty {
+                Text("見出しを足すと、ここに目次が出ます").font(.subheadline).foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
+            }
+            let top = outline.map(\.level).min() ?? 1
+            ForEach(outline) { entry in
+                Group {
+                    if let jump {
+                        Button { jump(entry.line) } label: { row(entry) }
+                            .buttonStyle(.plain)
+                    } else {
+                        row(entry)
+                    }
+                }
+                .padding(.leading, CGFloat(entry.level - top) * 16)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("目次"))
+    }
+
+    private func row(_ entry: CanvasText.OutlineEntry) -> some View {
+        Text(verbatim: entry.text.isEmpty ? " " : entry.text)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .underline(color: Color.secondary.opacity(0.35))
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+}
+
+/// M156: a bookmark (a URL alone in its paragraph): a link to another site is its Open Graph card (the timeline's
+/// LinkPreviewCard, asked for once it shows), the link itself while there is none; a message of this server is its card
+/// (M185); another link of this server (a page, a canvas, an event, a file…) is drawn as in the text (`plain`).
+struct CanvasBookmarkView<Plain: View>: View {
+    let url: String
+    @Bindable var controller: AppController
+    @ViewBuilder let plain: () -> Plain
+
+    var body: some View {
+        let base = controller.api?.baseUrl
+        if let id = Permalink.messageId(base: base, url: url) {
+            MessageLinkCard(controller: controller, messageId: id)
+                .frame(maxWidth: MessageLinkCard.maxWidth, alignment: .leading)
+                .onAppear { controller.requestMessagePreview(id) }
+        } else if Self.isOwn(url, base: base) || LinkPreviewCard.destination(url) == nil {
+            plain()
+        } else {
+            Group {
+                switch controller.linkPreviewSlot(url) {
+                case .card(let preview): LinkPreviewCard(preview: preview, url: url)
+                case .placeholder: LinkPreviewCard(preview: nil, url: url)
+                case .none: plain()
+                }
+            }
+            .frame(maxWidth: MessageLinkCard.maxWidth, alignment: .leading)
+            .task(id: url) { await controller.loadLinkPreview(url) }
+        }
+    }
+
+    /// A link to one of this server's own things: drawn as the text draws it (its chip), never sent for a preview.
+    static func isOwn(_ url: String, base: URL?) -> Bool {
+        PageLink.pageId(base: base, url: url) != nil || CanvasLink.canvasId(base: base, url: url) != nil
+            || EventLink.eventId(base: base, url: url) != nil || DriveLink.itemId(base: base, url: url) != nil
+            || EquipmentLink.itemId(base: base, url: url) != nil
+    }
+}
+
 /// M73: the long press of an open checklist item offers 「タスクにする」; nothing is attached without one (a done item,
 /// a read-only body), so the row scrolls and ticks as before.
 private struct MakeTaskMenu: ViewModifier {
@@ -218,18 +440,33 @@ private struct MakeTaskMenu: ViewModifier {
 }
 
 /// M149: a toggle — a chevron and its title, closed at first; a tap opens and closes it. The state is this screen's
-/// (never written into the body) and may reset when the screen is built again.
+/// (never written into the body) and may reset when the screen is built again. M156: kept in the screen's
+/// CanvasToggles when it has one (the outline and `[[toc]]` open it); a toggle heading is a heading for VoiceOver.
 private struct CanvasToggle<Title: View, Content: View>: View {
+    /// The opener's line (the key of its state).
+    let line: Int
     /// What VoiceOver reads for the title.
     let label: String
+    var heading = false
     @ViewBuilder let title: () -> Title
     @ViewBuilder let content: () -> Content
-    @State private var open = false
+    @State private var ownOpen = false
+    @Environment(\.canvasToggles) private var toggles
+
+    private var open: Bool { toggles.map { $0.open.contains(line) } ?? ownOpen }
+
+    private func flip() {
+        if let toggles {
+            if toggles.open.contains(line) { toggles.open.remove(line) } else { toggles.open.insert(line) }
+        } else {
+            ownOpen.toggle()
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                withAnimation(.snappy(duration: 0.2)) { open.toggle() }
+                withAnimation(.snappy(duration: 0.2)) { flip() }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: "chevron.right")
@@ -244,6 +481,7 @@ private struct CanvasToggle<Title: View, Content: View>: View {
             .buttonStyle(.plain)
             .accessibilityLabel(label.trimmingCharacters(in: .whitespaces).isEmpty ? tr("トグル") : label)
             .accessibilityValue(open ? tr("展開中") : tr("折りたたみ中"))
+            .accessibilityAddTraits(heading ? .isHeader : [])
             if open {
                 content().padding(.leading, 26)
             }
@@ -417,20 +655,40 @@ struct CanvasEmbedView: View {
 }
 
 /// An image of the canvas (`![alt](attachment:<uuid>)`): its thumbnail, else the file itself (images only, §4.10), with
-/// authentication; 「表示できない画像」 when neither loads (another canvas's file, or one I may not see).
+/// authentication; 「表示できない画像」 when neither loads (another canvas's file, or one I may not see). M156: `width`
+/// (10–100 % of the text column, as the image line's `#w=`) and `align`; the alt text is its caption under it.
 struct CanvasImageView: View {
     let attachmentId: String
     let alt: String
+    var width: Int? = nil
+    var align: BodyImageAlign = .left
     @Bindable var controller: AppController
     @State private var loader = AttachmentImageLoader()
     @State private var attempt = 0
 
     var body: some View {
+        let caption = alt.trimmingCharacters(in: .whitespaces)
+        CanvasFigureLayout(fraction: width.map { CGFloat($0) / 100 }, align: align) {
+            picture
+            if !caption.isEmpty {
+                Text(verbatim: caption)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(align == .center ? .center : align == .right ? .trailing : .leading)
+                    .frame(maxWidth: .infinity, alignment: align == .center ? .center : align == .right ? .trailing : .leading)
+                    .accessibilityHidden(true) // the image's label says it
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var picture: some View {
         Group {
-            if let image = loader.image {
-                Image(uiImage: image).resizable().scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 320, alignment: .leading)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            if let image = loader.image, image.size.width > 0, image.size.height > 0 {
+                FittedPicture(aspect: image.size.width / image.size.height, maxHeight: width == nil ? 320 : nil) {
+                    Image(uiImage: image).resizable()
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10))
                     .accessibilityLabel(alt.isEmpty ? tr("画像") : alt)
             } else if loader.failed {
                 Button { attempt += 1 } label: {
@@ -445,7 +703,7 @@ struct CanvasImageView: View {
                     Color.secondary.opacity(0.12)
                     ProgressView()
                 }
-                .frame(width: 200, height: 140)
+                .frame(width: width == nil ? 200 : nil, height: 140)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
@@ -459,6 +717,67 @@ struct CanvasImageView: View {
                     return try await api.fetchData("/api/v1/attachments/\(attachmentId)/content?inline=1", maxBytes: ApiClient.maxImageBytes)
                 }
             }
+        }
+    }
+}
+
+/// M156: a picture as wide as it is offered (narrower when `maxHeight` would be passed), its height from its aspect
+/// (width / height) — not left to `scaledToFit` under a height it is not offered.
+struct FittedPicture: Layout {
+    let aspect: CGFloat
+    var maxHeight: CGFloat?
+
+    func size(width: CGFloat?) -> CGSize {
+        var w = width.flatMap { $0.isFinite ? $0 : nil } ?? 320
+        if let maxHeight, w / aspect > maxHeight { w = maxHeight * aspect }
+        return CGSize(width: w, height: w / aspect)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { size(width: proposal.width) }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews { subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+    }
+}
+
+/// M156: an image and its caption in the text column — the image `fraction` of the column wide (nil: as wide as it
+/// fits, as before), placed left, in the centre or right; the caption under it, wrapping at the image's width (at
+/// least `minCaption`, so a small image's caption is still readable).
+struct CanvasFigureLayout: Layout {
+    let fraction: CGFloat?
+    let align: BodyImageAlign
+    static let spacing: CGFloat = 4
+    static let minCaption: CGFloat = 160
+
+    /// What the picture and the caption take in a column `width` wide.
+    private func sizes(_ subviews: Subviews, width: CGFloat?) -> (picture: CGSize, caption: CGSize?) {
+        guard let picture = subviews.first else { return (.zero, nil) }
+        let offered = fraction.flatMap { f in width.map { $0 * f } } ?? width
+        let size = picture.sizeThatFits(ProposedViewSize(width: offered, height: nil))
+        guard subviews.count > 1 else { return (size, nil) }
+        let captionWidth = width.map { min($0, max(size.width, Self.minCaption)) } ?? max(size.width, Self.minCaption)
+        return (size, subviews[1].sizeThatFits(ProposedViewSize(width: captionWidth, height: nil)))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
+        let (picture, caption) = sizes(subviews, width: width)
+        let height = picture.height + (caption.map { Self.spacing + $0.height } ?? 0)
+        return CGSize(width: width ?? max(picture.width, caption?.width ?? 0), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (picture, caption) = sizes(subviews, width: bounds.width)
+        func x(_ width: CGFloat) -> CGFloat {
+            switch align {
+            case .left: bounds.minX
+            case .center: bounds.minX + (bounds.width - width) / 2
+            case .right: bounds.maxX - width
+            }
+        }
+        subviews.first?.place(at: CGPoint(x: x(picture.width), y: bounds.minY), proposal: ProposedViewSize(picture))
+        if let caption, subviews.count > 1 {
+            subviews[1].place(at: CGPoint(x: x(caption.width), y: bounds.minY + picture.height + Self.spacing), proposal: ProposedViewSize(caption))
         }
     }
 }

@@ -115,7 +115,8 @@ final class CanvasSearchResults {
         return out + ns.substring(from: last)
     }
 
-    nonisolated private static let imageRef = try! NSRegularExpression(pattern: #"!\[([^\]\n]*)\]\(attachment:[0-9a-fA-F-]*\)?"#)
+    /// M156: an image's fragment (`#w=60&align=center`, any keys) goes with it (it was left in the excerpt).
+    nonisolated private static let imageRef = try! NSRegularExpression(pattern: #"!\[([^\]\n]*)\]\(attachment:[0-9a-fA-F-]*(?:#[^)\s]*)?\)?"#)
 }
 
 /// The 「キャンバス」 tab's list: the count, the hits (conversation · who · when, the title and the excerpt with the words

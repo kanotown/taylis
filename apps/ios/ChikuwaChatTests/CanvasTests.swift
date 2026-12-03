@@ -19,7 +19,7 @@ final class CanvasMarkdownFixtureTests: XCTestCase {
     static func plain(_ tokens: [BodyToken]) -> String {
         tokens.map { token -> String in
             switch token {
-            case .text(let s), .bold(let s), .italic(let s), .strike(let s), .code(let s): return s
+            case .text(let s), .bold(let s), .italic(let s), .strike(let s), .code(let s), .highlight(let s): return s
             case .codeBlock(let s, _): return s
             case .link(let url, let label): return label ?? url
             case .mention(let id): return "@" + id
@@ -38,8 +38,11 @@ final class CanvasMarkdownFixtureTests: XCTestCase {
         case .callout(let icon, let tone, let blocks):
             return .object(["kind": .string("callout"), "icon": icon.map { .string($0) } ?? .null, "tone": .string(tone.rawValue),
                             "blocks": .array(blocks.map { describeContained($0.block) })])
-        case .toggle(let title, let blocks):
-            return .object(["kind": .string("toggle"), "title": .string(plain(title)), "blocks": .array(blocks.map { describeContained($0.block) })])
+        case .toggle(let title, let heading, let blocks):
+            var fields: [String: JSONValue] = ["kind": .string("toggle"), "title": .string(plain(title)),
+                                               "blocks": .array(blocks.map { describeContained($0.block) })]
+            if let heading { fields["heading"] = .number(Double(heading)) }
+            return .object(fields)
         default: return describe(block)
         }
     }
@@ -49,8 +52,15 @@ final class CanvasMarkdownFixtureTests: XCTestCase {
         case .callout(let icon, let tone, let blocks):
             return .object(["kind": .string("callout"), "icon": icon.map { .string($0) } ?? .null, "tone": .string(tone.rawValue),
                             "blocks": .array(blocks.map { describe($0.block) })])
-        case .toggle(let title, let blocks):
-            return .object(["kind": .string("toggle"), "title": .string(plain(title)), "blocks": .array(blocks.map { describe($0.block) })])
+        case .toggle(let title, let heading, let blocks):
+            var fields: [String: JSONValue] = ["kind": .string("toggle"), "title": .string(plain(title)),
+                                               "blocks": .array(blocks.map { describe($0.block) })]
+            if let heading { fields["heading"] = .number(Double(heading)) }
+            return .object(fields)
+        case .bookmark(let url, let line):
+            return .object(["kind": .string("bookmark"), "url": .string(url), "line": .number(Double(line))])
+        case .toc(let line):
+            return .object(["kind": .string("toc"), "line": .number(Double(line))])
         case .embed(let label, let pageId, let viewId, let line):
             return .object(["kind": .string("embed"), "label": .string(label), "page_id": .string(pageId),
                             "view_id": viewId.map { .string($0) } ?? .null, "line": .number(Double(line))])
@@ -64,8 +74,11 @@ final class CanvasMarkdownFixtureTests: XCTestCase {
             return .object(["kind": .string("task"), "items": .array(items.map {
                 .object(["level": .number(Double($0.level)), "done": .bool($0.done), "text": .string(plain($0.tokens)), "line": .number(Double($0.line))])
             })])
-        case .image(let alt, let id, let line):
-            return .object(["kind": .string("image"), "alt": .string(alt), "attachment_id": .string(id), "line": .number(Double(line))])
+        case .image(let alt, let id, let line, let width, let align):
+            var fields: [String: JSONValue] = ["kind": .string("image"), "alt": .string(alt), "attachment_id": .string(id), "line": .number(Double(line))]
+            if let width { fields["width"] = .number(Double(width)) }
+            if let align { fields["align"] = .string(align.rawValue) }
+            return .object(fields)
         case .rule:
             return .object(["kind": .string("hr")])
         case .codeBlock(let text, _):
@@ -90,6 +103,63 @@ final class CanvasMarkdownFixtureTests: XCTestCase {
             let blocks = BodyTokenizer.parseBlocks(body, canvas: canvas).map(Self.describe)
             XCTAssertEqual(blocks, item["blocks"]?.arrayValue, name)
         }
+    }
+
+    /// M156 (WIKI.md §32): callout colours, toggle headings, image fragments, bookmarks, `[[toc]]` and highlights
+    /// (`m156.cases`; a quote is only its kind, as in `containers`).
+    func testM156Blocks() throws {
+        let m156 = try XCTUnwrap(fixture()["m156"])
+        let cases = try XCTUnwrap(m156["cases"]?.arrayValue)
+        XCTAssertEqual(cases.count, 26)
+        for item in cases {
+            let name = item["name"]?.stringValue ?? "?"
+            let body = try XCTUnwrap(item["body"]?.stringValue)
+            var canvas = true
+            if case .bool(let flag)? = item["canvas"] { canvas = flag }
+            let blocks = BodyTokenizer.parseBlocks(body, canvas: canvas).map(Self.describeContained)
+            XCTAssertEqual(blocks, item["blocks"]?.arrayValue, name)
+        }
+        // The palette, in the desktop menu's order.
+        XCTAssertEqual(try XCTUnwrap(m156["tones"]?.arrayValue).compactMap(\.stringValue), CalloutTone.allCases.map(\.rawValue))
+    }
+
+    /// M156: the headings the reader draws (`m156.outline`): the outline beside a long page and the `[[toc]]` block.
+    func testM156Outline() throws {
+        let cases = try XCTUnwrap(fixture()["m156"]?["outline"]?.arrayValue)
+        XCTAssertEqual(cases.count, 3)
+        for item in cases {
+            let name = item["name"]?.stringValue ?? "?"
+            let body = try XCTUnwrap(item["body"]?.stringValue)
+            let entries = CanvasText.outline(body).map { entry -> JSONValue in
+                .object(["level": .number(Double(entry.level)), "text": .string(entry.text), "line": .number(Double(entry.line))])
+            }
+            XCTAssertEqual(entries, item["entries"]?.arrayValue, name)
+        }
+    }
+
+    /// M156: the toggles a heading is inside (the outline and `[[toc]]` open them before scrolling), outermost first.
+    func testTheTogglesAroundAHeading() {
+        let body = "# 上\n::: callout 💡\n::: toggle 外\n## 中\n:::\n:::\n::: toggle ## 開く\n### 奥\n:::\n## 下"
+        XCTAssertEqual(CanvasText.togglesAround(body, line: 0), [])
+        XCTAssertEqual(CanvasText.togglesAround(body, line: 3), [2])
+        XCTAssertEqual(CanvasText.togglesAround(body, line: 6), [])  // a toggle heading itself: nothing to open
+        XCTAssertEqual(CanvasText.togglesAround(body, line: 7), [6])
+        XCTAssertEqual(CanvasText.togglesAround(body, line: 9), [])
+        XCTAssertEqual(CanvasText.outline(body).map(\.line), [0, 3, 6, 7, 9])
+    }
+
+    /// M156: an image line with a fragment is an image in old forms too (the image counts, search excerpts).
+    func testImageFragmentsElsewhere() {
+        let id = "0190a2b4-0000-7000-8000-000000000001"
+        XCTAssertEqual(CanvasText.attachmentRefs("![a](attachment:\(id)#w=60&align=center)\n![b](attachment:\(id.uppercased()))"), [id])
+        XCTAssertEqual(CanvasSearchResults.readableSnippet("前 ![図](attachment:\(id)#w=60&align=center) 後"), "前 [画像：図] 後")
+        XCTAssertEqual(CanvasSearchResults.readableSnippet("![](attachment:\(id)#w=6"), "[画像]") // cut by the excerpt
+        // An unknown key and the alt as the caption.
+        guard case .image(let alt, _, _, let width, let align)? = BodyTokenizer.parseBlocks("![キャプション](attachment:\(id)#w=40&zoom=2&align=right)", canvas: true).first
+        else { return XCTFail("not an image") }
+        XCTAssertEqual(alt, "キャプション")
+        XCTAssertEqual(width, 40)
+        XCTAssertEqual(align, .right)
     }
 
     /// M149: callouts, toggles and embedded databases (`containers.cases`).
@@ -128,7 +198,7 @@ final class CanvasMarkdownFixtureTests: XCTestCase {
     func testTickingInsideContainers() throws {
         let body = "# 題\n::: callout 💡\n前\n::: toggle 詳しく\n- [ ] 中\n:::\n:::\n- [ ] 外"
         guard case .callout(_, _, let outer)? = BodyTokenizer.parseBlocks(body, canvas: true).dropFirst().first,
-              case .toggle(_, let inner)? = outer.last?.block,
+              case .toggle(_, _, let inner)? = outer.last?.block,
               case .task(let items)? = inner.first?.block else { return XCTFail("not nested") }
         XCTAssertEqual(items.map(\.line), [4])
         XCTAssertEqual(CanvasText.toggleTaskLine(body, line: 4), "# 題\n::: callout 💡\n前\n::: toggle 詳しく\n- [x] 中\n:::\n:::\n- [ ] 外")
@@ -268,7 +338,7 @@ final class CanvasTextTests: XCTestCase {
         let callout = CanvasText.insertCallout(S(text: "前\n- a\n- b\n後", start: 3, end: 8)).text
         XCTAssertEqual(BodyTokenizer.parseBlocks(callout, canvas: true).map(CanvasMarkdownFixtureTests.describeContained).compactMap { $0["kind"]?.stringValue },
                        ["paragraph", "callout", "paragraph"])
-        guard case .toggle(let title, let inner)? = BodyTokenizer.parseBlocks("::: toggle \n\n:::", canvas: true).first else { return XCTFail("not a toggle") }
+        guard case .toggle(let title, _, let inner)? = BodyTokenizer.parseBlocks("::: toggle \n\n:::", canvas: true).first else { return XCTFail("not a toggle") }
         XCTAssertEqual(title, [])
         XCTAssertEqual(inner.count, 1) // the blank line
     }
