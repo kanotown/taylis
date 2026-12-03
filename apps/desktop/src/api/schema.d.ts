@@ -6070,6 +6070,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/search/semantic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Semantic Search
+         * @description M204 (docs/SEMANTIC_SEARCH.md §2): the messages nearest in meaning to `q` (the words of a
+         *     message search query; its modifiers narrow as they do there), nearest first, among those the
+         *     caller can read now. 409 semantic_search_disabled when the server has it off, 503
+         *     semantic_search_not_ready while it is loading. Counts toward the search rate limit.
+         */
+        get: operations["semantic_search_api_v1_search_semantic_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search/semantic/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Semantic Status
+         * @description M204 (docs/SEMANTIC_SEARCH.md §2): whether this server has semantic search on and ready.
+         *     The counts only for those who manage AI. Older servers: 404.
+         */
+        get: operations["semantic_status_api_v1_search_semantic_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/server": {
         parameters: {
             query?: never;
@@ -17290,6 +17334,40 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * SemanticHit
+         * @description A message search hit (`message` as the message search returns it); `score` is the cosine
+         *     similarity to the query, -1 to 1. It orders the hits and is no verdict of relevance: with the
+         *     default model unrelated chat still scores about 0.75-0.83 (docs/SEMANTIC_SEARCH.md §4.1).
+         */
+        SemanticHit: {
+            message: components["schemas"]["MessageOut"];
+            /** Score */
+            score: number;
+        };
+        /** SemanticSearchOut */
+        SemanticSearchOut: {
+            /** Channels */
+            channels?: components["schemas"]["ChannelOut"][];
+            /** Items */
+            items: components["schemas"]["SemanticHit"][];
+        };
+        /**
+         * SemanticStatusOut
+         * @description docs/SEMANTIC_SEARCH.md §2. Clients show semantic results only when enabled and ready.
+         */
+        SemanticStatusOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Indexed */
+            indexed?: number | null;
+            /** Model */
+            model?: string | null;
+            /** Ready */
+            ready: boolean;
+            /** Total */
+            total?: number | null;
         };
         /** ServerInfoOut */
         ServerInfoOut: {
@@ -30810,6 +30888,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    semantic_search_api_v1_search_semantic_get: {
+        parameters: {
+            query: {
+                q: string;
+                channel_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SemanticSearchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    semantic_status_api_v1_search_semantic_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SemanticStatusOut"];
                 };
             };
         };
