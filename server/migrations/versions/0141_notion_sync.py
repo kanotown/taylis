@@ -1,7 +1,7 @@
 """M212: the scheduled one-way sync from the Notion API into the Docs (docs/NOTION_SYNC.md)
 
 Revision ID: 0141
-Revises: 0139
+Revises: 0140
 Create Date: 2026-12-03
 
 - provider_keys: `notion` joins the services whose key (here: an internal integration's token) an
@@ -26,7 +26,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0141"
-down_revision: str | None = "0139"
+down_revision: str | None = "0140"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
