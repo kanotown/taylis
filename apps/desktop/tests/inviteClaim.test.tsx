@@ -90,7 +90,7 @@ function slowerLater(answer: () => Response): () => Promise<Response> {
   };
 }
 
-function routes(preview: InvitePreviewOut, extra: Record<string, (body: Record<string, unknown> | undefined) => Response> = {}, methods: AuthMethodsOut = PERSONAL) {
+function routes(preview: InvitePreviewOut, extra: Record<string, (body: Record<string, unknown> | undefined) => Response | Promise<Response>> = {}, methods: AuthMethodsOut = PERSONAL) {
   return {
     [`GET /api/v1/invites/${TOKEN}`]: () => json(preview),
     "GET /api/v1/auth/methods": () => json(methods),
