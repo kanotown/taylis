@@ -214,7 +214,7 @@ object AiTexts {
         return parts.joinToString(" / ")
     }
 
-    /** A cited page's 「9月26日 (金) 更新」 (the timeline's day words); null when the time cannot be read. */
+    /** A cited page's or file's 「9月26日 (金) 更新」 (the timeline's day words); null when the time cannot be read. */
     fun docUpdated(iso: String, now: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): String? {
         val at = Timeline.parse(iso, now.zone) ?: return null
         return L10n.str(R.string.ask_views_updated, Timeline.dateLabel(at.toLocalDate(), now.toLocalDate()))

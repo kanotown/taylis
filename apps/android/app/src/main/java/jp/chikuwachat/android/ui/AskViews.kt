@@ -289,7 +289,7 @@ private fun AskSources(controller: AppController, rows: List<AskSource>, onOpen:
                 // The drive's own icon for the file's type, known from its name (as the desktop's DriveIcon here).
                 val icon = if (page) Icons.Outlined.Description else driveIcon(DriveItemOut(id = doc.fileId.orEmpty(), name = doc.title))
                 val title = doc.title.ifBlank { if (page) stringResource(R.string.docs_untitled) else stringResource(R.string.docs_file) }
-                val updated = if (page) AiTexts.docUpdated(doc.updatedAt) else null
+                val updated = AiTexts.docUpdated(doc.updatedAt) // pages and files alike, as on the desktop
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = TouchTarget.MIN)
                         .clickable(onClickLabel = if (page) stringResource(R.string.docs_open_page) else stringResource(R.string.drive_open)) { onOpenDoc(doc) }
