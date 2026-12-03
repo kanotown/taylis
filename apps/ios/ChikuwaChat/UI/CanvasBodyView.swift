@@ -670,7 +670,7 @@ struct CanvasImageView: View {
         let caption = alt.trimmingCharacters(in: .whitespaces)
         CanvasFigureLayout(fraction: width.map { CGFloat($0) / 100 }, align: align) {
             picture
-            if !caption.isEmpty {
+            if !caption.isEmpty && !loader.failed { // 「表示できない画像：…」 says the alt already
                 Text(verbatim: caption)
                     .font(.footnote)
                     .foregroundStyle(.secondary)

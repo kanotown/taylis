@@ -1413,7 +1413,7 @@ struct WikiPresenceRow: View {
         let shown = Array(people.prefix(3))
         return HStack(spacing: 6) {
             HStack(spacing: -6) {
-                ForEach(shown, id: \.userId) { person in
+                ForEach(Array(shown.enumerated()), id: \.element.userId) { index, person in
                     AvatarView(id: person.userId, name: name(person.userId), size: 22)
                         .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(Color(.systemBackground), lineWidth: 1.5))
                         .overlay(alignment: .bottomTrailing) {
@@ -1424,6 +1424,7 @@ struct WikiPresenceRow: View {
                                     .offset(x: 3, y: 3)
                             }
                         }
+                        .zIndex(Double(shown.count - index)) // the first on top: an editor's pencil stays in sight
                 }
                 if people.count > shown.count {
                     Text("+\(people.count - shown.count)")
