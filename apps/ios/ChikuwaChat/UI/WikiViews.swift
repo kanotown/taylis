@@ -983,56 +983,56 @@ struct WikiPageDocument: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                // M157 (§33): the cover across the top of the page, cut at its saved height.
-                if let cover = item?.coverAttachmentId {
-                    WikiPageCover(attachmentId: cover, offset: item?.coverOffset ?? 50, controller: controller)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    breadcrumbs
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if let icon = item?.icon, !icon.isEmpty { WikiIconView(icon: icon, controller: controller, size: 26) }
-                        Text(item?.displayTitle ?? tr("ページ")).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                            .modifier(CanvasLookStyle(look: look))
-                        if locked {
-                            Image(systemName: "lock.fill").font(.subheadline).foregroundStyle(.secondary)
-                                .accessibilityLabel(Text("ロック中"))
-                        }
+                    // M157 (§33): the cover across the top of the page, cut at its saved height.
+                    if let cover = item?.coverAttachmentId {
+                        WikiPageCover(attachmentId: cover, offset: item?.coverOffset ?? 50, controller: controller)
                     }
-                    if let item { byline(item) }
-                    WikiPresenceRow(controller: controller, pageId: pageId)
-                    if let item, item.locked { lockBanner(item) }
-                    if item?.kind == "row" {
-                        WikiRowPropertiesView(controller: controller, hub: hub, rowId: pageId, refresh: rowRefresh, onOpenPage: onOpenPage)
-                            .padding(.top, 8)
-                    }
-                    if saver.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        HStack(spacing: 4) {
-                            Text("まだ何も書かれていません。").foregroundStyle(.secondary)
-                            if writes { Button("書き始める") { mode = .edit } }
+                    VStack(alignment: .leading, spacing: 6) {
+                        breadcrumbs
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            if let icon = item?.icon, !icon.isEmpty { WikiIconView(icon: icon, controller: controller, size: 26) }
+                            Text(item?.displayTitle ?? tr("ページ")).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+                                .modifier(CanvasLookStyle(look: look))
+                            if locked {
+                                Image(systemName: "lock.fill").font(.subheadline).foregroundStyle(.secondary)
+                                    .accessibilityLabel(Text("ロック中"))
+                            }
                         }
-                        .font(.subheadline)
-                        .padding(.top, 16)
-                        // M146: an empty page may start from a template (not a template itself, not a row).
-                        if writes, item?.kind == "page", item?.isTemplate != true, !saver.unsaved {
-                            Button { applyingTemplate = true } label: {
-                                Label("テンプレートから始める", systemImage: "doc.on.doc")
+                        if let item { byline(item) }
+                        WikiPresenceRow(controller: controller, pageId: pageId)
+                        if let item, item.locked { lockBanner(item) }
+                        if item?.kind == "row" {
+                            WikiRowPropertiesView(controller: controller, hub: hub, rowId: pageId, refresh: rowRefresh, onOpenPage: onOpenPage)
+                                .padding(.top, 8)
+                        }
+                        if saver.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            HStack(spacing: 4) {
+                                Text("まだ何も書かれていません。").foregroundStyle(.secondary)
+                                if writes { Button("書き始める") { mode = .edit } }
                             }
                             .font(.subheadline)
-                            .accessibilityIdentifier("wiki-apply-template")
+                            .padding(.top, 16)
+                            // M146: an empty page may start from a template (not a template itself, not a row).
+                            if writes, item?.kind == "page", item?.isTemplate != true, !saver.unsaved {
+                                Button { applyingTemplate = true } label: {
+                                    Label("テンプレートから始める", systemImage: "doc.on.doc")
+                                }
+                                .font(.subheadline)
+                                .accessibilityIdentifier("wiki-apply-template")
+                            }
+                        } else {
+                            CanvasBodyView(body: saver.text, controller: controller, onToggleTask: rights.tick && writes ? toggle : nil,
+                                           onEditSection: writes ? editSection : nil,
+                                           onOpenPage: onOpenPage, look: look)
+                                .padding(.top, 10)
                         }
-                    } else {
-                        CanvasBodyView(body: saver.text, controller: controller, onToggleTask: rights.tick && writes ? toggle : nil,
-                                       onEditSection: writes ? editSection : nil,
-                                       onOpenPage: onOpenPage, look: look)
-                            .padding(.top, 10)
+                        children(rights: rights, status: status)
+                        backlinkList
                     }
-                    children(rights: rights, status: status)
-                    backlinkList
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .padding(.bottom, headings.count >= 3 ? 56 : 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .padding(.bottom, headings.count >= 3 ? 56 : 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .refreshable {
