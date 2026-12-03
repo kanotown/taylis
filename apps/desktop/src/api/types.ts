@@ -532,6 +532,16 @@ export type DbGroupBy = components["schemas"]["GroupBy"];
 export type DbGroupOut = components["schemas"]["RowGroup"];
 export type DbRowCover = components["schemas"]["RowCover"];
 export type DbRowMove = components["schemas"]["RowMove"];
+// M221 (WIKI.md §34.3-2): groups in a filter, relative dates, calculations.
+export type DbFilterSubGroup = components["schemas"]["FilterSubGroup"];
+export type DbAggregate = components["schemas"]["Aggregate"];
+export type DbCalcFn = DbAggregate["fn"];
+/** A date condition's value counted from today (the server works it out in the query's `tz`). */
+export interface DbRelativeDate {
+  relative: "today" | "tomorrow" | "yesterday" | "this_week" | "last_week" | "next_week" | "this_month" | "last_month" | "next_month" | "this_year" | "last_year" | "next_year" | "past_days" | "next_days";
+  /** past_days / next_days only: 1 … 365. */
+  n?: number;
+}
 // M145 (WIKI.md §22.3): templates and copies.
 export type WikiTemplatesOut = components["schemas"]["TemplatesOut"];
 export type DbTemplateRef = components["schemas"]["TemplateRef"];

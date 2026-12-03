@@ -199,7 +199,7 @@ describe("「CSV で書き出し」 asks for what the view shows (Functional rev
     expect(body).toEqual({
       view_id: "v1",
       sort: draft.sort,
-      filter: { combinator: "and", conditions: [draft.filter.conditions[0]] },
+      filter: { combinator: "and", conditions: [draft.filter.conditions[0]], groups: [] },
       grouped: true,
       group_by: draft.group_by,
       columns: draft.columns,

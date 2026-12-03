@@ -11,14 +11,15 @@
  * - calendar: a month by a date property; a row with a range spans its days, a click on a day adds a row on that day,
  *   a row dragged to another day moves its date (and its end with it). On a narrow screen, the month as an agenda.
  */
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, Eye, EyeOff, FileText, LayoutTemplate, ListFilter, Loader2, Maximize2, MoreHorizontal, Pencil, Plus, Save, Star, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, Eye, EyeOff, FileText, LayoutTemplate, Loader2, Maximize2, MoreHorizontal, Pencil, Plus, Save, Star, Trash2, X } from "lucide-react";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError } from "../api/errors";
-import type { DatabaseOut, DbFilterCondition, DbFilterOp, DbGroupOut, DbProperty, DbRow, DbRowRef, DbSchemaOp, DbTemplateRef, DbView, DbViewIn, DbViewType } from "../api/types";
+import type { DatabaseOut, DbAggregate, DbCalcFn, DbGroupOut, DbProperty, DbRow, DbRowRef, DbSchemaOp, DbTemplateRef, DbView, DbViewIn, DbViewType } from "../api/types";
 import type { AppController } from "../state/app";
 import { getLocale, intlLocale, t, weekdayName, type MessageKey } from "../i18n";
 import { CellDisplay, CellEditor, type DbCtx, PropertyDialog, PropIcon, propName } from "./DbCells";
+import { CalcCell, FilterButton, SearchBox, selectClass, ToolButton } from "./DbQuery";
 import { type CellKey, cellDomKey, cellFromDomKey, cellSelector, sameCell, stepCell, typedSeed } from "./dbTableNav";
 import { BoardEmpty, BoardView, GalleryView, type Grouping, LayoutButton, ListView, SectionHeader, ViewFooter, viewIcon } from "./DbViews";
 import { localZone, pageTitle } from "./docsActions";
@@ -39,20 +40,17 @@ import {
   monthBounds,
   monthGrid,
   moveColumn,
-  newCondition,
   newViewId,
-  opNeedsValue,
-  opsFor,
-  readyConditions,
+  readyFilter,
   shiftDate,
   sortable,
   spanOf,
+  takesCalc,
   todayIso,
   toViewColumns,
   viewBody,
   viewDiffers,
   asDate,
-  isRestrictedValue,
   boardValue,
   firstBoardProp,
   flattenSections,
@@ -163,6 +161,9 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
   const [month, setMonth] = useState(() => { const now = new Date(); return { year: now.getFullYear(), month: now.getMonth() }; });
   const [propDialog, setPropDialog] = useState<{ prop: DbProperty | null } | null>(null);
   const [renaming, setRenaming] = useState<DbView | null>(null);
+  // M221 (WIKI.md §34.3-2): the search in the view (not saved) and the answer's calculations over every row.
+  const [search, setSearch] = useState("");
+  const [aggregates, setAggregates] = useState<Record<string, DbAggregate> | null>(null);
   const loadSeq = useRef(0);
 
   const view = database ? database.views.find((v) => v.id === viewId) ?? database.views[0]! : null;
@@ -208,7 +209,16 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
   // M157 (WIKI.md §33): a gallery's pictures are the first image of each row's body or its page cover.
   const coverSource = draft?.type === "gallery" ? draft.cover ?? "body" : "none";
   const covers = coverSource !== "none";
-  const queryKey = draft ? JSON.stringify({ s: draft.sort, f: readyConditions(draft.filter?.conditions ?? []), c: draft.filter?.combinator, r: range, type: draft.type, g: grouped ? draft.group_by : null, cv: coverSource }) : "";
+  // M221: only the calculations the properties still take (a type changed since they were saved).
+  const calcs = useMemo(() => {
+    const out: Record<string, DbCalcFn> = {};
+    for (const [propId, fn] of Object.entries(draft?.calcs ?? {})) {
+      const prop = database?.properties.find((p) => p.id === propId);
+      if (prop && takesCalc(prop.type, fn)) out[propId] = fn;
+    }
+    return out;
+  }, [draft?.calcs, database?.properties]);
+  const queryKey = draft ? JSON.stringify({ s: draft.sort, f: readyFilter(draft.filter), r: range, type: draft.type, g: grouped ? draft.group_by : null, cv: coverSource, k: draft.type === "calendar" ? {} : calcs, q: search }) : "";
 
   const loadRows = useCallback(async (more = false) => {
     const api = controller.api;
@@ -221,11 +231,13 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
     const seq = ++loadSeq.current;
     setLoading(true);
     try {
-      const conditions = readyConditions(draft.filter?.conditions ?? []);
       const out = await api.queryWikiRows(databaseId, {
         view_id: view.id,
         sort: draft.sort ?? [],
-        filter: { combinator: draft.filter?.combinator ?? "and", conditions },
+        filter: readyFilter(draft.filter),
+        // M221: the draft's calculations (none on a calendar) and the search in the view.
+        calcs: draft.type === "calendar" ? {} : calcs,
+        ...(search ? { q: search } : {}),
         range,
         cursor: more ? cursor : null,
         limit: embedded && !range ? EMBED_ROWS : range || grouped ? 1000 : PAGE,
@@ -245,6 +257,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
         return next;
       });
       setTotal(out.total);
+      setAggregates(out.aggregates ?? null);
       setCursor(out.next_cursor ?? null);
       if (database && out.schema_version !== database.schema_version) void loadDatabase();
     } catch (error) {
@@ -418,7 +431,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
     try {
       // Functional review v0.1.84 #2: exactly what the view shows — its draft's sort, filter, groups (the hidden ones
       // left out) and columns, as loadRows asks for the rows.
-      const blob = await api.exportWikiDatabaseCsv(databaseId, csvExportOf(view?.id ?? null, draft, grouped, localZone()));
+      const blob = await api.exportWikiDatabaseCsv(databaseId, csvExportOf(view?.id ?? null, draft, grouped, localZone(), search));
       const title = hub?.page(databaseId)?.title?.replace(/[\\/:*?"<>|]+/g, "_") || "database";
       await controller.saveFile(`${title}.csv`, blob);
     } catch (error) {
@@ -478,7 +491,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
         <div role="tablist" aria-label={t("docs.db.views")} className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
           {database.views.map((v) => (
             <ViewTab key={v.id} view={v} active={v.id === view.id} canShape={canShape} last={database.views.length === 1}
-              onPick={() => { setViewId(v.id); remember(server, databaseId, v.id); setDraft(viewBody(v)); lastSaved.current = JSON.stringify(viewBody(v)); }}
+              onPick={() => { setViewId(v.id); remember(server, databaseId, v.id); setDraft(viewBody(v)); lastSaved.current = JSON.stringify(viewBody(v)); setSearch(""); }}
               onRename={() => setRenaming(v)}
               onDelete={() => void deleteView(v.id)}
             />
@@ -505,6 +518,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
         )}
         <div className="flex items-center gap-0.5">
           {loading &&<Loader2 size={14} className="mr-1 animate-spin text-muted" />}
+          <SearchBox key={view.id} value={search} onSearch={setSearch} />
           <SortButton database={database} draft={draft} onChange={(sort) => setDraft({ ...draft, sort })} />
           <FilterButton ctx={ctx} draft={draft} onChange={(filter) => setDraft({ ...draft, filter })} />
           {draft.type !== "calendar" && <ColumnsButton columns={columns} canShape={canShape} onChange={setColumns} onAdd={() => setPropDialog({ prop: null })} onEdit={(prop) => setPropDialog({ prop })} />}
@@ -564,6 +578,16 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
               newMenu={newMenu}
               onAddProp={canShape ? () => setPropDialog({ prop: null }) : null}
               onSort={(propId, direction) => setDraft({ ...draft, sort: [{ prop_id: propId, direction }] })}
+              calc={{
+                calcs,
+                aggregates,
+                onChange: (propId, fn) => {
+                  const next = { ...(draft.calcs ?? {}) };
+                  if (fn) next[propId] = fn;
+                  else delete next[propId];
+                  setDraft({ ...draft, calcs: next });
+                },
+              }}
             />
           ) : datePropId ? (
             compact ? (
@@ -715,20 +739,6 @@ function RenameView({ view, onClose, onSave }: { view: DbView; onClose: () => vo
 
 // --- toolbar -------------------------------------------------------------------------------------------------------
 
-function ToolButton({ icon, label, count }: { icon: ReactNode; label: string; count?: number }) {
-  return (
-    <PopoverTrigger asChild>
-      <button type="button" className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium hover:bg-ink/6", count ? "text-accent" : "text-ink")}>
-        {icon}
-        <span className="max-md:sr-only">{label}</span>
-        {count ? <span className="tabular-nums">{count}</span> : null}
-      </button>
-    </PopoverTrigger>
-  );
-}
-
-const selectClass = "h-8 rounded-md border border-line bg-canvas px-1.5 text-sm";
-
 function SortButton({ database, draft, onChange }: { database: DatabaseOut; draft: DbViewIn; onChange: (sort: NonNullable<DbViewIn["sort"]>) => void }) {
   const sort = draft.sort ?? [];
   const props = database.properties.filter((p) => sortable(p.type));
@@ -756,117 +766,6 @@ function SortButton({ database, draft, onChange }: { database: DatabaseOut; draf
         )}
       </PopoverContent>
     </PopoverRoot>
-  );
-}
-
-function FilterButton({ ctx, draft, onChange }: { ctx: DbCtx; draft: DbViewIn; onChange: (filter: DbViewIn["filter"]) => void }) {
-  const conditions = (draft.filter?.conditions ?? []) as DbFilterCondition[];
-  const combinator = draft.filter?.combinator ?? "and";
-  const props = ctx.database.properties;
-  const set = (next: DbFilterCondition[], comb = combinator) => onChange({ combinator: comb, conditions: next });
-  return (
-    <PopoverRoot>
-      <ToolButton icon={<ListFilter size={13} />} label={t("docs.db.filter")} count={conditions.length} />
-      <PopoverContent align="end" className="w-[420px] max-w-[94vw] p-2">
-        {conditions.length === 0 && <p className="px-1 py-1 text-xs text-muted">{t("docs.db.noFilter")}</p>}
-        {conditions.length > 1 && (
-          <label className="mb-1 flex items-center gap-2 px-1 text-xs text-muted">
-            {t("docs.db.match")}
-            <select aria-label={t("docs.db.match")} className={selectClass} value={combinator} onChange={(event) => set(conditions, event.target.value as "and" | "or")}>
-              <option value="and">{t("docs.db.matchAll")}</option>
-              <option value="or">{t("docs.db.matchAny")}</option>
-            </select>
-          </label>
-        )}
-        <ul className="space-y-1">
-          {conditions.map((condition, index) => {
-            const prop = props.find((p) => p.id === condition.prop_id);
-            if (!prop) return null;
-            const replace = (next: DbFilterCondition) => set(conditions.map((c, i) => (i === index ? next : c)));
-            return (
-              <li key={index} className="flex flex-wrap items-center gap-1">
-                <select aria-label={t("docs.db.filterProp")} className={cn(selectClass, "w-32")} value={prop.id} onChange={(event) => { const p = props.find((x) => x.id === event.target.value); if (p) replace(newCondition(p) as DbFilterCondition); }}>
-                  {props.map((p) => <option key={p.id} value={p.id}>{propName(p)}</option>)}
-                </select>
-                <select aria-label={t("docs.db.filterOp")} className={cn(selectClass, "w-32")} value={condition.op} onChange={(event) => replace({ ...condition, op: event.target.value as DbFilterOp })}>
-                  {opsFor(prop.type).map((op) => <option key={op} value={op}>{t(`docs.db.op.${op}` as MessageKey)}</option>)}
-                </select>
-                {opNeedsValue(condition.op) && <FilterValue ctx={ctx} prop={prop} condition={condition} onChange={(value) => replace({ ...condition, value })} />}
-                <button type="button" aria-label={t("docs.db.remove")} className="ml-auto text-muted hover:text-ink" onClick={() => set(conditions.filter((_, i) => i !== index))}><X size={14} /></button>
-              </li>
-            );
-          })}
-        </ul>
-        {conditions.length < 20 && (
-          <Button size="sm" variant="ghost" className="mt-1" onClick={() => set([...conditions, newCondition(props[0]!) as DbFilterCondition])}><Plus size={13} /> {t("docs.db.addFilter")}</Button>
-        )}
-      </PopoverContent>
-    </PopoverRoot>
-  );
-}
-
-function FilterValue({ ctx, prop, condition, onChange }: { ctx: DbCtx; prop: DbProperty; condition: DbFilterCondition; onChange: (value: unknown) => void }) {
-  const value = condition.value as unknown;
-  const cls = cn(selectClass, "min-w-0 flex-1");
-  switch (prop.type) {
-    case "number":
-      return <input type="number" aria-label={t("docs.db.filterValue")} className={cls} value={typeof value === "number" ? value : ""} onChange={(event) => onChange(event.target.value === "" ? "" : Number(event.target.value))} />;
-    case "checkbox":
-      return (
-        <select aria-label={t("docs.db.filterValue")} className={cls} value={value ? "1" : "0"} onChange={(event) => onChange(event.target.value === "1")}>
-          <option value="1">{t("docs.db.checked")}</option>
-          <option value="0">{t("docs.db.unchecked")}</option>
-        </select>
-      );
-    case "select":
-    case "multi_select":
-      return (
-        <select aria-label={t("docs.db.filterValue")} className={cls} value={String(value ?? "")} onChange={(event) => onChange(event.target.value)}>
-          {prop.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-        </select>
-      );
-    case "person":
-    case "created_by":
-    case "updated_by":
-      return (
-        <select aria-label={t("docs.db.filterValue")} className={cls} value={String(value ?? "me")} onChange={(event) => onChange(event.target.value)}>
-          <option value="me">{t("docs.db.me")}</option>
-          {[...ctx.controller.store.users.values()].filter((u) => u.role !== "bot").map((u) => <option key={u.id} value={u.id}>{u.display_name}</option>)}
-        </select>
-      );
-    case "relation":
-      return <RelationFilterValue ctx={ctx} prop={prop} value={String(value ?? "")} onChange={onChange} />;
-    case "date":
-    case "created_time":
-    case "updated_time":
-      if (condition.op === "between") {
-        const range = (value && typeof value === "object" ? value : { start: todayIso(), end: todayIso() }) as { start: string; end: string };
-        return (
-          <span className="flex flex-1 items-center gap-1">
-            <input type="date" aria-label={t("docs.db.startDate")} className={cls} value={range.start} onChange={(event) => onChange({ ...range, start: event.target.value })} />
-            <input type="date" aria-label={t("docs.db.endDate")} className={cls} value={range.end} onChange={(event) => onChange({ ...range, end: event.target.value })} />
-          </span>
-        );
-      }
-      return <input type="date" aria-label={t("docs.db.filterValue")} className={cls} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
-    default:
-      return <input type="text" aria-label={t("docs.db.filterValue")} className={cls} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} />;
-  }
-}
-
-function RelationFilterValue({ ctx, prop, value, onChange }: { ctx: DbCtx; prop: DbProperty; value: string; onChange: (value: unknown) => void }) {
-  const [options, setOptions] = useState<DbRowRef[]>([]);
-  useEffect(() => {
-    let live = true;
-    ctx.controller.api?.wikiRelationCandidates(ctx.database.page_id, prop.id, "", 50).then((rows) => { if (live) setOptions(rows); }, () => {});
-    return () => { live = false; };
-  }, [ctx.controller, ctx.database.page_id, prop.id]);
-  return (
-    <select aria-label={t("docs.db.filterValue")} className={cn(selectClass, "min-w-0 flex-1")} value={value} onChange={(event) => onChange(event.target.value)}>
-      <option value="">—</option>
-      {isRestrictedValue(value) && <option value={value}>{t("docs.db.hiddenRows")}</option>}
-      {options.map((o) => <option key={o.id} value={o.id}>{o.title || t("docs.untitled")}</option>)}
-    </select>
   );
 }
 
@@ -902,7 +801,15 @@ function ColumnsButton({ columns, canShape, onChange, onAdd, onEdit }: { columns
 
 const ADD_COLUMN_WIDTH = 36;
 
-function TableView({ ctx, columns, rows, grouping, total, hasMore, onMore, onColumns, onAddRow, newMenu, onEditProp, onAddProp, onSort }: {
+/** M221 (WIKI.md §34.3-2): the columns' calculations under the table (the view's draft, the server's answer). */
+interface TableCalc {
+  calcs: Readonly<Record<string, DbCalcFn>>;
+  /** Over every row that matches (null while unknown or without calculations). */
+  aggregates: Readonly<Record<string, DbAggregate>> | null;
+  onChange: (propId: string, fn: DbCalcFn | null) => void;
+}
+
+function TableView({ ctx, columns, rows, grouping, total, hasMore, onMore, onColumns, onAddRow, newMenu, onEditProp, onAddProp, onSort, calc }: {
   ctx: DbCtx;
   columns: Column[];
   rows: DbRow[];
@@ -919,6 +826,7 @@ function TableView({ ctx, columns, rows, grouping, total, hasMore, onMore, onCol
   /** M144: 「＋」 at the end of the header row (editors too). */
   onAddProp: (() => void) | null;
   onSort: (propId: string, direction: "asc" | "desc") => void;
+  calc?: TableCalc;
 }) {
   const shown = useMemo(() => columns.filter((c) => !c.hidden), [columns]);
   const shownIds = useMemo(() => shown.map((c) => c.prop.id), [shown]);
@@ -1061,6 +969,17 @@ function TableView({ ctx, columns, rows, grouping, total, hasMore, onMore, onCol
       {onAddProp && <td />}
     </tr>
   );
+  /** M221: a row of calculations (the table's under it, a group's under its rows). */
+  const calcRow = (key: string, values: Readonly<Record<string, DbAggregate>> | null | undefined, group: string | null) => (
+    <tr key={key} className={cn("group/calc", group === null ? "border-t border-line" : "border-b border-line/70")} data-calc-row={group ?? ""}>
+      {shown.map((column) => (
+        <td key={column.prop.id} className="border-r border-line/40 p-0 last:border-r-0">
+          <CalcCell prop={column.prop} fn={calc?.calcs[column.prop.id] ?? null} aggregate={values?.[column.prop.id]} onChange={(fn) => calc?.onChange(column.prop.id, fn)} />
+        </td>
+      ))}
+      {onAddProp && <td />}
+    </tr>
+  );
   const startResize = (event: React.PointerEvent, column: Column) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1134,10 +1053,13 @@ function TableView({ ctx, columns, rows, grouping, total, hasMore, onMore, onCol
                     </td>
                   </tr>,
                   ...(closed ? [] : section.rows.map((row) => renderRow(row, section.key))),
+                  // M221: the group's calculations under its rows (once the view has any).
+                  ...(closed || !calc || Object.keys(calc.calcs).length === 0 ? [] : [calcRow(`calc:${section.key}`, section.aggregates, section.key)]),
                 ];
               })
               : rows.map((row) => renderRow(row, ""))}
           </tbody>
+          {calc && <tfoot>{calcRow("calc", calc.aggregates, null)}</tfoot>}
         </table>
       </div>
       <div className="flex items-center gap-3 py-1.5 text-sm text-muted">

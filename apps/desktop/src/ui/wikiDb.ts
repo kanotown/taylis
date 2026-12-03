@@ -3,7 +3,7 @@
  * columns from a view, and the calendar's month grid with multi-day rows laid out in lanes (and the agenda list a
  * narrow screen shows instead). The server sorts and filters; nothing here reorders rows.
  */
-import type { DatabaseOut, DbCsvExport, DbDateValue, DbFilterOp, DbGroupBy, DbGroupOut, DbProperty, DbPropType, DbRow, DbRowRef, DbView, DbViewColumn, DbViewIn, DbViewType } from "../api/types";
+import type { DatabaseOut, DbAggregate, DbCalcFn, DbCsvExport, DbDateValue, DbFilterGroup, DbFilterOp, DbGroupBy, DbGroupOut, DbProperty, DbPropType, DbRelativeDate, DbRow, DbRowRef, DbView, DbViewColumn, DbViewIn, DbViewType } from "../api/types";
 
 export const TITLE_ID = "title";
 
@@ -159,17 +159,117 @@ export function opNeedsValue(op: DbFilterOp): boolean {
   return op !== "is_empty" && op !== "is_not_empty";
 }
 
-/** A new condition on a property: its first operator with an empty value of the right kind. */
+/** A new condition on a property: its first operator with an empty value of the right kind (M221: a date is 「今日」,
+ * counted from today at every query, as Notion's). */
 export function newCondition(prop: DbProperty): { prop_id: string; op: DbFilterOp; value: unknown } {
   const op = opsFor(prop.type)[0]!;
   const fam = family(prop.type);
-  const value = fam === "checkbox" ? true : fam === "number" ? 0 : fam === "date" ? todayIso() : fam === "select" || fam === "multi_select" ? prop.options[0]?.id ?? "" : fam === "person" ? "me" : "";
+  const value = fam === "checkbox" ? true : fam === "number" ? 0 : fam === "date" ? ({ relative: "today" } satisfies DbRelativeDate) : fam === "select" || fam === "multi_select" ? prop.options[0]?.id ?? "" : fam === "person" ? "me" : "";
   return { prop_id: prop.id, op, value };
+}
+
+/** A date condition's value filled in: a day, or a relative date (its number of days too). */
+function dateReady(value: unknown): boolean {
+  if (isRelativeDate(value)) return !relativeTakesDays(value.relative) || (Number.isInteger(value.n) && value.n! >= 1 && value.n! <= 365);
+  return typeof value === "string" && value !== "";
 }
 
 /** Conditions whose value is not filled in yet are not sent (the server would refuse them). */
 export function readyConditions<T extends { op: DbFilterOp; value?: unknown }>(conditions: readonly T[]): T[] {
-  return conditions.filter((c) => !opNeedsValue(c.op) || (c.value !== "" && c.value !== null && c.value !== undefined));
+  return conditions.filter((c) => {
+    if (!opNeedsValue(c.op)) return true;
+    const value = c.value;
+    if (value === "" || value === null || value === undefined) return false;
+    if (isRelativeDate(value)) return dateReady(value);
+    if (c.op === "between" && typeof value === "object") {
+      const range = value as { start?: unknown; end?: unknown };
+      return dateReady(range.start) && dateReady(range.end);
+    }
+    return true;
+  });
+}
+
+// --- M221 (WIKI.md §34.3-2): groups in a filter, relative dates ----------------------------------------------------
+
+/** At most 20 conditions in a filter, its groups' included; at most 10 groups. */
+export const MAX_CONDITIONS = 20;
+export const MAX_FILTER_GROUPS = 10;
+
+type FilterLike = { combinator?: "and" | "or"; conditions?: ReadonlyArray<{ op: DbFilterOp; value?: unknown }>; groups?: ReadonlyArray<{ combinator?: "and" | "or"; conditions?: ReadonlyArray<{ op: DbFilterOp; value?: unknown }> }> } | null | undefined;
+
+/** How many conditions a filter has, its groups' included (the toolbar's count). */
+export function filterSize(filter: FilterLike): number {
+  return (filter?.conditions?.length ?? 0) + (filter?.groups ?? []).reduce((n, g) => n + (g.conditions?.length ?? 0), 0);
+}
+
+/** The filter as a query sends it: the conditions filled in, and the groups that still have one. */
+export function readyFilter(filter: DbViewIn["filter"] | null | undefined): DbFilterGroup {
+  return {
+    combinator: filter?.combinator ?? "and",
+    conditions: readyConditions(filter?.conditions ?? []),
+    groups: (filter?.groups ?? [])
+      .map((g) => ({ combinator: g.combinator ?? "and", conditions: readyConditions(g.conditions ?? []) }))
+      .filter((g) => g.conditions.length > 0),
+  };
+}
+
+/** The relative dates a date condition may take (the server's names), in the menu's order. */
+export const RELATIVE_DATES: readonly DbRelativeDate["relative"][] = [
+  "today", "tomorrow", "yesterday", "this_week", "last_week", "next_week", "this_month", "last_month", "next_month", "this_year", "last_year", "next_year", "past_days", "next_days",
+];
+
+export const relativeTakesDays = (kind: DbRelativeDate["relative"]) => kind === "past_days" || kind === "next_days";
+
+export function isRelativeDate(value: unknown): value is DbRelativeDate {
+  return !!value && typeof value === "object" && typeof (value as DbRelativeDate).relative === "string";
+}
+
+// --- M221: the columns' calculations -------------------------------------------------------------------------------
+
+const COUNT_CALCS: readonly DbCalcFn[] = ["count_all", "count_values", "count_empty", "count_not_empty", "count_unique"];
+const PERCENT_CALCS: readonly DbCalcFn[] = ["percent_empty", "percent_not_empty"];
+
+/** The calculations a property takes (the server's rules), as the menu groups them: counts, percentages, the type's own. */
+export function calcsFor(type: DbPropType): { count: DbCalcFn[]; percent: DbCalcFn[]; more: DbCalcFn[] } {
+  if (type === "checkbox") return { count: ["count_all", "checked", "unchecked"], percent: ["percent_checked"], more: [] };
+  const more: DbCalcFn[] = type === "number" ? ["sum", "average", "median", "min", "max", "range"] : isDateish(type) ? ["earliest", "latest", "date_range"] : [];
+  return { count: [...COUNT_CALCS], percent: [...PERCENT_CALCS], more };
+}
+
+export const takesCalc = (type: DbPropType, fn: DbCalcFn) => Object.values(calcsFor(type)).some((list) => list.includes(fn));
+
+function calcNumber(value: number, fn: DbCalcFn, format: DbProperty["number_format"], locale: string): string {
+  if (format === "percent") return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value * 100)}%`;
+  if (format === "yen") return new Intl.NumberFormat(locale, { style: "currency", currency: "JPY", maximumFractionDigits: fn === "average" || fn === "median" ? 2 : 0 }).format(value);
+  const digits = format === "integer" && fn !== "average" && fn !== "median" ? 0 : format === "integer" ? 2 : 4;
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: digits, useGrouping: false }).format(value);
+}
+
+/** A calculation's value as text (no label): a count, a percentage, a number in the property's format, a date, or the
+ * days of a date range (`days` words them). "—" when there is nothing to compute. */
+export function aggregateText(prop: DbProperty, aggregate: DbAggregate, locale: string, days: (n: number) => string): string {
+  const value = aggregate.value;
+  if (value === null || value === undefined) return "—";
+  switch (aggregate.fn) {
+    case "percent_empty":
+    case "percent_not_empty":
+    case "percent_checked":
+      return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(Number(value));
+    case "sum":
+    case "average":
+    case "median":
+    case "min":
+    case "max":
+    case "range":
+      return calcNumber(Number(value), aggregate.fn, prop.number_format, locale);
+    case "earliest":
+    case "latest":
+      return formatDate({ start: String(value), end: null, time: String(value).length > 10 }, locale);
+    case "date_range":
+      return days(Number(value));
+    default:
+      return new Intl.NumberFormat(locale).format(Number(value));
+  }
 }
 
 /** A saved relation condition on a row I cannot read comes as "restricted:<n>" instead of the row id (WIKI.md §5.7).
@@ -183,16 +283,19 @@ export const sortable = (type: DbPropType) => type !== "relation";
  * filter (only conditions filled in, as the query), groups (`grouped` as the query: the hidden groups' rows are left
  * out; none for a calendar or a view without groups) and columns, saved or not. Nothing from the draft: the saved view.
  */
-export function csvExportOf(viewId: string | null, draft: DbViewIn | null, grouped: boolean, tz: string): DbCsvExport {
-  if (!draft) return { view_id: viewId };
+export function csvExportOf(viewId: string | null, draft: DbViewIn | null, grouped: boolean, tz: string, q = ""): DbCsvExport {
+  // M221: the search in the view too (as the rows on screen).
+  const search = q.trim() ? { q: q.trim() } : {};
+  if (!draft) return { view_id: viewId, ...search };
   return {
     view_id: viewId,
     sort: draft.sort ?? [],
-    filter: { combinator: draft.filter?.combinator ?? "and", conditions: readyConditions(draft.filter?.conditions ?? []) },
+    filter: readyFilter(draft.filter),
     grouped,
     group_by: grouped ? draft.group_by ?? null : null,
     columns: draft.columns ?? [],
     tz,
+    ...search,
   };
 }
 
@@ -246,16 +349,21 @@ export function clampWidth(width: number): number {
 export function viewBody(view: DbView): DbViewIn {
   return {
     name: view.name, type: view.type, columns: view.columns, sort: view.sort, filter: view.filter ?? null, date_prop_id: view.date_prop_id ?? null,
-    group_by: view.group_by ?? null, cover: view.cover ?? "body", card_size: view.card_size ?? "medium",
+    group_by: view.group_by ?? null, cover: view.cover ?? "body", card_size: view.card_size ?? "medium", calcs: view.calcs ?? {},
   };
 }
 
-/** Whether the screen's sort / filter / columns / groups / cards differ from the saved view (「ビューを保存」). */
+/** Whether the screen's sort / filter / columns / groups / cards / calculations differ from the saved view (「ビューを保存」). */
 export function viewDiffers(saved: DbView, draft: DbViewIn): boolean {
   const group = (g: DbViewIn["group_by"]) => (g ? { p: g.prop_id, u: g.date_unit ?? null, h: g.hidden ?? [], e: !!g.hide_empty } : null);
+  // M221: the filter with its groups, whatever optional keys a side leaves out; calculations in key order.
+  const filter = (f: DbViewIn["filter"]) => (f && filterSize(f) > 0
+    ? { c: f.combinator ?? "and", k: f.conditions ?? [], g: (f.groups ?? []).map((sub) => ({ c: sub.combinator ?? "and", k: sub.conditions ?? [] })) }
+    : null);
+  const calcs = (c: DbViewIn["calcs"]) => Object.entries(c ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const norm = (v: DbViewIn) => JSON.stringify({
-    c: v.columns ?? [], s: v.sort ?? [], f: v.filter?.conditions?.length ? v.filter : null, d: v.date_prop_id ?? null,
-    g: group(v.group_by), cv: v.cover ?? "body", cs: v.card_size ?? "medium",
+    c: v.columns ?? [], s: v.sort ?? [], f: filter(v.filter), d: v.date_prop_id ?? null,
+    g: group(v.group_by), cv: v.cover ?? "body", cs: v.card_size ?? "medium", k: calcs(v.calcs),
   });
   return norm(viewBody(saved)) !== norm(draft);
 }
@@ -319,11 +427,13 @@ export interface Section {
   count: number;
   hidden: boolean;
   rows: DbRow[];
+  /** M221: the group's calculations (null: hidden, or none asked for). */
+  aggregates?: Readonly<Record<string, DbAggregate>> | null;
 }
 
 /** The groups of an answer with their rows (`rowGroups[i]` is the group of `rows[i]`; a row may be in several). */
 export function sectionsOf(groups: readonly DbGroupOut[], rows: readonly DbRow[], rowGroups: readonly string[]): Section[] {
-  const out = groups.map((g) => ({ key: g.key, count: g.count, hidden: g.hidden, rows: [] as DbRow[] }));
+  const out: Section[] = groups.map((g) => ({ key: g.key, count: g.count, hidden: g.hidden, rows: [] as DbRow[], aggregates: g.aggregates ?? null }));
   const byKey = new Map(out.map((s) => [s.key, s]));
   rows.forEach((row, index) => byKey.get(rowGroups[index] ?? NONE_GROUP)?.rows.push(row));
   return out;
