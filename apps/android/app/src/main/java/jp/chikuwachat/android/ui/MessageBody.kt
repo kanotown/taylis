@@ -14,6 +14,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.em
@@ -261,6 +263,7 @@ fun bodyInline(
     val mathDescentPx = remember(mathFontPx) { MathRender.fontDescent(mathFontPx) }
     val mathColor = MaterialTheme.colorScheme.onSurface
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val markColor = highlightColor()
     fun inline(tokens: List<BodyToken>): AnnotatedString = buildAnnotatedString {
         fun AnnotatedString.Builder.mention(token: BodyToken) {
             val style = SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)
@@ -287,6 +290,8 @@ fun bodyInline(
                 is BodyToken.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { emphasis(token.text) }
                 is BodyToken.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { emphasis(token.text) }
                 is BodyToken.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { emphasis(token.text) }
+                // M156: the canvas dialect's marker (the search hits' colour on the desktop, soft in the dark theme too).
+                is BodyToken.Highlight -> withStyle(SpanStyle(background = markColor)) { emphasis(token.text) }
                 // Thin spaces either side so the background does not touch the letters (as on iOS).
                 is BodyToken.Code -> withStyle(SpanStyle(fontFamily = CodeFont, fontSize = 0.9.em, background = codeBackground)) { append(" " + token.text + " ") }
                 is BodyToken.CodeBlock -> withStyle(SpanStyle(fontFamily = CodeFont)) { append(token.text) }
@@ -482,8 +487,16 @@ fun BodyBlockView(block: BodyBlock, inline: BodyInline) {
         is BodyBlock.Callout -> CalloutBox(block, inline) { BodyBlockView(it, inline) }
         is BodyBlock.Toggle -> ToggleBox(block, inline) { BodyBlockView(it, inline) }
         is BodyBlock.Embed -> EmbedLine(block)
+        // M156: outside the canvas's renderer (no controller for a card or a scroll): the link, and the outline's name.
+        is BodyBlock.Bookmark -> Text(inline.build(listOf(BodyToken.Link(block.url))), inlineContent = inlineContent, style = MaterialTheme.typography.bodyLarge)
+        is BodyBlock.Toc -> Text(stringResource(R.string.docs_toc_label), style = MaterialTheme.typography.bodyMedium, color = muted)
     }
 }
+
+/** M156: `==highlight==`'s marker colour (the desktop's `--mark`: the search hits' yellow, a soft brown in the dark theme). */
+@Composable
+fun highlightColor(): Color =
+    if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF6B5A1A) else Color(0xFFFFE58A)
 
 
 /** How far above the text's baseline a bullet's centre sits: half the x-height and a little (0.31 of bodyLarge). */

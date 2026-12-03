@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="docs_toc_label">目录</string>
+    <string name="docs_toc_empty">添加标题后，这里会显示目录</string>
+    <string name="docs_code_copy">复制</string>
+    <string name="docs_code_copy_label">复制代码</string>
+    <string name="docs_highlight">高亮</string>
+    <string name="docs_cover_label">封面图片</string>
+    <string name="docs_lock_lock">锁定页面</string>
+    <string name="docs_lock_lock_database">锁定数据库</string>
+    <string name="docs_lock_unlock">解除锁定</string>
+    <string name="docs_lock_badge">已锁定</string>
+    <string name="docs_lock_banner">此页面已锁定（%1$s · %2$s）。解锁前无法编辑。</string>
+    <string name="docs_lock_banner_database">此数据库已锁定（%1$s · %2$s）。属性和视图无法更改，但仍可添加和编辑行。</string>
+    <string name="docs_lock_ask_full">拥有完全访问权限的人可以解锁。</string>
+    <string name="docs_favorite_add">添加到收藏</string>
+    <string name="docs_favorite_remove">从收藏中移除</string>
+    <string name="docs_favorite_section">收藏</string>
+    <string name="docs_presence_label">正在查看此页面的人</string>
+    <string name="docs_presence_viewing">%1$s：正在查看</string>
+    <string name="docs_presence_editing">%1$s：正在编辑</string>
+    <string name="docs_presence_more">+%1$d</string>
+</resources>

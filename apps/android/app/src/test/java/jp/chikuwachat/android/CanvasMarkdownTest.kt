@@ -50,8 +50,15 @@ class CanvasMarkdownTest {
                 block.items.forEach { item -> add(buildJsonObject { put("level", item.level); put("done", item.done); put("text", visibleText(item.tokens)); put("line", item.line) }) }
             })
         }
-        is BodyBlock.Image -> buildJsonObject { put("kind", "image"); put("alt", block.alt); put("attachment_id", block.attachmentId); put("line", block.line) }
+        is BodyBlock.Image -> buildJsonObject {
+            put("kind", "image"); put("alt", block.alt); put("attachment_id", block.attachmentId); put("line", block.line)
+            // M156: each only when written (and readable).
+            block.width?.let { put("width", it) }
+            block.align?.let { put("align", it.key) }
+        }
         BodyBlock.Rule -> buildJsonObject { put("kind", "hr") }
+        is BodyBlock.Bookmark -> buildJsonObject { put("kind", "bookmark"); put("url", block.url); put("line", block.line) }
+        is BodyBlock.Toc -> buildJsonObject { put("kind", "toc"); put("line", block.line) }
         is BodyBlock.Math -> buildJsonObject { put("kind", "math"); put("tex", block.tex) }
         is BodyBlock.CodeBlock -> buildJsonObject { put("kind", "codeblock"); put("text", block.text) }
         is BodyBlock.Quote -> buildJsonObject { put("kind", "quote") }
@@ -61,7 +68,11 @@ class CanvasMarkdownTest {
             put("kind", "callout"); put("icon", block.icon); put("tone", block.tone.key)
             put("blocks", JsonArray(block.blocks.map(::describe)))
         }
-        is BodyBlock.Toggle -> buildJsonObject { put("kind", "toggle"); put("title", visibleText(block.title)); put("blocks", JsonArray(block.blocks.map(::describe))) }
+        is BodyBlock.Toggle -> buildJsonObject {
+            put("kind", "toggle"); put("title", visibleText(block.title))
+            block.heading?.let { put("heading", it) } // M156: a toggle heading's level (none for a plain toggle)
+            put("blocks", JsonArray(block.blocks.map(::describe)))
+        }
         is BodyBlock.Embed -> buildJsonObject { put("kind", "embed"); put("label", block.label); put("page_id", block.pageId); put("view_id", block.viewId); put("line", block.line) }
     }
 
@@ -88,8 +99,69 @@ class CanvasMarkdownTest {
         }
         // Everything else is gray: no icon, a custom emoji, a word, an emoji not in the table.
         for (icon in listOf(null, ":chikuwa:", "注意", "🍤")) assertEquals(icon.toString(), "gray", calloutTone(icon).key)
-        // Every tone but gray has its icons in the table, and the table names no other tone.
-        assertEquals(CalloutTone.entries.map { it.key }.filter { it != "gray" }.toSet(), tones.keys)
+        // The icons' tones are tones of the palette (M156 added brown, orange, purple and pink, which no icon has).
+        assertEquals(setOf("yellow", "red", "green", "blue"), tones.keys)
+        assert(CalloutTone.entries.map { it.key }.containsAll(tones.keys))
+    }
+
+    /** M156 (WIKI.md §32): the palette `tone=` names, in the menu's order — every one a tone, none other. */
+    @Test
+    fun theCalloutPaletteIsTheSharedOne() {
+        val tones = fixture["m156"]!!.jsonObject["tones"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(tones, CalloutTone.entries.map { it.key })
+    }
+
+    /** M156: callout colours, toggle headings, image fragments, bookmarks, `[[toc]]` and highlights, as the shared cases. */
+    @Test
+    fun theM156BlocksAreTheSharedOnes() {
+        val cases = fixture["m156"]!!.jsonObject["cases"]!!.jsonArray
+        check(cases.size >= 26)
+        for (case in cases.map { it.jsonObject }) {
+            val name = case["name"]!!.jsonPrimitive.content
+            val canvas = case["canvas"]?.jsonPrimitive?.boolean ?: true
+            val got = JsonArray(parseBlocks(case["body"]!!.jsonPrimitive.content, canvas = canvas).map(::describe))
+            assertEquals(name, case["blocks"]!!, got)
+        }
+    }
+
+    /** M156: the outline (the `[[toc]]` block and the side outline): headings the reader draws, toggle headings too. */
+    @Test
+    fun theOutlineIsTheSharedOne() {
+        val cases = fixture["m156"]!!.jsonObject["outline"]!!.jsonArray
+        check(cases.size >= 3)
+        for (case in cases.map { it.jsonObject }) {
+            val expected = case["entries"]!!.jsonArray.map { it.jsonObject }.map {
+                CanvasText.OutlineEntry(it["level"]!!.jsonPrimitive.int, it["text"]!!.jsonPrimitive.content, it["line"]!!.jsonPrimitive.int)
+            }
+            assertEquals(case["name"]!!.jsonPrimitive.content, expected, CanvasText.outline(case["body"]!!.jsonPrimitive.content))
+        }
+    }
+
+    /** M156: a heading in a closed toggle is reached by opening the toggles around it (outermost first). */
+    @Test
+    fun theTogglesAroundAHeading() {
+        val body = "# 一\n::: callout\n::: toggle ## 外\n### 中\n:::\n:::\n::: toggle 題\n## 奥\n:::"
+        val blocks = parseBlocks(body, canvas = true)
+        assertEquals(emptyList<Int>(), CanvasText.togglesAround(blocks, 0))
+        assertEquals(emptyList<Int>(), CanvasText.togglesAround(blocks, 2)) // the toggle heading itself shows
+        assertEquals(listOf(2), CanvasText.togglesAround(blocks, 3))
+        assertEquals(listOf(6), CanvasText.togglesAround(blocks, 7))
+        assertEquals(emptyList<Int>(), CanvasText.togglesAround(blocks, 5)) // no heading there
+    }
+
+    /** M156: the old app's break (WIKI.md §32.1): an image with a fragment is an image, and counts toward the limit. */
+    @Test
+    fun anImageWithAFragmentIsCounted() {
+        val body = "![a](attachment:0190A2B4-0000-7000-8000-000000000001#w=60&align=center)\n![b](attachment:0190a2b4-0000-7000-8000-000000000002)\n![c](attachment:0190a2b4-0000-7000-8000-000000000003#future=1)"
+        assertEquals(
+            setOf("0190a2b4-0000-7000-8000-000000000001", "0190a2b4-0000-7000-8000-000000000002", "0190a2b4-0000-7000-8000-000000000003"),
+            CanvasText.attachmentRefs(body),
+        )
+        val images = parseBlocks(body, canvas = true).filterIsInstance<BodyBlock.Image>()
+        assertEquals(listOf("0190a2b4-0000-7000-8000-000000000001", "0190a2b4-0000-7000-8000-000000000002", "0190a2b4-0000-7000-8000-000000000003"), images.map { it.attachmentId })
+        assertEquals(listOf(60, null, null), images.map { it.width })
+        // The search's excerpt reads as the image, the fragment not left behind.
+        assertEquals("前 [画像] 後", CanvasText.readableSnippet("前 ![](attachment:0190a2b4-0000-7000-8000-000000000001#w=60&align=center) 後"))
     }
 
     @Test

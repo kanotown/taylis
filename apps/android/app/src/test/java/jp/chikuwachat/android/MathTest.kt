@@ -31,6 +31,7 @@ class MathTest {
                 is BodyToken.Bold -> listOf("bold", token.text)
                 is BodyToken.Italic -> listOf("italic", token.text)
                 is BodyToken.Strike -> listOf("strike", token.text)
+                is BodyToken.Highlight -> listOf("highlight", token.text)
                 is BodyToken.Code -> listOf("code", token.text)
                 is BodyToken.CodeBlock -> listOf("codeblock", token.text)
                 is BodyToken.Link -> if (token.label != null) listOf("link", token.url, token.label) else listOf("link", token.url)
@@ -58,6 +59,8 @@ class MathTest {
             is BodyBlock.Callout -> listOf("callout")
             is BodyBlock.Toggle -> listOf("toggle")
             is BodyBlock.Embed -> listOf("embed")
+            is BodyBlock.Bookmark -> listOf("bookmark")
+            is BodyBlock.Toc -> listOf("toc")
         }.map { JsonPrimitive(it) },
     )
 

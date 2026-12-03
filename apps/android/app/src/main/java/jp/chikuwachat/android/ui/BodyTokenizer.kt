@@ -16,13 +16,17 @@ import jp.chikuwachat.android.L10n
  * apps/shared/canvas_markdown.json holds the cases the three clients share (CanvasMarkdownTest). M83: the hidden task
  * markers (` <!--task:<id>-->`, CanvasMarkers.kt) are left out in the canvas dialect. M149 (WIKI.md §22.5): callouts
  * (`::: callout 💡` … `:::`), toggles (`::: toggle 見出し` … `:::`) and embedded databases
- * (`![label](page:<uuid>#view=<id>)`), the `containers` cases of the same file.
+ * (`![label](page:<uuid>#view=<id>)`), the `containers` cases of the same file. M156 (WIKI.md §32): callout colours
+ * (`tone=`), toggle headings (`::: toggle ## 見出し`), an image's width / alignment (`#w=60&align=center`), bookmarks (a
+ * URL alone in its paragraph), `[[toc]]` and `==highlight==` — the `m156` cases, and inline-format.json `highlight`.
  */
 sealed class BodyToken {
     data class Text(val text: String) : BodyToken()
     data class Bold(val text: String) : BodyToken()
     data class Italic(val text: String) : BodyToken()
     data class Strike(val text: String) : BodyToken()
+    /** M156: `==text==`, the canvas dialect's one marker colour (inline-format.json `highlight`); never in messages. */
+    data class Highlight(val text: String) : BodyToken()
     data class Code(val text: String) : BodyToken()
     data class CodeBlock(val text: String, val lang: String? = null) : BodyToken()
     data class Link(val url: String, val label: String? = null) : BodyToken()
@@ -60,21 +64,45 @@ sealed class BodyBlock {
     data class Table(val align: List<TableAlign>, val header: List<List<BodyToken>>, val rows: List<List<List<BodyToken>>>) : BodyBlock()
     // The canvas dialect (CANVAS.md §4.2).
     data class Tasks(val items: List<BodyTaskItem>) : BodyBlock()
-    data class Image(val alt: String, val attachmentId: String, val line: Int) : BodyBlock()
+    /**
+     * M156 (canvas_markdown.json `m156`): `width` (10–100, percent of the text column) and `align` from the fragment
+     * after the id (`#w=60&align=center`); null when not written (or not readable). The alt text is the caption.
+     */
+    data class Image(val alt: String, val attachmentId: String, val line: Int, val width: Int? = null, val align: ImageAlign? = null) : BodyBlock()
     data object Rule : BodyBlock()
+    /** M156: a URL alone in its paragraph (blank lines or the paragraph's ends around it), drawn as a link card. */
+    data class Bookmark(val url: String, val line: Int) : BodyBlock()
+    /** M156: `[[toc]]` on a line of its own: the page's outline ([CanvasText.outline]). */
+    data class Toc(val line: Int) : BodyBlock()
     /**
      * M149 (WIKI.md §22.5, apps/shared/canvas_markdown.json `containers`): `::: callout [icon]` … `:::`, its content read
-     * as the top level. `line`: the opener's line in the body.
+     * as the top level. `line`: the opener's line in the body. M156: [color] is the colour written (`tone=blue`), which
+     * [tone] already is; null when none was (the icon's tint).
      */
-    data class Callout(val icon: String?, val tone: CalloutTone, val blocks: List<BodyBlock>, val line: Int) : BodyBlock()
-    /** M149: `::: toggle [title]` … `:::` (open or closed per device, never in the body); `line`: the opener's. */
-    data class Toggle(val title: List<BodyToken>, val blocks: List<BodyBlock>, val line: Int) : BodyBlock()
+    data class Callout(val icon: String?, val tone: CalloutTone, val blocks: List<BodyBlock>, val line: Int, val color: CalloutTone? = null) : BodyBlock()
+    /**
+     * M149: `::: toggle [title]` … `:::` (open or closed per device, never in the body); `line`: the opener's. M156:
+     * [heading] 1–3 for a toggle heading (`::: toggle ## 見出し`), null for a plain toggle.
+     */
+    data class Toggle(val title: List<BodyToken>, val blocks: List<BodyBlock>, val line: Int, val heading: Int? = null) : BodyBlock()
     /** M149: an embedded database `![label](page:<uuid>#view=<view id>)` on a line of its own (no view: the first). */
     data class Embed(val label: String, val pageId: String, val viewId: String?, val line: Int) : BodyBlock()
 }
 
-/** A callout's tint (apps/shared/canvas_markdown.json `containers.tones`). */
-enum class CalloutTone(val key: String) { GRAY("gray"), YELLOW("yellow"), RED("red"), GREEN("green"), BLUE("blue") }
+/**
+ * A callout's tint (apps/shared/canvas_markdown.json `containers.tones`); M156: Notion's palette, written `tone=<name>`
+ * after the icon (`m156.tones`), in the menu's order.
+ */
+enum class CalloutTone(val key: String) {
+    GRAY("gray"), BROWN("brown"), ORANGE("orange"), YELLOW("yellow"), GREEN("green"), BLUE("blue"), PURPLE("purple"), PINK("pink"), RED("red");
+
+    companion object {
+        fun of(key: String): CalloutTone? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/** M156: an image's alignment (`#align=`). */
+enum class ImageAlign(val key: String) { LEFT("left"), CENTER("center"), RIGHT("right") }
 
 private val TONES: Map<String, CalloutTone> = buildMap {
     listOf("💡", "⚠", "⭐", "🔔", "✨").forEach { put(it, CalloutTone.YELLOW) }
@@ -85,6 +113,62 @@ private val TONES: Map<String, CalloutTone> = buildMap {
 
 /** The tint of a callout with this icon: the icon without U+FE0F looked up; anything else (and none) is gray. */
 fun calloutTone(icon: String?): CalloutTone = icon?.let { TONES[it.replace("️", "")] } ?: CalloutTone.GRAY
+
+/** M156: a callout opener's rest and its colour word (`💡 tone=blue` → icon 💡, colour blue; an unknown name is dropped). */
+fun calloutParts(rest: String): Pair<String?, CalloutTone?> {
+    val trimmed = rest.trim()
+    val match = TONE_WORD.find(trimmed) ?: return trimmed.ifEmpty { null } to null
+    val icon = trimmed.substring(0, match.range.first).trim()
+    return icon.ifEmpty { null } to CalloutTone.of(match.groupValues[1])
+}
+private val TONE_WORD = Regex("""(?:^|[ \t]+)tone=([a-z]+)$""")
+
+/** M156: a toggle's title as a toggle heading (`## 見出し` → 2 and 見出し), else null and the title as written. */
+fun toggleParts(rest: String): Pair<Int?, String> {
+    val trimmed = rest.trim()
+    val match = TOGGLE_HEADING.matchEntire(trimmed) ?: return null to trimmed
+    return match.groupValues[1].length to match.groupValues[2]
+}
+private val TOGGLE_HEADING = Regex("""^(#{1,3})[ \t]+(\S.*)$""")
+
+/**
+ * M156: an image's fragment (`w=60&align=center`, without the `#`): split on `&`, each piece at its first `=`; the first
+ * piece with a key counts (a later repeat is ignored, even when the first one's value is bad). A width of 10–100 written
+ * without a leading zero and left / center / right are read; anything else (unknown keys too) is ignored.
+ */
+fun imageFragment(fragment: String): Pair<Int?, ImageAlign?> {
+    var width: Int? = null
+    var align: ImageAlign? = null
+    val seen = HashSet<String>()
+    for (piece in fragment.split('&')) {
+        val at = piece.indexOf('=')
+        if (at <= 0) continue
+        val key = piece.substring(0, at)
+        if (!seen.add(key)) continue
+        val value = piece.substring(at + 1)
+        when (key) {
+            "w" -> if (IMAGE_WIDTH.matches(value) && value.toInt() in 10..100) width = value.toInt()
+            "align" -> align = ImageAlign.entries.firstOrNull { it.key == value }
+        }
+    }
+    return width to align
+}
+private val IMAGE_WIDTH = Regex("""^[1-9][0-9]{0,2}$""")
+
+/**
+ * M156: a line that is only a bare URL (spaces and tabs around it) as the bare-URL rule takes it: the URL, else null.
+ * A line starting with anything else (a zero-width space: the editor's 「リンク」) is not one.
+ */
+fun loneUrl(line: String): String? {
+    if (!LONE_URL_START.containsMatchIn(line)) return null
+    val trimmed = line.trim(' ', '\t')
+    val only = tokenizeDocInline(trimmed).singleOrNull() as? BodyToken.Link ?: return null
+    return trimmed.takeIf { only.label == null && only.url == trimmed }
+}
+private val LONE_URL_START = Regex("""^[ \t]*https?://""")
+
+/** M156: `[[toc]]` on a line of its own (lower case, nothing before it, spaces or tabs after it). */
+val TOC_LINE = Regex("""^\[\[toc\]\][ \t]*$""")
 
 /** M149: a container's opener (`::: callout 💡`, `::: toggle 見出し`) and its close (`:::`). */
 val CONTAINER_OPEN = Regex("""^:::[ \t]*(callout|toggle)(?:[ \t]+(.*?))?[ \t]*$""")
@@ -98,7 +182,9 @@ private val EMBED_LINE = Regex("""^!\[([^\]\n]*)\]\(page:([0-9a-fA-F-]{36})(?:#v
 
 /** A task line, as the server counts it (server/app/modules/canvases/service.py TASK_LINE). */
 val TASK_LINE = Regex("""^([ \t]*)[-*] \[([ xX])\](?: (.*))?$""")
-private val IMAGE_LINE = Regex("""^!\[([^\]\n]*)\]\(attachment:([0-9a-f-]{36})\)\s*$""")
+// M156: a fragment after the id (`#w=60&align=center`); a space or `)` in it makes the line text. The id in either case
+// (Swift writes upper case), kept in lower case. Before M156 the `)` had to follow the id: such a line showed as text.
+private val IMAGE_LINE = Regex("""^!\[([^\]\n]*)\]\(attachment:([0-9a-f-]{36})(?:#([^)\s\p{Z}]*))?\)\s*$""", RegexOption.IGNORE_CASE)
 private val RULE_LINE = Regex("""^-{3,}\s*$""")
 
 // M107 (apps/shared/inline-format.json): `_` emphasis follows CommonMark's word rule: the opening `_` is not preceded and the
@@ -118,7 +204,24 @@ private val INLINE_PATTERN = Regex(INLINE)
  * M122 (docs/WIKI.md §2.3): the canvas dialect's links also point at a page (`[名前](page:<uuid>)`) or a file
  * (`[名前](attachment:<uuid>)`); the same groups as [INLINE], only the link's target is wider. Messages keep [INLINE].
  */
-private val DOC_INLINE_PATTERN = Regex(INLINE.replace("""\((https?://[^\s)]+)\)""", """\((https?://[^\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\)"""))
+private val DOC_INLINE_PATTERN = Regex(
+    INLINE.replace("""\((https?://[^\s)]+)\)""", """\((https?://[^\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\)""")
+        // M156: `\=` is a literal `=` in the canvas dialect.
+        .replace("""(\\([_*~`$]))""", """(\\([_*~`$=]))""") + "|" + HIGHLIGHT,
+)
+
+/**
+ * M156 (apps/shared/inline-format.json `highlight`): `==text==` in the canvas dialect (groups 28–29, after every other
+ * construct, so the leftmost one wins as everywhere). The opener is followed by neither white space nor `=`, the closer
+ * preceded by neither (an escaped character counts as text); no `=` or line break between. Written as an unrolled loop
+ * like the math (java.util.regex recurses once per repetition of a group with alternatives): the text runs to the first
+ * `=`, so taking as much as it can is the same as the shared pattern's lazy match.
+ */
+// i18n: keep (inline-format pattern)
+private const val HIGHLIGHT = """(==(?![\s\p{Z}=])([^=\n\\]*(?:\\.[^=\n\\]*)*)(?:(?<![\s\p{Z}])|(?<=\\[\s\p{Z}]))==)"""
+
+/** M156: the canvas dialect's escapes (`\=` too). */
+private val ESCAPED_CANVAS = Regex("""\\([_*~`$=])""")
 private val FULL_PATTERN = Regex("""(```([\s\S]*?)```)|$INLINE|(\n)""")
 private val FENCE_OPEN = Regex("""^```([A-Za-z0-9_+#.-]{0,20})\s*$""")
 private val FENCE_CLOSE = Regex("""^```\s*$""")
@@ -176,7 +279,7 @@ fun tokenizeBody(body: String): List<BodyToken> = scan(body, FULL_PATTERN, withB
 fun tokenizeInline(line: String): List<BodyToken> = scan(line, INLINE_PATTERN, withBlocks = false)
 
 /** M122: a line of the canvas dialect — [tokenizeInline] plus links to pages and files (`page:` / `attachment:`). */
-fun tokenizeDocInline(line: String): List<BodyToken> = scan(line, DOC_INLINE_PATTERN, withBlocks = false)
+fun tokenizeDocInline(line: String): List<BodyToken> = scan(line, DOC_INLINE_PATTERN, withBlocks = false, canvas = true)
 
 private val ESCAPED = Regex("""\\([_*~`$])""")
 
@@ -248,8 +351,8 @@ private const val CLOSING = ".,:;!?'\"…"
  * of characters (a body may hold 20,000) overflows the stack (2026-11-16, a hostile-server review: such a message crashed
  * every screen that drew it, again at each start). That body stays its plain text, lines kept.
  */
-private fun scan(body: String, pattern: Regex, withBlocks: Boolean): List<BodyToken> = try {
-    scanTokens(body, pattern, withBlocks)
+private fun scan(body: String, pattern: Regex, withBlocks: Boolean, canvas: Boolean = false): List<BodyToken> = try {
+    scanTokens(body, pattern, withBlocks, canvas)
 } catch (_: StackOverflowError) {
     if (!withBlocks) {
         listOf(BodyToken.Text(body))
@@ -260,14 +363,14 @@ private fun scan(body: String, pattern: Regex, withBlocks: Boolean): List<BodyTo
     }
 }
 
-private fun scanTokens(body: String, pattern: Regex, withBlocks: Boolean): List<BodyToken> {
+private fun scanTokens(body: String, pattern: Regex, withBlocks: Boolean, canvas: Boolean): List<BodyToken> {
     val tokens = ArrayList<BodyToken>()
     fun text(value: String) {
         if (value.isEmpty()) return
         val previous = tokens.lastOrNull()
         if (previous is BodyToken.Text) tokens[tokens.size - 1] = BodyToken.Text(previous.text + value) else tokens.add(BodyToken.Text(value))
     }
-    fun unescape(value: String) = ESCAPED.replace(value, "$1")
+    fun unescape(value: String) = (if (canvas) ESCAPED_CANVAS else ESCAPED).replace(value, "$1")
     var last = 0
     var from = 0
     while (from <= body.length) {
@@ -307,6 +410,7 @@ private fun scanTokens(body: String, pattern: Regex, withBlocks: Boolean): List<
                 val tex = (if (display) group(25) else group(27)) ?: ""
                 if (tex.length > MATH_MAX_LENGTH || tex.isBlank()) text(match.value) else tokens.add(BodyToken.Math(tex, display))
             }
+            canvas && group(28) != null -> tokens.add(BodyToken.Highlight(unescape(group(29) ?: "")))
             else -> tokens.add(BodyToken.Newline)
         }
         last = match.range.last + 1
@@ -523,6 +627,7 @@ private fun readBlocks(lines: List<String>, begin: Int, depth: Int, canvas: Bool
     fun opensTable(index: Int) = index + 1 < lines.size && '|' in lines[index] && TABLE_SEPARATOR.matches(lines[index + 1]) &&
         splitTableRow(lines[index]).size == splitTableRow(lines[index + 1]).size
     fun isEmbed(index: Int) = canvas && EMBED_LINE.matches(lines[index])
+    fun isToc(index: Int) = canvas && TOC_LINE.matches(lines[index])
     // M149: a container's close, counting the openers and closes below it and skipping fenced code (-1: none).
     fun containerCloseAfter(index: Int): Int {
         var open = 1
@@ -574,12 +679,24 @@ private fun readBlocks(lines: List<String>, begin: Int, depth: Int, canvas: Bool
             val open = CONTAINER_OPEN.matchEntire(line)!!
             val close = containerCloseAfter(i)
             val inner = readBlocks(lines.subList(0, close), i + 1, depth + 1, canvas).map { it.block }
-            val rest = open.groups[2]?.value.orEmpty().trim().ifEmpty { null }
+            val rest = open.groups[2]?.value.orEmpty()
             blocks.add(
-                if (open.groupValues[1] == "callout") BodyBlock.Callout(rest, calloutTone(rest), inner, i)
-                else BodyBlock.Toggle(inlineOf(rest.orEmpty()), inner, i),
+                if (open.groupValues[1] == "callout") {
+                    // M156: `tone=<name>` after the icon is the callout's colour.
+                    val (icon, color) = calloutParts(rest)
+                    BodyBlock.Callout(icon, color ?: calloutTone(icon), inner, i, color)
+                } else {
+                    // M156: `::: toggle ## 見出し` is a toggle heading.
+                    val (heading, title) = toggleParts(rest)
+                    BodyBlock.Toggle(inlineOf(title), inner, i, heading)
+                },
             )
             i = close + 1
+            continue
+        }
+        if (isToc(i)) {
+            blocks.add(BodyBlock.Toc(i))
+            i++
             continue
         }
         if (isEmbed(i)) {
@@ -612,7 +729,8 @@ private fun readBlocks(lines: List<String>, begin: Int, depth: Int, canvas: Bool
         }
         if (isImage(i)) {
             val m = IMAGE_LINE.find(line)!!
-            blocks.add(BodyBlock.Image(m.groupValues[1], m.groupValues[2], i))
+            val (width, align) = imageFragment(m.groups[3]?.value.orEmpty())
+            blocks.add(BodyBlock.Image(m.groupValues[1], m.groupValues[2].lowercase(), i, width, align))
             i++
             continue
         }
@@ -653,14 +771,29 @@ private fun readBlocks(lines: List<String>, begin: Int, depth: Int, canvas: Bool
             blocks.addAll(listBlocks(rows, inlineOf))
             continue
         }
-        val paragraph = ArrayList<List<BodyToken>>()
         while (i < lines.size) {
             val current = lines[i]
-            if (paragraph.isNotEmpty() && (opensFence(i) || opensTable(i) || HEADING.matches(current) || QUOTE.matches(current) || BULLET.matches(current) || NUMBERED.matches(current) || isImage(i) || isEmbed(i) || opensContainer(i) || isRule(i) || mathBlock(lines, i) != null)) break
-            paragraph.add(inlineOf(current))
+            if (i > start && (opensFence(i) || opensTable(i) || HEADING.matches(current) || QUOTE.matches(current) || BULLET.matches(current) || NUMBERED.matches(current) || isImage(i) || isEmbed(i) || isToc(i) || opensContainer(i) || isRule(i) || mathBlock(lines, i) != null)) break
             i++
         }
-        blocks.add(BodyBlock.Paragraph(paragraph))
+        // M156: a URL alone in its paragraph (blank lines or the paragraph's ends around it) is a bookmark: the paragraph
+        // is split around it, as around a rule. Each piece is its own span (added here, not by close()).
+        val end = i
+        var from = start
+        fun piece(block: BodyBlock, to: Int) {
+            blocks.add(block)
+            spans.add(BlockSpan(block, from, to))
+            from = to
+        }
+        for (k in start until end) {
+            if (!canvas) break
+            if ((k > start && !blank(k - 1)) || (k < end - 1 && !blank(k + 1))) continue
+            val url = loneUrl(lines[k]) ?: continue
+            if (k > from) piece(BodyBlock.Paragraph(lines.subList(from, k).map(inlineOf)), k)
+            piece(BodyBlock.Bookmark(url, k), k + 1)
+        }
+        if (from < end) piece(BodyBlock.Paragraph(lines.subList(from, end).map(inlineOf)), end)
+        start = i
     }
     if (spans.size < blocks.size) close()
     return spans
@@ -727,6 +860,7 @@ fun visibleText(tokens: List<BodyToken>): String = buildString {
             is BodyToken.Bold -> append(visibleText(emphasisPieces(token.text)))
             is BodyToken.Italic -> append(visibleText(emphasisPieces(token.text)))
             is BodyToken.Strike -> append(visibleText(emphasisPieces(token.text)))
+            is BodyToken.Highlight -> append(visibleText(emphasisPieces(token.text)))
             is BodyToken.Code -> append(token.text)
             is BodyToken.CodeBlock -> append(token.text)
             is BodyToken.Link -> append(token.label ?: token.url)
@@ -758,6 +892,7 @@ private fun inlineText(token: BodyToken): String = when (token) {
     is BodyToken.Bold -> token.text
     is BodyToken.Italic -> token.text
     is BodyToken.Strike -> token.text
+    is BodyToken.Highlight -> token.text
     is BodyToken.Code -> token.text
     is BodyToken.CodeBlock -> token.text
     is BodyToken.Link -> token.label ?: token.url

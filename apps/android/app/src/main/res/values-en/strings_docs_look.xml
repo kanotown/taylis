@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="docs_toc_label">Table of contents</string>
+    <string name="docs_toc_empty">Add headings to make a table of contents</string>
+    <string name="docs_code_copy">Copy</string>
+    <string name="docs_code_copy_label">Copy code</string>
+    <string name="docs_highlight">Highlight</string>
+    <string name="docs_cover_label">Cover image</string>
+    <string name="docs_lock_lock">Lock page</string>
+    <string name="docs_lock_lock_database">Lock database</string>
+    <string name="docs_lock_unlock">Unlock</string>
+    <string name="docs_lock_badge">Locked</string>
+    <string name="docs_lock_banner">This page is locked (%1$s · %2$s). It can\'t be edited until it is unlocked.</string>
+    <string name="docs_lock_banner_database">This database is locked (%1$s · %2$s). Its properties and views can\'t change, but rows can still be added and edited.</string>
+    <string name="docs_lock_ask_full">Someone with full access can unlock it.</string>
+    <string name="docs_favorite_add">Add to favorites</string>
+    <string name="docs_favorite_remove">Remove from favorites</string>
+    <string name="docs_favorite_section">Favorites</string>
+    <string name="docs_presence_label">People on this page</string>
+    <string name="docs_presence_viewing">%1$s: viewing</string>
+    <string name="docs_presence_editing">%1$s: editing</string>
+    <string name="docs_presence_more">+%1$d</string>
+</resources>

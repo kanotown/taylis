@@ -177,22 +177,59 @@ object CanvasText {
 
     data class OutlineEntry(val level: Int, val text: String, val line: Int)
 
-    private val FENCE = Regex("^```")
-    private val HEADING_LINE = Regex("""^(#{1,4})\s+(\S.*)$""")
-
-    /** The headings of a body (outside code fences), for the outline of a long canvas. */
+    /**
+     * The headings of a body, for the outline beside a long canvas or page and the `[[toc]]` block. M156
+     * (apps/shared/canvas_markdown.json `m156.outline`, the desktop's canvasText.outline): the headings the reader draws —
+     * at any depth in callouts and toggles, and toggle headings (`::: toggle ## 見出し`, their opener's line) — never in
+     * code, quotes or lists; the text as the reader sees it. Before M156 it was a regex over the lines (it dropped the
+     * headings after an unclosed fence and listed headings in containers the reader did not draw as such).
+     */
     fun outline(body: String): List<OutlineEntry> {
         val entries = ArrayList<OutlineEntry>()
-        var fenced = false
-        body.split("\n").forEachIndexed { index, line ->
-            if (FENCE.containsMatchIn(line)) {
-                fenced = !fenced
-                return@forEachIndexed
+        fun text(tokens: List<BodyToken>) = CanvasMarkers.stripStandIns(visibleText(tokens)).trim()
+        fun walk(blocks: List<BodyBlock>) {
+            for (block in blocks) when (block) {
+                is BodyBlock.Heading -> block.line?.let { entries.add(OutlineEntry(block.level, text(block.tokens), it)) }
+                is BodyBlock.Toggle -> {
+                    block.heading?.let { entries.add(OutlineEntry(it, text(block.title), block.line)) }
+                    walk(block.blocks)
+                }
+                is BodyBlock.Callout -> walk(block.blocks)
+                else -> Unit
             }
-            if (fenced) return@forEachIndexed
-            HEADING_LINE.find(line)?.let { entries.add(OutlineEntry(it.groupValues[1].length, CanvasMarkers.stripStandIns(CanvasMarkers.strip(it.groupValues[2])).replace(Regex("[*_~`]"), "").trim(), index)) }
         }
+        walk(parseBlocks(body, canvas = true))
         return entries
+    }
+
+    /** M156: the toggles (their openers' lines) a heading on `line` is in, outermost first (empty: none, or no such heading). */
+    fun togglesAround(blocks: List<BodyBlock>, line: Int): List<Int> {
+        for (block in blocks) {
+            when (block) {
+                is BodyBlock.Heading -> if (block.line == line) return emptyList()
+                is BodyBlock.Toggle -> {
+                    if (block.heading != null && block.line == line) return emptyList()
+                    val inner = togglesAround(block.blocks, line)
+                    if (inner.isNotEmpty() || holds(block.blocks, line)) return listOf(block.line) + inner
+                }
+                is BodyBlock.Callout -> {
+                    val inner = togglesAround(block.blocks, line)
+                    if (inner.isNotEmpty() || holds(block.blocks, line)) return inner
+                }
+                else -> Unit
+            }
+        }
+        return emptyList()
+    }
+
+    /** Whether `blocks` draw the heading (or toggle heading) on `line`, at any depth. */
+    fun holds(blocks: List<BodyBlock>, line: Int): Boolean = blocks.any { block ->
+        when (block) {
+            is BodyBlock.Heading -> block.line == line
+            is BodyBlock.Toggle -> (block.heading != null && block.line == line) || holds(block.blocks, line)
+            is BodyBlock.Callout -> holds(block.blocks, line)
+            else -> false
+        }
     }
 
     /** The first and last line of the selection (or the caret's line), as offsets of their start and end. */
@@ -391,7 +428,8 @@ object CanvasText {
     /** How many attachments one canvas may name (the server's `too_many_canvas_images`). */
     const val MAX_IMAGES = 100
 
-    private val ATTACHMENT_REF = Regex("""\(attachment:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)""", RegexOption.IGNORE_CASE)
+    // M156: an image's fragment (`#w=60&align=center`) may follow the id (before, such an image was not counted).
+    private val ATTACHMENT_REF = Regex("""\(attachment:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#[^)\s]*)?\)""", RegexOption.IGNORE_CASE)
 
     /** The distinct attachments a body names (`attachment:<id>`, as the server counts them when it binds). */
     fun attachmentRefs(body: String): Set<String> = ATTACHMENT_REF.findAll(body).map { it.groupValues[1].lowercase() }.toSet()
@@ -418,7 +456,7 @@ object CanvasText {
 
     /** The server's excerpt is the body's plain text: an image reference reads as 「[画像]」 instead of its id. */
     fun readableSnippet(snippet: String): String =
-        snippet.replace(Regex("""!\[([^\]\n]*)\]\(attachment:[0-9a-fA-F-]*\)?""")) { match ->
+        snippet.replace(Regex("""!\[([^\]\n]*)\]\(attachment:[0-9a-fA-F-]*(?:#[^)\s]*)?\)?""")) { match ->
             val alt = match.groupValues[1]
             if (alt.isNotEmpty()) L10n.str(R.string.canvas_text_image, alt) else L10n.str(R.string.canvas_text_image_2)
         }

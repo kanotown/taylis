@@ -65,16 +65,24 @@ import jp.chikuwachat.android.sync.WikiDb
  * cards with 「開く」. What they hold is drawn by the caller's block renderer (the canvas's boxes tick with their lines).
  */
 
-/** A callout's tint: subtle in both themes (Notion's palette, as the desktop's styles.css `.md-callout`). */
+/**
+ * A callout's tint: subtle in both themes (Notion's palette, as the desktop's styles.css `.md-callout`). M156: the nine
+ * colours a callout may be given (`tone=`), brown, orange, purple and pink added (Notion's light backgrounds, dark ones
+ * as dim as the others).
+ */
 @Composable
 fun calloutBackground(tone: CalloutTone): Color {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     return when (tone) {
         CalloutTone.GRAY -> if (dark) Color(0xFF2F2F2F) else Color(0xFFF1F1EF)
+        CalloutTone.BROWN -> if (dark) Color(0xFF372B25) else Color(0xFFF4EEEE)
+        CalloutTone.ORANGE -> if (dark) Color(0xFF3D2B1D) else Color(0xFFFBECDD)
         CalloutTone.YELLOW -> if (dark) Color(0xFF3B3420) else Color(0xFFFBF3DB)
-        CalloutTone.RED -> if (dark) Color(0xFF3E2527) else Color(0xFFFDEBEC)
         CalloutTone.GREEN -> if (dark) Color(0xFF233127) else Color(0xFFEDF3EC)
         CalloutTone.BLUE -> if (dark) Color(0xFF1F2D39) else Color(0xFFE7F3F8)
+        CalloutTone.PURPLE -> if (dark) Color(0xFF2E2638) else Color(0xFFF6F3F9)
+        CalloutTone.PINK -> if (dark) Color(0xFF38242F) else Color(0xFFFAF1F5)
+        CalloutTone.RED -> if (dark) Color(0xFF3E2527) else Color(0xFFFDEBEC)
     }
 }
 

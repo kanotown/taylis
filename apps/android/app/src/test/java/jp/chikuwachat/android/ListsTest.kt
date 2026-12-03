@@ -36,6 +36,8 @@ class ListsTest {
         is BodyBlock.Callout -> "callout"
         is BodyBlock.Toggle -> "toggle"
         is BodyBlock.Embed -> "embed"
+        is BodyBlock.Bookmark -> "bookmark"
+        is BodyBlock.Toc -> "toc"
     }
 
     @Test

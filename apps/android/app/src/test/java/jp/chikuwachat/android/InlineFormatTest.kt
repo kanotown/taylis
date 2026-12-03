@@ -7,6 +7,7 @@ import jp.chikuwachat.android.ui.TopicToken
 import jp.chikuwachat.android.ui.emphasisPieces
 import jp.chikuwachat.android.ui.plainText
 import jp.chikuwachat.android.ui.tokenizeBody
+import jp.chikuwachat.android.ui.tokenizeDocInline
 import jp.chikuwachat.android.ui.tokenizeInline
 import jp.chikuwachat.android.ui.visibleText
 import kotlinx.serialization.json.JsonArray
@@ -31,6 +32,7 @@ class InlineFormatTest {
                 is BodyToken.Bold -> listOf("bold", token.text)
                 is BodyToken.Italic -> listOf("italic", token.text)
                 is BodyToken.Strike -> listOf("strike", token.text)
+                is BodyToken.Highlight -> listOf("highlight", token.text)
                 is BodyToken.Code -> listOf("code", token.text)
                 is BodyToken.CodeBlock -> listOf("codeblock", token.text)
                 is BodyToken.Link -> if (token.label != null) listOf("link", token.url, token.label) else listOf("link", token.url)
@@ -58,6 +60,29 @@ class InlineFormatTest {
             assertEquals("$name (whole body)", c["tokens"], simple(tokenizeBody(line)))
             assertEquals("$name (plain)", c["plain"]!!.jsonPrimitive.content, plainText(line))
         }
+    }
+
+    /**
+     * M156 (WIKI.md §32): `==text==` in the canvas dialect (tokenizeDocInline) — and `\=` — while messages keep both as
+     * text; the shared `highlight` cases (`canvas` true unless said).
+     */
+    @Test
+    fun theSharedHighlights() {
+        val file = File("../../shared/inline-format.json")
+        val cases = Codec.plain.parseToJsonElement(file.readText()).jsonObject["highlight"]!!.jsonObject["cases"]!!.jsonArray
+        assertTrue(cases.size >= 12)
+        for (case in cases) {
+            val c = case.jsonObject
+            val name = c["name"]!!.jsonPrimitive.content
+            val line = c["line"]!!.jsonPrimitive.content
+            val canvas = c["canvas"]?.jsonPrimitive?.content?.toBooleanStrict() ?: true
+            assertEquals(name, c["tokens"], simple(if (canvas) tokenizeDocInline(line) else tokenizeInline(line)))
+        }
+        // What the reader sees of one (the outline's text): its text, a mention in it as one.
+        assertEquals("確認 @", visibleText(tokenizeDocInline("==確認 <@0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b>==")))
+        // A long highlight stays linear and never overflows the stack (it is one or text, never a crash).
+        val long = "==" + "あ\\=".repeat(5_000) + "=="
+        assertEquals(1, tokenizeDocInline(long).size)
     }
 
     /** M188: a mention inside bold, italic or strike is a piece of its own, drawn as the mention. */

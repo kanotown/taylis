@@ -100,6 +100,7 @@ object TopicText {
                 is BodyToken.Bold -> out.add(TopicToken.Bold(named(token.text)))
                 is BodyToken.Italic -> out.add(TopicToken.Italic(named(token.text)))
                 is BodyToken.Strike -> out.add(TopicToken.Strike(named(token.text)))
+                is BodyToken.Highlight -> text(named(token.text)) // the canvas dialect's only; a topic never has one
                 is BodyToken.Code -> out.add(TopicToken.Code(token.text))
                 is BodyToken.CodeBlock -> text(token.text)
                 is BodyToken.Link -> if (allowed(token.url)) out.add(TopicToken.Link(token.url, token.label)) else text(token.label ?: token.url)

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M156 / M157 (docs/WIKI.md §32, §33): the blocks' finish and the page's look, lock, favorites and presence. Japanese, the default; values-en / values-b+zh+Hans translate it. The wording is the desktop's (docs.toc.*, docs.code.*, docs.lock.*, docs.favorite.*, docs.presence.*). -->
+<resources>
+    <string name="docs_toc_label">目次</string>
+    <string name="docs_toc_empty">見出しを足すと、ここに目次が出ます</string>
+    <string name="docs_code_copy">コピー</string>
+    <string name="docs_code_copy_label">コードをコピー</string>
+    <string name="docs_highlight">マーカー</string>
+    <string name="docs_cover_label">カバー画像</string>
+    <string name="docs_lock_lock">ページをロック</string>
+    <string name="docs_lock_lock_database">データベースをロック</string>
+    <string name="docs_lock_unlock">ロックを解除</string>
+    <string name="docs_lock_badge">ロック中</string>
+    <string name="docs_lock_banner">このページはロックされています（%1$s · %2$s）。ロックを解除するまで編集できません</string>
+    <string name="docs_lock_banner_database">このデータベースはロックされています（%1$s · %2$s）。プロパティとビューは変えられませんが、行は追加・編集できます</string>
+    <string name="docs_lock_ask_full">解除できるのはフルアクセスの人です</string>
+    <string name="docs_favorite_add">お気に入りに追加</string>
+    <string name="docs_favorite_remove">お気に入りから外す</string>
+    <string name="docs_favorite_section">お気に入り</string>
+    <string name="docs_presence_label">このページを開いている人</string>
+    <string name="docs_presence_viewing">%1$s：閲覧中</string>
+    <string name="docs_presence_editing">%1$s：編集中</string>
+    <string name="docs_presence_more">+%1$d</string>
+</resources>
