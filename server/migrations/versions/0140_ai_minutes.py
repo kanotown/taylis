@@ -1,7 +1,7 @@
 """AI minutes of a recorded meeting (M208)
 
 Revision ID: 0140
-Revises: 0138
+Revises: 0139
 Create Date: 2026-12-03
 
 docs/RECORDING.md §2, §4: `ai_runs.kind` gains 'minutes' (an AI bot summarises the transcript
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0140"
-down_revision: str | None = "0138"
+down_revision: str | None = "0139"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

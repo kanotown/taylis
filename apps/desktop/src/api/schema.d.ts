@@ -1553,6 +1553,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/minutes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Minutes
+         * @description The minutes of a recorded meeting (docs/RECORDING.md §2): the conversation's AI bot
+         *     summarises the `.md` / `.txt` transcript attached to my own top-level message (要点・決まった
+         *     こと・宿題（担当と期限）・次回) and replies in its thread, for everyone there. I am told through
+         *     ai.run_updated (kind "minutes") when it is posted or failed. Asking again for the same
+         *     message returns its run unless that failed. 400 validation_error (not my message, a reply,
+         *     no text attachment, an empty transcript), 404 message_not_found, 409 ai_no_bot_in_channel /
+         *     ai_private_not_allowed / ai_unavailable, 429 ai_budget_exceeded / ai_daily_limit.
+         */
+        post: operations["create_minutes_api_v1_ai_minutes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/minutes/target": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Minutes Target
+         * @description Which AI bot would write the minutes of a recording posted in this conversation (provider,
+         *     model, bot), shown before asking (docs/RECORDING.md §2): a member bot of the conversation.
+         *     `available = false` with `reason` (ai_unavailable, ai_no_bot_in_channel,
+         *     ai_private_not_allowed, ai_budget_exceeded) when it cannot be asked now; 404
+         *     channel_not_found for a conversation one is not a member of.
+         */
+        get: operations["get_minutes_target_api_v1_ai_minutes_target_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/runs": {
         parameters: {
             query?: never;
@@ -8989,6 +9039,36 @@ export interface components {
             updated_at: string;
         };
         /**
+         * AiMinutesCreate
+         * @description POST /ai/minutes (docs/RECORDING.md §2): the message, my own top-level one with a `.md` or
+         *     `.txt` attachment (the transcript), whose thread gets the AI bot's minutes.
+         */
+        AiMinutesCreate: {
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+        };
+        /**
+         * AiMinutesTargetOut
+         * @description GET /ai/minutes/target (docs/RECORDING.md §2): the bot of the conversation that would write
+         *     the minutes, shown before asking; the same shape as AiSummaryTargetOut. `reason`:
+         *     ai_unavailable, ai_no_bot_in_channel, ai_private_not_allowed, ai_budget_exceeded.
+         */
+        AiMinutesTargetOut: {
+            /** Agent Name */
+            agent_name: string | null;
+            /** Available */
+            available: boolean;
+            /** Model */
+            model: string | null;
+            /** Provider */
+            provider: ("anthropic" | "openai") | null;
+            /** Reason */
+            reason: string | null;
+        };
+        /**
          * AiProviderOut
          * @description docs/AI.md §12 (admin only): a provider, whether its key file is configured, its models.
          */
@@ -9029,7 +9109,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "mention" | "summary" | "ask";
+            kind: "mention" | "summary" | "ask" | "minutes";
             /** Model */
             model: string | null;
             /** Omitted Count */
@@ -22032,10 +22112,74 @@ export interface operations {
             };
         };
     };
+    create_minutes_api_v1_ai_minutes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiMinutesCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_minutes_target_api_v1_ai_minutes_target_get: {
+        parameters: {
+            query: {
+                channel_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiMinutesTargetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_runs_api_v1_ai_runs_get: {
         parameters: {
             query?: {
-                kind?: ("mention" | "summary" | "ask") | null;
+                kind?: ("mention" | "summary" | "ask" | "minutes") | null;
             };
             header?: never;
             path?: never;
