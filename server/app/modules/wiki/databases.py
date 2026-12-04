@@ -427,8 +427,21 @@ async def _views_out(
                 marker = masked.get((view["id"], index))
                 if marker is not None:
                     cond["value"] = marker
+        host = ds.host_of(doc)
+        if host is not None and await _hidden_host(db, actor, host):
+            # M222: a page-only view of a page this person cannot read (a duplicated page's embed
+            # names it): which page is not said, only that it is a page's (§5.7).
+            doc = {**doc, "host_page_id": ds.HIDDEN_HOST}
         out.append(ViewOut(**doc))
     return out
+
+
+async def _hidden_host(db: AsyncSession, actor: User, host: str) -> bool:
+    try:
+        host_id = uuid.UUID(host)
+    except ValueError:
+        return True
+    return await access.level_of(db, actor, host_id) < access.LEVELS["view"]
 
 
 def _keep_restricted(doc: dict[str, Any], stored: Mapping[str, Any] | None) -> None:

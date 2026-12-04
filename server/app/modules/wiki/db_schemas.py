@@ -300,7 +300,8 @@ class ViewIn(BaseModel):
     # shows only in the page's embed of the database (`![…](page:<db>#view=<id>)`), never among
     # the database's own views (GET /wiki/databases/{id} lists it only when `?view=` names it).
     # Made, changed and deleted by whoever may edit that page and read the database; it stays a
-    # page-only view of the same page (a different value, or none for one that has it: 400).
+    # page-only view of the same page (a different value, or none for one that has it: 400). A
+    # reader who cannot read that page is shown the nil UUID (which page it is, is not said).
     host_page_id: UUID | None = None
 
     @field_validator("name")

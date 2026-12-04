@@ -152,6 +152,8 @@ def view_doc(view_id: str, view: Mapping[str, Any]) -> dict[str, Any]:
 # when a page-only view was last saved (`saved_at`: one whose page was saved since without its
 # embed is left over, and goes).
 PRIVATE_VIEW_KEYS = frozenset(("source_hash", "saved_at"))
+# M222: the `host_page_id` shown for a page-only view of a page the reader cannot read.
+HIDDEN_HOST = "00000000-0000-0000-0000-000000000000"
 
 
 def host_of(view: Mapping[str, Any]) -> str | None:

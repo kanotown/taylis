@@ -247,6 +247,35 @@ async def test_leftover_page_views_go_with_the_next_save_and_the_purge(
     assert [v["id"] for v in record.views] == [w["own"], "kept", "fresh", "tab2"]
 
 
+async def test_who_cannot_read_the_page_is_not_told_which_page_it_is(
+    client: AsyncClient, db: AsyncSession, as_user: Actor
+) -> None:
+    w = await _world(client, db, as_user)
+    host = w["weekly"]["id"]
+    await _put(
+        client, w["db"], "pv1", name="P", filter=_filter(w["status"], w["a"]), host_page_id=host
+    )
+    await set_access(
+        client,
+        w["db"],
+        [("user", str(w["alice"].id), "full"), ("user", str(w["dee"].id), "view")],
+        inherit=False,
+    )
+    # Dee reads the database, not Weekly (a duplicated page's embed may name its view).
+    as_user(w["dee"])
+    response = await client.get(f"{API}/wiki/databases/{w['db']}?view=pv1")
+    assert response.status_code == 200 and host not in response.text
+    shown = response.json()["views"][-1]
+    assert shown["id"] == "pv1" and shown["host_page_id"] == dbschema.HIDDEN_HOST
+    rows = await client.post(f"{API}/wiki/databases/{w['db']}/query", json={"view_id": "pv1"})
+    assert [r["title"] for r in rows.json()["rows"]] == ["one"]
+    # Sent back as shown, it names no page of hers: refused, nothing said about the page.
+    resent = await _put(
+        client, w["db"], "pv1", expect=400, name="P", host_page_id=dbschema.HIDDEN_HOST
+    )
+    assert resent["error"]["code"] == "wiki_invalid_view"
+
+
 async def test_a_resave_keeps_what_the_api_does_not_show(
     client: AsyncClient, db: AsyncSession, as_user: Actor
 ) -> None:
