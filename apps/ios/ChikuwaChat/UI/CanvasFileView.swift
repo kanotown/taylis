@@ -141,7 +141,7 @@ struct CanvasFileView: View {
             return
         }
         var current = PageAttachments.shared.cached(attachmentId, server: api.baseUrl)
-        if let current { phase = .shown(current) }
+        if let current { phase = .shown(current) } else if phase == .failed { phase = .loading } // tried again
         var reads = 0
         while current == nil || (current?.preview?.isPending == true && reads < Self.pendingReads) {
             if current != nil {
