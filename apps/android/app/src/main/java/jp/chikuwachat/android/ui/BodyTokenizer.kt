@@ -21,6 +21,8 @@ import jp.chikuwachat.android.L10n
  * URL alone in its paragraph), `[[toc]]` and `==highlight==` — the `m156` cases, and inline-format.json `highlight`.
  * M223 (WIKI.md §34.3-4 / -5): a line that is only a link to a file (`[name](attachment:<uuid>)`) is a file block, and a
  * bookmark of an allowed provider (apps/shared/embed-providers.json) carries its embed — the `m223` cases.
+ * M233 (WIKI.md §34.24): date mentions (`<@date:2026-12-04>`, `<@date:2026-12-04T15:00+09:00>`) are chips in the canvas
+ * dialect — inline-format.json `date_mention`, [DateMentions].
  */
 sealed class BodyToken {
     data class Text(val text: String) : BodyToken()
@@ -35,6 +37,11 @@ sealed class BodyToken {
     data class Mention(val userId: String) : BodyToken()
     data class MentionGroup(val groupId: String) : BodyToken()
     data class MentionAll(val target: String) : BodyToken()
+    /**
+     * M233 (inline-format.json `date_mention`): a date chip of the canvas dialect, its value as written (a checked date,
+     * [DateMentions.parse]); never in messages, nor inside emphasis or a highlight.
+     */
+    data class DateMention(val value: String) : BodyToken()
     /** TeX math (apps/shared/math.json): the formula as written; [display] for `$$…$$` within a line. */
     data class Math(val tex: String, val display: Boolean = false) : BodyToken()
     data object Newline : BodyToken()
@@ -220,7 +227,7 @@ private val INLINE_PATTERN = Regex(INLINE)
 private val DOC_INLINE_PATTERN = Regex(
     INLINE.replace("""\((https?://[^\s)]+)\)""", """\((https?://[^\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\)""")
         // M156: `\=` is a literal `=` in the canvas dialect.
-        .replace("""(\\([_*~`$]))""", """(\\([_*~`$=]))""") + "|" + HIGHLIGHT,
+        .replace("""(\\([_*~`$]))""", """(\\([_*~`$=]))""") + "|" + HIGHLIGHT + "|" + DATE_MENTION,
 )
 
 /**
@@ -232,6 +239,15 @@ private val DOC_INLINE_PATTERN = Regex(
  */
 // i18n: keep (inline-format pattern)
 private const val HIGHLIGHT = """(==(?![\s\p{Z}=])([^=\n\\]*(?:\\.[^=\n\\]*)*)(?:(?<![\s\p{Z}])|(?<=\\[\s\p{Z}]))==)"""
+
+/**
+ * M233 (apps/shared/inline-format.json `date_mention`): `<@date:2026-12-04>` or `<@date:2026-12-04T15:00+09:00>` in the
+ * canvas dialect (groups 30–31), the last alternative: a code span, a link or emphasis that starts first keeps it as
+ * text. Fixed length, so no recursion (unlike the highlight). The value is checked after the match ([DateMentions.parse]);
+ * one that is not a real date leaves the whole match the text it was. `[0-9]`, not `\d` (Android's ICU takes any
+ * Unicode digit for `\d`).
+ */
+private const val DATE_MENTION = """(<@date:([0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2})?)>)"""
 
 /** M156: the canvas dialect's escapes (`\=` too). */
 private val ESCAPED_CANVAS = Regex("""\\([_*~`$=])""")
@@ -293,6 +309,40 @@ fun tokenizeInline(line: String): List<BodyToken> = scan(line, INLINE_PATTERN, w
 
 /** M122: a line of the canvas dialect — [tokenizeInline] plus links to pages and files (`page:` / `attachment:`). */
 fun tokenizeDocInline(line: String): List<BodyToken> = scan(line, DOC_INLINE_PATTERN, withBlocks = false, canvas = true)
+
+/**
+ * M233 (apps/shared/inline-format.json `date_mention.reading`): a line of the canvas dialect with each date chip
+ * [tokenizeDocInline] reads replaced by its plain text (`2026-12-04`, `2026-12-04 15:00`); everything else stays as
+ * written (a code span's `<@date:…>` too). For plain text made from a canvas or page line (a task's title from a
+ * checklist item), where the markup is then read as a message's.
+ */
+fun dateReading(line: String): String {
+    if (!line.contains("<@date:")) return line
+    return try {
+        val out = StringBuilder()
+        var last = 0
+        var from = 0
+        while (from <= line.length) {
+            val match = DOC_INLINE_PATTERN.find(line, from) ?: break
+            from = match.range.last + 1
+            val g = match.groups
+            // A bare URL leaves its closing marks to the text, which is read again after it (as scanTokens does).
+            val url = g[20]?.value
+            if (url != null) {
+                val kept = bareUrl(url)
+                if (kept.length < match.value.length) from = match.range.first + kept.length
+                continue
+            }
+            val value = g[31]?.value ?: continue
+            if (DateMentions.parse(value) == null) continue
+            out.append(line, last, match.range.first).append(DateMentions.reading(value))
+            last = match.range.last + 1
+        }
+        out.append(line, last, line.length).toString()
+    } catch (_: StackOverflowError) {
+        line
+    }
+}
 
 private val ESCAPED = Regex("""\\([_*~`$])""")
 
@@ -424,6 +474,11 @@ private fun scanTokens(body: String, pattern: Regex, withBlocks: Boolean, canvas
                 if (tex.length > MATH_MAX_LENGTH || tex.isBlank()) text(match.value) else tokens.add(BodyToken.Math(tex, display))
             }
             canvas && group(28) != null -> tokens.add(BodyToken.Highlight(unescape(group(29) ?: "")))
+            // M233: a date chip when the value is a real date (and time), else the whole token as text.
+            canvas && group(30) != null -> {
+                val value = group(31) ?: ""
+                if (DateMentions.parse(value) != null) tokens.add(BodyToken.DateMention(value)) else text(match.value)
+            }
             else -> tokens.add(BodyToken.Newline)
         }
         last = match.range.last + 1
@@ -888,6 +943,8 @@ fun visibleText(tokens: List<BodyToken>): String = buildString {
             is BodyToken.Mention -> append("@")
             is BodyToken.MentionGroup -> append("@")
             is BodyToken.MentionAll -> append("@" + token.target)
+            // M233: a date reads as its plain text (inline-format.json `date_mention.reading`), not the chip's words.
+            is BodyToken.DateMention -> append(DateMentions.reading(token.value))
             is BodyToken.Math -> append(if (token.display) "$$" + token.tex + "$$" else "$" + token.tex + "$")
             BodyToken.Newline -> append("\n")
         }
@@ -920,6 +977,7 @@ private fun inlineText(token: BodyToken): String = when (token) {
     is BodyToken.Mention -> "<@${token.userId}>"
     is BodyToken.MentionGroup -> "<@group:${token.groupId}>"
     is BodyToken.MentionAll -> "<!${token.target}>"
+    is BodyToken.DateMention -> "<@date:${token.value}>" // the canvas dialect's only; a message keeps it as text
     is BodyToken.Math -> if (token.display) "$$" + token.tex + "$$" else "$" + token.tex + "$" // the source as written
     BodyToken.Newline -> "\n"
 }

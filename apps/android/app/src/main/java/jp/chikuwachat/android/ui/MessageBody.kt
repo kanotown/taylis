@@ -69,6 +69,10 @@ import jp.chikuwachat.android.api.UserPublic
 import jp.chikuwachat.android.R
 import jp.chikuwachat.android.L10n
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import java.time.Instant
+import java.time.ZoneId
 
 /** Renders the light markdown subset (DATA_MODEL.md "本文の形式"); mentions resolve to display names. */
 @Composable
@@ -264,6 +268,11 @@ fun bodyInline(
     val mathColor = MaterialTheme.colorScheme.onSurface
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val markColor = highlightColor()
+    // M233 (WIKI.md §34.24): date chips are worded for this reader as drawn — their time zone and the app's language.
+    val now = Instant.now()
+    val zone = ZoneId.systemDefault()
+    val language = L10n.language
+    val chipBackground = linkColor.copy(alpha = 0.12f)
     fun inline(tokens: List<BodyToken>): AnnotatedString = buildAnnotatedString {
         fun AnnotatedString.Builder.mention(token: BodyToken) {
             val style = SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)
@@ -351,6 +360,15 @@ fun bodyInline(
                 ) { append(token.label ?: token.url) }
                 }
                 is BodyToken.Mention, is BodyToken.MentionGroup, is BodyToken.MentionAll -> mention(token)
+                // M233: a date chip in the mentions' colour and weight on a soft tint (as the desktop's mentions), its
+                // words for this reader (「明日 15:00」); the annotation is the full date TalkBack reads ([spokenDates]).
+                is BodyToken.DateMention -> {
+                    pushStringAnnotation(DATE_SPOKEN_TAG, DateMentions.spoken(token.value, zone, language))
+                    withStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium, background = chipBackground)) {
+                        append("\u2009" + DateMentions.label(token.value, now, zone, language) + "\u2009")
+                    }
+                    pop()
+                }
                 is BodyToken.Math -> {
                     val source = if (token.display) "\$\$" + token.tex + "\$\$" else "\$" + token.tex + "\$"
                     val rendered = MathRender.render(context, token.tex, mathFontPx, display = false, fontDescentPx = mathDescentPx)
@@ -410,7 +428,10 @@ internal fun ParagraphView(layout: ParagraphLayout, inline: BodyInline, wrap: Pa
         verticalArrangement = Arrangement.spacedBy(PARAGRAPH_GAP),
     ) {
         layout.groups.forEachIndexed { index, group ->
-            val text = @Composable { Text(inline.joined(group), inlineContent = inline.inlineContent, style = MaterialTheme.typography.bodyLarge) }
+            val text = @Composable {
+                val built = inline.joined(group)
+                Text(built, inlineContent = inline.inlineContent, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.spokenDates(built))
+            }
             if (wrap == null) text() else wrap(index, text)
         }
     }
@@ -443,7 +464,8 @@ internal fun ListBlockView(block: BodyBlock.ListBlock, inline: BodyInline, wrap:
                             ListBulletMark(item.level)
                         }
                     }
-                    Text(inline.build(item.tokens), inlineContent = inline.inlineContent, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.alignByBaseline())
+                    val built = inline.build(item.tokens)
+                    Text(built, inlineContent = inline.inlineContent, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.alignByBaseline().spokenDates(built))
                 }
             }
             if (wrap == null) row() else wrap(index, row)
@@ -459,14 +481,17 @@ fun BodyBlockView(block: BodyBlock, inline: BodyInline) {
     val inlineContent = inline.inlineContent
     when (block) {
         // Larger than they were (testers, 2026-09-29), with their custom emoji drawn (they showed as :name:).
-        is BodyBlock.Heading -> Text(
-            inline.build(block.tokens),
-            inlineContent = inlineContent,
-            // h4 (2026-10-16): the body's size, bold, one step below h3.
-            style = when (block.level) { 1 -> MaterialTheme.typography.headlineMedium; 2 -> MaterialTheme.typography.headlineSmall; 3 -> MaterialTheme.typography.titleLarge; else -> MaterialTheme.typography.bodyLarge },
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(top = 2.dp),
-        )
+        is BodyBlock.Heading -> {
+            val built = inline.build(block.tokens)
+            Text(
+                built,
+                inlineContent = inlineContent,
+                // h4 (2026-10-16): the body's size, bold, one step below h3.
+                style = when (block.level) { 1 -> MaterialTheme.typography.headlineMedium; 2 -> MaterialTheme.typography.headlineSmall; 3 -> MaterialTheme.typography.titleLarge; else -> MaterialTheme.typography.bodyLarge },
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 2.dp).spokenDates(built),
+            )
+        }
         is BodyBlock.Paragraph -> ParagraphView(paragraphLayout(block.lines), inline)
         // 2026-10-08: its lines are paragraphs and lists (apps/shared/lists.json `quoted`), drawn as outside a quote
         // in the muted colour (the drawn bullets take it too).
@@ -494,7 +519,8 @@ fun BodyBlockView(block: BodyBlock, inline: BodyInline) {
             block.items.forEach { item ->
                 Row(Modifier.padding(start = (item.level * 16).dp)) {
                     Text(if (item.done) "☑" else "☐", style = MaterialTheme.typography.bodyLarge, color = muted, modifier = Modifier.width(22.dp))
-                    Text(inline.build(item.tokens), inlineContent = inlineContent, style = MaterialTheme.typography.bodyLarge)
+                    val built = inline.build(item.tokens)
+                    Text(built, inlineContent = inlineContent, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.spokenDates(built))
                 }
             }
         }
@@ -511,6 +537,36 @@ fun BodyBlockView(block: BodyBlock, inline: BodyInline) {
         // M223: outside the canvas's renderer (no controller to read the file): its name, as an image shows its alt.
         is BodyBlock.File -> Text("📎 " + block.name, style = MaterialTheme.typography.bodyMedium, color = muted)
     }
+}
+
+/** M233: the string annotation a date chip carries in a built text: the full date TalkBack reads ([DateMentions.spoken]). */
+const val DATE_SPOKEN_TAG = "date-mention"
+
+/**
+ * M233: what TalkBack reads for a built text with date chips — each chip as its full date (its year and time, never
+ * 「明日」) — or null when it has none.
+ */
+fun spokenDatesText(text: AnnotatedString): String? {
+    val dates = text.getStringAnnotations(DATE_SPOKEN_TAG, 0, text.length)
+    if (dates.isEmpty()) return null
+    return buildString {
+        var last = 0
+        for (date in dates) {
+            append(text.text, last, date.start)
+            append(date.item)
+            last = date.end
+        }
+        append(text.text, last, text.length)
+    }
+}
+
+/**
+ * M233: a reader's text with date chips is read by TalkBack with their full dates ([spokenDatesText]); one without any
+ * keeps its own reading (nothing is set).
+ */
+fun Modifier.spokenDates(text: AnnotatedString): Modifier {
+    val spoken = spokenDatesText(text) ?: return this
+    return this.semantics { contentDescription = spoken }
 }
 
 /** M156: `==highlight==`'s marker colour (the desktop's `--mark`: the search hits' yellow, a soft brown in the dark theme). */
@@ -561,8 +617,9 @@ private fun MarkdownTable(block: BodyBlock.Table, inline: (List<BodyToken>) -> A
             content = {
                 (listOf(block.header) + block.rows).forEachIndexed { row, cells ->
                     cells.forEachIndexed { column, tokens ->
+                        val built = inline(tokens)
                         Text(
-                            inline(tokens),
+                            built,
                             inlineContent = inlineContent,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (row == 0) FontWeight.Bold else null,
@@ -571,7 +628,7 @@ private fun MarkdownTable(block: BodyBlock.Table, inline: (List<BodyToken>) -> A
                                 TableAlign.RIGHT -> TextAlign.End
                                 else -> TextAlign.Start
                             },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).spokenDates(built),
                         )
                     }
                 }

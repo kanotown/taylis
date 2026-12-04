@@ -38,6 +38,7 @@ class MathTest {
                 is BodyToken.Mention -> listOf("mention", token.userId)
                 is BodyToken.MentionGroup -> listOf("mention_group", token.groupId)
                 is BodyToken.MentionAll -> listOf("mention_all", token.target)
+                is BodyToken.DateMention -> listOf("date", token.value)
                 BodyToken.Newline -> listOf("newline")
             }
             JsonArray(parts.map { JsonPrimitive(it) })

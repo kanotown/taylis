@@ -1741,6 +1741,8 @@
     <string name="drafts_pane_sends_at">" · Sends %1$s"</string>
     <string name="reminders_pane_reminded_at">" · Reminded %1$s"</string>
     <string name="reminders_pane_reminds_at">" · Reminds %1$s"</string>
+    <string name="reminders_pane_date_gone">The date is no longer on the page</string>
+    <string name="reminders_page_line">“%1$s”: %2$s</string>
     <string name="revisions_dialog_version_line">Version from %1$s · edited %2$s</string>
     <string name="schedule_label_date">%3$s %1$s/%2$s %4$s</string>
     <string name="schedule_label_date_year">%4$s %2$s/%3$s/%1$s %5$s</string>

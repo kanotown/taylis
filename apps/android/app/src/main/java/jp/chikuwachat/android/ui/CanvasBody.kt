@@ -128,13 +128,15 @@ internal fun CanvasTasksView(
                             enabled = onToggle != null,
                             modifier = Modifier.semantics { contentDescription = (if (item.done) L10n.str(R.string.canvas_body_mark_not_done) else L10n.str(R.string.canvas_body_mark_done)) + label },
                         )
+                        val built = inline.build(item.tokens)
                         Text(
-                            inline.build(item.tokens),
+                            built,
                             inlineContent = inline.inlineContent,
                             style = MaterialTheme.typography.bodyLarge,
                             color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                             textDecoration = if (item.done) TextDecoration.LineThrough else null,
-                            modifier = Modifier.weight(1f),
+                            // M233: a date chip read as its full date.
+                            modifier = Modifier.weight(1f).spokenDates(built),
                         )
                     }
                     if (makeTask != null) {
@@ -159,13 +161,15 @@ private fun CanvasHeading(block: BodyBlock.Heading, inline: BodyInline, onEditSe
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(top = if (block.level == 1) 10.dp else 6.dp).headingTarget(block.line),
     ) {
+        val built = inline.build(block.tokens)
         Text(
-            inline.build(block.tokens),
+            built,
             inlineContent = inline.inlineContent,
             // h4 (2026-10-16): the body's size and bold, as the message body's h4.
             style = when (block.level) { 1 -> MaterialTheme.typography.headlineSmall; 2 -> MaterialTheme.typography.titleLarge; 3 -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.bodyLarge },
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f),
+            // M233: a date chip read as its full date.
+            modifier = Modifier.weight(1f).spokenDates(built),
         )
         val line = block.line
         if (onEditSection != null && line != null) {

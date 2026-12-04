@@ -12,7 +12,8 @@ import jp.chikuwachat.android.L10n
  * M73 (CANVAS.md §18.3 / §18.5): 「タスクにする」 on a canvas's checklist item — what the task form starts with; a port of
  * the desktop's ui/canvasTasks.ts. Pure: the canvas pane and the JVM tests use it.
  *
- * - title: the item's text (the box gone, mentions as names, a `📅 YYYY-MM-DD` taken out), 200 characters at most
+ * - title: the item's text (the box gone, mentions as names, a `📅 YYYY-MM-DD` taken out, M233: date chips as their
+ *   plain text `2026-12-04`), 200 characters at most
  * - due date: the item's `📅 YYYY-MM-DD` (the minutes template's way, §4.12), when it is a real date
  * - assignees: the people the item mentions (groups not expanded), offered where the task is shared
  * - where it goes: the rule of a message's 「タスクにする」 (the channel's board when I may add to it; a DM's canvas: mine,
@@ -45,7 +46,8 @@ object CanvasTasks {
     ): TaskCreateInit? {
         val item = checklistItem(body, index) ?: return null
         val due = DUE.find(item.text)?.groupValues?.get(1)?.takeIf { validDay(it) } ?: ""
-        val title = plainText(Mentions.toNames(DUE.replaceFirst(item.text, " "), users, groups), TaskRules.MAX_TITLE)
+        // M233: a date chip reads as its plain text (plainText reads a message's markup, where it would stay `<@date:…>`).
+        val title = plainText(Mentions.toNames(dateReading(DUE.replaceFirst(item.text, " ")), users, groups), TaskRules.MAX_TITLE)
         val assignees = USER_TOKEN.findAll(item.text).map { it.groupValues[1] }.distinct().filter { it in users }.toList()
         val board = channel?.takeIf { TaskRules.canEditBoard(it, isAdmin) }?.id
         // A DM's (or group DM's) canvas: mine, shared in the DM once someone is assigned (L9).
@@ -59,7 +61,7 @@ object CanvasTasks {
             dueOn = due,
             sourceCanvasId = canvasId,
             sourceCanvasLine = item.line,
-            sourceCanvasExcerpt = plainText(Mentions.toNames(item.text, users, groups), TaskRules.MAX_TITLE).ifEmpty { null },
+            sourceCanvasExcerpt = plainText(Mentions.toNames(dateReading(item.text), users, groups), TaskRules.MAX_TITLE).ifEmpty { null },
         )
     }
 

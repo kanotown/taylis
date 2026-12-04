@@ -601,7 +601,9 @@ class ApiClient(
             put("remind_at", remindAt)
             if (note == null) put("note", JsonNull) else put("note", note)
         })
-    override suspend fun listReminders(): List<ReminderOut> = request("GET", "/api/v1/reminders")
+    // M233 (docs/WIKI.md §34.24): page reminders too (a server before M233 ignores the parameter; the server sends page
+    // rows only to a client that asks, so an older app never sees one).
+    override suspend fun listReminders(): List<ReminderOut> = request("GET", "/api/v1/reminders?include=page")
     /** Cancels a pending reminder or marks a fired one done. */
     suspend fun closeReminder(id: String) { requestRaw("DELETE", "/api/v1/reminders/$id", null, auth = true, retry401 = true) }
 

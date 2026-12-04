@@ -1261,7 +1261,18 @@ fun MainScreen(controller: AppController) {
                         }
                     }
                 } else if (pane == Route.Reminders) {
-                    RemindersPane(controller, version) { row -> scope.launch { controller.openPermalink(row.messageId) } }
+                    RemindersPane(controller, version) { row ->
+                        val pageId = row.pageId
+                        val messageId = row.messageId
+                        if (pageId != null) {
+                            // M233 (docs/WIKI.md §34.24): a page's reminder opens the page over the list (back returns here).
+                            controller.messageFocus = null
+                            focusManager.clearFocus()
+                            stack = MainNav.openPage(stack, pageId)
+                        } else if (messageId != null) {
+                            scope.launch { controller.openPermalink(messageId) }
+                        }
+                    }
                 } else if (pane == Route.Canvases) {
                     // M78 (CANVAS.md §21.2): a row opens its canvas over the list (back returns here); the keyboard's
                     // search looks in the bodies on the search's 「キャンバス」 tab (back returns here too).

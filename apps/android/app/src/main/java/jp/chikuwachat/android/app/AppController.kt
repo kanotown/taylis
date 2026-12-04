@@ -57,6 +57,7 @@ import java.time.LocalDate
 import jp.chikuwachat.android.ui.Share
 import jp.chikuwachat.android.ui.Totp
 import jp.chikuwachat.android.ui.AckReminders
+import jp.chikuwachat.android.ui.ReminderRows
 import jp.chikuwachat.android.ui.Recurring
 import jp.chikuwachat.android.ui.RecurringDraft
 import jp.chikuwachat.android.api.RecurringPostOut
@@ -1549,11 +1550,15 @@ class AppController(private val app: Application) {
         // M12e: a reminder that fires while the app is open (the push is suppressed then) still shows up,
         // as its own notification (the channel's next message must not replace it, nor a read clear it).
         engine.onReminder = { row ->
-            val text = (row.note?.takeIf { it.isNotBlank() }?.let { "$it — " } ?: "") + row.preview
+            val text = (row.note?.takeIf { it.isNotBlank() }?.let { "$it — " } ?: "") + ReminderRows.line(row)
             notice = "⏰ $text"
             // Worded like the server's push (確認のお願い, L6 提出のお願い).
             val title = Recurring.reminderBadge(row.kind) ?: L10n.str(R.string.common_reminders)
-            if (!dndActive(store)) notify(workspace(), row.channelId, title, text, key = "reminder:${row.id}", messageId = row.messageId)
+            if (!dndActive(store)) {
+                // M233 (docs/WIKI.md §34.24): a page's date opens the page (as the server's push of kind page does).
+                if (row.isPage) notify(workspace(), null, title, text, key = "reminder:${row.id}", pageId = row.pageId)
+                else notify(workspace(), row.channelId, title, text, key = "reminder:${row.id}", messageId = row.messageId)
+            }
         }
         // M52: my calendar alarm fired while the app is open (the server's push is not shown then), worded like that push.
         // Review v0.1.22 #9: said for the occurrence it is for; when this device cannot tell which, neutrally (never another's).

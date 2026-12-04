@@ -688,6 +688,14 @@ class FakeServer {
         emit(setOf(userId), event("reminder.updated", row.channelId, null, buildJsonObject { put("reminder", Codec.snake.encodeToJsonElement(ReminderOut.serializer(), row)) }))
     }
 
+    /** M233: a page's reminder (a date mention on a page) arrives as `wiki.reminder.updated`, with no conversation. */
+    fun emitPageReminder(userId: String, row: ReminderOut) {
+        val list = reminders.getOrPut(userId) { ArrayList() }
+        list.removeAll { it.id == row.id }
+        if (row.status == "pending" || row.status == "fired") list.add(row)
+        emit(setOf(userId), event("wiki.reminder.updated", null, null, buildJsonObject { put("reminder", Codec.snake.encodeToJsonElement(ReminderOut.serializer(), row)) }))
+    }
+
     /** "user" → pending scheduled messages (M12d). */
     val scheduled = HashMap<String, MutableList<ScheduledOut>>()
 

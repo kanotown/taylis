@@ -107,6 +107,7 @@ object TopicText {
                 is BodyToken.Mention -> text("@" + (nameOf(token.userId) ?: "unknown"))
                 is BodyToken.MentionGroup -> text("@group")
                 is BodyToken.MentionAll -> text("@" + token.target)
+                is BodyToken.DateMention -> text("<@date:" + token.value + ">") // the canvas dialect's only; never in a topic
                 is BodyToken.Math -> text(if (token.display) "\$\$" + token.tex + "\$\$" else "\$" + token.tex + "\$")
                 BodyToken.Newline -> text(" ")
             }

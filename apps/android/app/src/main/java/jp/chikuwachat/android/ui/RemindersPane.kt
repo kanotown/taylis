@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -42,9 +43,32 @@ import jp.chikuwachat.android.api.ReminderOut
 import jp.chikuwachat.android.app.AppController
 import kotlinx.coroutines.launch
 import jp.chikuwachat.android.R
+import jp.chikuwachat.android.L10n
 import androidx.compose.ui.res.stringResource
 
-/** 「リマインダー」 (M12e): fired nudges wait for 完了 on top; pending ones list their time. */
+/**
+ * M233 (docs/WIKI.md §34.24): the words of a page's reminder — about a date mention on a page of 「ドキュメント」 — in the
+ * list and in the notice of one that fires while the app is open (pure; the tests use it).
+ */
+object ReminderRows {
+    /** A page row's title: the page's, 「無題」 when it has none (or I can no longer read it). */
+    fun pageTitle(row: ReminderOut): String = row.pageTitle?.takeIf { it.isNotBlank() } ?: L10n.str(R.string.docs_untitled)
+
+    /**
+     * The line a fired reminder's notice shows: a message's preview, or for a page 「題名」：its line with the date (the
+     * server's push `push.reminder.page`; the date's plain text when the line is gone).
+     */
+    fun line(row: ReminderOut): String {
+        if (!row.isPage) return row.preview
+        val text = row.preview.ifBlank { row.mention?.let(DateMentions::reading).orEmpty() }
+        return L10n.str(R.string.reminders_page_line, pageTitle(row), text)
+    }
+}
+
+/**
+ * 「リマインダー」 (M12e): fired nudges wait for 完了 on top; pending ones list their time. M233: a page's reminder (a date
+ * on a page) is a row of its own kind ([ReminderRow]); [onOpen] opens its page instead of a message.
+ */
 @Composable
 fun RemindersPane(controller: AppController, version: Int, onOpen: (ReminderOut) -> Unit) {
     val store = controller.store
@@ -74,7 +98,10 @@ fun RemindersPane(controller: AppController, version: Int, onOpen: (ReminderOut)
 
 /**
  * The row opens the message; 完了 (fired) / 取り消し (pending) sits at its trailing edge, and a long press offers the same
- * (2026-10-17: the action read as part of the text below it, and the badge seemed impossible to clear).
+ * (2026-10-17: the action read as part of the text below it, and the badge seemed impossible to clear). M233: a page's
+ * reminder shows a page icon and the page's title where a message's shows its conversation, its note, the page's line
+ * with the date, and 「本文から日付が消えました」 once the date is gone from the page (it still reminds at its time); the
+ * row opens the page.
  */
 @Composable
 private fun ReminderRow(row: ReminderOut, controller: AppController, onOpen: (ReminderOut) -> Unit) {
@@ -100,11 +127,22 @@ private fun ReminderRow(row: ReminderOut, controller: AppController, onOpen: (Re
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(store.channel(row.channelId)?.let { channelTitle(it, store) } ?: "?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    if (row.isPage) {
+                        Icon(Icons.Outlined.Description, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 4.dp).size(16.dp))
+                        Text(ReminderRows.pageTitle(row), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    } else {
+                        Text(row.channelId?.let(store::channel)?.let { channelTitle(it, store) } ?: "?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    }
                     Text(stringResource(if (fired) R.string.reminders_pane_reminded_at else R.string.reminders_pane_reminds_at, Schedule.label(row.remindAt)), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 row.note?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 2.dp)) }
-                Text(row.preview, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                // M233: a page's line is empty once its date is gone (the line below says so).
+                if (!row.isPage || row.preview.isNotBlank()) {
+                    Text(row.preview, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                }
+                if (row.isPage && row.isOrphaned) {
+                    Text(stringResource(R.string.reminders_pane_date_gone), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                }
             }
             Spacer(Modifier.width(8.dp))
             if (fired) {
@@ -119,7 +157,7 @@ private fun ReminderRow(row: ReminderOut, controller: AppController, onOpen: (Re
         }
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.task_form_screen_open_message)) },
+                text = { Text(stringResource(if (row.isPage) R.string.docs_open_page else R.string.task_form_screen_open_message)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null) },
                 onClick = { menuOpen = false; onOpen(row) },
             )

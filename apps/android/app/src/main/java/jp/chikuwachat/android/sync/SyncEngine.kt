@@ -1190,7 +1190,8 @@ class SyncEngine(
                 val userId = frame.data.str("user_id") ?: return
                 store.applyRoster(userId, Codec.snake.decodeFromJsonElement(LabProfileOut.serializer().nullable, frame.data["profile"] ?: JsonNull))
             }
-            "reminder.updated" -> {
+            // M233 (docs/WIKI.md §34.24): a page's reminder comes as its own event (an older app never sees one).
+            "reminder.updated", "wiki.reminder.updated" -> {
                 val row = Codec.snake.decodeFromJsonElement(ReminderOut.serializer(), frame.data["reminder"] ?: return)
                 val before = store.reminders[row.id]?.status
                 store.applyReminder(row)

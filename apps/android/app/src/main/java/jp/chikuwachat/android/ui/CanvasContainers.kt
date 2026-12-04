@@ -141,8 +141,9 @@ fun ToggleBox(block: BodyBlock.Toggle, inline: BodyInline, content: @Composable 
                 tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp).rotate(turn),
             )
             Spacer(Modifier.width(4.dp))
+            val title = if (block.title.isEmpty()) inline.build(listOf(BodyToken.Text(stringResource(R.string.docs_block_toggle)))) else inline.build(block.title)
             Text(
-                if (block.title.isEmpty()) inline.build(listOf(BodyToken.Text(stringResource(R.string.docs_block_toggle)))) else inline.build(block.title),
+                title,
                 inlineContent = inline.inlineContent,
                 style = when (level) {
                     1 -> MaterialTheme.typography.headlineSmall
@@ -152,7 +153,8 @@ fun ToggleBox(block: BodyBlock.Toggle, inline: BodyInline, content: @Composable 
                 },
                 fontWeight = if (level != null) FontWeight.Bold else FontWeight.Medium,
                 color = if (block.title.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
+                // M233: a date chip in the title read as its full date.
+                modifier = Modifier.weight(1f).spokenDates(title),
             )
         }
         if (open) {

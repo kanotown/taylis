@@ -945,12 +945,16 @@ data class FileItem(
 @Serializable
 data class FileListOut(val items: List<FileItem>, val nextCursor: String? = null)
 
-/** A personal reminder about a message (M12e); `status` is pending | fired | done | cancelled. */
+/**
+ * A personal reminder about a message (M12e); `status` is pending | fired | done | cancelled. M233 (docs/WIKI.md §34.24):
+ * or about a date mention on a page of 「ドキュメント」 (`GET /reminders?include=page`, `wiki.reminder.updated`): then
+ * [messageId] and [channelId] are null and [pageId] and [mention] are set.
+ */
 @Serializable
 data class ReminderOut(
     val id: String,
-    val messageId: String,
-    val channelId: String,
+    val messageId: String? = null,
+    val channelId: String? = null,
     val note: String? = null,
     val preview: String = "",
     val remindAt: String,
@@ -962,7 +966,21 @@ data class ReminderOut(
      * recurring post's due time passed and I have not replied in its thread). Any other value reads as personal.
      */
     val kind: String = "personal",
-)
+    /** M233: the page whose date mention this is (null for a message's reminder). */
+    val pageId: String? = null,
+    /** M233: the page's title (null once I cannot read the page). */
+    val pageTitle: String? = null,
+    /** M233: the date mention's value as written (`2026-12-04`, `2026-12-04T15:00+09:00`). */
+    val mention: String? = null,
+    /** M233: "ok", or "orphaned" once the date is no longer in the page's text (the reminder keeps its time). */
+    val mentionState: String? = null,
+) {
+    /** M233: a reminder about a page's date (it opens the page, not a message). */
+    val isPage: Boolean get() = pageId != null
+
+    /** M233: the page's date is gone from its text (the list says so under the row). */
+    val isOrphaned: Boolean get() = mentionState == "orphaned"
+}
 
 /** A message the server posts later (M12d); `status` is pending | sent | failed | cancelled. */
 @Serializable

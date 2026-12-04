@@ -1734,6 +1734,8 @@
     <string name="drafts_pane_sends_at">" · %1$s に送信"</string>
     <string name="reminders_pane_reminded_at">" · %1$s にリマインド"</string>
     <string name="reminders_pane_reminds_at">" · %1$s にリマインド予定"</string>
+    <string name="reminders_pane_date_gone">本文から日付が消えました</string>
+    <string name="reminders_page_line">「%1$s」：%2$s</string>
     <string name="revisions_dialog_version_line">%1$s のバージョン · %2$s に編集</string>
     <string name="schedule_label_date">%1$s月%2$s日(%3$s) %4$s</string>
     <string name="schedule_label_date_year">%1$s年%2$s月%3$s日(%4$s) %5$s</string>
