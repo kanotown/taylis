@@ -96,7 +96,8 @@ export function droppedLabel(kind: string): string {
     return t("notionSync.dropped.property", { type: word("notionSync.propType", type), stored: word("notionSync.stored", stored) });
   }
   if (what === "file") return t("notionSync.dropped.file", { detail: reasonText(detail) ?? detail });
-  if ((what === "icon" || what === "cover" || what === "comment_skipped") && detail) {
+  // M231: a calendar / timeline made a table, and a timeline's settings, have their own words.
+  if ((what === "icon" || what === "cover" || what === "comment_skipped" || what === "view" || what === "view_option") && detail) {
     const own = `notionSync.dropped.${what}.${detail}` as MessageKey;
     if (t(own) !== own) return t(own);
   }

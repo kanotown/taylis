@@ -365,7 +365,7 @@ WIKI.md §34.3-3・§34.12（ページだけのビューの API・画面・古�
 | Notion | Taylis |
 | --- | --- |
 | `type`：table・board・list・gallery・calendar | 同じ種類 |
-| timeline | 表（`view:timeline`。M231 でタイムライン） |
+| timeline | **タイムライン**（M231、2026-12-04。それより前は表にして `view:timeline` と数えていた。下の行） |
 | form・chart・map・dashboard・知らない種類 | 作らない（`view:<種類>`。チャートは M237、フォームはワークフロー） |
 | ビューの id | `n` + Notion の id の SHA-1 の先頭 20 桁（回をまたいで同じ） |
 | `name` | 名前（60 字まで。絞り込みを外したら後ろに「（絞り込みを外した）」） |
@@ -375,6 +375,7 @@ WIKI.md §34.3-3・§34.12（ページだけのビューの API・画面・古�
 | `configuration.group_by`（`property_id`・`group_by`・`hide_empty_groups`） | `group_by`（`hide_empty`。日付は日・週・月、年と `relative` は外す。ステータスの `group`（未着手 / 進行中 / 完了）は、M229 でグループつきで移したステータスなら `status_group: true`、そうでなければ外す（`view_group:status_group`）。ボードはセレクト（ステータス）・人・チェックだけ。外したら `view_group:<理由>`） |
 | `configuration.sub_group_by`（ボード） | 外す（`view_option:sub_group_by`） |
 | calendar の `date_property_id` | `date_prop_id`（日付・作成日時・更新日時の列。無ければ表にして `view:calendar_without_date`） |
+| timeline の `date_property_id`・`end_date_property_id`・`preference.zoom_level`・`arrows_by.property_id`・`show_table`・`color_by`（M231） | `date_prop_id`（日付・作成日時・更新日時。無ければ表にして `view:timeline_without_date`）、`end_prop_id`（別の日付の列。同じ列・日付でない列は外して `view_option:end_date`）、`zoom`（`hours`・`day` → 日、`week`・`bi_week` → 週、`month` → 月、`quarter`・`year`・`5_years` → 四半期。ちょうど同じでないものは `view_option:zoom_<段階>`）、`arrows_by`（このデータベース自身への関係だけ。ほかは `view_option:arrows`。Notion の「ブロック元」（先行する行）を指すものとして読む）。`properties` は帯に出すプロパティ（`columns`）、`group_by` は段。左の表（`show_table: true`・`table_properties`）と色分け（`color_by`）は持たない（`view_option:show_table`・`view_option:color_by`）。`center_timestamp` は読まない |
 | gallery の `cover`（`page_cover`・`page_content`・`property`・null）・`cover_size` | `cover`（`page_cover`・`body`・`none`（`property` は `view_option:cover_property`））・`card_size`（small・medium・large） |
 | table の `wrap_cells`・`frozen_column_index`・`subtasks`、ボードのカバー、プロパティの `date_format` など | 持たない（数えない） |
 | リンクされたビュー（`parent.database_id` が同期したデータベースと違う） | 置いたページ（`GET /v1/blocks/<リンクされたデータベース>` から親をたどる）のページだけのビュー（`host_page_id`）。最初のビューだけ（ほかは `view_linked:extra`）、ページが同期していなければ `view_linked:unplaced` |

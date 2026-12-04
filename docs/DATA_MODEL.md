@@ -1570,7 +1570,11 @@ CREATE TABLE wiki_databases (
                                   --   "unique_id": {"prefix","next"} (next は行を作るたびにこの行を FOR UPDATE で +1。schema_version は上げない)
                                   --   行の props：unique_id は番号 (整数)、files は添付 (attachments.page_id = 行) の id の配列。
                                   --   ハウスキーピングは props・版の props・wiki_props_legacy にある添付を消さない
-  views jsonb NOT NULL,           -- [{"id","name","type": table | calendar | board | list | gallery,"columns","sort","filter","date_prop_id",
+  views jsonb NOT NULL,           -- [{"id","name","type": table | calendar | board | list | gallery | timeline,"columns","sort","filter","date_prop_id",
+                                  --   M231 (docs/WIKI.md §34.22。移行なし): timeline だけが "end_prop_id" (終わりの日付のプロパティ | null),
+                                  --   "zoom": day | week | month | quarter (既定 month), "arrows_by" (このデータベース自身への関係 | null) を持つ。
+                                  --   ほかの種類には鍵が無い (M222 の指紋が変わらないように)。"date_prop_id" は帯の始まり、"group_by" は段、
+                                  --   "columns" の見せるものが帯に出る,
                                   --   M147: "group_by": {"prop_id","date_unit","hidden":[group key],"hide_empty"} | null,"cover": body | none,"card_size",
                                   --   M229: "group_by"."status_group" (ステータスのグループでまとめる)、"cover": files と "cover_prop_id",
                                   --   M221: "calcs": {prop_id: fn},

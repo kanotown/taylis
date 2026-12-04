@@ -3441,6 +3441,13 @@ export const ja = {
   "notionSync.dropped.view_sort": "ビューの並べ替えを一部外した（{detail}）",
   "notionSync.dropped.view_group": "ビューのまとめを外した（{detail}）",
   "notionSync.dropped.view_option": "ビューの設定を外した（{detail}）",
+  // M231: what a timeline (or a calendar) could not keep.
+  "notionSync.dropped.view.calendar_without_date": "日付のプロパティの無いカレンダー（表にした）",
+  "notionSync.dropped.view.timeline_without_date": "日付のプロパティの無いタイムライン（表にした）",
+  "notionSync.dropped.view_option.end_date": "タイムラインの終了日（別の日付のプロパティでないので外した）",
+  "notionSync.dropped.view_option.arrows": "タイムラインの依存関係の矢印（このデータベース自身への関係でないので外した）",
+  "notionSync.dropped.view_option.show_table": "タイムラインの左の表（Taylis では帯に題名とプロパティを出す）",
+  "notionSync.dropped.view_option.color_by": "タイムラインの色分け",
   "notionSync.dropped.view_approx": "ビューの相対の日付を近い日数にした（{detail}）",
   "notionSync.dropped.view_linked": "リンクされたビュー（{detail}）",
   "notionSync.dropped.views_edited": "Taylis で直したビュー（上書きしない）",

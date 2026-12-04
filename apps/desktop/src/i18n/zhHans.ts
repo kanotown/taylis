@@ -3442,6 +3442,13 @@ export const zhHans: Readonly<Record<MessageKey, string>> = {
   "notionSync.dropped.view_sort": "已部分移除视图的排序（{detail}）",
   "notionSync.dropped.view_group": "已移除视图的分组（{detail}）",
   "notionSync.dropped.view_option": "已移除视图的设置（{detail}）",
+  // M231: what a timeline (or a calendar) could not keep.
+  "notionSync.dropped.view.calendar_without_date": "没有日期属性的日历（已改为表格）",
+  "notionSync.dropped.view.timeline_without_date": "没有日期属性的时间线（已改为表格）",
+  "notionSync.dropped.view_option.end_date": "时间线的结束日期（不是另一个日期属性，已移除）",
+  "notionSync.dropped.view_option.arrows": "时间线的依赖箭头（不是指向本数据库自身的关系，已移除）",
+  "notionSync.dropped.view_option.show_table": "时间线左侧的表格（Taylis 在条上显示标题和属性）",
+  "notionSync.dropped.view_option.color_by": "时间线的按属性着色",
   "notionSync.dropped.view_approx": "视图中的相对日期已按天数近似（{detail}）",
   "notionSync.dropped.view_linked": "链接视图（{detail}）",
   "notionSync.dropped.views_edited": "在 Taylis 中修改过的视图（不覆盖）",

@@ -324,6 +324,11 @@ it("dropped kinds in words, unknown ones as they are", () => {
   expect(droppedLabel("icon:image")).toBe("画像のアイコン");
   expect(droppedLabel("icon:icon")).toBe("アイコン（icon）");
   expect(droppedLabel("cover:external")).toBe("外部のリンクのカバー");
+  // M231: a timeline is made as one; what it could not keep has its own words (others as before).
+  expect(droppedLabel("view:timeline_without_date")).toBe("日付のプロパティの無いタイムライン（表にした）");
+  expect(droppedLabel("view:form")).toBe("ビュー（form。Taylis に無い種類なので作らない）");
+  expect(droppedLabel("view_option:arrows")).toBe("タイムラインの依存関係の矢印（このデータベース自身への関係でないので外した）");
+  expect(droppedLabel("view_option:zoom_year")).toBe("ビューの設定を外した（zoom_year）");
   expect(droppedLabel("property:files:body")).toBe("プロパティ：ファイル → 行の本文の末尾のリンク");
   expect(droppedLabel("property:place:none")).toBe("プロパティ：場所 → 取り込まない");
   expect(droppedLabel("formula_fn:dateBetween")).toBe("数式の関数 dateBetween");

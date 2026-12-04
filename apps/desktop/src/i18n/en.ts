@@ -3442,6 +3442,13 @@ export const en: Readonly<Record<MessageKey, string>> = {
   "notionSync.dropped.view_sort": "View sorts partly dropped ({detail})",
   "notionSync.dropped.view_group": "View grouping dropped ({detail})",
   "notionSync.dropped.view_option": "View settings dropped ({detail})",
+  // M231: what a timeline (or a calendar) could not keep.
+  "notionSync.dropped.view.calendar_without_date": "Calendar without a date property (made a table)",
+  "notionSync.dropped.view.timeline_without_date": "Timeline without a date property (made a table)",
+  "notionSync.dropped.view_option.end_date": "Timeline end date (not another date property, dropped)",
+  "notionSync.dropped.view_option.arrows": "Timeline dependency arrows (not a relation of the database to itself, dropped)",
+  "notionSync.dropped.view_option.show_table": "Timeline table beside the bars (Taylis puts the title and properties on the bars)",
+  "notionSync.dropped.view_option.color_by": "Timeline colours by property",
   "notionSync.dropped.view_approx": "Relative dates in views approximated in days ({detail})",
   "notionSync.dropped.view_linked": "Linked views ({detail})",
   "notionSync.dropped.views_edited": "Views edited in Taylis (not overwritten)",

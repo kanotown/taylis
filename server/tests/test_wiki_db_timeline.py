@@ -374,6 +374,34 @@ async def test_the_timeline_after_a_schema_change(
     assert _view(out, "t")["date_prop_id"] is None
 
 
+async def test_an_older_client_saving_a_timeline_keeps_its_keys(
+    client: AsyncClient, db: AsyncSession, as_user: Actor
+) -> None:
+    """A desktop before M231 renames a timeline with the view's JSON as it knows it (without the
+    end date, scale and arrows): the stored ones stay. Sent, they change (null clears)."""
+    _, database = await _plan(client, db, as_user)
+    start, end = prop_id(database, "Start"), prop_id(database, "End")
+    blocked = prop_id(database, "Blocked by")
+    full: dict[str, Any] = {"type": "timeline", "date_prop_id": start}
+    await _put_view(
+        client, database, "t", **full, end_prop_id=end, zoom="quarter", arrows_by=blocked
+    )
+    renamed = _view(await _put_view(client, database, "t", name="計画", **full), "t")
+    assert (renamed["name"], renamed["end_prop_id"], renamed["zoom"], renamed["arrows_by"]) == (
+        "計画",
+        end,
+        "quarter",
+        blocked,
+    )
+    changed = _view(
+        await _put_view(client, database, "t", **full, zoom="day", end_prop_id=None), "t"
+    )
+    assert (changed["end_prop_id"], changed["zoom"], changed["arrows_by"]) == (None, "day", blocked)
+    # Another type of view never takes them.
+    table = _view(await _put_view(client, database, "t2", type="table", zoom="day"), "t2")
+    assert table["zoom"] is None
+
+
 async def test_who_may_save_a_timeline(
     client: AsyncClient, db: AsyncSession, as_user: Actor
 ) -> None:

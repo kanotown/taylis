@@ -709,6 +709,23 @@ async def _hidden_host(db: AsyncSession, actor: User, host: str) -> bool:
     return await access.level_of(db, actor, host_id) < access.LEVELS["view"]
 
 
+TIMELINE_KEYS = ("end_prop_id", "zoom", "arrows_by")
+
+
+def _keep_timeline(
+    doc: dict[str, Any], stored: Mapping[str, Any] | None, sent: Iterable[str]
+) -> None:
+    """M231 (WIKI.md §34.22): a client before M231 saves a timeline without its end date, scale
+    and arrows (it does not know them: a desktop renaming the view, a phone saving its filter);
+    a key left out of the PUT keeps the stored value, as M222's private keys do."""
+    if doc.get("type") != "timeline" or not stored or stored.get("type") != "timeline":
+        return
+    given = set(sent)
+    for key in TIMELINE_KEYS:
+        if key not in given and key in stored:
+            doc[key] = stored[key]
+
+
 def _keep_restricted(doc: dict[str, Any], stored: Mapping[str, Any] | None) -> None:
     """A saved view comes back with the markers its saver was shown: each takes the row id of
     the stored view's condition it names (same property), so a re-save by someone who cannot
@@ -2829,6 +2846,7 @@ async def put_view(
         raise invalid_view("A view stays one of the database's own or the same page's")
     doc = ds.view_doc(view_id, data.model_dump(mode="json"))
     _keep_restricted(doc, stored)
+    _keep_timeline(doc, stored, data.model_fields_set)
     try:
         ds.check_view(record.schema_doc, doc, database_id=str(page.id))
     except ds.InvalidView as exc:
