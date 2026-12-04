@@ -296,6 +296,33 @@ it("jump: a reveal still loading when the reader moves on no longer throws the s
   w.engine.stop();
 });
 
+it("a reply of a 「スレッド」 card dropped while it loaded leaves no mark: a later link to that reply still opens it", async () => {
+  const { w, controller, reply1 } = await setup({}, null, true);
+  await click(w, place("スレッド"));
+  const api = controller.api as unknown as Record<string, (id: string) => Promise<unknown>>;
+  const real = api.messageContext!;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  api.messageContext = async (id: string) => {
+    api.messageContext = real;
+    await gate;
+    return real(id);
+  };
+  const preview = document.querySelector<HTMLElement>(`[data-thread-reply="${reply1.id}"]`);
+  expect(preview).not.toBeNull();
+  await click(w, preview!); // its thread opens at once; the reply's reveal loads
+  expect(threadShown()).toBe("1");
+  await openRow(w, "d"); // the reader goes on meanwhile: the reveal is dropped
+  release();
+  await settle(w);
+  expect(title()).toBe("d");
+  await act(async () => { await controller.openPermalink(reply1.id); }); // a link to that reply, later
+  await settle(w);
+  expect(title()).toBe("c");
+  expect(threadShown()).toBe("1");
+  w.engine.stop();
+});
+
 it("jump: an entry left at a revealed reply with its thread closed comes back without reopening the thread", async () => {
   const { w, controller, reply1 } = await setup();
   await act(async () => { await controller.openPermalink(reply1.id); });

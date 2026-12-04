@@ -1060,7 +1060,10 @@ export function MainScreen({ controller }: { controller: AppController }) {
   const landOnReply = (reply: MessageState | undefined) => {
     if (!reply || reply.seq === null) return;
     threadListFocus.current = reply.id;
-    void controller.revealMessage(reply as MessageOut);
+    // M238: dropped (the reader moved on while it loaded): no mark left for a later link to that reply to trip on.
+    void controller.revealMessage(reply as MessageOut).then((ok) => {
+      if (!ok && threadListFocus.current === reply.id) threadListFocus.current = null;
+    });
   };
 
   const openThreadEntry = (entry: ThreadEntry, reply?: MessageState) => {
