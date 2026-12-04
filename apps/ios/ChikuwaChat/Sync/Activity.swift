@@ -17,7 +17,7 @@ enum ActivityRules {
     /// The filters in the order the tab shows them (the GET /activity `filter` values).
     static let filters = ["all", "mentions", "threads", "reactions"]
     static let kinds: Set<String> = ["mention", "reaction", "thread_reply", "canvas_mention", "reservation", "page_mention", "page_shared",
-                                     "lending", "page_comment"]
+                                     "lending", "page_comment", "page_update"]
 
     static func filterLabel(_ filter: String) -> String {
         switch filter {
@@ -152,6 +152,11 @@ enum ActivityRules {
         case "page_shared": return (name, tr(" が「\(pageTitle(item.page))」を共有しました"))
         // M227: a comment on a page that mentions me or answers a thread I wrote in.
         case "page_comment": return (name, tr(" が「\(pageTitle(item.page))」にコメントしました"))
+        // M228 (WIKI.md §34.3-9): someone else saved a page I follow; the people who saved it since, the newest first.
+        case "page_update":
+            let others = max(0, item.actorIds.count - 1)
+            let title = pageTitle(item.page)
+            return others > 0 ? (name, tr(" ほか \(others) 人が「\(title)」を編集しました")) : (name, tr(" が「\(title)」を編集しました"))
         default:
             let others = max(0, item.actorIds.count - 1)
             return others > 0 ? (tr("\(name) ほか \(others) 人"), tr("が")) : (name, tr(" が"))
@@ -184,9 +189,18 @@ enum ActivityRules {
         if let canvas = item.canvas { return canvas.excerpt }
         if let reservation = item.reservation { return reservation.text }  // M112
         if let lending = item.lending { return lending.text }  // M171
+        if item.kind == "page_update", let page = item.page { return changedLines(page) }  // M228: no excerpt, the lines
         if let page = item.page { return page.excerpt }  // M122
         guard let message = item.message else { return "" }
         return excerpt(message, users: users, groups: groups)
+    }
+
+    /// M228: a `page_update` row's last line, 「+12 −3 行」 (the lines since the version before the first save); nothing
+    /// when neither moved (or a server says neither).
+    static func changedLines(_ page: ActivityPage) -> String {
+        let added = max(0, page.linesAdded ?? 0)
+        let removed = max(0, page.linesRemoved ?? 0)
+        return added == 0 && removed == 0 ? "" : tr("+\(added) −\(removed) 行")
     }
 
     /// The row's message line (MOBILE_POLISH.md X1): Timeline.excerpt — no markdown, one line, mentions as display
@@ -230,7 +244,7 @@ enum ActivityRules {
         switch item.kind {
         case "thread_reply": tr("\(conversation) のスレッド")
         case "canvas_mention": tr("\(conversation) のキャンバス")
-        case "page_mention", "page_shared", "page_comment": tr("ドキュメント")  // M122: a page belongs to no conversation
+        case "page_mention", "page_shared", "page_comment", "page_update": tr("ドキュメント")  // M122: a page belongs to no conversation
         default: conversation
         }
     }

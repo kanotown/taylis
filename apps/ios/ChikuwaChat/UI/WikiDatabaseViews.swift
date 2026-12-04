@@ -154,6 +154,11 @@ struct WikiDatabaseScreen: View {
                     Button(on ? "お気に入りから外す" : "お気に入りに追加", systemImage: on ? "star.slash" : "star") {
                         Task { await run { try await hub.setFavorite(databaseId, !on) } }
                     }
+                    // M228 (WIKI.md §34.3-9): someone else's saves of the database page become an activity item of mine.
+                    let following = hub.isFollowing(databaseId)
+                    Button(following ? "フォローをやめる" : "フォロー", systemImage: following ? "bell.slash" : "bell") {
+                        Task { await controller.setPageFollow(databaseId, !following) }
+                    }
                     if hub.level(of: databaseId) == .full, let item {
                         if item.locked {
                             Button("ロックを解除", systemImage: "lock.open") { Task { await run { try await hub.setLocked(databaseId, false) } } }

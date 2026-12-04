@@ -914,8 +914,11 @@ final class SyncEngine {
             drafts.applyEvent(try frame.data.decode(DraftUpdated.self))
         case "canvas.created", "canvas.updated", "canvas.deleted":  // M45 (CANVAS.md §4.6)
             canvases.applyEvent(frame.event, frame.data)
-        case "wiki.changed", "wiki.page.updated", "wiki.rows.changed", "wiki.favorites.updated", "wiki.comments.changed":  // M122 (WIKI.md §14.3), M124, M157, M227
+        case "wiki.changed", "wiki.page.updated", "wiki.rows.changed", "wiki.favorites.updated", "wiki.comments.changed",
+             "wiki.follow.updated":  // M122 (WIKI.md §14.3), M124, M157, M227, M228
             wiki.applyEvent(frame.event, frame.data)
+        case "wiki.edited":  // M228 (WIKI.md §34.3-9): someone saved a page I follow — the activity only, never a notice (U8)
+            scheduleActivityRefresh()
         case "wiki.commented":  // M227 (WIKI.md §34.11): an activity item for me; the push's words while the app is open
             scheduleActivityRefresh()
             if let notice = try? frame.data.decode(WikiCommentNotice.self) { onWikiComment?(notice) }

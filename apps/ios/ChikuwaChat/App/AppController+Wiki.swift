@@ -38,6 +38,18 @@ extension AppController {
         pageLink = PageLinkTarget(id: entry.pageId)
     }
 
+    /// M228 (docs/WIKI.md §34.3-9): ⋯ 「フォロー」 / 「フォローをやめる」 — a short notice after it, a refusal as the usual
+    /// error (404 page_not_found from a server before M228).
+    func setPageFollow(_ pageId: String, _ on: Bool) async {
+        guard let wiki else { return }
+        do {
+            let following = try await wiki.setFollowing(pageId, on)
+            notice = following ? tr("このページをフォローしました") : tr("フォローをやめました")
+        } catch {
+            self.error = describe(error)
+        }
+    }
+
     /// The page's permalink on the clipboard (`<server>/p/<id>`: the same card in messages and canvases).
     func copyPageLink(_ pageId: String) {
         guard let api else { return }

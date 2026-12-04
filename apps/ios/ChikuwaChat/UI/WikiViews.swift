@@ -1149,6 +1149,11 @@ struct WikiPageDocument: View {
             if item != nil {
                 let on = hub.isFavorite(pageId)
                 Button(on ? "お気に入りから外す" : "お気に入りに追加", systemImage: on ? "star.slash" : "star") { Task { await setFavorite(!on) } }
+                // M228 (WIKI.md §34.3-9): someone else's saves become an activity item of mine (never a push).
+                let following = hub.isFollowing(pageId)
+                Button(following ? "フォローをやめる" : "フォロー", systemImage: following ? "bell.slash" : "bell") {
+                    Task { await controller.setPageFollow(pageId, !following) }
+                }
             }
             // M157 (§33.4): only full access locks and unlocks.
             if full, let item {

@@ -1165,7 +1165,8 @@ struct ActivityItem: Codable, Equatable, Identifiable {
     /// M112: a `reservation` item's notice (asked for with `include=reservation`).
     var reservation: ActivityReservation? = nil
     /// M122: a `page_mention` / `page_shared` item's page (asked for with `include=page_mention,page_shared`); M227: a
-    /// `page_comment` item's (`include=page_comment`), with its thread.
+    /// `page_comment` item's (`include=page_comment`), with its thread; M228: a `page_update` item's
+    /// (`include=page_update`: someone else saved a page I follow).
     var page: ActivityPage? = nil
     /// M171: a `lending` item's notice (asked for with `include=lending`).
     var lending: ActivityLending? = nil
@@ -1228,7 +1229,7 @@ struct ActivityItem: Codable, Equatable, Identifiable {
             lending = try c.decode(ActivityLending.self, forKey: .lending)
             canvas = nil
             message = nil
-        } else if kind == "page_mention" || kind == "page_shared" || kind == "page_comment" {
+        } else if kind == "page_mention" || kind == "page_shared" || kind == "page_comment" || kind == "page_update" {
             page = try c.decode(ActivityPage.self, forKey: .page)
             canvas = nil
             message = nil

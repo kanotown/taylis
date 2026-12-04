@@ -701,7 +701,8 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
     /// M77 (CANVAS.md §20.3): the kinds beyond M39's this build shows, sent on every activity call (the list, the badge,
     /// marking read and bootstrap's `activity_include`) so the badge counts what the list shows. A server before M76
     /// ignores it.
-    static let activityInclude = ["canvas_mention", "reservation", "page_mention", "page_shared", "lending", "page_comment"]  // M112: reservation notices; M122: pages; M171: equipment; M227: page comments
+    static let activityInclude = ["canvas_mention", "reservation", "page_mention", "page_shared", "lending", "page_comment",
+                                  "page_update"]  // M112: reservation notices; M122: pages; M171: equipment; M227: page comments; M228: updates of pages I follow
 
     private static var activityIncludeItems: [URLQueryItem] { activityInclude.map { URLQueryItem(name: "include", value: $0) } }
 
@@ -1610,6 +1611,12 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
         var fields: [String: JSONValue] = [:]
         if let beforeId { fields["before_id"] = .string(beforeId) } else if let afterId { fields["after_id"] = .string(afterId) }
         return try await request("PUT", "/api/v1/wiki/pages/\(pageId)/favorite", body: fields.isEmpty ? nil : .object(fields))
+    }
+
+    /// M228 (docs/WIKI.md §34.3-9): 「フォロー」 (PUT: 201 followed now, 200 already) / 「フォローをやめる」 (DELETE); 404
+    /// page_not_found for a page I cannot read (and from a server before M228).
+    func setPageFollow(id: String, following: Bool) async throws -> WikiFollowOut {
+        try await request(following ? "PUT" : "DELETE", "/api/v1/wiki/pages/\(id)/follow")
     }
 
     /// M224 (docs/WIKI.md §34.3-6): the pages I opened lately, the newest first (`limit` 1…100).

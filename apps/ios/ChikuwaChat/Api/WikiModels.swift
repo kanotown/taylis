@@ -251,17 +251,20 @@ struct WikiPageOut: Codable, Equatable {
     var content: WikiPageContent
     var breadcrumbs: [WikiCrumb]
     var children: [WikiPageItem]
+    /// M228 (WIKI.md §34.3-9): whether I follow the page (false from a server before it).
+    var following: Bool
 
     var item: WikiPageItem { content.item }
     var id: String { content.item.id }
     var body: String { content.body }
 
-    private enum Keys: String, CodingKey { case breadcrumbs, children }
+    private enum Keys: String, CodingKey { case breadcrumbs, children, following }
 
-    init(content: WikiPageContent, breadcrumbs: [WikiCrumb] = [], children: [WikiPageItem] = []) {
+    init(content: WikiPageContent, breadcrumbs: [WikiCrumb] = [], children: [WikiPageItem] = [], following: Bool = false) {
         self.content = content
         self.breadcrumbs = breadcrumbs
         self.children = children
+        self.following = following
     }
 
     init(from decoder: Decoder) throws {
@@ -269,6 +272,7 @@ struct WikiPageOut: Codable, Equatable {
         let c = try decoder.container(keyedBy: Keys.self)
         breadcrumbs = try c.decodeIfPresent([WikiCrumb].self, forKey: .breadcrumbs) ?? []
         children = try c.decodeIfPresent([WikiPageItem].self, forKey: .children) ?? []
+        following = (try? c.decodeIfPresent(Bool.self, forKey: .following)) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -276,6 +280,7 @@ struct WikiPageOut: Codable, Equatable {
         var c = encoder.container(keyedBy: Keys.self)
         try c.encode(breadcrumbs, forKey: .breadcrumbs)
         try c.encode(children, forKey: .children)
+        try c.encode(following, forKey: .following)
     }
 
     /// A save's answer (or a conflict's head) over what was read: the body and metadata are the newer ones.
@@ -475,7 +480,9 @@ struct WikiBootstrap: Codable, Equatable {
 }
 
 /// A `page_mention` / `page_shared` activity item's page (§14.2), listed while I can read the page. M227: a
-/// `page_comment` item's too, with the thread it opens and the comment its excerpt is of.
+/// `page_comment` item's too, with the thread it opens and the comment its excerpt is of. M228: a `page_update` item's
+/// (someone else saved a page I follow; one item per page while unread and on the same day): `revId` the newest
+/// version, `fromRevId` the one before the first save, and the lines added and removed since (no excerpt).
 struct ActivityPage: Codable, Equatable {
     let itemId: String
     let pageId: String
@@ -486,9 +493,12 @@ struct ActivityPage: Codable, Equatable {
     var level: String? = nil
     var threadId: String? = nil
     var commentId: String? = nil
+    var fromRevId: String? = nil
+    var linesAdded: Int? = nil
+    var linesRemoved: Int? = nil
 
     init(itemId: String, pageId: String, title: String = "", icon: String? = nil, excerpt: String = "", revId: String? = nil, level: String? = nil,
-         threadId: String? = nil, commentId: String? = nil) {
+         threadId: String? = nil, commentId: String? = nil, fromRevId: String? = nil, linesAdded: Int? = nil, linesRemoved: Int? = nil) {
         self.itemId = itemId
         self.pageId = pageId
         self.title = title
@@ -498,9 +508,14 @@ struct ActivityPage: Codable, Equatable {
         self.level = level
         self.threadId = threadId
         self.commentId = commentId
+        self.fromRevId = fromRevId
+        self.linesAdded = linesAdded
+        self.linesRemoved = linesRemoved
     }
 
-    private enum CodingKeys: String, CodingKey { case itemId, pageId, title, icon, excerpt, revId, level, threadId, commentId }
+    private enum CodingKeys: String, CodingKey {
+        case itemId, pageId, title, icon, excerpt, revId, level, threadId, commentId, fromRevId, linesAdded, linesRemoved
+    }
 
     /// The ids are required (the row opens the page); the words read as empty when missing.
     init(from decoder: Decoder) throws {
@@ -514,6 +529,32 @@ struct ActivityPage: Codable, Equatable {
         level = try? c.decodeIfPresent(String.self, forKey: .level)
         threadId = (try? c.decodeIfPresent(String.self, forKey: .threadId)) ?? nil
         commentId = (try? c.decodeIfPresent(String.self, forKey: .commentId)) ?? nil
+        fromRevId = (try? c.decodeIfPresent(String.self, forKey: .fromRevId)) ?? nil
+        linesAdded = (try? c.decodeIfPresent(Int.self, forKey: .linesAdded)) ?? nil
+        linesRemoved = (try? c.decodeIfPresent(Int.self, forKey: .linesRemoved)) ?? nil
+    }
+}
+
+/// M228 (WIKI.md §34.3-9): PUT / DELETE /wiki/pages/{id}/follow — whether I follow the page now, and why (`auto`: I made
+/// it or commented on it; `manual`: 「フォロー」; nil when I do not).
+struct WikiFollowOut: Codable, Equatable {
+    var pageId: String
+    var following: Bool
+    var reason: String? = nil
+
+    init(pageId: String, following: Bool, reason: String? = nil) {
+        self.pageId = pageId
+        self.following = following
+        self.reason = reason
+    }
+
+    private enum CodingKeys: String, CodingKey { case pageId, following, reason }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pageId = (try? c.decodeIfPresent(String.self, forKey: .pageId)) ?? ""
+        following = try c.decode(Bool.self, forKey: .following)
+        reason = (try? c.decodeIfPresent(String.self, forKey: .reason)) ?? nil
     }
 }
 

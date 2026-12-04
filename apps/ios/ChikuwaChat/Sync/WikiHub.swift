@@ -7,7 +7,7 @@ protocol WikiApi: AnyObject {
     /// nil: `etag` is still the answer (304).
     func wikiTree(etag: String?) async throws -> WikiTreeFetch?
     func wikiChanges(since: Int) async throws -> WikiChangesOut
-    /// nil: `etag` (`"v<version>-<level>"`) is still current (304).
+    /// nil: `etag` (`"v<version>-<level>"`, M228: `-f` after it while I follow the page) is still current (304).
     func getPage(id: String, etag: String?) async throws -> WikiPageOut?
     func savePage(id: String, _ save: CanvasSaveIn) async throws -> WikiSaveOut
     func createPage(_ create: WikiPageCreate) async throws -> WikiPageOut
@@ -36,6 +36,8 @@ protocol WikiApi: AnyObject {
     func pageAccess(id: String) async throws -> WikiAccessOut
     func pageInfo(id: String) async throws -> WikiPageInfo
     func pageActivity(id: String, cursor: String?) async throws -> WikiActivityPage
+    /// M228 (§34.3-9): PUT / DELETE …/follow.
+    func setPageFollow(id: String, following: Bool) async throws -> WikiFollowOut
 }
 
 /// GET /wiki/tree's answer with its ETag (the next read sends it as If-None-Match).
@@ -267,6 +269,9 @@ final class WikiHub {
     private(set) var recent: [RecentPage]?
     /// M227 (WIKI.md §34.11, §34.17): the comments of the pages on screen (none from a client or server without them).
     let comments: WikiCommentsHub
+    /// M228 (WIKI.md §34.3-9): whether I follow each page as the server last said it — a read of the page (200; a 304
+    /// keeps what is known), the answer of 「フォロー」 / 「フォローをやめる」, wiki.follow.updated. See `isFollowing`.
+    private(set) var follows: [String: Bool] = [:]
 
     @ObservationIgnored private let api: WikiApi?
     @ObservationIgnored private let store: Store
@@ -452,6 +457,12 @@ final class WikiHub {
             struct Payload: Decodable { let pageId: String }
             guard let payload = try? data.decode(Payload.self) else { return }
             comments.changed(pageId: payload.pageId)
+        case "wiki.follow.updated":
+            // M228 (§34.3-9): I follow a page now or no longer (another device, or I made it / commented on it, to me
+            // only): its ⋯ says so.
+            struct Payload: Decodable { let pageId: String; let following: Bool }
+            guard let payload = try? data.decode(Payload.self) else { return }
+            followChanged(payload.pageId, payload.following)
         default:
             break
         }
@@ -557,6 +568,7 @@ final class WikiHub {
     func received(_ page: WikiPageOut) {
         pages[page.id] = page
         unreadable.remove(page.id)
+        if follows[page.id] != page.following { follows[page.id] = page.following } // M228: every PageOut says it
         if var next = tree {
             next.upsert(page.item)
             if next != tree { setTree(next) }
@@ -738,6 +750,36 @@ final class WikiHub {
         } catch {
             favorites = before
             throw error
+        }
+    }
+
+    // MARK: 「フォロー」 (M228, §34.3-9)
+
+    /// Whether I follow the page: as last said here, else as its copy kept to read offline was read (the next read's
+    /// If-None-Match says so and a 304 keeps it), else not (a server before M228 never says it).
+    func isFollowing(_ id: String) -> Bool { follows[id] ?? kept[id]?.page.following ?? false }
+
+    /// ⋯ 「フォロー」 / 「フォローをやめる」: the server's answer is the state (my other devices hear wiki.follow.updated);
+    /// a failure leaves it as it was.
+    @discardableResult
+    func setFollowing(_ id: String, _ on: Bool) async throws -> Bool {
+        let out = try await requireApi().setPageFollow(id: id, following: on)
+        followChanged(id, out.following)
+        return out.following
+    }
+
+    /// The state changed (an answer here, wiki.follow.updated): the screens follow it, and so do the last read and the
+    /// kept copy, so the next read's If-None-Match carries it.
+    func followChanged(_ id: String, _ following: Bool) {
+        if follows[id] != following { follows[id] = following }
+        if var page = pages[id], page.following != following {
+            page.following = following
+            pages[id] = page
+        }
+        if var entry = kept[id], entry.page.following != following {
+            entry.page.following = following
+            kept[id] = entry
+            store.setWikiValue(Self.pagePrefix + id, (try? JSON.plainEncoder.encode(entry)).flatMap { String(data: $0, encoding: .utf8) })
         }
     }
 
@@ -1067,14 +1109,15 @@ final class WikiSaverApi: CanvasApi {
 
     func listCanvases(channelId: String, trashed: Bool) async throws -> [CanvasMeta] { [] }
 
-    /// The page's ETag is its version and my level (`"v3-edit"`): a changed level reads the page again.
-    static func etag(version: Int?, level: WikiLevel?) -> String? {
+    /// The page's ETag is its version and my level (`"v3-edit"`), M228: and `-f` while I follow it (`"v3-edit-f"`): a
+    /// changed level or follow reads the page again.
+    static func etag(version: Int?, level: WikiLevel?, following: Bool = false) -> String? {
         guard let version, let level else { return nil }
-        return "\"v\(version)-\(level.rawValue)\""
+        return "\"v\(version)-\(level.rawValue)\(following ? "-f" : "")\""
     }
 
     func getCanvas(id: String, knownVersion: Int?) async throws -> CanvasOut? {
-        let etag = Self.etag(version: knownVersion, level: hub?.level(of: id))
+        let etag = Self.etag(version: knownVersion, level: hub?.level(of: id), following: hub?.isFollowing(id) ?? false)
         guard let page = try await api.getPage(id: id, etag: etag) else { return nil }
         hub?.received(page)
         return page.content.canvas

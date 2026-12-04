@@ -297,7 +297,8 @@ final class FakeWikiApi: WikiApi {
         pageEtags.append(etag)
         if failNetwork { throw ApiError.network(URLError(.notConnectedToInternet)) }
         guard let page = pages[id], readable?.contains(id) ?? true else { throw ApiError.api(status: 404, code: "page_not_found", message: "") }
-        if etag == "\"v\(page.item.version)-\(page.item.myLevel.rawValue)\"" { return nil }
+        // M228: the server's ETag carries `-f` while I follow the page.
+        if etag == "\"v\(page.item.version)-\(page.item.myLevel.rawValue)\(page.following ? "-f" : "")\"" { return nil }
         return page
     }
 
@@ -549,6 +550,17 @@ final class FakeWikiApi: WikiApi {
     func pageActivity(id: String, cursor: String?) async throws -> WikiActivityPage {
         calls.append("activity:\(id):\(cursor ?? "-")")
         return activityPages[cursor ?? ""] ?? WikiActivityPage()
+    }
+
+    // M228 (WIKI.md §34.3-9): PUT / DELETE …/follow on a page I can read (404 otherwise); the page's reads say it.
+    var followCalls: [String] = []
+
+    func setPageFollow(id: String, following: Bool) async throws -> WikiFollowOut {
+        followCalls.append("\(following ? "put" : "delete"):\(id)")
+        if failNetwork { throw ApiError.network(URLError(.notConnectedToInternet)) }
+        guard pages[id] != nil, readable?.contains(id) ?? true else { throw ApiError.api(status: 404, code: "page_not_found", message: "") }
+        pages[id]?.following = following
+        return WikiFollowOut(pageId: id, following: following, reason: following ? "manual" : nil)
     }
 }
 

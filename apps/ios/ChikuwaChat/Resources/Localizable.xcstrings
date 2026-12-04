@@ -140,6 +140,38 @@
         }
       }
     },
+    " が「%@」を編集しました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " edited “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " 编辑了“%@”"
+          }
+        }
+      }
+    },
+    " ほか %lld 人が「%@」を編集しました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " and %lld others edited “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " 等 %lld 人编辑了“%@”"
+          }
+        }
+      }
+    },
     " が閲覧中" : {
       "localizations" : {
         "en" : {
@@ -11613,6 +11645,22 @@
     "+%lld" : {
       "shouldTranslate" : false
     },
+    "+%lld −%lld 行" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+%lld −%lld lines"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+%lld −%lld 行"
+          }
+        }
+      }
+    },
     "+%lld 行" : {
       "localizations" : {
         "en" : {
@@ -14276,6 +14324,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "链接到此页面的页面"
+          }
+        }
+      }
+    },
+    "このページをフォローしました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Following this page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关注此页面"
           }
         }
       }
@@ -20272,6 +20336,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关注"
+          }
+        }
+      }
+    },
+    "フォローをやめました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unfollowed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消关注"
+          }
+        }
+      }
+    },
+    "フォローをやめる" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unfollow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消关注"
           }
         }
       }
