@@ -79,7 +79,8 @@ final class WikiDbViewDecodingTests: XCTestCase {
         XCTAssertEqual(DbView(id: "c", type: "gallery").displayName, tr("ギャラリー"))
         XCTAssertEqual(DbView(id: "d", type: "calendar").displayName, tr("カレンダー"))
         XCTAssertEqual(DbView(id: "e", type: "table").displayName, tr("表"))
-        XCTAssertEqual(DbView(id: "f", type: "timeline").displayName, tr("表"))
+        XCTAssertEqual(DbView(id: "f", type: "timeline").displayName, tr("タイムライン"))  // M231
+        XCTAssertEqual(DbView(id: "f", type: "chart").displayName, tr("表"))  // a type this version does not know
         XCTAssertEqual(DbView(id: "g", name: "  進み具合 ", type: "board").displayName, "進み具合")
         XCTAssertNotEqual(DbView(id: "a", type: "board").displayName, tr("表"))
         XCTAssertNotEqual(DbView(id: "a", type: "board").symbol, DbView(id: "b", type: "gallery").symbol)
@@ -303,5 +304,113 @@ final class WikiDbMoveApiTests: XCTestCase {
         // A move to 「なし」 sends null for the cell.
         _ = try await client.moveRow(rowId: "r1", DbRowMove(set: ["st": .null], clientOpId: "op-10"))
         XCTAssertEqual(seen.last?.1, .object(["set": .object(["st": .null]), "client_op_id": .string("op-10")]))
+    }
+}
+
+/// M231 (docs/WIKI.md §34.3-12): a timeline on the phone — the view's keys decoded (and none from an older server),
+/// its query (every dated row, its end date, the rows without one), each row's span (one date or two), the agenda by
+/// week or month (a row once, by start), the earlier parts, the headings and range labels, a new row's date, and no
+/// groups (the lanes are the desktop's).
+@MainActor
+final class WikiDbTimelineTests: XCTestCase {
+    private let start = DbProperty(id: "s", name: "開始", type: "date")
+    private let end = DbProperty(id: "e", name: "終了", type: "date")
+    private let made = DbProperty(id: "m", name: "作成", type: "created_time")
+
+    private func dated(_ id: String, _ props: [String: DbDateValue]) -> DbRow {
+        row(id, props.mapValues(\.json))
+    }
+
+    func testTheViewsKeysDecode() throws {
+        let views = #"""
+        [{"id":"vt","name":"","type":"timeline","columns":[],"date_prop_id":"s","end_prop_id":"e","zoom":"week","arrows_by":"rel"},
+         {"id":"vo","name":"","type":"timeline","date_prop_id":"s"},
+         {"id":"vx","name":"","type":"table","zoom":null}]
+        """#
+        let decoded = try JSON.snakeDecoder.decode([DbView].self, from: Data(views.utf8))
+        XCTAssertTrue(decoded[0].isTimeline)
+        XCTAssertEqual(decoded[0].endPropId, "e")
+        XCTAssertEqual(decoded[0].zoom, "week")
+        XCTAssertEqual(decoded[0].arrowsBy, "rel")
+        XCTAssertTrue(decoded[0].timelineByWeek)
+        XCTAssertNil(decoded[1].endPropId)
+        XCTAssertFalse(decoded[1].timelineByWeek)  // a month when left out
+        XCTAssertFalse(decoded[2].isTimeline)
+        XCTAssertEqual(DbView(id: "t", type: "timeline").displayName, tr("タイムライン"))
+        XCTAssertEqual(DbView(id: "t", type: "timeline").symbol, "calendar.day.timeline.left")
+        // The lanes are not the phone's: no groups for a timeline.
+        let db = WikiDatabase(pageId: "db1", schemaVersion: 1, properties: [titleProp, stage, start], views: [], myLevel: .edit)
+        XCTAssertNil(WikiDb.groupProperty(db, view: DbView(id: "t", type: "timeline", datePropId: "s", groupBy: DbGroupBy(propId: "st"))))
+    }
+
+    func testSpansAndTheAgenda() {
+        // One date with its end; two dates (the end's end); an end before the start or empty: the start's own.
+        let one = dated("a", ["s": DbDateValue(start: "2026-12-01", end: "2026-12-04")])
+        XCTAssertEqual(WikiDb.timelineSpan(start, nil, one, zone: tokyo)?.last, "2026-12-04")
+        let two = dated("b", ["s": DbDateValue(start: "2026-12-01"), "e": DbDateValue(start: "2026-12-03", end: "2026-12-08")])
+        XCTAssertEqual(WikiDb.timelineSpan(start, end, two, zone: tokyo)?.last, "2026-12-08")
+        let early = dated("c", ["s": DbDateValue(start: "2026-12-05"), "e": DbDateValue(start: "2026-12-01")])
+        XCTAssertEqual(WikiDb.timelineSpan(start, end, early, zone: tokyo)?.last, "2026-12-05")
+        XCTAssertNil(WikiDb.timelineSpan(start, end, dated("d", ["e": DbDateValue(start: "2026-12-05")]), zone: tokyo))
+
+        let rows = [
+            dated("r3", ["s": DbDateValue(start: "2026-12-10")]),
+            dated("r1", ["s": DbDateValue(start: "2026-11-28", end: "2026-12-02")]),
+            row("r0"),
+            dated("r2", ["s": DbDateValue(start: "2026-12-01")]),
+            dated("r1", ["s": DbDateValue(start: "2026-11-28", end: "2026-12-02")]),  // a row twice (groups): once
+        ]
+        let byMonth = WikiDb.timelineAgenda(rows: rows, start: start, end: nil, byWeek: false, zone: tokyo)
+        XCTAssertEqual(byMonth.parts.map(\.key), ["2026-11-01", "2026-12-01"])
+        XCTAssertEqual(byMonth.parts.map { $0.items.map(\.rowId) }, [["r1"], ["r2", "r3"]])
+        XCTAssertEqual(byMonth.undated, ["r0"])
+        let byWeek = WikiDb.timelineAgenda(rows: rows, start: start, end: nil, byWeek: true, zone: tokyo)
+        XCTAssertEqual(byWeek.parts.map(\.key), ["2026-11-23", "2026-11-30", "2026-12-07"])
+        XCTAssertEqual(WikiDb.mondayOf("2026-12-06"), "2026-11-30")
+        XCTAssertEqual(WikiDb.mondayOf("2026-11-30"), "2026-11-30")
+        // A part is past when every row of it ended before today (an ongoing row keeps it).
+        XCTAssertFalse(byMonth.parts[0].isPast(today: "2026-12-02"))
+        XCTAssertTrue(byMonth.parts[0].isPast(today: "2026-12-03"))
+        // Headings and range labels (the year only when it is not this one's).
+        XCTAssertEqual(WikiDb.timelineHeading("2026-12-01", byWeek: false, locale: ja), WikiDb.monthHeading("2026-12-01", locale: ja))
+        XCTAssertTrue(WikiDb.timelineHeading("2026-11-30", byWeek: true, locale: ja).contains("2026/11/30"))
+        let item = WikiDb.TimelineItem(rowId: "x", first: "2026-12-01", last: "2026-12-05")
+        XCTAssertEqual(WikiDb.timelineRangeLabel(item, today: "2026-12-04"), "12/1 → 12/5")
+        XCTAssertEqual(WikiDb.timelineRangeLabel(item, today: "2027-01-04"), "2026/12/1 → 2026/12/5")
+        let single = WikiDb.TimelineItem(rowId: "x", first: "2026-12-01", last: "2026-12-01")
+        XCTAssertEqual(WikiDb.timelineRangeLabel(single, today: "2026-12-04"), "12/1")
+    }
+
+    func testTheTimelinesQueryAndANewRowsDate() async {
+        let api = FakeWikiDbApi()
+        api.database = WikiDatabase(pageId: "db1", schemaVersion: 3, properties: [titleProp, stage, start, end, made],
+                                    views: [DbView(id: "vt", type: "timeline", datePropId: "s", groupBy: DbGroupBy(propId: "st"),
+                                                   endPropId: "e", zoom: "week"),
+                                            DbView(id: "vm", type: "timeline", datePropId: "m"),
+                                            DbView(id: "vg", type: "timeline", datePropId: "gone")],
+                                    myLevel: .edit)
+        let model = WikiDatabaseModel(databaseId: "db1", api: api, store: Store(), zone: tokyo, reloadDelay: 0)
+        await model.load()
+        let q = api.queries.last
+        XCTAssertEqual(q?.limit, 1000)
+        XCTAssertNil(q?.grouped)
+        XCTAssertEqual(q?.json["range"], .object(["prop_id": .string("s"), "start": .string("1900-01-01"), "end": .string("2999-12-31"),
+                                                  "end_prop_id": .string("e"), "undated": .bool(true)]))
+        XCTAssertNil(model.sections)
+        XCTAssertEqual(model.timelineProps?.end?.id, "e")
+        // A new row starts today on the start date.
+        XCTAssertEqual(model.newRowProps(today: Date(timeIntervalSince1970: 1_796_342_400)), ["s": DbDateValue(start: "2026-12-04").json])
+        // A created time: no end, no date for new rows.
+        await model.select(view: "vm")
+        XCTAssertEqual(api.queries.last?.json["range"], .object(["prop_id": .string("m"), "start": .string("1900-01-01"),
+                                                                 "end": .string("2999-12-31"), "undated": .bool(true)]))
+        XCTAssertEqual(model.newRowProps(), [:])
+        // Its date property gone: no timeline (the screen asks for one on a computer), the view's rows as before.
+        await model.select(view: "vg")
+        XCTAssertNil(model.timelineProps)
+        XCTAssertNil(api.queries.last?.range)
+        // A calendar's range stays as it was (no end, no 「日付なし」).
+        let calendar = DbQuery(viewId: "c", range: ("due", "2026-12-01", "2026-12-31"))
+        XCTAssertEqual(calendar.json["range"], .object(["prop_id": .string("due"), "start": .string("2026-12-01"), "end": .string("2026-12-31")]))
     }
 }

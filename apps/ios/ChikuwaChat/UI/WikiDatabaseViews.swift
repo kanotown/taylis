@@ -94,6 +94,8 @@ struct WikiDatabaseScreen: View {
     @State private var trashing: WikiPageItem?
     @State private var querying = false
     @State private var searchText = ""
+    /// M231: the timeline's earlier weeks / months are shown (folded away at first; "view id" when shown).
+    @State private var timelinePast: String?
     @Environment(\.dismiss) private var dismiss
 
     private var item: WikiPageItem? { hub.item(databaseId) }
@@ -280,6 +282,8 @@ struct WikiDatabaseScreen: View {
                 }
                 if view?.isCalendar == true {
                     agenda(model, database: database)
+                } else if view?.isTimeline == true {
+                    timeline(model)
                 } else {
                     if view?.isBoard == true && model.groupProp == nil {
                         Text("このボードには列にするプロパティがありません。パソコンでビューを設定してください。")
@@ -506,6 +510,77 @@ struct WikiDatabaseScreen: View {
             .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
             .listRowSeparator(.hidden)
         }
+    }
+
+    /// M231 (WIKI.md §34.3-12): a timeline on the phone — its rows by the week or month they start in (the view's scale)
+    /// with their dates, the weeks / months that ended before today folded under 「以前の行」, the rows without a date
+    /// last. A tap opens the row (its dates are changed there); the bars and their dragging are the desktop's.
+    @ViewBuilder
+    private func timeline(_ model: WikiDatabaseModel) -> some View {
+        if let props = model.timelineProps, let view = model.view {
+            let today = WikiDb.iso(Date(), zone: .current)
+            let agenda = WikiDb.timelineAgenda(rows: model.rows, start: props.start, end: props.end, byWeek: view.timelineByWeek, zone: .current)
+            let byId = Dictionary(model.rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let past = agenda.parts.prefix { $0.isPast(today: today) }
+            let showPast = timelinePast == view.id
+            if agenda.parts.isEmpty && agenda.undated.isEmpty && !model.loading {
+                Text("このタイムラインに行はありません").font(.subheadline).foregroundStyle(.secondary).listRowSeparator(.hidden)
+            }
+            if !past.isEmpty {
+                Button {
+                    timelinePast = showPast ? nil : view.id
+                } label: {
+                    Label(showPast ? tr("以前の行を隠す") : tr("以前の行を表示（\(past.reduce(0) { $0 + $1.items.count })）"),
+                          systemImage: showPast ? "chevron.up" : "chevron.down")
+                        .font(.subheadline)
+                }
+                .buttonStyle(.borderless)
+                .listRowSeparator(.hidden)
+            }
+            ForEach(agenda.parts.dropFirst(showPast ? 0 : past.count)) { part in
+                Section {
+                    ForEach(part.items) { item in
+                        if let row = byId[item.rowId] {
+                            timelineLine(row, range: WikiDb.timelineRangeLabel(item, today: today))
+                        }
+                    }
+                } header: {
+                    Text(verbatim: WikiDb.timelineHeading(part.key, byWeek: view.timelineByWeek, locale: UILanguage.shared.locale))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(part.items.contains { $0.first <= today && $0.last >= today } ? Color.accentColor : Color.secondary)
+                }
+            }
+            if !agenda.undated.isEmpty {
+                Section {
+                    ForEach(agenda.undated, id: \.self) { id in
+                        if let row = byId[id] { timelineLine(row, range: nil) }
+                    }
+                } header: {
+                    Text("日付なし").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                }
+            }
+            footer(model)
+        } else {
+            Text("このタイムラインの日付のプロパティがありません。パソコンでビューを設定してください。")
+                .font(.subheadline).foregroundStyle(.secondary).listRowSeparator(.hidden)
+        }
+    }
+
+    private func timelineLine(_ row: DbRow, range: String?) -> some View {
+        Button { onOpenPage(row.id) } label: {
+            HStack(spacing: 8) {
+                if let icon = row.icon, !icon.isEmpty { WikiIconView(icon: icon, controller: controller, size: 15) }
+                Text(verbatim: row.displayTitle).lineLimit(1)
+                Spacer(minLength: 4)
+                if let range {
+                    Text(verbatim: range).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            .frame(minHeight: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("timeline-row-\(row.id)")
     }
 
     @ViewBuilder

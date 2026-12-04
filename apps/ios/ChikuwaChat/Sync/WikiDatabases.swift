@@ -176,6 +176,14 @@ final class WikiDatabaseModel {
         return view.datePropId.flatMap { database?.property($0) }
     }
 
+    /// M231 (WIKI.md §34.3-12): a timeline's start date and its other end (nil: not a timeline, or its date is gone).
+    var timelineProps: (start: DbProperty, end: DbProperty?)? {
+        guard let view, view.isTimeline, let database, let start = view.datePropId.flatMap({ database.property($0) }),
+              WikiDb.dateTypes.contains(start.type) else { return nil }
+        let end = view.endPropId.flatMap { database.property($0) }.flatMap { WikiDb.dateTypes.contains($0.type) && $0.id != start.id ? $0 : nil }
+        return (start, end)
+    }
+
     /// M148: the property the view groups by (nil: not grouped).
     var groupProp: DbProperty? { database.flatMap { WikiDb.groupProperty($0, view: view) } }
 
@@ -221,6 +229,12 @@ final class WikiDatabaseModel {
         if let prop = datePropOfView {
             let bounds = WikiDb.monthBounds(month)
             q.range = (prop.id, bounds.start, bounds.end)
+            q.limit = 1000
+        } else if let timeline = timelineProps {
+            // M231: every dated row (the agenda goes by date) and those without a date, 1,000 at a time.
+            q.range = (timeline.start.id, WikiDb.timelineSpanAll.start, WikiDb.timelineSpanAll.end)
+            q.rangeEndPropId = timeline.end?.id
+            q.rangeUndated = true
             q.limit = 1000
         } else if groupProp != nil {
             // M148 (§25.4): the view's groups, 1,000 rows at a time (as the desktop), dates on this device's days.
@@ -460,6 +474,10 @@ final class WikiDatabaseModel {
     /// The props a new row starts with on a calendar: the shown day on the view's date property (today in this month,
     /// else the month's first day).
     func newRowProps(today: Date = Date()) -> [String: JSONValue] {
+        // M231: a timeline's new row starts today (as the desktop's 「新規」 lane).
+        if let timeline = timelineProps, timeline.start.type == "date" {
+            return [timeline.start.id: DbDateValue(start: WikiDb.iso(today, zone: zone)).json]
+        }
         guard let prop = datePropOfView, prop.type == "date" else { return [:] }
         let todayIso = WikiDb.iso(today, zone: zone)
         let day = todayIso.hasPrefix(String(month.prefix(7))) ? todayIso : month

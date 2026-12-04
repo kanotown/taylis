@@ -262,12 +262,12 @@ struct DbGroupBy: Codable, Equatable {
 }
 
 /// A saved view (`ViewOut`): a table or a list (cards on the phone), a board (sections of cards, M148), a gallery (a
-/// two-column grid, M148) or a calendar (an agenda). The server applies its sort, filter and groups when the query
-/// names it; the phone never edits views (§5.5).
+/// two-column grid, M148), a calendar (an agenda) or (M231) a timeline (an agenda by week or month with each row's
+/// dates). The server applies its sort, filter and groups when the query names it; the phone never edits views (§5.5).
 struct DbView: Codable, Equatable, Identifiable {
     let id: String
     var name: String
-    /// table | calendar | board | list | gallery (an unknown one of a newer server shows as cards).
+    /// table | calendar | board | list | gallery | timeline (an unknown one of a newer server shows as cards).
     var type: String
     var columns: [DbViewColumn] = []
     var datePropId: String?
@@ -281,9 +281,16 @@ struct DbView: Codable, Equatable, Identifiable {
     /// saved ones itself; the phone never saves a view).
     var filter: DbFilter?
     var sort: [DbSortKey] = []
+    /// M231 (WIKI.md §34.3-12), timeline: a second date where the bars end (nil: the start date's own end), the scale
+    /// (day | week | month | quarter: the agenda is by week for day / week, by month otherwise) and the arrows' relation
+    /// (the desktop draws them; the phone does not).
+    var endPropId: String?
+    var zoom: String?
+    var arrowsBy: String?
 
     init(id: String, name: String = "", type: String = "table", columns: [DbViewColumn] = [], datePropId: String? = nil,
-         groupBy: DbGroupBy? = nil, cover: String = "body", cardSize: String = "medium", filter: DbFilter? = nil, sort: [DbSortKey] = []) {
+         groupBy: DbGroupBy? = nil, cover: String = "body", cardSize: String = "medium", filter: DbFilter? = nil, sort: [DbSortKey] = [],
+         endPropId: String? = nil, zoom: String? = nil, arrowsBy: String? = nil) {
         self.id = id
         self.name = name
         self.type = type
@@ -294,6 +301,9 @@ struct DbView: Codable, Equatable, Identifiable {
         self.cardSize = cardSize
         self.filter = filter
         self.sort = sort
+        self.endPropId = endPropId
+        self.zoom = zoom
+        self.arrowsBy = arrowsBy
     }
 
     init(from decoder: Decoder) throws {
@@ -309,11 +319,18 @@ struct DbView: Codable, Equatable, Identifiable {
         // M225: a filter or sort this version cannot read is left out (the server still applies the saved one).
         filter = (try? c.decodeIfPresent(DbFilter.self, forKey: .filter)) ?? nil
         sort = (try? c.decodeIfPresent([DbSortKey].self, forKey: .sort)) ?? []
+        // M231: a timeline's keys (none on other views, nor from a server before M231).
+        endPropId = (try? c.decodeIfPresent(String.self, forKey: .endPropId)) ?? nil
+        zoom = (try? c.decodeIfPresent(String.self, forKey: .zoom)) ?? nil
+        arrowsBy = (try? c.decodeIfPresent(String.self, forKey: .arrowsBy)) ?? nil
     }
 
     var isCalendar: Bool { type == "calendar" }
     var isBoard: Bool { type == "board" }
     var isGallery: Bool { type == "gallery" }
+    var isTimeline: Bool { type == "timeline" }
+    /// M231: the timeline's agenda goes by week (a day or week scale) or by month.
+    var timelineByWeek: Bool { zoom == "day" || zoom == "week" }
     /// The gallery asks for each row's picture (`covers: true`).
     var showsCovers: Bool { isGallery && cover != "none" }
 
@@ -326,6 +343,7 @@ struct DbView: Codable, Equatable, Identifiable {
         case "board": return tr("ボード")
         case "list": return tr("リスト")
         case "gallery": return tr("ギャラリー")
+        case "timeline": return tr("タイムライン")
         default: return tr("表")
         }
     }
@@ -337,6 +355,7 @@ struct DbView: Codable, Equatable, Identifiable {
         case "board": "rectangle.split.3x1"
         case "list": "list.bullet"
         case "gallery": "square.grid.2x2"
+        case "timeline": "calendar.day.timeline.left"
         default: "tablecells"
         }
     }
@@ -622,6 +641,11 @@ struct DbRowDetail: Codable, Equatable {
 struct DbQuery: Equatable {
     var viewId: String?
     var range: (propId: String, start: String, end: String)?
+    /// M231 (WIKI.md §34.3-12), a timeline's range: the bars end on this date (nil: the start date's own end), and the
+    /// rows with no start date come too (「日付なし」). Sent only with `range`, and only when set (a server before M231
+    /// refuses keys it does not know).
+    var rangeEndPropId: String?
+    var rangeUndated = false
     var cursor: String?
     var limit: Int = 100
     /// M148: true answers in the view's groups (`groups`, `row_groups`); nil (left out) as before M147.
@@ -639,12 +663,18 @@ struct DbQuery: Equatable {
         a.viewId == b.viewId && a.cursor == b.cursor && a.limit == b.limit && a.range?.propId == b.range?.propId
             && a.range?.start == b.range?.start && a.range?.end == b.range?.end && a.grouped == b.grouped && a.covers == b.covers
             && a.tz == b.tz && a.filter == b.filter && a.sort == b.sort && a.q == b.q
+            && a.rangeEndPropId == b.rangeEndPropId && a.rangeUndated == b.rangeUndated
     }
 
     var json: JSONValue {
         var fields: [String: JSONValue] = ["limit": .number(Double(limit))]
         if let viewId { fields["view_id"] = .string(viewId) }
-        if let range { fields["range"] = .object(["prop_id": .string(range.propId), "start": .string(range.start), "end": .string(range.end)]) }
+        if let range {
+            var window: [String: JSONValue] = ["prop_id": .string(range.propId), "start": .string(range.start), "end": .string(range.end)]
+            if let rangeEndPropId { window["end_prop_id"] = .string(rangeEndPropId) }
+            if rangeUndated { window["undated"] = .bool(true) }
+            fields["range"] = .object(window)
+        }
         if let cursor { fields["cursor"] = .string(cursor) }
         if let grouped { fields["grouped"] = .bool(grouped) }
         if covers { fields["covers"] = .bool(true) }
@@ -912,7 +942,9 @@ enum WikiDb {
 
     /// The property a view groups by (nil: no groups, a calendar, or one deleted since).
     static func groupProperty(_ database: WikiDatabase, view: DbView?) -> DbProperty? {
-        guard let view, !view.isCalendar, let groupBy = view.groupBy, let prop = database.property(groupBy.propId) else { return nil }
+        // M231: a timeline's agenda goes by its dates, not its lanes (the desktop draws those).
+        guard let view, !view.isCalendar, !view.isTimeline, let groupBy = view.groupBy, let prop = database.property(groupBy.propId)
+        else { return nil }
         if view.isBoard && !boardGroupTypes.contains(prop.type) { return nil }
         return prop
     }
@@ -1111,6 +1143,90 @@ enum WikiDb {
             return parts.count == 3 ? "\(parts[1])/\(parts[2])" : day
         }
         return short(entry.first) + " → " + short(entry.last)
+    }
+
+    // MARK: the timeline (M231, WIKI.md §34.3-12)
+
+    /// What a phone's timeline asks for: every dated row (its agenda goes by date, not by a window of days) and, with
+    /// `undated`, the rows without one.
+    static let timelineSpanAll = (start: "1900-01-01", end: "2999-12-31")
+
+    /// [first day, last day] of a row on a timeline: its start date and that date's end, or up to another date's end
+    /// (its start when it has none). An end that is empty or before the start leaves the start's own span (the
+    /// server's `row_span`). nil: no start date.
+    static func timelineSpan(_ start: DbProperty, _ end: DbProperty?, _ row: DbRow, zone: TimeZone) -> (first: String, last: String)? {
+        guard let own = span(start, row, zone: zone) else { return nil }
+        guard let end, let other = span(end, row, zone: zone), other.last >= own.first else { return own }
+        return (own.first, other.last)
+    }
+
+    struct TimelineItem: Equatable, Identifiable {
+        let rowId: String
+        let first: String
+        let last: String
+        var id: String { rowId }
+    }
+
+    /// A week (its Monday) or a month (its first day) of the timeline's agenda, with the rows that start in it.
+    struct TimelinePart: Equatable, Identifiable {
+        let key: String
+        var items: [TimelineItem]
+        var id: String { key }
+
+        /// Every row of it ended before `today` (the agenda folds these away at first).
+        func isPast(today: String) -> Bool { items.allSatisfy { $0.last < today } }
+    }
+
+    /// The Monday of the week holding `day` (weeks start on Monday, as the calendar).
+    static func mondayOf(_ day: String) -> String {
+        let utc = TimeZone(identifier: "UTC")!
+        guard let date = dayDate(day, zone: utc) else { return day }
+        let weekday = calendar(utc).component(.weekday, from: date)  // 1 Sunday … 7 Saturday
+        return addDays(day, -((weekday + 5) % 7))
+    }
+
+    /// The timeline as a phone shows it: the dated rows by the week (`byWeek`) or month they start in, by start and then
+    /// in the server's order, each row once; and the rows without a start date (「日付なし」), in order.
+    static func timelineAgenda(rows: [DbRow], start: DbProperty, end: DbProperty?, byWeek: Bool, zone: TimeZone)
+        -> (parts: [TimelinePart], undated: [String]) {
+        var seen = Set<String>()
+        var dated: [(item: TimelineItem, order: Int)] = []
+        var undated: [String] = []
+        for (order, row) in rows.enumerated() where seen.insert(row.id).inserted {
+            if let found = timelineSpan(start, end, row, zone: zone) {
+                dated.append((TimelineItem(rowId: row.id, first: found.first, last: found.last), order))
+            } else {
+                undated.append(row.id)
+            }
+        }
+        dated.sort { $0.item.first != $1.item.first ? $0.item.first < $1.item.first : $0.order < $1.order }
+        var parts: [TimelinePart] = []
+        for (item, _) in dated {
+            let key = byWeek ? mondayOf(item.first) : String(item.first.prefix(7)) + "-01"
+            if parts.last?.key == key {
+                parts[parts.count - 1].items.append(item)
+            } else {
+                parts.append(TimelinePart(key: key, items: [item]))
+            }
+        }
+        return (parts, undated)
+    }
+
+    /// A part's heading: 「2026/11/30 の週」 or 「2026年12月」 in the app's language.
+    static func timelineHeading(_ key: String, byWeek: Bool, locale: Locale = .current) -> String {
+        if !byWeek { return monthHeading(key, locale: locale) }
+        let day = formatDate(DbDateValue(start: key), zone: TimeZone(identifier: "UTC")!, locale: locale)
+        return tr("\(day) の週")
+    }
+
+    /// 「12/1 → 12/5」 (「12/1」 for one day), with the year when it is not this one's.
+    static func timelineRangeLabel(_ item: TimelineItem, today: String) -> String {
+        func short(_ day: String) -> String {
+            let parts = day.split(separator: "-").compactMap { Int($0) }
+            guard parts.count == 3 else { return day }
+            return day.prefix(4) == today.prefix(4) ? "\(parts[1])/\(parts[2])" : "\(parts[0])/\(parts[1])/\(parts[2])"
+        }
+        return item.first == item.last ? short(item.first) : short(item.first) + " → " + short(item.last)
     }
 
     /// The agenda's heading of a day: 「10月7日（水）」 in the app's language.
