@@ -19,8 +19,14 @@ from datetime import date, datetime, timedelta, timezone
 
 # The token as the clients read it (tried after every other inline construct; the value is
 # checked afterwards, `parse`).
-DATE_MENTION = re.compile(r"<@date:(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}[+-]\d{2}:\d{2})?)>")
-_VALUE = re.compile(r"(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})([+-])(\d{2}):(\d{2}))?")
+# ASCII digits only: `\d` would take any Unicode digit, and a date written in full-width digits
+# stays text everywhere (inline-format.json "full-width digits: text").
+DATE_MENTION = re.compile(
+    r"<@date:([0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2})?)>"
+)
+_VALUE = re.compile(
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2})([+-])([0-9]{2}):([0-9]{2}))?"
+)
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _CODE_SPAN = re.compile(r"((`+)(?:(?!\2).)+?\2)")
 # The longest value: 2026-12-04T15:00+09:00.

@@ -12,8 +12,8 @@
  */
 
 /** The token (groups: the whole, the value); markdown.ts INLINE_CANVAS takes it as its last alternative. */
-export const DATE_MENTION_PATTERN = String.raw`(<@date:(\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}[+-]\d{2}:\d{2})?)>)`;
-const VALUE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})([+-])(\d{2}):(\d{2}))?$/;
+export const DATE_MENTION_PATTERN = String.raw`(<@date:([0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2})?)>)`;
+const VALUE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2})([+-])([0-9]{2}):([0-9]{2}))?$/;
 
 export interface DateValue {
   year: number;
