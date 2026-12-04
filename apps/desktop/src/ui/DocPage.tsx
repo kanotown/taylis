@@ -19,7 +19,7 @@
  * marked (CSS highlights in the reading view, decorations in the 見たまま editor; never in the body; none in Markdown).
  * M234 (WIKI.md §34.23): ⋯ 「書き出し」 — PDF（印刷）, HTML (ui/DocExportMenu.tsx; 「子ページも含める」) and Markdown.
  */
-import { Bell, BellOff, ChevronRight, CloudOff, Copy, CopyPlus, FilePlus2, History, ImagePlus, Info, LayoutTemplate, Link2, ListTree, Loader2, Lock, LockOpen, MoreHorizontal, MoveRight, Share2, SmilePlus, Star, Table2, Trash2 } from "lucide-react";
+import { Bell, BellOff, ChevronRight, CloudOff, Copy, CopyPlus, FilePlus2, Globe, History, ImagePlus, Info, LayoutTemplate, Link2, ListTree, Loader2, Lock, LockOpen, MoreHorizontal, MoveRight, Share2, SmilePlus, Star, Table2, Trash2 } from "lucide-react";
 import { lazy, type MutableRefObject, type ReactNode, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { describeError } from "../api/errors";
@@ -41,6 +41,7 @@ import type { ExportRoot } from "./docExportCollect";
 import { applyTemplate, createChildRef, createPage, firstViewId, lookupDatabases, lookupPages, pageTitle, setFavorite, setFollowing, trashPage, updatePage, wikiCall } from "./docsActions";
 import { DuplicateDialog, type DuplicateMode, TemplateBanner, TemplateGallery } from "./DocsTemplates";
 import { PageInfoDialog } from "./DocsPageInfo";
+import { DocPublishDialog, PublicMark } from "./DocPublish";
 import { RowProperties } from "./RowProperties";
 import { PageRow } from "./DocsDialogs";
 import { useWikiHub } from "./DocsTree";
@@ -192,6 +193,15 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   }, [historyRequest, controller, pageId]);
   // M224 (WIKI.md §34.3-6): ⋯ 「ページの情報」.
   const [infoOpen, setInfoOpen] = useState(false);
+  // M236 (WIKI.md §34.25): ⋯ 「リンクで公開」 and the bar's 🌐 (the page as last read; after a change here, read again).
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publicNow, setPublicNow] = useState<boolean | null>(null);
+  const isPublic = publicNow ?? !!cached?.public_link;
+  const recheckPublic = () => {
+    void controller.api?.wikiPage(pageId).then((page) => {
+      if (page) setPublicNow(!!page.public_link);
+    }).catch(() => undefined);
+  };
   const [conflictOpen, setConflictOpen] = useState(true);
   // M226 (WIKI.md §34.11): the page's comments, their panel, the thread shown and a new thread being written.
   const comments = usePageComments(controller, pageId, !!loaded);
@@ -463,6 +473,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
             <Lock size={14} />
           </span>
         )}
+        {isPublic && saver.status !== "gone" && <PublicMark onOpen={rights.manage && !controller.isGuest ? () => setPublishOpen(true) : null} />}
         <div className="min-w-0 flex-1" />
         {editing && !compact && meta && <LastEdited controller={controller} page={meta} />}
         <PagePeople controller={controller} pageId={pageId} />
@@ -542,6 +553,9 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
               <MenuItem onSelect={() => setHistoryOpen(true)}><History size={14} /> {t("canvas.historyMenu")}</MenuItem>
               {loaded && saver.status !== "gone" && <MenuItem onSelect={() => setInfoOpen(true)} data-page-info-open=""><Info size={14} /> {t("docs.info.menu")}</MenuItem>}
               <DocExportMenu exporter={exporter} root={exportRoot} hasChildren={kind === "page" && children.length > 0} onMarkdown={() => void exportMarkdown()} />
+              {rights.manage && kind === "page" && !isTemplate && !controller.isGuest && saver.status !== "gone" && (
+                <MenuItem onSelect={() => setPublishOpen(true)} data-publish-open=""><Globe size={14} /> {t("docs.publish.menu")}</MenuItem>
+              )}
               {rights.edit && kind === "page" && !isTemplate && <MenuItem onSelect={() => onAddChild(pageId)}><FilePlus2 size={14} /> {t("docs.addChild")}</MenuItem>}
               {rights.edit && kind === "page" && !isTemplate && <MenuItem onSelect={() => void addDatabase()}><Table2 size={14} /> {t("docs.db.addDatabase")}</MenuItem>}
               {item && kind !== "database" && saver.status !== "gone" && <MenuItem onSelect={() => setDuplicating("copy")}><CopyPlus size={14} /> {t("docs.tpl.duplicate")}</MenuItem>}
@@ -718,6 +732,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
       )}
       {exporter.portal}
       {infoOpen && <PageInfoDialog controller={controller} pageId={pageId} title={title} body={text} onClose={() => setInfoOpen(false)} />}
+      {publishOpen && <DocPublishDialog controller={controller} page={{ id: pageId, title }} onClose={() => setPublishOpen(false)} onChanged={recheckPublic} />}
       {historyOpen && history && <DocHistoryDialog controller={controller} source={history} rights={{ edit: rights.edit, erase: rights.manage }} focus={historyFocus} onClose={() => (setHistoryOpen(false), setHistoryFocus(null))} />}
       {conflictOpen && saver.status === "conflict" && saver.conflict && (
         <ConflictDialog controller={controller} saver={saver} tickOnly={!rights.edit} conflicts={saver.conflict.details.conflicts ?? []} timedOut={saver.conflict.details.timed_out ?? false} onClose={() => setConflictOpen(false)} />

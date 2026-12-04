@@ -470,8 +470,8 @@ export type WikiLevel = "view" | "edit" | "full";
 export type WikiPrincipalType = "workspace" | "group" | "user";
 export type PageItem = components["schemas"]["PageItem"];
 export type PageMeta = components["schemas"]["PageMeta"];
-/** M228: `following` is absent from a server before it (read as not following). */
-export type PageOut = Omit<components["schemas"]["PageOut"], "following"> & { following?: boolean };
+/** M228: `following` is absent from a server before it (read as not following). M236: `public_link` likewise. */
+export type PageOut = Omit<components["schemas"]["PageOut"], "following" | "public_link"> & { following?: boolean; public_link?: boolean };
 export type PageContent = components["schemas"]["PageContent"];
 export type PageCreate = components["schemas"]["PageCreate"];
 export type PageUpdate = components["schemas"]["PageUpdate"];
@@ -810,6 +810,21 @@ export type DriveShareSettingsPatch = components["schemas"]["DriveShareSettingsP
 export type SharedItemOut = components["schemas"]["SharedItemOut"];
 export type ShareInfoOut = components["schemas"]["ShareInfoOut"];
 export type SharedChildrenOut = components["schemas"]["SharedChildrenOut"];
+// M236 (docs/WIKI.md §34.25): Docs pages' public links 「リンクで公開」.
+export type WikiShareLinkOut = components["schemas"]["WikiShareLinkOut"];
+export type WikiShareLinkCreate = components["schemas"]["WikiShareLinkCreate"];
+export type WikiShareLinkCreatedOut = components["schemas"]["WikiShareLinkCreatedOut"];
+export type WikiShareLinkListOut = components["schemas"]["WikiShareLinkListOut"];
+export type WikiPageLinksOut = components["schemas"]["WikiPageLinksOut"];
+export type WikiLinkPolicyOut = components["schemas"]["WikiLinkPolicyOut"];
+export type WikiShareEventOut = components["schemas"]["WikiShareEventOut"];
+export type WikiShareEventListOut = components["schemas"]["WikiShareEventListOut"];
+export type WikiShareSettingsOut = components["schemas"]["WikiShareSettingsOut"];
+export type WikiShareSettingsPatch = components["schemas"]["WikiShareSettingsPatch"];
+export type SharedWikiInfoOut = components["schemas"]["SharedWikiInfoOut"];
+export type SharedPageOut = components["schemas"]["SharedPageOut"];
+export type SharedPageRef = components["schemas"]["SharedPageRef"];
+export type SharedFileOut = components["schemas"]["SharedFileOut"];
 // AL1 / AL2 (docs/ALBUMS.md §5, §18.4): photo albums.
 export type AlbumOut = components["schemas"]["AlbumOut"];
 export type AlbumCreate = components["schemas"]["AlbumCreate"];

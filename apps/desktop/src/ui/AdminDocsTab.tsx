@@ -11,6 +11,7 @@ import type { AdminPageOut } from "../api/types";
 import type { AppController } from "../state/app";
 import { pageTitle, wikiCall } from "./docsActions";
 import { levelLabel, principalName } from "./DocsDialogs";
+import { AdminDocLinks } from "./DocPublish";
 import { sinceLabel } from "./format";
 import { NotionSyncSection } from "./NotionSync";
 import { PageIcon } from "./PageIcon";
@@ -55,6 +56,8 @@ export function AdminDocsTab({ controller }: { controller: AppController }) {
     <div className="space-y-3">
       {/* M213 (docs/NOTION_SYNC.md N13): the sync from Notion, above the pages' list. */}
       <NotionSyncSection controller={controller} />
+      {/* M236 (WIKI.md §34.25): the pages' public links (the switches and every link). */}
+      <AdminDocLinks controller={controller} />
       <p className="text-sm text-muted">{t("docs.admin.description")}</p>
       <div className="relative max-w-sm">
         <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" />

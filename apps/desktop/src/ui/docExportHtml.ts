@@ -105,6 +105,13 @@ export interface ExportBundle {
   linkTitles: ReadonlyMap<string, string>;
   /** KaTeX, when a page has math (drawn as MathML, which browsers draw without KaTeX's CSS and fonts). */
   katex: Katex | null;
+  /**
+   * M236 (WIKI.md §34.25): the public link's page. A page outside the bundle that the reader can still open: its address
+   * (`#p=<id>` on that page; null: its title as text, as in an export).
+   */
+  pageHref?: (pageId: string) => string | null;
+  /** M236: a file's own download (the public link's signed address) instead of 「Taylis で開く」; null: none. */
+  fileHref?: (attachmentId: string) => string | null;
 }
 
 export const tableKey = (databaseId: string, viewId: string | null) => `${databaseId.toLowerCase()}:${viewId ?? ""}`;
@@ -118,6 +125,12 @@ const esc = escapeHtml;
 /** A URL a link may point at (http, https, mailto); anything else (javascript:, data:, page: …) is never an href. */
 export function safeHref(url: string): string | null {
   return /^(?:https?:\/\/|mailto:)/i.test(url.trim()) ? url.trim() : null;
+}
+
+/** M236: an address the bundle's hooks give: a fragment, a path on this origin (never `//host`) or a safe URL. */
+function hookHref(url: string | null | undefined): string | null {
+  if (!url) return null;
+  return /^#[^\s]*$/.test(url) || /^\/(?!\/)\S*$/.test(url) ? url : safeHref(url);
 }
 
 /** A file name from a page's title (the characters file systems refuse replaced). */
@@ -144,22 +157,24 @@ const MONO = `"JetBrains Mono Variable", ui-monospace, "SF Mono", SFMono-Regular
  * The reader's look (app.css `.body`, CanvasBody's classes) for the exported markup, scoped to `.taylis-doc` so the
  * print view inside the app changes nothing else. Light colours only (the app's colour tokens are set to their light
  * values inside it, so an app rule that reaches in stays light in the dark theme); every element's margins are set
- * here (the app's reset and a browser's defaults differ).
+ * here (the app's reset and a browser's defaults differ). M236: the colours are the `--d-*` variables (light here), so the
+ * public link's page (share.html) can follow the reader's light / dark with DOC_THEMED_CSS.
  */
 export const DOC_CSS = `
-.taylis-doc { color: ${INK}; background: #fff; font-family: ${SANS}; font-size: 15px; line-height: 1.75rem; -webkit-print-color-adjust: exact; print-color-adjust: exact; color-scheme: light; text-align: left;
+.taylis-doc { color: var(--d-ink); background: var(--d-bg); font-family: ${SANS}; font-size: 15px; line-height: 1.75rem; -webkit-print-color-adjust: exact; print-color-adjust: exact; color-scheme: light; text-align: left;
+  --d-bg: #fff; --d-ink: ${INK}; --d-muted: ${MUTED}; --d-line: ${LINE}; --d-panel: ${PANEL}; --d-panel-2: ${PANEL_2}; --d-accent: ${ACCENT}; --d-accent-soft: ${ACCENT_SOFT}; --d-mark: #ffe58a;
   --canvas: #fff; --panel: ${PANEL}; --panel-2: ${PANEL_2}; --ink: ${INK}; --muted: ${MUTED}; --muted-fg: ${MUTED}; --line: ${LINE}; --accent: ${ACCENT}; --accent-soft: ${ACCENT_SOFT}; --mark: #ffe58a; }
 .taylis-doc *, .taylis-doc *::before, .taylis-doc *::after { box-sizing: border-box; }
 .taylis-doc .page { max-width: 48rem; margin: 0 auto; padding: 2rem 1.5rem 3rem; }
-.taylis-doc .page + .page { border-top: 1px solid ${LINE}; }
-.taylis-doc .cover { height: 200px; margin: 0 0 1.5rem; overflow: hidden; border-radius: 8px; background: ${PANEL}; }
+.taylis-doc .page + .page { border-top: 1px solid var(--d-line); }
+.taylis-doc .cover { height: 200px; margin: 0 0 1.5rem; overflow: hidden; border-radius: 8px; background: var(--d-panel); }
 .taylis-doc .cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.taylis-doc .crumbs { font-size: 12px; line-height: 1.25rem; color: ${MUTED}; margin: 0 0 .25rem; }
+.taylis-doc .crumbs { font-size: 12px; line-height: 1.25rem; color: var(--d-muted); margin: 0 0 .25rem; }
 .taylis-doc .title-row { display: flex; align-items: center; gap: .5rem; margin: 0 0 .25rem; }
 .taylis-doc .title-row .icon { font-size: 30px; line-height: 1; flex: none; }
 .taylis-doc .title-row .icon img.emoji { height: 30px; vertical-align: middle; }
 .taylis-doc h1.title { font-size: 26px; line-height: 1.25; font-weight: 700; margin: 0; overflow-wrap: anywhere; }
-.taylis-doc .meta { font-size: 12px; line-height: 1.25rem; color: ${MUTED}; margin: 0; }
+.taylis-doc .meta { font-size: 12px; line-height: 1.25rem; color: var(--d-muted); margin: 0; }
 .taylis-doc .page[data-font="serif"] :is(.doc-body, h1.title) { font-family: ${SERIF}; }
 .taylis-doc .page[data-font="mono"] :is(.doc-body, h1.title) { font-family: ${MONO}; }
 .taylis-doc .doc-body { margin-top: 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -171,19 +186,19 @@ export const DOC_CSS = `
 .taylis-doc p { margin: 0; }
 .taylis-doc p.gt { margin-top: .625rem; } .taylis-doc p.gb { margin-bottom: .625rem; }
 .taylis-doc .gap { height: .625rem; }
-.taylis-doc a { color: ${ACCENT}; text-decoration: underline; text-underline-offset: 2px; }
+.taylis-doc a { color: var(--d-accent); text-decoration: underline; text-underline-offset: 2px; }
 .taylis-doc strong { font-weight: 700; }
 .taylis-doc code, .taylis-doc pre { font-family: ${MONO}; font-variant-ligatures: none; }
-.taylis-doc code { font-size: .86em; background: ${PANEL_2}; box-shadow: inset 0 0 0 1px ${LINE}; padding: .1em .38em; border-radius: 5px; }
+.taylis-doc code { font-size: .86em; background: var(--d-panel-2); box-shadow: inset 0 0 0 1px var(--d-line); padding: .1em .38em; border-radius: 5px; }
 .taylis-doc .code { position: relative; margin: .25rem 0; }
-.taylis-doc .code .lang { position: absolute; right: .5rem; top: .25rem; font-family: ${SANS}; font-size: 10px; line-height: 1rem; letter-spacing: .05em; text-transform: uppercase; color: ${MUTED}; }
-.taylis-doc pre { font-size: .88em; line-height: 1.6; background: ${PANEL_2}; border: 1px solid ${LINE}; padding: 8px 12px; border-radius: 8px; overflow-x: auto; margin: 0; tab-size: 4; white-space: pre; }
+.taylis-doc .code .lang { position: absolute; right: .5rem; top: .25rem; font-family: ${SANS}; font-size: 10px; line-height: 1rem; letter-spacing: .05em; text-transform: uppercase; color: var(--d-muted); }
+.taylis-doc pre { font-size: .88em; line-height: 1.6; background: var(--d-panel-2); border: 1px solid var(--d-line); padding: 8px 12px; border-radius: 8px; overflow-x: auto; margin: 0; tab-size: 4; white-space: pre; }
 .taylis-doc pre code { background: none; box-shadow: none; padding: 0; font-size: inherit; border-radius: 0; }
-.taylis-doc mark.hl { background: #ffe58a; color: inherit; border-radius: 3px; padding: 0 1px; }
-.taylis-doc .mention { color: ${ACCENT}; background: ${ACCENT_SOFT}; border-radius: 4px; padding: 0 3px; font-weight: 500; }
-.taylis-doc .page-ref { font-weight: 500; color: inherit; text-decoration: none; border-bottom: 1px solid ${LINE}; }
-.taylis-doc a.page-ref:hover { border-bottom-color: ${ACCENT}; }
-.taylis-doc .page-ref.unavailable { color: ${MUTED}; font-weight: 400; }
+.taylis-doc mark.hl { background: var(--d-mark); color: inherit; border-radius: 3px; padding: 0 1px; }
+.taylis-doc .mention { color: var(--d-accent); background: var(--d-accent-soft); border-radius: 4px; padding: 0 3px; font-weight: 500; }
+.taylis-doc .page-ref { font-weight: 500; color: inherit; text-decoration: none; border-bottom: 1px solid var(--d-line); }
+.taylis-doc a.page-ref:hover { border-bottom-color: var(--d-accent); }
+.taylis-doc .page-ref.unavailable { color: var(--d-muted); font-weight: 400; }
 .taylis-doc .file-ref { color: inherit; }
 .taylis-doc img.emoji { display: inline-block; height: 1.375em; width: auto; vertical-align: -.35em; }
 .taylis-doc .emoji-pill { display: inline-block; border-radius: 4px; padding: 0 .3em; font-size: .78em; font-weight: 700; line-height: 1.5; vertical-align: .1em; }
@@ -197,31 +212,31 @@ export const DOC_CSS = `
 .taylis-doc ul.tasks { list-style: none; padding-left: .125rem; margin: .25rem 0; }
 .taylis-doc li.task { display: flex; align-items: flex-start; gap: .5rem; }
 .taylis-doc li.task.nested { margin-left: 1.5rem; }
-.taylis-doc li.task .check { flex: none; width: 1rem; height: 1rem; margin-top: .375rem; border: 1.5px solid ${MUTED}; border-radius: 4px; font-size: 11px; line-height: .8rem; text-align: center; color: #fff; }
-.taylis-doc li.task.done .check { background: ${ACCENT}; border-color: ${ACCENT}; }
-.taylis-doc li.task.done .text { color: ${MUTED}; text-decoration: line-through; }
-.taylis-doc blockquote { margin: .25rem 0; border-left: 3px solid ${LINE}; padding-left: .75rem; color: ${MUTED}; }
-.taylis-doc hr { border: 0; border-top: 1px solid ${LINE}; margin: .75rem 0; }
+.taylis-doc li.task .check { flex: none; width: 1rem; height: 1rem; margin-top: .375rem; border: 1.5px solid var(--d-muted); border-radius: 4px; font-size: 11px; line-height: .8rem; text-align: center; color: var(--d-bg); }
+.taylis-doc li.task.done .check { background: var(--d-accent); border-color: var(--d-accent); }
+.taylis-doc li.task.done .text { color: var(--d-muted); text-decoration: line-through; }
+.taylis-doc blockquote { margin: .25rem 0; border-left: 3px solid var(--d-line); padding-left: .75rem; color: var(--d-muted); }
+.taylis-doc hr { border: 0; border-top: 1px solid var(--d-line); margin: .75rem 0; }
 .taylis-doc .table-wrap { margin: .25rem 0; max-width: 100%; overflow-x: auto; }
 .taylis-doc table { border-collapse: collapse; font-size: 13.5px; line-height: 1.25rem; white-space: normal; }
-.taylis-doc th, .taylis-doc td { border: 1px solid ${LINE}; padding: .25rem .625rem; min-width: 4em; vertical-align: top; text-align: left; }
-.taylis-doc th { background: ${PANEL}; font-weight: 600; }
+.taylis-doc th, .taylis-doc td { border: 1px solid var(--d-line); padding: .25rem .625rem; min-width: 4em; vertical-align: top; text-align: left; }
+.taylis-doc th { background: var(--d-panel); font-weight: 600; }
 .taylis-doc .image { display: flex; flex-direction: column; align-items: flex-start; margin: .5rem 0; }
 .taylis-doc .image[data-align="center"] { align-items: center; } .taylis-doc .image[data-align="right"] { align-items: flex-end; }
 .taylis-doc .image .frame { max-width: 100%; }
-.taylis-doc .image img { display: block; max-width: 100%; height: auto; max-height: 480px; border: 1px solid ${LINE}; border-radius: 8px; background: ${PANEL}; }
+.taylis-doc .image img { display: block; max-width: 100%; height: auto; max-height: 480px; border: 1px solid var(--d-line); border-radius: 8px; background: var(--d-panel); }
 .taylis-doc .image .frame[style] img { width: 100%; max-height: none; }
-.taylis-doc .image .caption { display: block; font-size: 12px; line-height: 1rem; color: ${MUTED}; margin-top: .25rem; }
+.taylis-doc .image .caption { display: block; font-size: 12px; line-height: 1rem; color: var(--d-muted); margin-top: .25rem; }
 .taylis-doc .image[data-align="center"] .caption { text-align: center; } .taylis-doc .image[data-align="right"] .caption { text-align: right; }
-.taylis-doc .card { display: flex; align-items: center; gap: .75rem; max-width: 36rem; margin: .375rem 0; padding: .5rem .75rem; border: 1px solid ${LINE}; border-radius: 8px; background: ${PANEL}; font-size: 14px; line-height: 1.35rem; color: inherit; text-decoration: none; white-space: normal; }
+.taylis-doc .card { display: flex; align-items: center; gap: .75rem; max-width: 36rem; margin: .375rem 0; padding: .5rem .75rem; border: 1px solid var(--d-line); border-radius: 8px; background: var(--d-panel); font-size: 14px; line-height: 1.35rem; color: inherit; text-decoration: none; white-space: normal; }
 .taylis-doc .card .glyph { flex: none; font-size: 18px; }
 .taylis-doc .card .lines { min-width: 0; display: flex; flex-direction: column; }
 .taylis-doc .card .name { font-weight: 500; overflow-wrap: anywhere; }
-.taylis-doc .card .sub { font-size: 12px; line-height: 1.1rem; color: ${MUTED}; overflow-wrap: anywhere; }
-.taylis-doc .card .sub a { color: ${MUTED}; }
-.taylis-doc .placeholder { display: flex; align-items: center; gap: .5rem; max-width: 36rem; margin: .5rem 0; padding: .5rem .75rem; border: 1px dashed ${LINE}; border-radius: 8px; color: ${MUTED}; font-size: 14px; line-height: 1.35rem; white-space: normal; }
-.taylis-doc .callout { display: flex; gap: .625rem; margin: .5rem 0; padding: .5rem .875rem; border-radius: 8px; background: ${PANEL}; border: 1px solid ${LINE}; }
-${CALLOUT_TONES.map((tone) => `.taylis-doc .callout[data-tone="${tone}"] { background: color-mix(in srgb, ${TONES[tone]} 9%, #fff); border-color: color-mix(in srgb, ${TONES[tone]} 16%, #fff); }`).join("\n")}
+.taylis-doc .card .sub { font-size: 12px; line-height: 1.1rem; color: var(--d-muted); overflow-wrap: anywhere; }
+.taylis-doc .card .sub a { color: var(--d-muted); }
+.taylis-doc .placeholder { display: flex; align-items: center; gap: .5rem; max-width: 36rem; margin: .5rem 0; padding: .5rem .75rem; border: 1px dashed var(--d-line); border-radius: 8px; color: var(--d-muted); font-size: 14px; line-height: 1.35rem; white-space: normal; }
+.taylis-doc .callout { display: flex; gap: .625rem; margin: .5rem 0; padding: .5rem .875rem; border-radius: 8px; background: var(--d-panel); border: 1px solid var(--d-line); }
+${CALLOUT_TONES.map((tone) => `.taylis-doc .callout[data-tone="${tone}"] { background: color-mix(in srgb, ${TONES[tone]} 9%, var(--d-bg)); border-color: color-mix(in srgb, ${TONES[tone]} 16%, var(--d-bg)); }`).join("\n")}
 .taylis-doc .callout > .icon { flex: none; font-size: 1.15em; line-height: 1.75rem; }
 .taylis-doc .callout > .inner { min-width: 0; flex: 1; }
 .taylis-doc .callout > .inner > :first-child { margin-top: 0; }
@@ -229,26 +244,39 @@ ${CALLOUT_TONES.map((tone) => `.taylis-doc .callout[data-tone="${tone}"] { backg
 .taylis-doc details.toggle[data-heading] { margin-top: .75rem; }
 .taylis-doc details.toggle > summary { display: flex; align-items: baseline; gap: .375rem; list-style: none; cursor: pointer; font-weight: 500; }
 .taylis-doc details.toggle > summary::-webkit-details-marker { display: none; }
-.taylis-doc details.toggle > summary::before { content: "▸"; flex: none; width: 1rem; color: ${MUTED}; font-weight: 400; }
+.taylis-doc details.toggle > summary::before { content: "▸"; flex: none; width: 1rem; color: var(--d-muted); font-weight: 400; }
 .taylis-doc details.toggle[open] > summary::before { content: "▾"; }
 .taylis-doc details.toggle > summary :is(h2, h3, h4) { margin: 0; display: inline; }
 .taylis-doc details.toggle > .inner { padding-left: 1.375rem; }
 .taylis-doc nav.toc { display: flex; flex-direction: column; align-items: flex-start; margin: .5rem 0; white-space: normal; }
-.taylis-doc nav.toc a { font-size: 14px; line-height: 1.5rem; color: ${MUTED}; text-decoration-color: ${LINE}; text-underline-offset: 4px; }
+.taylis-doc nav.toc a { font-size: 14px; line-height: 1.5rem; color: var(--d-muted); text-decoration-color: var(--d-line); text-underline-offset: 4px; }
 .taylis-doc .math-display { margin: .5rem 0; overflow-x: auto; text-align: center; white-space: normal; }
 .taylis-doc math { font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", math; font-size: 1.1em; }
-.taylis-doc .math-source { color: ${MUTED}; }
+.taylis-doc .math-source { color: var(--d-muted); }
 .taylis-doc figure.db { margin: .75rem 0; }
 .taylis-doc figure.db figcaption { font-size: 14px; line-height: 1.5rem; font-weight: 600; margin: 0 0 .25rem; white-space: normal; }
-.taylis-doc figure.db figcaption .view { font-weight: 400; color: ${MUTED}; }
-.taylis-doc figure.db .more { font-size: 12px; line-height: 1.25rem; color: ${MUTED}; margin-top: .25rem; }
+.taylis-doc figure.db figcaption .view { font-weight: 400; color: var(--d-muted); }
+.taylis-doc figure.db .more { font-size: 12px; line-height: 1.25rem; color: var(--d-muted); margin-top: .25rem; }
 .taylis-doc table.props { margin: .75rem 0 0; font-size: 14px; }
 .taylis-doc table.props :is(th, td) { border: 0; background: none; padding: .125rem 1rem .125rem 0; }
-.taylis-doc table.props th { font-weight: 400; color: ${MUTED}; min-width: 8rem; }
-.taylis-doc nav.subpages { margin-top: 2.5rem; border-top: 1px solid ${LINE}; padding-top: 1rem; }
-.taylis-doc nav.subpages h2 { font-size: 12px; line-height: 1.25rem; letter-spacing: .05em; text-transform: uppercase; color: ${MUTED}; margin: 0 0 .25rem; }
+.taylis-doc table.props th { font-weight: 400; color: var(--d-muted); min-width: 8rem; }
+.taylis-doc nav.subpages { margin-top: 2.5rem; border-top: 1px solid var(--d-line); padding-top: 1rem; }
+.taylis-doc nav.subpages h2 { font-size: 12px; line-height: 1.25rem; letter-spacing: .05em; text-transform: uppercase; color: var(--d-muted); margin: 0 0 .25rem; }
 .taylis-doc nav.subpages ul { list-style: none; padding-left: 0; }
-.taylis-doc .skipped { font-size: 12px; color: ${MUTED}; margin-top: 1rem; }
+.taylis-doc .skipped { font-size: 12px; color: var(--d-muted); margin-top: 1rem; }
+`;
+
+/**
+ * M236 (WIKI.md §34.25): the public link's page draws the same markup in the reader's light or dark (`.taylis-doc.themed`
+ * inside share.html, whose app.css sets the tokens on :root): the app's tokens are not pinned to light there (`inherit`)
+ * and the drawing's colours are taken from them. A full-width page (M157) is wider; a phone's margins are narrower.
+ */
+export const DOC_THEMED_CSS = `
+.taylis-doc.themed { color-scheme: inherit; --canvas: inherit; --panel: inherit; --panel-2: inherit; --ink: inherit; --muted: inherit; --muted-fg: inherit; --line: inherit; --accent: inherit; --accent-soft: inherit; --mark: inherit;
+  --d-bg: var(--canvas); --d-ink: var(--ink); --d-muted: var(--muted-fg); --d-line: var(--line); --d-panel: var(--panel); --d-panel-2: var(--panel-2); --d-accent: var(--accent); --d-accent-soft: var(--accent-soft); --d-mark: var(--mark); }
+.taylis-doc.themed.wide .page { max-width: 72rem; }
+.taylis-doc.themed .page { padding-top: 1.25rem; }
+@media (max-width: 640px) { .taylis-doc.themed .page { padding: 1rem 1rem 2rem; } .taylis-doc.themed .cover { height: 140px; } .taylis-doc.themed h1.title { font-size: 22px; } }
 `;
 
 /** A4, the page's number at its foot where the engine draws margin boxes (Chromium 131+), blocks kept whole. */
@@ -325,6 +353,15 @@ export function renderExportMarkup(bundle: ExportBundle): string {
   });
   const skipped = bundle.skippedPages > 0 ? `<p class="skipped">${esc(t("docs.export.skippedPages", { count: bundle.skippedPages }))}</p>` : "";
   return `<main class="taylis-doc">${sections.join("\n")}${skipped}</main>`;
+}
+
+/** M236 (WIKI.md §34.25): one page of the bundle as its `<article>` (the public link's page; the caller draws around it). */
+export function renderPageArticle(bundle: ExportBundle, index = 0): string {
+  const page = bundle.pages[index];
+  if (!page) return "";
+  const included = new Set(bundle.pages.map((p) => p.id.toLowerCase()));
+  let headings: OutlineEntry[] | undefined;
+  return renderPage({ bundle, page, included, headings: () => (headings ??= outline(page.body)) });
 }
 
 function renderPage(ctx: Ctx): string {
@@ -479,7 +516,7 @@ function listHtml(groups: ListGroup[], ctx: Ctx): string {
 function imageHtml(attachmentId: string, alt: string, width: number | null, align: "left" | "center" | "right" | null, ctx: Ctx): string {
   const file = ctx.bundle.files.get(attachmentId.toLowerCase());
   if (!file || file.state === "unavailable") return `<div class="placeholder">${esc(t("canvasImage.unavailable"))}${alt ? `: ${esc(alt)}` : ""}</div>`;
-  if (file.state === "card") return fileCard(file, alt || file.filename, ctx);
+  if (file.state === "card") return fileCard(file, alt || file.filename, ctx, attachmentId);
   const frameStyle = width !== null && width >= 10 && width <= 100 ? ` style="width: ${Math.round(width)}%"` : "";
   const caption = alt ? `<span class="caption">${esc(alt)}</span>` : "";
   return `<figure class="image"${align ? ` data-align="${align}"` : ""}><div class="frame"${frameStyle}><img src="${esc(file.src)}" alt="${esc(alt || file.filename)}">${caption}</div></figure>`;
@@ -490,7 +527,7 @@ function fileHtml(attachmentId: string, name: string, ctx: Ctx): string {
   const file = ctx.bundle.files.get(attachmentId.toLowerCase());
   if (!file || file.state === "unavailable") return `<div class="placeholder">${esc(t("docs.fileBlock.unavailable"))}${name ? `: ${esc(name)}` : ""}</div>`;
   if (file.state === "inline") return `<figure class="image"><div class="frame"><img src="${esc(file.src)}" alt="${esc(name || file.filename)}"></div></figure>`;
-  return fileCard(file, name || file.filename, ctx);
+  return fileCard(file, name || file.filename, ctx, attachmentId);
 }
 
 function fileGlyph(contentType: string): string {
@@ -502,11 +539,17 @@ function fileGlyph(contentType: string): string {
   return "📄";
 }
 
-function fileCard(file: Extract<ExportFile, { state: "card" }>, label: string, ctx: Ctx): string {
+function fileCard(file: Extract<ExportFile, { state: "card" }>, label: string, ctx: Ctx, attachmentId: string): string {
   const parts = [file.filename !== label ? file.filename : null, formatSize(file.size)].filter(Boolean) as string[];
   let sub = esc(parts.join(" · "));
   if (file.reason === "too_large") sub += `<br>${esc(t("docs.export.imageTooLarge"))}`;
   else if (file.reason === "failed") sub += `<br>${esc(t("docs.export.imageFailed"))}`;
+  if (ctx.bundle.fileHref) {
+    // M236: the public link's page downloads the file itself (its signed address).
+    const download = hookHref(ctx.bundle.fileHref(attachmentId.toLowerCase()));
+    if (download) sub += `<br><a href="${esc(download)}" download rel="noreferrer">${esc(t("share.download"))}</a>`;
+    return `<div class="card" data-file=""><span class="glyph" aria-hidden="true">${fileGlyph(file.contentType)}</span><span class="lines"><span class="name">${esc(label)}</span><span class="sub">${sub}</span></span></div>`;
+  }
   // The bytes stay on the server: the page there has it (whoever may read the page).
   const href = safeHref(pageLink(ctx.bundle.baseUrl, ctx.page.id));
   if (href) sub += `<br><a href="${esc(href)}">${esc(t("docs.export.openOnServer"))}</a>`;
@@ -555,7 +598,9 @@ function pageRefHtml(pageId: string, label: string | null, ctx: Ctx, withIcon = 
   if (!ref) return `<span class="page-ref unavailable">${esc(t("docs.unreadablePage"))}</span>`;
   const icon = withIcon && ref.icon ? `${textHtml(ref.icon, ctx)} ` : "";
   const text = `${icon}${esc(label || ref.title || t("docs.untitled"))}`;
-  return ctx.included.has(id) ? `<a class="page-ref" href="#${pageAnchor(id)}">${text}</a>` : `<span class="page-ref">${text}</span>`;
+  if (ctx.included.has(id)) return `<a class="page-ref" href="#${pageAnchor(id)}">${text}</a>`;
+  const href = hookHref(ctx.bundle.pageHref?.(id));
+  return href ? `<a class="page-ref" href="${esc(href)}">${text}</a>` : `<span class="page-ref">${text}</span>`;
 }
 
 // --- inline ----------------------------------------------------------------------------------------------------------
@@ -604,6 +649,8 @@ function linkHtml(url: string, label: string | undefined, ctx: Ctx): string {
   if (fileId) {
     const file = ctx.bundle.files.get(fileId);
     const name = label || (file && file.state !== "unavailable" ? file.filename : "") || t("docs.fileBlock.unavailable");
+    const download = file && file.state !== "unavailable" ? hookHref(ctx.bundle.fileHref?.(fileId)) : null;
+    if (download) return `<a class="file-ref" href="${esc(download)}" download rel="noreferrer">📎 ${esc(name)}</a>`;
     return `<span class="file-ref">📎 ${esc(name)}</span>`;
   }
   const href = safeHref(url);

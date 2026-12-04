@@ -701,8 +701,9 @@ export class WikiHub {
           getCanvas: async (id, knownVersion) => {
             const level = this.pagesById.get(id)?.my_level ?? store.cachedPage(id)?.my_level;
             try {
-              // M228: the server's ETag says whether I follow it too (`-f`).
-              const page = await api.wikiPage(id, knownVersion !== null && level ? `"v${knownVersion}-${level}${this.isFollowing(id) ? "-f" : ""}"` : null);
+              // M228: the server's ETag says whether I follow it too (`-f`); M236: whether a public link shows it (`-p`).
+              const flags = `${this.isFollowing(id) ? "-f" : ""}${store.cachedPage(id)?.public_link ? "-p" : ""}`;
+              const page = await api.wikiPage(id, knownVersion !== null && level ? `"v${knownVersion}-${level}${flags}"` : null);
               if (page) this.noteRead(page);
               return page;
             } catch (err) {

@@ -83,7 +83,7 @@ export function SharePage({ api }: { api: ShareApi }) {
             {!phase.gone && <button type="button" className="mt-4 rounded-lg border border-line px-4 py-1.5 text-sm hover:bg-ink/6" onClick={() => void load()}>{t("common.retry")}</button>}
           </div>
         )}
-        {phase.kind === "password" && <PasswordForm api={api} onUnlocked={() => void load()} />}
+        {phase.kind === "password" && <PasswordForm unlock={(password) => api.unlock(password)} onUnlocked={() => void load()} />}
         {phase.kind === "open" && phase.info.item && <SharedContent api={api} info={phase.info} item={phase.info.item} />}
       </main>
       <footer className="border-t border-line">
@@ -93,7 +93,8 @@ export function SharePage({ api }: { api: ShareApi }) {
   );
 }
 
-function PasswordForm({ api, onUnlocked }: { api: ShareApi; onUnlocked: () => void }) {
+/** The password of a link (a drive link's, M236: a page link's): the unlock cookie is the browser's. */
+export function PasswordForm({ unlock, onUnlocked }: { unlock: (password: string) => Promise<void>; onUnlocked: () => void }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,7 +103,7 @@ function PasswordForm({ api, onUnlocked }: { api: ShareApi; onUnlocked: () => vo
     setBusy(true);
     setError(null);
     try {
-      await api.unlock(password);
+      await unlock(password);
       onUnlocked();
     } catch (failure) {
       setError(describeError(failure));

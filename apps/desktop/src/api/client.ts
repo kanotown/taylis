@@ -17,6 +17,7 @@ import type { DriveReachOut, DriveSaveAttachmentIn } from "./types";
 import type { AlbumAddIn, AlbumAddOut, AlbumCreate, AlbumCreatedOut, AlbumDetailOut, AlbumListOut, AlbumOut, AlbumPut } from "./types";
 import type { LendingApproversOut, LendingBorrowIn, LendingCategoryCreate, LendingCategoryOut, LendingCategoryUpdate, LendingImportOut, LendingItemCreate, LendingItemDetailOut, LendingItemHistoryOut, LendingItemOut, LendingItemStatusIn, LendingItemUpdate, LendingLoanOut, LendingLoanScope, LendingPermissionIn, LendingReturnIn, LendingSettingsOut, LendingSettingsUpdate, LendingSummaryOut } from "./types";
 import type { DriveItemLinksOut, DriveShareEventListOut,DriveShareLinkCreate, DriveShareLinkCreatedOut, DriveShareLinkListOut, DriveShareLinkOut, DriveShareLinkPatch, DriveShareSettingsOut, DriveShareSettingsPatch } from "./types";
+import type { WikiPageLinksOut, WikiShareEventListOut, WikiShareLinkCreate, WikiShareLinkCreatedOut, WikiShareLinkListOut, WikiShareSettingsOut, WikiShareSettingsPatch } from "./types";
 
 /**
  * M76 (CANVAS.md §20): the activity kinds this client shows beyond M39's (the server sends canvas_mention items, and
@@ -857,6 +858,42 @@ export class ApiClient {
       if (err instanceof ApiError && err.status === 304) return null;
       throw err;
     }
+  }
+
+  // --- M236 (WIKI.md §34.25): 「リンクで公開」 --------------------------------------------------------------------------
+
+  /** The page's public links that are not revoked and what the dialog may offer (full access). */
+  wikiPageLinks(pageId: string): Promise<WikiPageLinksOut> {
+    return this.request("GET", `/api/v1/wiki/pages/${pageId}/links`);
+  }
+
+  /** A new public link; its address is in this answer only. `expires_at` left out: the default (30 days). */
+  createWikiPageLink(pageId: string, body: WikiShareLinkCreate): Promise<WikiShareLinkCreatedOut> {
+    return this.request("POST", `/api/v1/wiki/pages/${pageId}/links`, body);
+  }
+
+  revokeWikiLink(linkId: string): Promise<void> {
+    return this.request("DELETE", `/api/v1/wiki/links/${linkId}`);
+  }
+
+  wikiLinkEvents(linkId: string, cursor: string | null = null): Promise<WikiShareEventListOut> {
+    return this.request("GET", `/api/v1/wiki/links/${linkId}/events${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+  }
+
+  adminWikiLinks(cursor: string | null = null): Promise<WikiShareLinkListOut> {
+    return this.request("GET", `/api/v1/admin/wiki/links${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
+  }
+
+  adminRevokeWikiLink(linkId: string): Promise<void> {
+    return this.request("DELETE", `/api/v1/admin/wiki/links/${linkId}`);
+  }
+
+  adminWikiLinkSettings(): Promise<WikiShareSettingsOut> {
+    return this.request("GET", "/api/v1/admin/wiki/link-settings");
+  }
+
+  updateAdminWikiLinkSettings(body: WikiShareSettingsPatch): Promise<WikiShareSettingsOut> {
+    return this.request("PATCH", "/api/v1/admin/wiki/link-settings", body);
   }
 
   /** A new page (a retry with the same client_save_id answers the first one). */
