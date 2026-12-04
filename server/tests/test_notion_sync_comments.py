@@ -338,7 +338,7 @@ async def test_without_read_comments_the_pages_wait_for_it(
     stored = await db.scalar(
         select(ImportRef.source_version).where(ImportRef.target_id == notes.id)
     )
-    assert stored is not None and stored.endswith("#4n")
+    assert stored is not None and stored.endswith(f"#{notion_sync.CONVERTER}n")
 
     children = w.fake.count("/children")
     still = await _sync(app, client)  # still no capability: nothing read again
