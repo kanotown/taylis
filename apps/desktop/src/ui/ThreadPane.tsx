@@ -11,10 +11,11 @@ import { composerKey, deliverToComposer, DropOverlay, useFileDropZone } from "./
 import { continuesGroup, rowKey } from "./format";
 import { focusRequest } from "./focusWindow";
 import { channelTitle } from "./MainScreen";
-import { PaneBackButton, PaneCloseButton } from "./compact";
+import { PaneBackButton, PaneCloseButton, useCompact } from "./compact";
 import { Button, Menu, MenuContent, MenuTrigger } from "./primitives";
 import { SummaryChoices, summaryAvailable } from "./ai";
 import { jumpToLatestShown, unseenBelow, useListAnchor } from "./scrollAnchor";
+import { type RestoreDecision, restoreDecision, scrollMemoryFor, threadScrollKey } from "./scrollMemory";
 import { JumpToLatestButton, MessageRow, screenRows } from "./Timeline";
 import { TypingIndicator } from "./Typing";
 import { READER_BACK } from "../platform/idle";
@@ -95,6 +96,24 @@ export function ThreadPane({ controller, channel, parentId, onClose }: { control
     if (anchor.atBottom && positioned.current === parentId) setSeenSeq(maxSeq.current);
   };
 
+  /**
+   * M238 (as M75 for a conversation): where the reader left this thread in this session. Reopened (back / forward, a tab,
+   * its 「N 件の返信」 again), it comes back to that row, unless it was left at the end (then it lands as usual: 「新しい
+   * 返信」 or the newest) or a reply of it is revealed (the reveal wins). Decided once per opening.
+   */
+  // The wide layout only (a phone's thread covers the screen and has its own stack; MOBILE_UI.md §33).
+  const remembers = !useCompact();
+  const memory = scrollMemoryFor(controller.activeServer ?? "");
+  const comeBack = useRef<{ parentId: string; decision: RestoreDecision } | null>(null);
+  if (comeBack.current?.parentId !== parentId) comeBack.current = { parentId, decision: restoreDecision(memory.get(threadScrollKey(parentId)), { explicit: false, requested: remembers }) };
+  const recordPosition = () => {
+    const el = list.current;
+    if (!el || !remembers || positioned.current !== parentId) return;
+    const row = anchor.snapshot();
+    const rowKey = row && row.id.startsWith("thread-") ? row.id.slice("thread-".length) : null;
+    memory.save(threadScrollKey(parentId), { rowKey, offset: row?.offset ?? 0, scrollTop: el.scrollTop, atBottom: anchor.atBottom });
+  };
+
   useLayoutEffect(() => {
     anchored.current = false;
     positioned.current = null;
@@ -146,8 +165,13 @@ export function ThreadPane({ controller, channel, parentId, onClose }: { control
       return;
     }
     const hit = focusId ? document.getElementById(`thread-${focusId}`) : null;
+    // M238: the row it was left at (not a landing: what is on screen decides `anchored`, so replies below stay unread).
+    const back = comeBack.current?.parentId === parentId ? comeBack.current.decision : null;
+    const left = !hit && back?.kind === "anchor" ? document.getElementById(`thread-${back.rowKey}`) : null;
     const unread = ready && state ? firstUnreadRow(replies, state.last_read_seq, me) : null;
-    if (hit || (unread && divider.current)) {
+    if (left && back?.kind === "anchor") {
+      anchor.placeAt(left, back.offset);
+    } else if (hit || (unread && divider.current)) {
       if (hit) hit.scrollIntoView({ block: "center" });
       else divider.current!.scrollIntoView({ block: "start" });
       anchor.placed(); // the landed row keeps its place while the parent and replies above it grow
@@ -156,9 +180,10 @@ export function ThreadPane({ controller, channel, parentId, onClose }: { control
     }
     if (!ready) return;
     positioned.current = parentId;
-    if (!hit && unread) anchored.current = true;
+    if (!hit && !left && unread) anchored.current = true;
     setSeenSeq(state?.last_read_seq ?? maxSeq.current); // the replies after the read position are new for the button
     measureJump();
+    recordPosition();
   }, [parentId, replies.length, ready, focusId]);
 
   useEffect(() => {
@@ -219,6 +244,7 @@ export function ThreadPane({ controller, channel, parentId, onClose }: { control
       anchor.scrolled();
       measureJump();
       markVisible();
+      recordPosition();
     };
     el?.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("focus", markVisible);

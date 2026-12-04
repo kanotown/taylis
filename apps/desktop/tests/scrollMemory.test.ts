@@ -1,6 +1,6 @@
 import { beforeEach, expect, it } from "vitest";
 
-import { clearScrollMemories, conversationScrollKey, restoreDecision, type SavedPosition, ScrollMemory, scrollMemoryFor } from "../src/ui/scrollMemory";
+import { clearScrollMemories, conversationScrollKey, focusScrollKey, restoreDecision, type SavedPosition, ScrollMemory, scrollMemoryFor, threadScrollKey } from "../src/ui/scrollMemory";
 import { placeKey } from "../src/ui/placeHistory";
 
 const at = (rowKey: string | null, offset = 0, atBottom = false, scrollTop = 0): SavedPosition => ({ rowKey, offset, scrollTop, atBottom });
@@ -53,4 +53,17 @@ it("restores a row in the middle, keeps the bottom as the usual landing, and let
 
 it("names a conversation as the history of places does", () => {
   expect(conversationScrollKey("c1")).toBe(placeKey({ kind: "channel", channelId: "c1", focus: null }));
+});
+
+it("M238: a restore asked for a list that stays mounted is taken once; reveals and threads have keys of their own", () => {
+  const memory = scrollMemoryFor("https://lab.example");
+  expect(memory.takeRequest("channel:c1")).toBe(false);
+  memory.request("channel:c1");
+  expect(memory.takeRequest("channel:c2")).toBe(false);
+  expect(memory.takeRequest("channel:c1")).toBe(true);
+  expect(memory.takeRequest("channel:c1")).toBe(false);
+  // A reveal's window is not the conversation's own list; each reveal (its request) has its own position.
+  expect(focusScrollKey("c1", "m1:3")).not.toBe(conversationScrollKey("c1"));
+  expect(focusScrollKey("c1", "m1:3")).not.toBe(focusScrollKey("c1", "m1:4"));
+  expect(threadScrollKey("p1")).toBe("thread:p1");
 });

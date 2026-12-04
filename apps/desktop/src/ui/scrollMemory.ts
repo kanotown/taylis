@@ -53,6 +53,20 @@ export class ScrollMemory {
     this.positions.delete(key);
   }
 
+  private readonly asked = new Set<string>();
+
+  /**
+   * M238: back / forward brings this list back without remounting it (the same conversation, its reveal gone or another
+   * one): its next positioning restores like a reopened one. Taken once by the list (`takeRequest`).
+   */
+  request(key: string): void {
+    this.asked.add(key);
+  }
+
+  takeRequest(key: string): boolean {
+    return this.asked.delete(key);
+  }
+
   get size(): number {
     return this.positions.size;
   }
@@ -103,3 +117,13 @@ export function restoreDecision(saved: SavedPosition | null, options: { explicit
 
 /** The place key of a conversation's own timeline (placeHistory's `placeKey` for it). */
 export const conversationScrollKey = (channelId: string) => `channel:${channelId}`;
+
+/**
+ * M238: a conversation shown around a revealed message (a search hit, a permalink, an activity row) is another list: its
+ * position is kept under the reveal (its request), so back / forward to that entry comes back where the reader left
+ * it, while a new reveal (a new request) still lands on its message.
+ */
+export const focusScrollKey = (channelId: string, request: string) => `channel:${channelId}@${request}`;
+
+/** M238: the thread pane's list (its parent message). */
+export const threadScrollKey = (parentId: string) => `thread:${parentId}`;

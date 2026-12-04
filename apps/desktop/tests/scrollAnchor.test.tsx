@@ -244,7 +244,7 @@ describe("the timeline holds its place while content arrives", () => {
 // The thread pane (§10.2) on the same layout: the parent at seq 500, r1..r30 at 501..530 (threadWorld).
 type ThreadWorld = Awaited<ReturnType<typeof threadWorld>>;
 
-function ThreadView({ w }: { w: ThreadWorld }) {
+function ThreadView({ w, focusId = null }: { w: ThreadWorld; focusId?: string | null }) {
   useSyncExternalStore(
     (listener) => {
       const a = w.store.subscribe(listener);
@@ -258,12 +258,13 @@ function ThreadView({ w }: { w: ThreadWorld }) {
   );
   const channel = w.store.getChannel(w.channelId);
   if (!channel) return null;
-  const controller = { store: w.store, engine: w.engine, api: undefined, setError: vi.fn(), messageFocus: null, editing: null, sendKey: "shift-enter", clearMessageFocus: vi.fn() };
+  const messageFocus = focusId ? { channelId: w.channelId, messageId: focusId, parentId: w.parent.id, context: [], request: 1 } : null;
+  const controller = { store: w.store, engine: w.engine, api: undefined, setError: vi.fn(), messageFocus, editing: null, sendKey: "shift-enter", clearMessageFocus: vi.fn() };
   return <ThreadPane controller={controller as unknown as AppController} channel={channel} parentId={w.parent.id} onClose={() => {}} />;
 }
 
-async function openThread(w: ThreadWorld) {
-  const view = render(<ThreadView w={w} />);
+async function openThread(w: ThreadWorld, focusId: string | null = null) {
+  const view = render(<ThreadView w={w} focusId={focusId} />);
   await act(async () => {
     await w.engine.idle();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -381,6 +382,35 @@ describe("the thread pane holds its place while content arrives", () => {
     expect(w.store.replies(w.channelId, w.parent.id)).toHaveLength(30);
     expect(rowTop(list, 529)).toBe(before); // r1..r28 went in above it: 1680 px down without the anchoring
     expect(screen.getByText("新しい返信")).toBeTruthy();
+    w.engine.stop();
+  });
+
+  // M238 (MOBILE_UI.md §33): the thread pane's own scroll memory, as M75's for a conversation.
+  it("reopened, a thread comes back at the row it was left at; left at its end, at its end; a revealed reply wins", async () => {
+    const w = await threadWorld({ threadRead: 530 });
+    const list = await openThread(w);
+    expect(atEnd(list)).toBe(0);
+    fireEvent.wheel(list); // reading older replies, then the thread closes (back, ✕, another place)
+    list.scrollTop -= 900;
+    fireEvent.scroll(list);
+    const left = rowTop(list, 515);
+    cleanup();
+    const again = await openThread(w);
+    expect(rowTop(again, 515)).toBe(left); // was the end before M238
+    expect(screen.getByText("最新の返信へ")).toBeTruthy();
+    // A reply revealed in it (a link, a search hit) is an explicit move: it lands there, whatever was left.
+    cleanup();
+    const revealed = await openThread(w, w.store.replies(w.channelId, w.parent.id).find((reply) => reply.seq === 510)!.id);
+    expect(rowTop(revealed, 510)).toBe(0); // not 506 at the top, where it was left
+    // Scrolled to the end and closed: it opens at the end (new replies show as usual).
+    cleanup();
+    const third = await openThread(w);
+    fireEvent.wheel(third);
+    third.scrollTop = third.scrollHeight;
+    fireEvent.scroll(third);
+    cleanup();
+    const fourth = await openThread(w);
+    expect(atEnd(fourth)).toBe(0);
     w.engine.stop();
   });
 });

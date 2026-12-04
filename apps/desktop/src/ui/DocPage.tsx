@@ -614,7 +614,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
       <div className="relative flex min-h-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {editing && editorMode === "wysiwyg" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("docs.content")} data-wysiwyg-page="" data-find-root="" {...lookAttrs(font, !!meta?.small_text)}>
+        <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("docs.content")} data-wysiwyg-page="" data-find-root="" data-scroll-memory={embedded ? undefined : ""} {...lookAttrs(font, !!meta?.small_text)}>
           {cover}
           <article className={cn("mx-auto px-6 pb-16 pt-6 max-md:px-4 max-md:pt-4", fullWidth ? "max-w-none px-12" : "max-w-3xl", embedded && "px-4 pt-4")}>
             <TitleRow controller={controller} pageId={pageId} title={meta?.title ?? ""} icon={meta?.icon ?? null} editable onEnter={enterBody} handle={titleRow} addCover={coverPicker} addComment={addComment} />
@@ -643,7 +643,8 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
         </>
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("docs.content")} data-find-root="" {...lookAttrs(font, !!meta?.small_text)}>
+          {/* M238: back / forward to this page returns to where it was read (useViewScrollMemory); not a database row's peek. */}
+          <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("docs.content")} data-find-root="" data-scroll-memory={embedded ? undefined : ""} {...lookAttrs(font, !!meta?.small_text)}>
             {cover}
             <article className={cn("mx-auto px-6 py-6 max-md:px-4 max-md:py-4", kind === "database" || fullWidth ? "max-w-none" : "max-w-3xl", fullWidth && kind !== "database" && "px-12", embedded && "px-4 py-4")}>
               <TitleRow controller={controller} pageId={pageId} title={meta?.title ?? ""} icon={meta?.icon ?? null} editable={canWrite && !!loaded} onEnter={enterBody} handle={titleRow} addCover={coverPicker} addComment={addComment} />

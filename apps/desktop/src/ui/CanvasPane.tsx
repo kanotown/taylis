@@ -67,7 +67,9 @@ export function CanvasPane({ controller, channel, canvasId, onSelect, onOpenThre
   const selectedId = canvasId ?? (list ? keptCanvasId(list, kept.current?.channelId === channel.id ? kept.current.id : null) : null);
   useEffect(() => {
     if (selectedId) kept.current = { channelId: channel.id, id: selectedId };
-  }, [channel.id, selectedId]);
+    // M238: the canvas the tab chose itself is the screen's too (the back / forward entry names the canvas shown).
+    if (selectedId && !canvasId) onSelect(selectedId);
+  }, [channel.id, selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
   const createRights = canvasRights(channel, actorOf(controller), null);
 
   // The list arrives with the conversation (engine.openChannel); a pane shown before that asks once more.
@@ -359,7 +361,8 @@ function CanvasView({ controller, channel, canvasId, list, onSelect, onNew, onTr
         </div>
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("canvas.content")}>
+          {/* M238: back / forward to this canvas returns to where it was read (useViewScrollMemory). */}
+          <div data-scroll-memory="" className="min-h-0 flex-1 overflow-y-auto" aria-label={t("canvas.content")}>
             <article className="mx-auto max-w-3xl px-6 py-6 max-md:px-4 max-md:py-4">
               <h1 className="mb-1 text-[26px] font-bold leading-tight max-md:text-[22px]">{title}</h1>
               {meta && <Byline controller={controller} canvas={meta} />}

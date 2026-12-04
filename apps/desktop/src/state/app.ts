@@ -132,6 +132,19 @@ export interface DownloadItem {
   openable: boolean;
 }
 
+/**
+ * A message to show (a permalink, a search hit, a notification …) and the server's window around it. `request` is new
+ * for every reveal (2026-11-05, as iOS / Android's serial): the timeline and the thread pane scroll to the message again
+ * when it is revealed again (the same link clicked after scrolling away), not only when another one is.
+ */
+export interface MessageFocus {
+  channelId: string;
+  messageId: string;
+  parentId: string | null;
+  context: MessageOut[];
+  request?: number;
+}
+
 export class AppController {
   screen: Screen = "boot";
   error: string | null = null;
@@ -177,13 +190,23 @@ export class AppController {
   set me(me: UserMe | null) {
     if (this.active) this.active.me = me;
   }
-  /**
-   * A message to show (a permalink, a search hit, a notification …) and the server's window around it. `request` is new
-   * for every reveal (2026-11-05, as iOS / Android's serial): the timeline and the thread pane scroll to the message again
-   * when it is revealed again (the same link clicked after scrolling away), not only when another one is.
-   */
-  messageFocus: { channelId: string; messageId: string; parentId: string | null; context: MessageOut[]; request?: number } | null = null;
+  /** The message revealed on screen (MessageFocus), or none. */
+  get messageFocus(): MessageFocus | null {
+    return this.focus;
+  }
+  /** Any change of the focus (another reveal, a clear, a history entry or a tab coming back) supersedes a reveal on its way. */
+  set messageFocus(focus: MessageFocus | null) {
+    this.focus = focus;
+    this.focusMoves += 1;
+  }
+  private focus: MessageFocus | null = null;
   private focusRequests = 0;
+  /**
+   * M238: bumped by every change of the focus and every reveal asked for. A reveal whose answer comes after another move
+   * (the reader opened another conversation meanwhile, or asked for another reveal that answered first) is dropped:
+   * before, its late answer threw the screen back to its message.
+   */
+  private focusMoves = 0;
 
   /** Which key sends a message; the other inserts a newline. Stored per device. */
   sendKey: SendKey = readSendKey();
@@ -215,6 +238,7 @@ export class AppController {
   clearMessageFocus(): void { this.messageFocus = null; this.emit(); }
   async revealMessage(message: MessageOut): Promise<boolean> {
     if (!this.api) return false;
+    const move = ++this.focusMoves;
     try {
       const context = await this.api.messageContext(message.id);
       // 2026-11-05: a public channel I have not joined that the store does not hold (an archived one: the browsable list
@@ -237,6 +261,7 @@ export class AppController {
           else this.store.forgetThread(message.channel_id, message.parent_id);
         }
       }
+      if (move !== this.focusMoves) return false; // superseded while it loaded (M238)
       this.focusRequests += 1;
       this.messageFocus = { channelId: message.channel_id, messageId: message.id, parentId: message.parent_id ?? null, context, request: this.focusRequests };
       this.emit();
@@ -1637,8 +1662,11 @@ export class AppController {
   /** A permalink tapped in a body: fetch the message (membership is checked there) and reveal it. */
   async openPermalink(messageId: string): Promise<boolean> {
     if (!this.api) return false;
+    const move = ++this.focusMoves;
     try {
-      return await this.revealMessage(await this.api.getMessage(messageId));
+      const message = await this.api.getMessage(messageId);
+      if (move !== this.focusMoves) return false; // M238: the reader moved on while it loaded
+      return await this.revealMessage(message);
     } catch (error) {
       this.setError(error);
       return false;

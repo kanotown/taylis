@@ -117,6 +117,7 @@ const tabs = () => within(tabList()!).getAllByRole("tab");
 const tabNames = () => tabs().map((tab) => tab.textContent);
 const activeTab = () => tabs().find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent ?? null;
 const backButton = () => within(screen.getByRole("navigation", { name: "履歴" })).getAllByRole("button")[0] as HTMLButtonElement;
+const forwardButton = () => within(screen.getByRole("navigation", { name: "履歴" })).getAllByRole("button")[1] as HTMLButtonElement;
 const middleClick = (element: Element) => {
   fireEvent.mouseDown(element, { button: 1 });
   fireEvent(element, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
@@ -221,7 +222,16 @@ it("each tab keeps its view, its thread pane and its own back / forward; a view 
   await settle(w);
   expect(title()).toBe("c");
   expect(screen.getByText("返信")).toBeTruthy(); // the thread pane as it was left
+  // M238: opening the thread was a step of this tab's history: Back closes it, Forward opens it again.
+  expect(backButton().disabled).toBe(false);
+  fireEvent.click(backButton());
+  await settle(w);
+  expect(title()).toBe("c");
+  expect(screen.queryByText("返信")).toBeNull();
   expect(backButton().disabled).toBe(true);
+  fireEvent.click(forwardButton());
+  await settle(w);
+  expect(screen.getByText("返信")).toBeTruthy();
 
   viewRestores.length = 0;
   fireEvent.click(tabs()[1]!);

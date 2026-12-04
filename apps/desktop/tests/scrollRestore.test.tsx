@@ -141,7 +141,12 @@ async function twoConversations() {
     });
     await settle(w);
   };
-  return { w, other, controller, view, go, timeline: () => view.container.querySelector<HTMLElement>(".timeline")! };
+  /** The same conversation drawn again (the controller's focus changed: MainScreen re-renders on its emit). */
+  const refresh = async () => {
+    view.rerender(<Screen />);
+    await settle(w);
+  };
+  return { w, other, controller, view, go, refresh, timeline: () => view.container.querySelector<HTMLElement>(".timeline")! };
 }
 
 /** The reader's own scroll: input on the list, then the scroll event. */
@@ -221,6 +226,53 @@ it("an explicit move to a message wins over the remembered row", async () => {
   await go(w.channelId);
   expect(layout.first).toBe(33); // the hit centred
   expect(scrollMemoryFor("https://chat.example").get(conversationScrollKey(w.channelId))?.rowKey).toBe(rows.find((m) => m.seq === 20)!.id);
+  w.engine.stop();
+});
+
+// M238 (MOBILE_UI.md §33): back / forward to a reveal's entry, and from it to the conversation's own entry.
+const revealAt = (w: World, seq: number, request: number): NonNullable<AppController["messageFocus"]> => {
+  const rows = w.store.messages(w.channelId);
+  return { channelId: w.channelId, messageId: rows.find((m) => m.seq === seq)!.id, parentId: null, context: rows.filter((m) => m.seq! >= seq - 10 && m.seq! <= seq + 10) as unknown as MessageOut[], request };
+};
+
+it("M238: a reveal's window comes back where the reader left it (the same reveal); a new reveal lands on its message", async () => {
+  const { w, other, controller, go, timeline } = await twoConversations();
+  const reveal = revealAt(w, 40, 1);
+  controller.messageFocus = reveal;
+  await go(other);
+  await go(w.channelId);
+  expect(layout.first).toBe(33); // the hit centred
+  userScrollTo(timeline(), 37); // reading on in its window
+  await settle(w);
+  await go(other);
+  controller.messageFocus = reveal; // back to that entry: the same reveal
+  await go(w.channelId);
+  expect(layout.first).toBe(37); // was 33: the message again, as if just revealed
+  await go(other);
+  controller.messageFocus = revealAt(w, 40, 2); // the same message revealed anew (its link clicked again)
+  await go(w.channelId);
+  expect(layout.first).toBe(33);
+  w.engine.stop();
+});
+
+it("M238: back from a reveal to the conversation's own entry returns to where it was read before the reveal", async () => {
+  const { w, controller, refresh, timeline } = await twoConversations();
+  userScrollTo(timeline(), 20);
+  await settle(w);
+  controller.messageFocus = revealAt(w, 40, 3); // a pin, a link in the conversation itself
+  await refresh();
+  expect(layout.first).toBe(33);
+  // MainScreen's back / forward asks the timeline (which stays mounted) to come back to its own position.
+  scrollMemoryFor("https://chat.example").request(conversationScrollKey(w.channelId));
+  controller.messageFocus = null;
+  await refresh();
+  expect(layout.first).toBe(20); // was the newest (46): a jump
+  // 「最新の会話に戻る」 (no request) still lands as an open does.
+  controller.messageFocus = revealAt(w, 40, 4);
+  await refresh();
+  controller.messageFocus = null;
+  await refresh();
+  expect(layout.first).toBe(46);
   w.engine.stop();
 });
 

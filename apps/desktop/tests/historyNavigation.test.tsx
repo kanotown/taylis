@@ -311,12 +311,18 @@ it("web: the browser's Back / Forward move the ← → history to the entry they
   w.engine.stop();
 });
 
-it("opening and closing the thread pane is no entry; a conversation that is gone is skipped", async () => {
+it("closing the thread pane is no entry of its own (M238: opening it is); a conversation that is gone is skipped", async () => {
   const { w, d } = await setup();
   fireEvent.click(screen.getByRole("button", { name: /1 件の返信/ }));
   await settle(w);
   expect(screen.getByText("返信")).toBeTruthy();
+  expect(backButton().disabled).toBe(false);
+  // Closed (✕): back where it was opened from, with the thread ahead.
+  fireEvent.click(screen.getByRole("button", { name: "閉じる（Esc）" }));
+  await settle(w);
+  expect(screen.queryByText("返信")).toBeNull();
   expect(backButton().disabled).toBe(true);
+  expect(forwardButton().disabled).toBe(false);
 
   await openRow(w, "d");
   await openRow(w, "e");

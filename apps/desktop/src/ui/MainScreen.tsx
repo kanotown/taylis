@@ -86,8 +86,9 @@ import { activeStatus } from "./users";
 import { StatusDialog } from "./StatusDialog";
 import { CONVERSATION_MIN, headerFit, paneLayout } from "./paneLayout";
 import { useNavigationHistory } from "./navigationHistory";
-import { canGo, type DrivePlace, emptyHistory, go, type Place, type PlaceHistory, placeKey, restore, visit } from "./placeHistory";
-import { scrollMemoryFor } from "./scrollMemory";
+import { canGo, centreKey, dismiss, type DrivePlace, emptyHistory, go, type Place, type PlaceHistory, placeKey, type PlaceTab, placeThread, restore, visit } from "./placeHistory";
+import { conversationScrollKey, scrollMemoryFor } from "./scrollMemory";
+import { focusRequest } from "./focusWindow";
 import { useViewScrollMemory } from "./viewScrollMemory";
 import { historyStep, historyShortcutLabels, isMacPlatform, mouseHistoryStep } from "./historyShortcuts";
 import { isImeKeyEvent } from "./ime";
@@ -145,17 +146,51 @@ function rootNav(nav: Nav): Nav {
   return { ...nav, pane: "list", view: "channel", threadId: null, threadChannelId: null, pinsOpen: false, tab: "messages", details: false, backToSearch: false };
 }
 
-/** M67: the place a screen shows for the back / forward history (none on a phone's layout, or with no conversation open). */
-function placeOf(nav: Pick<Nav, "currentId" | "view" | "search" | "filesChannelId" | "drive">, focus: Focus | null, compact: boolean): Place<Focus> | null {
+/** What a place needs beyond the Nav: the Docs page on screen and the canvas picked in the conversation (M238). */
+interface PlaceExtras {
+  docsPageId: string | null;
+  canvasId: string | null;
+}
+
+const PLACE_TABS: readonly string[] = ["canvas", "tasks", "drive"] satisfies readonly PlaceTab[];
+
+/**
+ * M67: the place a screen shows for the back / forward history (none on a phone's layout, or with no conversation open).
+ * M238: with the thread open beside it, the conversation's tab (and canvas), the Docs page.
+ */
+function placeOf(nav: Pick<Nav, "currentId" | "view" | "search" | "filesChannelId" | "drive" | "threadId" | "threadChannelId" | "tab">, focus: Focus | null, compact: boolean, extras: PlaceExtras): Place<Focus> | null {
   if (compact) return null;
   const { currentId, view } = nav;
-  if (view === "channel") return currentId ? { kind: "channel", channelId: currentId, focus: focus?.channelId === currentId ? focus : null } : null;
-  return { kind: "view", view, search: view === "search" ? nav.search : null, filesChannelId: view === "files" ? nav.filesChannelId : null, drive: view === "drive" ? nav.drive : null };
+  if (view === "channel") {
+    if (!currentId) return null;
+    const tab = PLACE_TABS.includes(nav.tab) ? (nav.tab as PlaceTab) : null;
+    return { kind: "channel", channelId: currentId, focus: focus?.channelId === currentId ? focus : null, thread: nav.threadId, tab, canvasId: tab === "canvas" ? extras.canvasId : null };
+  }
+  return {
+    kind: "view",
+    view,
+    search: view === "search" ? nav.search : null,
+    filesChannelId: view === "files" ? nav.filesChannelId : null,
+    drive: view === "drive" ? nav.drive : null,
+    docsPageId: view === "docs" ? extras.docsPageId : null,
+    // Only these views show a thread beside them (any other drops it when it opens).
+    thread: (view === "threads" || view === "times") && nav.threadId && nav.threadChannelId ? { channelId: nav.threadChannelId, parentId: nav.threadId } : null,
+  };
 }
 
 /** The place with the message it was revealed at: a change of either is recorded. */
 function liveKey(place: Place<Focus>): string {
   return `${placeKey(place)}|${place.kind === "channel" ? (place.focus?.messageId ?? "") : ""}`;
+}
+
+/**
+ * M75 / M238: the key a place's own scroll position is kept under while it is on screen (useViewScrollMemory): a view's
+ * list, a Docs page, a canvas. None for a conversation's timeline (Timeline keeps its own) or its other tabs.
+ */
+function centreScrollKey(place: Place<Focus> | null): string | null {
+  if (!place) return null;
+  if (place.kind === "view") return centreKey(place);
+  return place.tab === "canvas" ? centreKey(place) : null;
 }
 
 const isRootNav = (nav: Nav) => nav.pane === "list";
@@ -359,22 +394,47 @@ export function MainScreen({ controller }: { controller: AppController }) {
   };
   /** The live screen of the selected tab. */
   const currentNav = (): Nav => ({ ...navigation, results: searchSnapshot.current });
+  /** M238: the canvas picked in the open conversation (its 「キャンバス」 tab), part of the place. */
+  const canvasId = currentId ? (canvasChoice[currentId] ?? null) : null;
+  // M238 (the wide layout): a reveal counts for a conversation on screen only. A result or an activity row reveals first
+  // and opens its conversation in the next commit: with the reveal in the key, that first commit (the list still on
+  // screen) was a browser entry of its own, and Back from the conversation needed two presses to leave the list.
+  const navFocus = compact || view === "channel" ? focus : null;
   // One entry for 「ピン留め」 and 「ファイル」 together: Back from either returns to 「メッセージ」 first (M29). A tab
   // switch is an entry too (M34): Back after it returns to the tab before, with every tab's screens as they were then.
-  const navigationKey = JSON.stringify({ ...navigation, mobileTab, tab: tab !== "messages", focus: focus?.messageId ?? null, deskTab: deck.active });
+  // M238: on the wide layout each conversation tab, canvas and Docs page is an entry, as in the ← → history.
+  const navigationKey = JSON.stringify({
+    ...navigation,
+    mobileTab,
+    tab: compact ? tab !== "messages" : tab,
+    focus: navFocus?.messageId ?? null,
+    deskTab: deck.active,
+    ...(compact ? {} : { docs: view === "docs" ? docsPageId : null, canvas: tab === "canvas" ? canvasId : null }),
+  });
   // M67 / review v0.1.18 #13: the place a browser Back / Forward put back (its liveKey), until the places history takes
   // it as a move to its entry rather than a new visit.
   const browserRestored = useRef<string | null>(null);
-  /** M75: the centre view (its place key) that back / forward just put back: its list returns to where it was. */
+  /** M75: the centre view (its scroll key) that back / forward just put back: its list returns to where it was. */
   const restoreView = useRef<string | null>(null);
-  useNavigationHistory(navigationKey, { ...navigation, focus, results: searchSnapshot.current, mobileTab, savedTabs, deskTab: deck.active }, (previous) => {
+  /**
+   * M238: the reveal a history entry or a tab brought back with its screen. Not a new reveal: the focus effect below
+   * leaves the screen as the entry has it (a reply's thread closed since stays closed).
+   */
+  const restoredFocus = useRef<Focus | null>(null);
+  useNavigationHistory(navigationKey, { ...navigation, focus: navFocus, results: searchSnapshot.current, mobileTab, savedTabs, deskTab: deck.active, docsPageId, canvasId }, (previous) => {
     // MOBILE_UI.md §19: an entry of another tab (still open) goes back to that tab, with that screen.
     adoptTab(previous.deskTab);
-    const restored = placeOf(previous, previous.focus, compactRef.current);
+    const restored = placeOf(previous, previous.focus, compactRef.current, previous);
     const restoredKey = restored ? liveKey(restored) : null;
     // M75: a centre view the browser's Back / Forward put back comes back where it was scrolled to.
-    restoreView.current = restored?.kind === "view" ? placeKey(restored) : null;
+    restoreView.current = centreScrollKey(restored);
     browserRestored.current = restoredKey !== null && restoredKey !== livePlaceKeyRef.current ? restoredKey : null;
+    if (!compactRef.current) {
+      restoredFocus.current = previous.focus;
+      if (previous.view === "channel" && previous.currentId && previous.currentId === state.current.currentId && state.current.view === "channel") requestConversationRestore(previous.currentId, previous.focus);
+      setDocsPageId(previous.docsPageId);
+      if (previous.currentId && previous.tab === "canvas" && previous.canvasId) setCanvasChoice((choice) => ({ ...choice, [previous.currentId!]: previous.canvasId }));
+    }
     controller.messageFocus = previous.focus;
     controller.setEditing(null);
     applyNav(previous);
@@ -530,6 +590,10 @@ export function MainScreen({ controller }: { controller: AppController }) {
   // lands on its tab (M34), unless its conversation is the one on screen.
   useEffect(() => {
     const focus = controller.messageFocus;
+    // M238: a reveal brought back with its screen (back / forward, a tab): that screen is already on.
+    const restoredHere = restoredFocus.current;
+    restoredFocus.current = null;
+    if (focus && focus === restoredHere) return;
     if (focus && threadListFocus.current === focus.messageId) {
       // Taken once (2026-11-05): a link to that same reply later, left marked, did nothing.
       threadListFocus.current = null;
@@ -756,16 +820,16 @@ export function MainScreen({ controller }: { controller: AppController }) {
     const request = controller.openDriveRequest;
     if (!request) return;
     controller.openDriveRequest = null;
-    showInDrive(request);
-    openView("drive");
+    openDriveAt(request);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller.openDriveRequest]);
-  // M112: a reservation notification (or activity item) asked for 「予約」.
+  // M112: a reservation notification (or activity item) asked for 「予約」. M238: never as the rail's toggle (asked for
+  // while 「予約」 was on screen, it went back to the conversation).
   const reservationsAsked = useRef(controller.openReservationsRequest);
   useEffect(() => {
     if (controller.openReservationsRequest === reservationsAsked.current) return;
     reservationsAsked.current = controller.openReservationsRequest;
-    openView("reservations");
+    openView("reservations", false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller.openReservationsRequest]);
   // M170: an equipment notification (or activity row) asked for 「備品」 (the page itself goes to the loan or item).
@@ -938,6 +1002,18 @@ export function MainScreen({ controller }: { controller: AppController }) {
   };
 
   /**
+   * 「ドライブ」 at a folder asked for (a `/d/` link or card, a search result's 「ドライブで表示」). M238: the folder is
+   * the screen's at once. Before, the folder left there earlier was on screen for one commit, a back / forward entry of
+   * its own (Back from the asked folder went to it, and Back needed a second press to leave the drive); and asked for
+   * while 「ドライブ」 was on screen, the rail's toggle went back to the conversation instead.
+   */
+  const openDriveAt = (target: Parameters<typeof showInDrive>[0]) => {
+    showInDrive(target);
+    setDrivePlace({ locationId: target.locationId, folderId: target.folderId, trash: false });
+    openView("drive", false);
+  };
+
+  /**
    * 2026-10-28 (CALENDAR.md §7): the workspace calendar showing one channel (its ⋯ 「このチャンネルの予定」, which took the
    * place of the channel's 「予定」 tab): filtered to it, and 「予定を追加」 starts in its calendar. `n` remounts the view
    * for each request; the rail's 「カレンダー」 opens it unfiltered.
@@ -1074,20 +1150,37 @@ export function MainScreen({ controller }: { controller: AppController }) {
   // place again, so recording it adds nothing. A phone's layout has its own back (the bottom tabs' stacks, and the
   // browser's history on the web) and records nothing here.
   const [places, setPlaces] = useState<PlaceHistory<Focus>>(emptyHistory);
-  const livePlace = placeOf(navigation, focus, compact);
+  const livePlace = placeOf(navigation, focus, compact, { docsPageId, canvasId });
   const livePlaceRef = useRef(livePlace);
   livePlaceRef.current = livePlace;
   const livePlaceKey = livePlace ? liveKey(livePlace) : null;
   const livePlaceKeyRef = useRef(livePlaceKey);
   livePlaceKeyRef.current = livePlaceKey;
+  /** The place recorded last (M238: a thread closed is told from a step by it). */
+  const recordedPlace = useRef<Place<Focus> | null>(null);
   useEffect(() => {
     const place = livePlaceRef.current;
+    const before = recordedPlace.current;
+    recordedPlace.current = place;
     // On the web, a place the browser's Back / Forward restored moves the in-app history to its entry (else C → D → E,
     // browser Back to D, made C, D, E, D: the in-app Forward was off and Back went to E). Tauri has no such restore.
     const restored = browserRestored.current !== null && browserRestored.current === livePlaceKey;
     browserRestored.current = null;
-    if (place) setPlaces((history) => (restored ? restore(history, place) : visit(history, place)));
+    if (!place) return;
+    // M238: the thread beside the same screen closed (✕, Esc, its ←): no step (placeHistory's `dismiss`).
+    const closed = !!before && placeThread(before) !== null && placeThread(place) === null && centreKey(before) === centreKey(place);
+    setPlaces((history) => (restored ? restore(history, place) : closed ? dismiss(history, place) : visit(history, place)));
   }, [livePlaceKey]);
+  /**
+   * M238: back / forward to another entry of the conversation on screen whose reveal differs (the reveal gone, or
+   * another one): the timeline stays mounted, so it is asked to come back to where it was left (M75) instead of landing
+   * on the first unread row or the newest.
+   */
+  const requestConversationRestore = (channelId: string, next: Focus | null) => {
+    const now = controller.messageFocus?.channelId === channelId ? controller.messageFocus : null;
+    const then = next?.channelId === channelId ? next : null;
+    if (focusRequest(now) !== focusRequest(then)) scrollMemoryFor(controller.activeServer ?? "").request(conversationScrollKey(channelId));
+  };
   /** A conversation can be shown again while it is in the store and readable (mine, or a public one to preview). */
   const placeAvailable = (place: Place<Focus>): boolean => {
     const readable = (id: string) => {
@@ -1097,40 +1190,69 @@ export function MainScreen({ controller }: { controller: AppController }) {
     if (place.kind === "channel") return readable(place.channelId);
     return place.view !== "files" || !place.filesChannelId || readable(place.filesChannelId);
   };
-  /** A place back on screen as a plain open shows it (a conversation lands as on opening, or at the message it was revealed at). */
+  /**
+   * A place back on screen. Another conversation or view shows as a plain open does (a conversation where it was left
+   * (M75), or at the message it was revealed at); M238: its thread, its tab and canvas, its Docs page come back with it.
+   * Another entry of the screen already on (the same conversation or view, only its thread, tab or reveal differing)
+   * changes just that: the conversation is not opened again (that reset its tab and landed it anew).
+   */
   const showPlace = (place: Place<Focus>) => {
-    restoreView.current = place.kind === "view" ? placeKey(place) : null;
+    const live = livePlaceRef.current;
+    // M75: a list (or a Docs page, a canvas) that comes on screen again returns to where it was scrolled to; one that
+    // stays on screen is left alone (asked for anyway, a later open from the sidebar would have taken it).
+    const scrollKey = centreScrollKey(place);
+    restoreView.current = scrollKey !== null && scrollKey !== centreScrollKey(live) ? scrollKey : null;
     setSearchOpen(false);
     setSwitcher(false);
     if (place.kind === "channel") {
-      open(place.channelId);
-      if (place.focus) {
-        controller.messageFocus = place.focus;
-        setThreadChannelId(place.channelId);
-        setThreadId(place.focus.parentId);
+      const focus = place.focus;
+      if (live?.kind === "channel" && live.channelId === place.channelId) {
+        requestConversationRestore(place.channelId, focus);
+        restoredFocus.current = focus;
+        if (focus) controller.messageFocus = focus;
+        else if (controller.messageFocus) controller.clearMessageFocus();
+        controller.setEditing(null);
+        setDetailsOpen(false);
+        setTab(place.tab ?? "messages");
+      } else {
+        open(place.channelId);
+        if (focus) {
+          restoredFocus.current = focus;
+          controller.messageFocus = focus;
+        }
+        if (place.tab) setTab(place.tab);
       }
+      if (place.tab === "canvas" && place.canvasId) setCanvasChoice((choice) => ({ ...choice, [place.channelId]: place.canvasId ?? null }));
+      if (place.thread) setPinsOpen(false);
+      setThreadChannelId(place.thread ? place.channelId : null);
+      setThreadId(place.thread ?? null);
       return;
     }
-    controller.clearMessageFocus();
-    controller.setEditing(null);
-    setThreadId(null);
-    setThreadChannelId(null);
-    setBackToSearch(false);
-    setPinsOpen(false);
-    resetConversation();
-    setPane("main");
-    if (place.view === "search") {
-      searchSnapshot.current = null;
-      setSearch(place.search);
+    const sameView = live?.kind === "view" && centreKey(live) === centreKey(place);
+    if (!sameView) {
+      controller.clearMessageFocus();
+      controller.setEditing(null);
+      setBackToSearch(false);
+      setPinsOpen(false);
+      resetConversation();
+      setPane("main");
+      if (place.view === "search") {
+        searchSnapshot.current = null;
+        setSearch(place.search);
+      }
+      if (place.view === "files") setFilesChannelId(place.filesChannelId);
+      if (place.view === "drive" && place.drive) setDrivePlace(place.drive);
+      if (place.view === "docs") setDocsPageId(place.docsPageId ?? null);
+      setView(place.view);
     }
-    if (place.view === "files") setFilesChannelId(place.filesChannelId);
-    if (place.view === "drive" && place.drive) setDrivePlace(place.drive);
-    setView(place.view);
+    setThreadChannelId(place.thread?.channelId ?? null);
+    setThreadId(place.thread?.parentId ?? null);
   };
   // M75: a centre view's list position, recorded while it is on screen (the wide layout) and put back when back /
   // forward returns to it (opened from the sidebar, it starts at its top). A conversation keeps its own (Timeline).
+  // M238: a Docs page and a canvas too.
   const viewRoot = useRef<HTMLDivElement>(null);
-  const viewScrollKey = livePlace?.kind === "view" ? placeKey(livePlace) : null;
+  const viewScrollKey = centreScrollKey(livePlace);
   useViewScrollMemory(viewRoot, scrollMemoryFor(controller.activeServer ?? ""), viewScrollKey, () => {
     const asked = restoreView.current !== null && restoreView.current === viewScrollKey;
     restoreView.current = null;
@@ -1162,8 +1284,9 @@ export function MainScreen({ controller }: { controller: AppController }) {
   const liveSnapshot = (): TabSnapshot => ({ nav: currentNav(), docsPageId, places, focus: controller.messageFocus });
   /** A tab's screen back on: its view, thread pane, Docs page and history; its lists come back where they were scrolled to. */
   const applySnapshot = (snapshot: TabSnapshot) => {
-    const place = placeOf(snapshot.nav, snapshot.focus, false);
-    restoreView.current = place?.kind === "view" ? placeKey(place) : null;
+    const place = placeOf(snapshot.nav, snapshot.focus, false, { docsPageId: snapshot.docsPageId, canvasId: snapshot.nav.currentId ? (canvasChoice[snapshot.nav.currentId] ?? null) : null });
+    restoreView.current = centreScrollKey(place);
+    restoredFocus.current = snapshot.focus;
     controller.messageFocus = snapshot.focus;
     controller.setEditing(null);
     applyNav(snapshot.nav);
@@ -1751,10 +1874,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
           onOpen={openSearchResult}
           onOpenCanvas={(canvas) => openCanvas(canvas.channel_id, canvas.id, { fromSearch: true })}
           onOpenPage={engine?.wiki?.available ? (page) => openDocsPage(page.id) : undefined}
-          onShowInDrive={(target) => {
-            showInDrive(target);
-            openView("drive");
-          }}
+          onShowInDrive={openDriveAt}
           onClose={() => {
             setView("channel");
             if (compact) setPane("list");

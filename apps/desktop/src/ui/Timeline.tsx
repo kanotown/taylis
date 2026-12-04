@@ -56,7 +56,7 @@ import { LONG_PRESS_MS, MessageActionsSheet, QuickReactionGlyph, quickReactions 
 import { AddEmojiDialog, CustomEmojiImage, customEmojiName } from "./customEmoji";
 import { reminderPresets, scheduleLabel, toLocalInput } from "./schedule";
 import { BOTTOM_SLACK_PX, jumpToLatestShown, ListAnchor, stillAtBottom, unseenBelow as countUnseen } from "./scrollAnchor";
-import { conversationScrollKey, restoreDecision, scrollMemoryFor } from "./scrollMemory";
+import { conversationScrollKey, focusScrollKey, restoreDecision, scrollMemoryFor } from "./scrollMemory";
 import { backToLatestShown, focusRequest, focusWindow } from "./focusWindow";
 import { READER_BACK } from "../platform/idle";
 import { ReactionsDialog } from "./WhoDialogs";
@@ -284,8 +284,10 @@ export function Timeline({ controller, channel, onOpenThread, active = true }: {
   }, [messages.length]);
 
   useLayoutEffect(() => {
-    // Another conversation (not a search context of the same one, nor leaving it: 「最新の会話に戻る」 is a landing).
-    if (shownId.current !== channel.id) restoreFor.current = channel.id;
+    // Another conversation (not a search context of the same one, nor leaving it: 「最新の会話に戻る」 is a landing), or
+    // M238: back / forward to another entry of this one (its reveal gone, or another reveal) asked for its position.
+    const asked = scrollMemory.takeRequest(conversationScrollKey(channel.id));
+    if (shownId.current !== channel.id || asked) restoreFor.current = channel.id;
     shownId.current = channel.id;
     positioned.current = false;
     setIsPositioned(false);
@@ -307,11 +309,17 @@ export function Timeline({ controller, channel, onOpenThread, active = true }: {
     // A post sent from a message focus: the newest row, where the post is (whatever the divider or memory say).
     const toEnd = !focus && endAfterSend.current === channel.id;
     endAfterSend.current = null;
-    const decision = restoreDecision(requested && !focus && !toEnd ? scrollMemory.get(conversationScrollKey(channel.id)) : null, { explicit: !!focus, requested });
+    // M238: a reveal's own window keeps its position under its request: a new reveal (a new request) has none and lands
+    // on its message; the same one coming back (back / forward, a tab) returns where the reader left it.
+    const memoryKey = focus ? focusScrollKey(channel.id, focusKey) : conversationScrollKey(channel.id);
+    const decision = restoreDecision(requested && !toEnd ? scrollMemory.get(memoryKey) : null, { explicit: false, requested });
     const restoredRow = decision.kind === "anchor" ? document.getElementById(`timeline-${decision.rowKey}`) : null;
+    // A reveal's window left at its end comes back there (the default would be its message again).
+    const toWindowEnd = !!focus && decision.kind === "bottom";
     const unread = !focus && !toEnd && !restoredRow && mark !== null ? firstUnreadRow(messages, mark, me?.id) : null;
     const target = focus ? (focus.parentId ?? focus.messageId) : unread?.id;
     if (restoredRow && decision.kind === "anchor") rowAnchor.placeAt(restoredRow, decision.offset);
+    else if (toWindowEnd) scrollToBottom();
     else if (unread) showFromRow(unread);
     else if (target) document.getElementById(`timeline-${target}`)?.scrollIntoView({ block: "center" });
     else scrollToBottom();
@@ -503,13 +511,17 @@ export function Timeline({ controller, channel, onOpenThread, active = true }: {
     void engine.loadOlder(channel.id).catch((error) => controller.setError(error)).finally(() => setLoadingOlder(false));
   };
 
-  /** M75: this conversation's position, for when it comes back (not a search context: that is another list). */
+  /**
+   * M75: this conversation's position, for when it comes back. A search context is another list: M238 keeps it under
+   * its reveal (focusScrollKey), never as the conversation's own.
+   */
   const recordPosition = () => {
     const el = container.current;
-    if (!el || !positioned.current || focus) return;
+    if (!el || !positioned.current) return;
     const row = rowAnchor.snapshot();
     const rowKey = row && row.id.startsWith("timeline-") ? row.id.slice("timeline-".length) : null;
-    scrollMemory.save(conversationScrollKey(channel.id), { rowKey, offset: row?.offset ?? 0, scrollTop: el.scrollTop, atBottom: atBottom.current });
+    const key = focus ? focusScrollKey(channel.id, focusKey) : conversationScrollKey(channel.id);
+    scrollMemory.save(key, { rowKey, offset: row?.offset ?? 0, scrollTop: el.scrollTop, atBottom: atBottom.current });
   };
 
   const onScroll = () => {
