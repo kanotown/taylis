@@ -1215,7 +1215,8 @@ class ApiClient(
 
     // --- databases (docs/WIKI.md §18.2, M124) ---------------------------------------------------------
 
-    override suspend fun wikiDatabase(databaseId: String): DatabaseOut = request("GET", "/api/v1/wiki/databases/$databaseId")
+    override suspend fun wikiDatabase(databaseId: String, view: String?): DatabaseOut =
+        request("GET", "/api/v1/wiki/databases/$databaseId" + (view?.let { "?view=" + Enc.encode(it, "UTF-8") } ?: ""))
 
     override suspend fun queryRows(
         databaseId: String, viewId: String?, range: jp.chikuwachat.android.sync.DbRange?, cursor: String?, limit: Int,

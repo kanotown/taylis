@@ -26,9 +26,9 @@ import org.junit.Test
 private class HeldDbApi(private val inner: FakeWikiDbApi = FakeWikiDbApi()) : WikiDbApi by inner {
     var hold: CompletableDeferred<Unit>? = null
 
-    override suspend fun wikiDatabase(databaseId: String): DatabaseOut {
+    override suspend fun wikiDatabase(databaseId: String, view: String?): DatabaseOut {
         hold?.await()
-        return inner.wikiDatabase(databaseId)
+        return inner.wikiDatabase(databaseId, view)
     }
 
     fun secret() {
@@ -71,6 +71,32 @@ class WikiEmbedsTest {
         assertEquals(EmbedLoad.Denied, EmbedCache.load(b.embeds, refused, "db1", "v1", 5))
         assertNull(b.embeds.get(key))
         assertNull(a.embeds.get(key))
+    }
+
+    @Test
+    fun aPageOnlyViewIsReadByItsIdNotTheFirstView() = runBlocking {
+        // M222 / M225 (WIKI.md §34.12.4): `![論文](page:db1#view=n0123…)` — a view of this page only (a Notion linked
+        // view). The database's own views never list it; asked with `?view=`, the server puts it last.
+        val api = FakeWikiDbApi().apply {
+            db = DatabaseOut(
+                pageId = "db1", schemaVersion = 1, properties = listOf(DbProperty("title", "", "title")),
+                views = listOf(DbView("v1", name = "すべて")), myLevel = "view",
+            )
+            pageViews = listOf(DbView("n0123456789abcdef0123", name = "未読だけ"))
+            answer = { DbRowQueryOut(listOf(DbRow(id = "r2", databaseId = "db1", title = "未読の論文")), total = 1, schemaVersion = 1) }
+        }
+        val got = EmbedCache.load(hub().embeds, api, "db1", "n0123456789abcdef0123", 5) as EmbedLoad.Rows
+        assertEquals("未読だけ", got.rows.view!!.name)
+        assertEquals("database db1?view=n0123456789abcdef0123", api.calls.first())
+        // The rows are the page-only view's (its filter is the server's), not the first view's.
+        assertEquals("n0123456789abcdef0123", api.queries.single().first)
+        // A plain embed (no `#view=`) asks without it and shows the first view, as before.
+        val plain = EmbedCache.load(hub().embeds, api, "db1", null, 5) as EmbedLoad.Rows
+        assertEquals("v1", plain.rows.view!!.id)
+        assertEquals("database db1", api.calls.filter { it.startsWith("database") }.last())
+        // A view that is gone (its page-only view deleted): the database's first view.
+        val gone = EmbedCache.load(hub().embeds, api, "db1", "nffffffffffffffffffff", 5) as EmbedLoad.Rows
+        assertEquals("v1", gone.rows.view!!.id)
     }
 
     @Test

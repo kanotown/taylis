@@ -54,13 +54,15 @@ class EmbedCache(private val max: Int = 32) {
 
         /**
          * Reads an embed's database and its view's first [limit] rows into [cache]. An answer that comes after the
-         * cache was closed (the session ended meanwhile) is [EmbedLoad.Failed], never rows.
+         * cache was closed (the session ended meanwhile) is [EmbedLoad.Failed], never rows. M225 (WIKI.md §34.12.4):
+         * the database is read with `?view=` (the embed's `#view=`), so a page-only view (M222, a Notion linked view)
+         * is in its views and its rows are asked by its id — not the database's first view.
          */
         suspend fun load(cache: EmbedCache, api: WikiDbApi, pageId: String, viewId: String?, limit: Int): EmbedLoad {
             val key = key(pageId, viewId)
             if (cache.isClosed) return EmbedLoad.Failed
             return try {
-                val database = api.wikiDatabase(pageId)
+                val database = api.wikiDatabase(pageId, viewId)
                 val view = WikiDb.viewOf(database, viewId)
                 val answer = api.queryRows(pageId, view?.id, null, null, limit)
                 val rows = EmbedRows(database, view, answer.rows.take(limit), answer.refs.associateBy { it.id })

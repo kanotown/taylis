@@ -106,10 +106,14 @@ class FakeWikiDbApi : WikiDbApi {
 
     private fun fail() { failures.removeFirstOrNull()?.let { throw it } }
 
-    override suspend fun wikiDatabase(databaseId: String): DatabaseOut {
-        calls.add("database $databaseId")
+    /** M222 / M225: the page-only views the server adds to `views` when asked by `?view=` (never otherwise). */
+    var pageViews = emptyList<DbView>()
+
+    override suspend fun wikiDatabase(databaseId: String, view: String?): DatabaseOut {
+        calls.add("database $databaseId" + (view?.let { "?view=$it" } ?: ""))
         fail()
-        return db
+        val pageView = pageViews.firstOrNull { it.id == view }
+        return if (pageView != null) db.copy(views = db.views + pageView) else db
     }
 
     /** M148: the options of each query, and an answer in groups when set. */

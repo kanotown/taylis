@@ -50,7 +50,11 @@ import java.util.UUID
 
 /** The database endpoints (WIKI.md §18.2), apart from [WikiApi] (ApiClient has both). */
 interface WikiDbApi {
-    suspend fun wikiDatabase(databaseId: String): DatabaseOut
+    /**
+     * The schema and the database's views; M225 (WIKI.md §34.12.4): with `view` (an embed's `#view=`), a page-only view
+     * of that id comes last in `views` too (M222: it is never among the database's own views).
+     */
+    suspend fun wikiDatabase(databaseId: String, view: String? = null): DatabaseOut
     /** A view's rows (its sort and filter); `range`: a calendar's days; M148: `options` asks for groups and pictures. */
     suspend fun queryRows(
         databaseId: String, viewId: String?, range: DbRange?, cursor: String?, limit: Int, options: DbQueryOptions = DbQueryOptions(),
