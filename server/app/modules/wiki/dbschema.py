@@ -1633,28 +1633,39 @@ def roller(
         return lambda rows, partial: Rolled(value=None, partial=partial, effective=None)
     if fn in SHOW_FNS:
         texts_of: dict[UUID, list[str]] = {}
+        shown: dict[tuple[UUID, ...], tuple[list[str], str | None]] = {}
 
         def show(rows: Sequence[Row], partial: bool) -> Rolled:
-            texts: list[str] = []
-            for row in rows:
-                found = texts_of.get(row.id)
-                if found is None:
-                    found = texts_of[row.id] = _item_texts(target, cell_value(target, row), ctx)
-                texts.extend(found)
-            if fn == "show_unique":
-                texts = list(dict.fromkeys(texts))
-            return Rolled(value=texts, partial=partial, effective=", ".join(texts) or None)
+            key = tuple(r.id for r in rows)
+            cached = shown.get(key)
+            if cached is None:
+                texts: list[str] = []
+                for row in rows:
+                    found = texts_of.get(row.id)
+                    if found is None:
+                        found = texts_of[row.id] = _item_texts(target, cell_value(target, row), ctx)
+                    texts.extend(found)
+                if fn == "show_unique":
+                    texts = list(dict.fromkeys(texts))
+                cached = shown[key] = (texts, ", ".join(texts) or None)
+            return Rolled(value=list(cached[0]), partial=partial, effective=cached[1])
 
         return show
     memo: CellItems = {}
     dated = rollup_result(fn) == "date"
+    # Cells that link to the same rows (many tasks to one project) are worked out once.
+    done: dict[tuple[UUID, ...], tuple[Any, Any]] = {}
 
     def calculate(rows: Sequence[Row], partial: bool) -> Rolled:
-        value = aggregate(target, fn, rows, ctx, memo)
-        effective: Any = value
-        if dated and isinstance(value, str):
-            effective = {"start": value, "end": None, "time": len(value) > 10}
-        return Rolled(value=value, partial=partial, effective=effective)
+        key = tuple(r.id for r in rows)
+        found = done.get(key)
+        if found is None:
+            value = aggregate(target, fn, rows, ctx, memo)
+            effective: Any = value
+            if dated and isinstance(value, str):
+                effective = {"start": value, "end": None, "time": len(value) > 10}
+            found = done[key] = (value, effective)
+        return Rolled(value=found[0], partial=partial, effective=found[1])
 
     return calculate
 
