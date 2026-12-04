@@ -40,7 +40,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from app.core.doctext import blocks, markers, merge
+from app.core.doctext import blocks, dates, markers, merge
 
 MAX_QUOTE = 500
 MAX_CONTEXT = 64
@@ -114,7 +114,8 @@ def visible_line(line: str, names: Mapping[str, str] | None = None) -> str:
         line = _MENTION.sub(lambda m: "@" + known.get(m.group(2).lower(), ""), line)
     if "<!" in line:
         line = _MENTION_ALL.sub(lambda m: "@" + m.group(1), line)
-    return line
+    # M233: a date chip as its reading (what the phones quote; `2026-12-04`, `2026-12-04 15:00`).
+    return dates.readable_line(line)
 
 
 @dataclass(frozen=True)
