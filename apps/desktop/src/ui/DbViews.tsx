@@ -14,12 +14,12 @@ import { ChevronDown, ChevronRight, Eye, EyeOff, ImageOff, LayoutGrid, List, Mor
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { DbGroupBy, DbGroupOut, DbProperty, DbRow, DbRowCover, DbViewIn, DbViewType } from "../api/types";
-import { getLocale, intlLocale, t } from "../i18n";
+import { getLocale, intlLocale, t, type MessageKey } from "../i18n";
 import { Avatar } from "./Avatar";
-import { CellDisplay, type DbCtx, OptionChip, propName } from "./DbCells";
+import { CellDisplay, type DbCtx, OptionChip, propName, StatusGroupChip } from "./DbCells";
 import { PageIcon } from "./PageIcon";
 import { Button, cn, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, PopoverContent, PopoverRoot, PopoverTrigger } from "./primitives";
-import { cellValue, type Column, formatDate, groupableProps, groupDate, isDateish, NONE_GROUP, type Section } from "./wikiDb";
+import { cellValue, type Column, formatDate, groupableProps, groupDate, isDateish, isStatus, isStatusGroupKey, NONE_GROUP, type Section } from "./wikiDb";
 
 /** M147 / M157 (WIKI.md §33): a gallery card's picture — the body's first image, the page cover, or none. */
 export type GalleryCover = NonNullable<DbViewIn["cover"]>;
@@ -43,6 +43,8 @@ export function viewIcon(type: DbViewType) {
 export function groupName(ctx: Pick<DbCtx, "controller">, prop: DbProperty, key: string, unit: DbGroupBy["date_unit"]): string {
   if (prop.type === "checkbox") return key === "true" ? t("docs.db.checked") : t("docs.db.unchecked");
   if (key === NONE_GROUP) return t("docs.db.noValueGroup");
+  // M229: a status grouped by its groups (未着手・進行中・完了; option ids are never these words).
+  if (isStatus(prop) && isStatusGroupKey(key)) return t(`docs.db.status.${key}` as MessageKey);
   switch (prop.type) {
     case "select":
     case "multi_select":
@@ -64,6 +66,7 @@ export function groupName(ctx: Pick<DbCtx, "controller">, prop: DbProperty, key:
 export function GroupLabel({ ctx, prop, groupKey, unit }: { ctx: Pick<DbCtx, "controller">; prop: DbProperty; groupKey: string; unit: DbGroupBy["date_unit"] }) {
   const name = groupName(ctx, prop, groupKey, unit);
   if (groupKey === NONE_GROUP && prop.type !== "checkbox") return <span className="text-sm text-muted">{name}</span>;
+  if (isStatus(prop) && isStatusGroupKey(groupKey)) return <StatusGroupChip group={groupKey} />;
   if (prop.type === "select" || prop.type === "multi_select") {
     const option = prop.options.find((o) => o.id === groupKey);
     return option ? <OptionChip option={option} /> : <span className="text-sm text-muted">{name}</span>;
@@ -101,7 +104,7 @@ export function LayoutButton({ ctx, draft, groups, onChange }: { ctx: DbCtx; dra
         <select id="db-group-by" className={cn(selectClass, "mt-1 w-full")} value={group?.prop_id ?? ""}
           onChange={(event) => {
             const next = ctx.database.properties.find((p) => p.id === event.target.value);
-            setGroup(next ? { prop_id: next.id, date_unit: isDateish(next.type) ? "day" : null, hidden: [], hide_empty: false } : null);
+            setGroup(next ? { prop_id: next.id, date_unit: isDateish(next.type) ? "day" : null, hidden: [], hide_empty: false, status_group: false } : null);
           }}
         >
           {(type !== "board" || !group) && <option value="">{type === "board" ? "—" : t("docs.db.noGrouping")}</option>}
@@ -117,6 +120,12 @@ export function LayoutButton({ ctx, draft, groups, onChange }: { ctx: DbCtx; dra
               <option value="month">{t("docs.db.unit.month")}</option>
             </select>
           </>
+        )}
+        {group && prop && isStatus(prop) && (
+          <label className="mt-3 flex items-center gap-2 text-sm" data-status-group-toggle>
+            <input type="checkbox" checked={!!group.status_group} onChange={(event) => setGroup({ ...group, status_group: event.target.checked, hidden: [] })} />
+            {t("docs.db.groupByStatusGroup")}
+          </label>
         )}
         {group && prop && (
           <>
@@ -152,9 +161,17 @@ export function LayoutButton({ ctx, draft, groups, onChange }: { ctx: DbCtx; dra
           <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3">
             <label className="text-xs font-semibold text-muted">
               {t("docs.db.cardImage")}
-              <select className={cn(selectClass, "mt-1 w-full font-normal text-ink")} value={draft.cover ?? "body"} onChange={(event) => onChange({ ...draft, cover: event.target.value as GalleryCover })}>
+              <select className={cn(selectClass, "mt-1 w-full font-normal text-ink")} value={draft.cover === "files" ? `files:${draft.cover_prop_id ?? ""}` : draft.cover ?? "body"}
+                onChange={(event) => {
+                  // M229: a files property's first image (`files:<id>`).
+                  const value = event.target.value;
+                  if (value.startsWith("files:")) onChange({ ...draft, cover: "files", cover_prop_id: value.slice(6) });
+                  else onChange({ ...draft, cover: value as GalleryCover, cover_prop_id: null });
+                }}
+              >
                 <option value="body">{t("docs.db.cover.body")}</option>
                 <option value="page_cover">{t("docs.db.cover.pageCover")}</option>
+                {ctx.database.properties.filter((p) => p.type === "files").map((p) => <option key={p.id} value={`files:${p.id}`}>{t("docs.db.cover.files", { name: propName(p) })}</option>)}
                 <option value="none">{t("docs.db.cover.none")}</option>
               </select>
             </label>

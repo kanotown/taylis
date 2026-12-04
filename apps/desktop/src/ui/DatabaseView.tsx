@@ -45,7 +45,8 @@ import {
   shiftDate,
   sortable,
   spanOf,
-  takesCalc,
+  takesCalcOf,
+  READ_ONLY_TYPES,
   todayIso,
   toViewColumns,
   viewBody,
@@ -114,7 +115,7 @@ export function newView(database: DatabaseOut, type: DbViewType): DbViewIn {
     if (p.type !== "title" && show) shown += 1;
     return { prop_id: p.id, hidden: !show };
   });
-  return { ...base, columns, group_by: board ? { prop_id: board.id, date_unit: null, hidden: [], hide_empty: false } : null };
+  return { ...base, columns, group_by: board ? { prop_id: board.id, date_unit: null, hidden: [], hide_empty: false, status_group: false } : null };
 }
 
 /**
@@ -220,11 +221,11 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
     const out: Record<string, DbCalcFn> = {};
     for (const [propId, fn] of Object.entries(draft?.calcs ?? {})) {
       const prop = database?.properties.find((p) => p.id === propId);
-      if (prop && takesCalc(prop.type, fn)) out[propId] = fn;
+      if (prop && takesCalcOf(prop, fn)) out[propId] = fn;
     }
     return out;
   }, [draft?.calcs, database?.properties]);
-  const queryKey = draft ? JSON.stringify({ s: draft.sort, f: readyFilter(draft.filter), r: range, type: draft.type, g: grouped ? draft.group_by : null, cv: coverSource, k: draft.type === "table" ? calcs : {}, q: search }) : "";
+  const queryKey = draft ? JSON.stringify({ s: draft.sort, f: readyFilter(draft.filter), r: range, type: draft.type, g: grouped ? draft.group_by : null, cv: coverSource, cp: draft.cover_prop_id ?? null, k: draft.type === "table" ? calcs : {}, q: search }) : "";
 
   const loadRows = useCallback(async (more = false) => {
     const api = controller.api;
@@ -250,7 +251,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
         grouped,
         group_by: grouped ? draft.group_by : null,
         covers,
-        ...(covers ? { cover: coverSource } : {}),
+        ...(covers ? { cover: coverSource, ...(coverSource === "files" ? { cover_prop_id: draft.cover_prop_id ?? null } : {}) } : {}),
         tz: localZone(),
       });
       if (seq !== loadSeq.current) return;
@@ -817,7 +818,7 @@ function ColumnsButton({ columns, canShape, onChange, onAdd, onEdit }: { columns
         <ul className="max-h-80 overflow-y-auto">
           {columns.map((column, index) => (
             <li key={column.prop.id} className="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-panel">
-              <PropIcon type={column.prop.type} />
+              <PropIcon type={column.prop.type} status={column.prop.status} />
               <span className="min-w-0 flex-1 truncate text-sm">{propName(column.prop)}</span>
               <button type="button" aria-label={t("docs.db.moveUp")} disabled={index === 0} className="text-muted hover:text-ink disabled:opacity-30" onClick={() => onChange(moveColumn(columns, column.prop.id, index - 1))}><ArrowUp size={13} /></button>
               <button type="button" aria-label={t("docs.db.moveDown")} disabled={index === columns.length - 1} className="text-muted hover:text-ink disabled:opacity-30" onClick={() => onChange(moveColumn(columns, column.prop.id, index + 1))}><ArrowDown size={13} /></button>
@@ -1049,7 +1050,7 @@ function TableView({ ctx, columns, rows, grouping, total, hasMore, onMore, onCol
                   <Menu>
                     <MenuTrigger asChild>
                       <button type="button" className="flex h-8 w-full items-center gap-1.5 px-2 text-left hover:bg-ink/4" data-column={column.prop.id}>
-                        <PropIcon type={column.prop.type} />
+                        <PropIcon type={column.prop.type} status={column.prop.status} />
                         <span className="truncate">{propName(column.prop)}</span>
                       </button>
                     </MenuTrigger>
@@ -1116,7 +1117,6 @@ function TableView({ ctx, columns, rows, grouping, total, hasMore, onMore, onCol
 }
 
 /** Properties the server computes (never edited in a cell). */
-const READ_ONLY_TYPES = new Set<DbProperty["type"]>(["created_time", "updated_time", "created_by", "updated_by"]);
 
 /** What a cell tells the table (one identity for the table's life: the cells are memoised on their props). */
 interface CellHandlers {

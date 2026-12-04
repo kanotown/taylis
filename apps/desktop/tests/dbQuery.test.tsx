@@ -27,7 +27,7 @@ import {
   viewDiffers,
 } from "../src/ui/wikiDb";
 
-const p = (id: string, name: string, type: DbProperty["type"], extra: Partial<DbProperty> = {}): DbProperty => ({ id, name, type, options: [], number_format: null, relation: null, ...extra });
+const p = (id: string, name: string, type: DbProperty["type"], extra: Partial<DbProperty> = {}): DbProperty => ({ id, name, type, options: [], number_format: null, relation: null, status: false, ...extra });
 
 describe("the rules", () => {
   it("a new date condition is 「今日」; a relative date is sent once it is filled in", () => {
@@ -281,7 +281,7 @@ describe("the calculations", () => {
   });
 
   it("a grouped table has a row of calculations under each open group", async () => {
-    const grouped: DbView = { ...TABLE, group_by: { prop_id: "stage", date_unit: null, hidden: [], hide_empty: false }, calcs: { score: "sum" } };
+    const grouped: DbView = { ...TABLE, group_by: { prop_id: "stage", date_unit: null, hidden: [], hide_empty: false, status_group: false }, calcs: { score: "sum" } };
     setup([grouped], (q) => ({
       groups: [
         { key: "o1", count: 1, hidden: false, aggregates: { score: { fn: "sum", value: 4.5 } } },

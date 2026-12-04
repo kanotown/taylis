@@ -34,7 +34,7 @@ afterEach(() => {
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(40); });
 
 const ROWS_ON_PAGE = 200;
-const p = (id: string, name: string, type: DbProperty["type"], extra: Partial<DbProperty> = {}): DbProperty => ({ id, name, type, options: [], number_format: null, relation: null, ...extra });
+const p = (id: string, name: string, type: DbProperty["type"], extra: Partial<DbProperty> = {}): DbProperty => ({ id, name, type, options: [], number_format: null, relation: null, status: false, ...extra });
 const PROPS: DbProperty[] = [
   p("title", "", "title"),
   p("stage", "段階", "select", { options: [{ id: "o1", name: "読む", color: "blue" }, { id: "o2", name: "読んだ", color: "green" }] }),

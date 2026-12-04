@@ -13,7 +13,8 @@ import { type DbCtx, propName } from "./DbCells";
 import { Button, cn, Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger, PopoverContent, PopoverRoot, PopoverTrigger } from "./primitives";
 import {
   aggregateText,
-  calcsFor,
+  calcsOf,
+  familyOf,
   filterSize,
   isDateish,
   isRelativeDate,
@@ -22,7 +23,8 @@ import {
   MAX_FILTER_GROUPS,
   newCondition,
   opNeedsValue,
-  opsFor,
+  opsOf,
+  STATUS_GROUPS,
   RELATIVE_DATES,
   relativeTakesDays,
   todayIso,
@@ -124,7 +126,7 @@ function ConditionList({ ctx, conditions, onChange }: { ctx: DbCtx; conditions: 
               {props.map((p) => <option key={p.id} value={p.id}>{propName(p)}</option>)}
             </select>
             <select aria-label={t("docs.db.filterOp")} className={cn(selectClass, "w-32")} value={condition.op} onChange={(event) => replace(withOp(prop, condition, event.target.value as DbFilterOp))}>
-              {opsFor(prop.type).map((op) => <option key={op} value={op}>{t(`docs.db.op.${op}` as MessageKey)}</option>)}
+              {opsOf(prop).map((op) => <option key={op} value={op}>{t(`docs.db.op.${op}` as MessageKey)}</option>)}
             </select>
             {opNeedsValue(condition.op) && <FilterValue ctx={ctx} prop={prop} condition={condition} onChange={(value) => replace({ ...condition, value })} />}
             <button type="button" aria-label={t("docs.db.remove")} className="ml-auto text-muted hover:text-ink" onClick={() => onChange(conditions.filter((_, i) => i !== index))}><X size={14} /></button>
@@ -137,7 +139,10 @@ function ConditionList({ ctx, conditions, onChange }: { ctx: DbCtx; conditions: 
 
 /** A date condition moving to or from 「期間」 takes a value of its new kind (a range, or 「今日」). */
 function withOp(prop: DbProperty, condition: DbFilterCondition, op: DbFilterOp): DbFilterCondition {
-  if (!isDateish(prop.type) || (op === "between") === (condition.op === "between")) return { ...condition, op };
+  // M229: a status's 「グループが」 takes a group; its other operators an option.
+  const groupOp = (o: DbFilterOp) => o === "group_is" || o === "group_is_not";
+  if (groupOp(op) !== groupOp(condition.op)) return { ...condition, op, value: groupOp(op) ? "todo" : prop.options[0]?.id ?? "" };
+  if (familyOf(prop) !== "date" || (op === "between") === (condition.op === "between")) return { ...condition, op };
   if (op === "between") return { ...condition, op, value: { start: todayIso(), end: todayIso() } };
   return { ...condition, op, value: { relative: "today" } satisfies DbRelativeDate };
 }
@@ -145,7 +150,17 @@ function withOp(prop: DbProperty, condition: DbFilterCondition, op: DbFilterOp):
 function FilterValue({ ctx, prop, condition, onChange }: { ctx: DbCtx; prop: DbProperty; condition: DbFilterCondition; onChange: (value: unknown) => void }) {
   const value = condition.value as unknown;
   const cls = cn(selectClass, "min-w-0 flex-1");
-  switch (prop.type) {
+  if (condition.op === "group_is" || condition.op === "group_is_not") {
+    return (
+      <select aria-label={t("docs.db.filterValue")} className={cls} value={String(value ?? "todo")} onChange={(event) => onChange(event.target.value)}>
+        {STATUS_GROUPS.map((g) => <option key={g} value={g}>{t(`docs.db.status.${g}` as MessageKey)}</option>)}
+      </select>
+    );
+  }
+  // M229: a unique ID as a number, a rollup as what it reads as.
+  const fam = familyOf(prop);
+  const kind = prop.type === "unique_id" || (prop.type === "rollup" && fam === "number") ? "number" : prop.type === "rollup" ? (fam === "date" ? "date" : "text") : prop.type;
+  switch (kind) {
     case "number":
       return <input type="number" aria-label={t("docs.db.filterValue")} className={cls} value={typeof value === "number" ? value : ""} onChange={(event) => onChange(event.target.value === "" ? "" : Number(event.target.value))} />;
     case "checkbox":
@@ -303,7 +318,7 @@ const calcShort = (fn: DbCalcFn) => t(`docs.db.calcShort.${fn}` as MessageKey);
 /** A column's calculation under the table (or a group): its label and value, or 「計算」 on hover. A click picks one for the
  * view's draft (「ビューを保存」 keeps it); the server computes it over every row that matches (the group's rows). */
 export function CalcCell({ prop, fn, aggregate, onChange }: { prop: DbProperty; fn: DbCalcFn | null; aggregate: DbAggregate | null | undefined; onChange: (fn: DbCalcFn | null) => void }) {
-  const lists = calcsFor(prop.type);
+  const lists = calcsOf(prop);
   const locale = intlLocale(getLocale());
   const shown = fn && aggregate && aggregate.fn === fn ? aggregate : null;
   const name = propName(prop);
@@ -336,7 +351,7 @@ export function CalcCell({ prop, fn, aggregate, onChange }: { prop: DbProperty; 
           {lists.percent.map((f) => <MenuRadioItem key={f} value={f}>{calcName(f)}</MenuRadioItem>)}
           {lists.more.length > 0 && (
             <>
-              <MenuLabel>{t(prop.type === "number" ? "docs.db.calcGroup.number" : "docs.db.calcGroup.date")}</MenuLabel>
+              <MenuLabel>{t(familyOf(prop) === "number" ? "docs.db.calcGroup.number" : "docs.db.calcGroup.date")}</MenuLabel>
               {lists.more.map((f) => <MenuRadioItem key={f} value={f}>{calcName(f)}</MenuRadioItem>)}
             </>
           )}

@@ -26,7 +26,7 @@ afterEach(() => {
 
 const settle = (ms = 40) => act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
 
-const p = (id: string, name: string, type: DbProperty["type"], extra: Partial<DbProperty> = {}): DbProperty => ({ id, name, type, options: [], number_format: null, relation: null, ...extra });
+const p = (id: string, name: string, type: DbProperty["type"], extra: Partial<DbProperty> = {}): DbProperty => ({ id, name, type, options: [], number_format: null, relation: null, status: false, ...extra });
 const PROPS: DbProperty[] = [
   p("title", "", "title"),
   p("stage", "段階", "select", { options: [{ id: "o1", name: "未着手", color: "gray" }, { id: "o2", name: "進行中", color: "blue" }, { id: "o3", name: "完了", color: "green" }] }),
@@ -43,7 +43,7 @@ const row = (id: string, title: string, props: Record<string, unknown>, extra: P
 });
 
 const view = (extra: Partial<DbView>): DbView => ({ id: "v", name: "", type: "table", columns: [], sort: [], filter: null, date_prop_id: null, group_by: null, cover: "body", card_size: "medium", ...extra });
-const BOARD = view({ id: "b", type: "board", group_by: { prop_id: "stage", date_unit: null, hidden: [], hide_empty: false }, columns: [{ prop_id: "title", hidden: false }, { prop_id: "note", hidden: false }, ...["stage", "who", "done", "tags", "due"].map((id) => ({ prop_id: id, hidden: true }))] });
+const BOARD = view({ id: "b", type: "board", group_by: { prop_id: "stage", date_unit: null, hidden: [], hide_empty: false, status_group: false }, columns: [{ prop_id: "title", hidden: false }, { prop_id: "note", hidden: false }, ...["stage", "who", "done", "tags", "due"].map((id) => ({ prop_id: id, hidden: true }))] });
 
 const R1 = row("r1", "設計", { stage: "o2", note: "下書き" });
 const R2 = row("r2", "実験", { stage: "o1" });
@@ -242,7 +242,7 @@ describe("the list, the gallery and the table's groups", () => {
       rows: [tagged, R2, tagged], row_groups: ["t1", "", ""], refs: [], total: 3, next_cursor: null, schema_version: 3,
       groups: [{ key: "t1", count: 1, hidden: false }, { key: "", count: 2, hidden: false }],
     });
-    const { queries } = setup([view({ group_by: { prop_id: "tags", date_unit: null, hidden: [], hide_empty: false } })], answer);
+    const { queries } = setup([view({ group_by: { prop_id: "tags", date_unit: null, hidden: [], hide_empty: false, status_group: false } })], answer);
     await settle();
     expect(queries[0]).toMatchObject({ grouped: true, limit: 1000 });
     const table = document.querySelector("[data-db-table]") as HTMLElement;
@@ -316,7 +316,7 @@ describe("the rules", () => {
 
   it("a new view's settings and what counts as a change", () => {
     const board = newView(db, "board");
-    expect(board.group_by).toEqual({ prop_id: "stage", date_unit: null, hidden: [], hide_empty: false });
+    expect(board.group_by).toEqual({ prop_id: "stage", date_unit: null, hidden: [], hide_empty: false, status_group: false });
     // The cards show the first three properties but the board's own.
     expect(board.columns!.filter((c) => !c.hidden).map((c) => c.prop_id)).toEqual(["title", "who", "done", "tags"]);
     expect(newView(db, "gallery").group_by).toBeNull();

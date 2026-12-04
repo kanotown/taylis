@@ -240,7 +240,7 @@ describe("a page's ⋯: 「テンプレートとして保存」 and 「複製」
 
 // --- databases -------------------------------------------------------------------------------------------------------
 
-const prop = (id: string, name: string, type: DbProperty["type"]): DbProperty => ({ id, name, type, options: [], number_format: null, relation: null });
+const prop = (id: string, name: string, type: DbProperty["type"]): DbProperty => ({ id, name, type, options: [], number_format: null, relation: null, status: false });
 const PROPS = [prop("title", "", "title"), prop("due", "締め切り", "date"), prop("owner", "担当", "person")];
 const row = (id: string, title: string, props: Record<string, unknown> = {}): DbRow => ({
   id, database_id: "db", title, icon: null, position: id, version: 1, head_rev_id: "r", props: props as DbRow["props"], relations: {}, hidden_relations: [],

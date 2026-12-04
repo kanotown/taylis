@@ -14,7 +14,7 @@ import { localZone, pageTitle, updatePage, wikiCall } from "./docsActions";
 import { TemplateBanner } from "./DocsTemplates";
 import { useWikiHub } from "./DocsTree";
 import { PopoverAnchor, PopoverContent, PopoverRoot } from "./primitives";
-import { databaseRights } from "./wikiDb";
+import { databaseRights, READ_ONLY_TYPES } from "./wikiDb";
 
 export function RowProperties({ controller, rowId, version, onOpenPage, template = false }: {
   controller: AppController;
@@ -116,8 +116,8 @@ export function RowProperties({ controller, rowId, version, onOpenPage, template
       )}
       {props.length === 0 && <p className="text-xs text-muted">{t("docs.db.noProperties")}</p>}
       {props.map((prop) => {
-        const computed = prop.type === "created_time" || prop.type === "updated_time" || prop.type === "created_by" || prop.type === "updated_by";
-        const label = <><PropIcon type={prop.type} /> <span className="truncate">{propName(prop)}</span></>;
+        const computed = READ_ONLY_TYPES.has(prop.type); // M229: rollups and unique IDs too
+        const label = <><PropIcon type={prop.type} status={prop.status} /> <span className="truncate">{propName(prop)}</span></>;
         const value = <div className="min-h-[30px] rounded-md px-1.5 py-1 text-sm"><CellDisplay ctx={ctx} prop={prop} row={row} wrap /></div>;
         if (!ctx.canEdit || computed) return <Labelled key={prop.id} label={label}>{value}</Labelled>;
         if (prop.type === "checkbox") {

@@ -6,17 +6,38 @@
  * A relation cell shows the linked rows I can read; links to rows I cannot read are one 「アクセスできないページ」
  * (never a title or a count) and stay when I change the cell (the server keeps them).
  */
-import { ArrowUpRight, Calendar, CaseSensitive, Check, CircleChevronDown, Clock, Hash, Link2, Loader2, Lock, Plus, SquareCheck, Tags, Trash2, Type, User, UserPen, X } from "lucide-react";
+import { ArrowUpRight, Calendar, CaseSensitive, Check, CircleChevronDown, CircleDashed, Clock, Fingerprint, Hash, Link2, Loader2, Lock, Paperclip, Plus, Sigma, SquareCheck, Tags, Trash2, Type, Upload, User, UserPen, X } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { DatabaseOut, DbDateValue, DbOption, DbProperty, DbPropType, DbRow, DbRowRef, DbSchemaOp } from "../api/types";
+import type { AttachmentOut, DatabaseOut, DbDateValue, DbFileRef, DbOption, DbProperty, DbPropType, DbRollupFn, DbRow, DbRowRef, DbSchemaOp, DbStatusGroup } from "../api/types";
 import type { AppController } from "../state/app";
 import { getLocale, intlLocale, t, type MessageKey } from "../i18n";
 import { isImeKeyEvent, isPlainEnter } from "./ime";
 import { Avatar } from "./Avatar";
 import { PageIcon } from "./PageIcon";
 import { Button, cn, Field, Input, Modal } from "./primitives";
-import { asDate, cellValue, COLOR_NAMES, formatDate, formatNumber, NEW_TYPES, type NewType, OPTION_COLORS, todayIso, withOffset } from "./wikiDb";
+import {
+  asDate,
+  cellValue,
+  COLOR_NAMES,
+  filesOf,
+  formatDate,
+  formatNumber,
+  isStatus,
+  kindOf,
+  NEW_TYPES,
+  type NewType,
+  OPTION_COLORS,
+  type PropKind,
+  rollupFnsFor,
+  rollupOf,
+  rollupText,
+  STATUS_COLORS,
+  STATUS_GROUPS,
+  todayIso,
+  uniqueIdText,
+  withOffset,
+} from "./wikiDb";
 
 /** What the cells of one database need. */
 export interface DbCtx {
@@ -42,7 +63,7 @@ export const TODAY = "@today";
 export const ME = "@me";
 const isToday = (value: unknown) => typeof value === "object" && value !== null && (value as { start?: unknown }).start === TODAY;
 
-const TYPE_ICONS: Record<DbPropType, typeof Type> = {
+const TYPE_ICONS: Record<PropKind, typeof Type> = {
   title: CaseSensitive,
   text: Type,
   number: Hash,
@@ -57,25 +78,86 @@ const TYPE_ICONS: Record<DbPropType, typeof Type> = {
   updated_time: Clock,
   created_by: UserPen,
   updated_by: UserPen,
+  // M229
+  status: CircleDashed,
+  rollup: Sigma,
+  unique_id: Fingerprint,
+  files: Paperclip,
 };
 
-export function PropIcon({ type, size = 13, className }: { type: DbPropType; size?: number; className?: string }) {
-  const Icon = TYPE_ICONS[type] ?? Type;
+/** A property's icon by its type (`status`: a select that is a status). */
+export function PropIcon({ type, status = false, size = 13, className }: { type: DbPropType; status?: boolean | null; size?: number; className?: string }) {
+  const Icon = TYPE_ICONS[type === "select" && status ? "status" : type] ?? Type;
   return <Icon size={size} className={cn("shrink-0 text-muted", className)} aria-hidden="true" />;
 }
 
-export function typeLabel(type: DbPropType): string {
+export function typeLabel(type: PropKind): string {
   return t(`docs.db.type.${type}` as MessageKey);
 }
 
 /** A property's name, or the clients' word for an unnamed title (「名前」). */
 export function propName(prop: DbProperty): string {
   if (prop.name) return prop.name;
-  return prop.type === "title" ? t("docs.db.titleProp") : typeLabel(prop.type);
+  return prop.type === "title" ? t("docs.db.titleProp") : typeLabel(kindOf(prop));
 }
 
 export function OptionChip({ option }: { option: DbOption }) {
-  return <span className={cn("inline-flex max-w-full items-center truncate rounded px-1.5 py-px text-xs", OPTION_COLORS[option.color] ?? OPTION_COLORS.gray)}>{option.name}</span>;
+  // M229: a status's option shows its group's ring (empty, half, full: 未着手・進行中・完了).
+  return (
+    <span className={cn("inline-flex max-w-full items-center gap-1 truncate rounded px-1.5 py-px text-xs", OPTION_COLORS[option.color] ?? OPTION_COLORS.gray)} data-status-group={option.group ?? undefined}>
+      {option.group && <StatusDot group={option.group} />}
+      <span className="truncate">{option.name}</span>
+    </span>
+  );
+}
+
+/** M229: a status group's mark: an empty ring (未着手), a half (進行中), a full one (完了). */
+export function StatusDot({ group }: { group: DbStatusGroup }) {
+  return (
+    <svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true" className="shrink-0 opacity-70">
+      <circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray={group === "todo" ? "2 1.5" : undefined} />
+      {group === "doing" && <path d="M5 1.5 A3.5 3.5 0 0 1 5 8.5 Z" fill="currentColor" />}
+      {group === "done" && <circle cx="5" cy="5" r="3" fill="currentColor" />}
+    </svg>
+  );
+}
+
+/** M229: a status group as a chip (a board or a table grouped by the groups). */
+export function StatusGroupChip({ group }: { group: DbStatusGroup }) {
+  return <OptionChip option={{ id: group, name: t(`docs.db.status.${group}` as MessageKey), color: STATUS_COLORS[group], group }} />;
+}
+
+/** M229: a file of a files cell as the attachment the downloads take. */
+function asAttachment(file: DbFileRef): AttachmentOut {
+  return {
+    ...file,
+    width: file.width ?? null,
+    height: file.height ?? null,
+    has_thumbnail: !!file.has_thumbnail,
+    has_poster: false,
+    duration_ms: null,
+    status: "attached",
+    created_at: "",
+  } as AttachmentOut;
+}
+
+/** M229: a file's chip: its name; a click downloads it (it is the row page's, read with the row). */
+export function FileChip({ controller, file, onRemove }: { controller: AppController; file: DbFileRef; onRemove?: () => void }) {
+  return (
+    <span className="inline-flex max-w-full items-center gap-1 rounded border border-line bg-panel px-1.5 py-px text-xs" data-file-chip={file.id}>
+      <button type="button" title={t("docs.db.downloadFile", { name: file.filename })} className="flex min-w-0 items-center gap-1 hover:underline"
+        onClick={(event) => { event.stopPropagation(); void controller.downloadAttachment(asAttachment(file)); }}
+      >
+        <Paperclip size={11} className="shrink-0 text-muted" aria-hidden="true" />
+        <span className="truncate">{file.filename}</span>
+      </button>
+      {onRemove && (
+        <button type="button" aria-label={t("docs.db.removeFile", { name: file.filename })} className="text-muted hover:text-ink" onClick={(event) => { event.stopPropagation(); onRemove(); }}>
+          <X size={11} />
+        </button>
+      )}
+    </span>
+  );
 }
 
 function userName(controller: AppController, id: string): string {
@@ -174,7 +256,40 @@ export function CellDisplay({ ctx, prop, row, wrap = false }: { ctx: Pick<DbCtx,
         </span>
       );
     }
+    // M229 (WIKI.md §34.3-10)
+    case "unique_id":
+      return typeof value === "number" ? <span className="truncate tabular-nums text-muted" data-unique-id>{uniqueIdText(prop, value)}</span> : empty;
+    case "files": {
+      const files = filesOf(prop, row);
+      return files.length ? (
+        <span className={cn("flex gap-1", wrap ? "flex-wrap" : "overflow-hidden")}>
+          {files.map((file) => <FileChip key={file.id} controller={ctx.controller} file={file} />)}
+        </span>
+      ) : empty;
+    }
+    case "rollup": {
+      const rolled = rollupOf(prop, row);
+      if (!rolled) return empty;
+      const partial = rolled.partial ? <span className="text-muted" title={t("docs.db.rollupPartial")} data-rollup-partial><Lock size={11} /></span> : null;
+      if (Array.isArray(rolled.value)) {
+        return (
+          <span className={cn("flex items-center gap-1", wrap ? "flex-wrap" : "overflow-hidden")} data-rollup={prop.id}>
+            {rolled.value.map((text, index) => <span key={index} className="max-w-full truncate rounded bg-panel-2 px-1.5 py-px text-xs">{text}</span>)}
+            {partial}
+          </span>
+        );
+      }
+      const text = rollupText(prop, rolled, locale, (n) => t("docs.db.calcDays", { count: n }));
+      const numeric = prop.rollup?.result !== "date";
+      return (
+        <span className={cn("flex items-center gap-1", numeric && !wrap && "w-full justify-end")} data-rollup={prop.id}>
+          {partial}
+          <span className={cn("truncate", numeric && "tabular-nums")}>{text}</span>
+        </span>
+      );
+    }
   }
+  return empty;
 }
 
 // --- editors -------------------------------------------------------------------------------------------------------
@@ -206,6 +321,8 @@ export function CellEditor({ ctx, prop, row, onDone, seed = "", commitRef }: { c
       return <PersonEditor ctx={ctx} value={(value as string[] | null) ?? []} onSet={(next) => set(next.length ? next : null, false)} />;
     case "relation":
       return <RelationPicker ctx={ctx} prop={prop} row={row} />;
+    case "files": // M229
+      return <FilesEditor ctx={ctx} prop={prop} row={row} />;
     case "checkbox":
       return null; // toggled where it shows
     default:
@@ -296,8 +413,12 @@ function OptionEditor({ ctx, prop, value, seed = "", onSet }: { ctx: DbCtx; prop
         }}
       />
       <ul className="max-h-60 overflow-y-auto" role="listbox" aria-multiselectable={multi}>
-        {shown.map((option) => (
+        {shown.map((option, index) => (
           <li key={option.id}>
+            {/* M229: a status's options under their groups' names. */}
+            {isStatus(prop) && option.group && option.group !== shown[index - 1]?.group && (
+              <div className="px-2 pb-0.5 pt-1.5 text-[11px] font-semibold text-muted" role="presentation" data-status-heading={option.group}>{t(`docs.db.status.${option.group}` as MessageKey)}</div>
+            )}
             <button type="button" role="option" aria-selected={chosen.includes(option.id)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left hover:bg-panel" onClick={() => toggle(option.id)}>
               <span className="flex w-4 justify-center">{chosen.includes(option.id) && <Check size={13} />}</span>
               <OptionChip option={option} />
@@ -460,46 +581,148 @@ export function RelationPicker({ ctx, prop, row }: { ctx: DbCtx; prop: DbPropert
   );
 }
 
+/**
+ * M229 (WIKI.md §34.3-10): a files cell's editor — its files (download, remove) and 「ファイルを追加」: each file is uploaded
+ * and the cell then names it (the server attaches my upload to the row's page; whoever reads the row reads its files).
+ */
+export function FilesEditor({ ctx, prop, row }: { ctx: DbCtx; prop: DbProperty; row: DbRow }) {
+  const files = filesOf(prop, row);
+  const ids = ((row.props[prop.id] as string[] | undefined) ?? []).filter((id) => files.some((f) => f.id === id));
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const add = async (list: FileList | null) => {
+    const api = ctx.controller.api;
+    if (!api || !list || list.length === 0) return;
+    setBusy(true);
+    try {
+      const added: string[] = [];
+      for (const file of Array.from(list)) added.push((await api.uploadAttachment(file, file.name)).id);
+      await ctx.setCell(row, prop.id, [...ids, ...added]);
+    } catch (error) {
+      ctx.controller.setError(error);
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+    }
+  };
+  return (
+    <div className="w-80 p-2" data-files-editor>
+      <div className="mb-2 flex flex-wrap gap-1">
+        {files.length === 0 && <p className="text-xs text-muted">{t("docs.db.noFiles")}</p>}
+        {files.map((file) => (
+          <FileChip key={file.id} controller={ctx.controller} file={file} onRemove={() => { const next = ids.filter((id) => id !== file.id); void ctx.setCell(row, prop.id, next.length ? next : null); }} />
+        ))}
+      </div>
+      <input ref={input} type="file" multiple className="hidden" aria-hidden="true" tabIndex={-1} onChange={(event) => void add(event.target.files)} data-files-input />
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => input.current?.click()}>
+        {busy ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />} {busy ? t("docs.db.uploading") : t("docs.db.addFile")}
+      </Button>
+    </div>
+  );
+}
+
 // --- adding and changing properties --------------------------------------------------------------------------------
 
 interface OptionDraft {
   id?: string;
   name: string;
   color: DbOption["color"];
+  /** M229: a status's option's group. */
+  group?: DbStatusGroup | null;
+}
+
+/** M229: the rollup's settings as the dialog edits them. */
+interface RollupDraft {
+  relation_prop_id: string;
+  target_prop_id: string;
+  fn: DbRollupFn | "";
+}
+
+/**
+ * M229: the properties of the database a relation links to (a rollup reads one of them), read when it is chosen; null while
+ * read, [] when it cannot be read.
+ */
+function useRelatedProps(ctx: DbCtx, relationPropId: string): DbProperty[] | null {
+  const relation = ctx.database.properties.find((p) => p.id === relationPropId);
+  const target = relation?.type === "relation" ? relation.relation?.database_id ?? null : null;
+  const [props, setProps] = useState<DbProperty[] | null>(null);
+  useEffect(() => {
+    const api = ctx.controller.api;
+    if (!target) { setProps([]); return; }
+    if (target === ctx.database.page_id) { setProps(ctx.database.properties); return; }
+    if (!api) return;
+    let live = true;
+    setProps(null);
+    api.wikiDatabase(target).then((db) => { if (live) setProps(db.properties); }, () => { if (live) setProps([]); });
+    return () => { live = false; };
+  }, [ctx.controller, ctx.database, target]);
+  return props;
 }
 
 /**
  * Add a property, or change one (name, options, number format, type, delete). A type change converts every row on
  * the server; values it cannot convert are kept 30 days and come back if the type is changed back.
+ * M229 (WIKI.md §34.3-10): 「ステータス」 (a select whose options are in 未着手・進行中・完了), 「ロールアップ」 (a relation, a
+ * property of the related database and a calculation; the server works it out at every read), 「ID」 (a prefix; rows are
+ * numbered by the server) and 「ファイル」.
  */
 export function PropertyDialog({ ctx, prop, databases, onClose }: { ctx: DbCtx; prop: DbProperty | null; databases: ReadonlyArray<{ id: string; title: string }>; onClose: () => void }) {
   const [name, setName] = useState(prop?.name ?? "");
-  const [type, setType] = useState<DbPropType>(prop?.type ?? "text");
+  const [kind, setKind] = useState<PropKind>(prop ? kindOf(prop) : "text");
   const [options, setOptions] = useState<OptionDraft[]>(prop?.options.map((o) => ({ ...o })) ?? []);
   const [format, setFormat] = useState(prop?.number_format ?? "number");
   const [target, setTarget] = useState(prop?.relation?.database_id ?? ctx.database.page_id);
   const [twoWay, setTwoWay] = useState(false);
   const [pairName, setPairName] = useState("");
+  const relations = ctx.database.properties.filter((p) => p.type === "relation" && p.id !== prop?.id);
+  const [rollup, setRollup] = useState<RollupDraft>({
+    relation_prop_id: prop?.rollup?.relation_prop_id ?? relations[0]?.id ?? "",
+    target_prop_id: prop?.rollup?.target_prop_id ?? "",
+    fn: prop?.rollup?.fn ?? "",
+  });
+  const [prefix, setPrefix] = useState(prop?.unique_id?.prefix ?? "");
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const relatedProps = useRelatedProps(ctx, kind === "rollup" ? rollup.relation_prop_id : "");
   const isTitle = prop?.type === "title";
   // M144 (WIKI.md §22.2): editors add and rename; what loses values or reaches another database is full access.
   const destroy = ctx.canDestroy;
+  const type: DbPropType = kind === "status" ? "select" : kind;
+  const status = kind === "status";
   const retyping = !!prop && prop.type !== type;
+  // M229: a select becoming a status (or back) keeps its options and values: an update, not a type change.
+  const statusChange = !!prop && !retyping && type === "select" && status !== !!prop.status;
   const hasOptions = type === "select" || type === "multi_select";
   const relation = type === "relation" && (!prop || retyping) ? { database_id: target, two_way: destroy && twoWay, pair_name: pairName } : undefined;
+  const readable = (relatedProps ?? []).filter((p) => rollupFnsFor(p.type).length > 0);
+  const targetProp = readable.find((p) => p.id === rollup.target_prop_id) ?? null;
+  const fns = targetProp ? rollupFnsFor(targetProp.type) : [];
+  const rollupReady = !!rollup.relation_prop_id && !!targetProp && !!rollup.fn && fns.includes(rollup.fn as DbRollupFn);
+  const rollupIn = rollupReady ? { relation_prop_id: rollup.relation_prop_id, target_prop_id: rollup.target_prop_id, fn: rollup.fn as DbRollupFn } : undefined;
+  const rollupChanged = !!prop && prop.type === "rollup" && !retyping && !!rollupIn
+    && (rollupIn.relation_prop_id !== prop.rollup?.relation_prop_id || rollupIn.target_prop_id !== prop.rollup?.target_prop_id || rollupIn.fn !== prop.rollup?.fn);
   const save = async () => {
     setBusy(true);
-    const opts = options.filter((o) => o.name.trim()).map((o) => ({ ...(o.id ? { id: o.id } : {}), name: o.name.trim(), color: o.color }));
+    const opts = options.filter((o) => o.name.trim()).map((o) => ({ ...(o.id ? { id: o.id } : {}), name: o.name.trim(), color: o.color, ...(status ? { group: o.group ?? "todo" } : {}) }));
+    const extra = {
+      ...(type === "number" ? { number_format: format } : {}),
+      ...(relation ? { relation } : {}),
+      status,
+      ...(type === "rollup" && rollupIn ? { rollup: rollupIn } : {}),
+      ...(type === "unique_id" ? { unique_id: { prefix: prefix.trim() } } : {}),
+    };
     const ops: DbSchemaOp[] = [];
     if (!prop) {
-      ops.push({ op: "add", name: name.trim(), type: type as NewType, ...(hasOptions ? { options: opts } : {}), ...(type === "number" ? { number_format: format } : {}), ...(relation ? { relation } : {}) });
+      ops.push({ op: "add", name: name.trim(), type: type as NewType, ...(hasOptions && (opts.length || !status) ? { options: opts } : {}), ...extra });
     } else {
-      if (retyping) ops.push({ op: "retype", id: prop.id, type: type as NewType, ...(type === "number" ? { number_format: format } : {}), ...(relation ? { relation } : {}) });
+      if (retyping) ops.push({ op: "retype", id: prop.id, type: type as NewType, ...extra });
       const update: DbSchemaOp = { op: "update", id: prop.id };
       if (name.trim() !== prop.name) update.name = name.trim();
-      if (hasOptions) update.options = opts;
+      if (statusChange) update.status = status;
+      if (hasOptions && !(retyping && status)) update.options = opts;
       if (type === "number" && !retyping && format !== prop.number_format) update.number_format = format;
+      if (rollupChanged) update.rollup = rollupIn;
+      if (type === "unique_id" && !retyping && prefix.trim() !== (prop.unique_id?.prefix ?? "")) update.unique_id = { prefix: prefix.trim() };
       if (Object.keys(update).length > 2) ops.push(update);
     }
     const done = ops.length === 0 ? ctx.database : await ctx.changeSchema(ops);
@@ -513,15 +736,38 @@ export function PropertyDialog({ ctx, prop, databases, onClose }: { ctx: DbCtx; 
     setBusy(false);
     if (done) onClose();
   };
-  const typeChoices: DbPropType[] = isTitle ? ["title"] : [...NEW_TYPES];
+  const typeChoices: PropKind[] = isTitle ? ["title"] : [...NEW_TYPES];
+  const optionRow = (option: OptionDraft, index: number) => (
+    <li key={option.id ?? `new-${index}`} className="flex items-center gap-1.5">
+      <select aria-label={t("docs.db.optionColor")} value={option.color} onChange={(event) => setOptions((list) => list.map((o, i) => (i === index ? { ...o, color: event.target.value as DbOption["color"] } : o)))} className={cn("h-8 w-24 rounded-md border border-line px-1 text-xs", OPTION_COLORS[option.color])}>
+        {COLOR_NAMES.map((c) => <option key={c} value={c}>{t(`docs.db.color.${c}` as MessageKey)}</option>)}
+      </select>
+      <Input aria-label={t("docs.db.optionName")} value={option.name} maxLength={100} onChange={(event) => setOptions((list) => list.map((o, i) => (i === index ? { ...o, name: event.target.value } : o)))} className="h-8 flex-1 text-sm" />
+      {status && (
+        <select aria-label={t("docs.db.type.status")} value={option.group ?? "todo"} onChange={(event) => setOptions((list) => list.map((o, i) => (i === index ? { ...o, group: event.target.value as DbStatusGroup } : o)))} className="h-8 w-24 rounded-md border border-line bg-canvas px-1 text-xs">
+          {STATUS_GROUPS.map((g) => <option key={g} value={g}>{t(`docs.db.status.${g}` as MessageKey)}</option>)}
+        </select>
+      )}
+      {(destroy || !option.id) && <button type="button" aria-label={t("docs.db.remove")} className="text-muted hover:text-danger" onClick={() => setOptions((list) => list.filter((_, i) => i !== index))}><X size={14} /></button>}
+    </li>
+  );
+  const addOption = (group?: DbStatusGroup) => setOptions((list) => [...list, { name: "", color: group ? STATUS_COLORS[group] : (COLOR_NAMES[list.length % COLOR_NAMES.length] ?? "gray") as DbOption["color"], ...(group ? { group } : {}) }]);
   return (
     <Modal title={prop ? t("docs.db.editProperty") : t("docs.db.addProperty")} onClose={onClose}>
       <div className="mt-3 space-y-3">
         <Field label={t("docs.db.propName")}>
-          <Input autoFocus value={name} maxLength={100} placeholder={isTitle ? t("docs.db.titleProp") : typeLabel(type)} onChange={(event) => setName(event.target.value)} />
+          <Input autoFocus value={name} maxLength={100} placeholder={isTitle ? t("docs.db.titleProp") : typeLabel(kind)} onChange={(event) => setName(event.target.value)} />
         </Field>
         <Field label={t("docs.db.propType")} hint={retyping ? t("docs.db.retypeNote") : undefined}>
-          <select aria-label={t("docs.db.propType")} disabled={isTitle || (!!prop && !destroy)} value={type} onChange={(event) => setType(event.target.value as DbPropType)} className="h-9 w-full rounded-lg border border-line bg-canvas px-2 text-sm">
+          <select aria-label={t("docs.db.propType")} disabled={isTitle || (!!prop && !destroy)} value={kind}
+            onChange={(event) => {
+              const next = event.target.value as PropKind;
+              setKind(next);
+              // A status keeps the options it has (each in 未着手 unless given), or starts with one in each group.
+              if (next === "status") setOptions((list) => list.length ? list.map((o) => ({ ...o, group: o.group ?? "todo" })) : STATUS_GROUPS.map((g) => ({ name: t(`docs.db.status.${g}` as MessageKey), color: STATUS_COLORS[g], group: g })));
+            }}
+            className="h-9 w-full rounded-lg border border-line bg-canvas px-2 text-sm"
+          >
             {typeChoices.map((choice) => <option key={choice} value={choice}>{typeLabel(choice)}</option>)}
           </select>
         </Field>
@@ -532,23 +778,60 @@ export function PropertyDialog({ ctx, prop, databases, onClose }: { ctx: DbCtx; 
             </select>
           </Field>
         )}
-        {hasOptions && (
+        {hasOptions && !status && (
           <div>
             <div className="mb-1 text-xs font-medium text-muted">{t("docs.db.options")}</div>
-            <ul className="space-y-1">
-              {options.map((option, index) => (
-                <li key={option.id ?? `new-${index}`} className="flex items-center gap-1.5">
-                  <select aria-label={t("docs.db.optionColor")} value={option.color} onChange={(event) => setOptions((list) => list.map((o, i) => (i === index ? { ...o, color: event.target.value as DbOption["color"] } : o)))} className={cn("h-8 w-24 rounded-md border border-line px-1 text-xs", OPTION_COLORS[option.color])}>
-                    {COLOR_NAMES.map((c) => <option key={c} value={c}>{t(`docs.db.color.${c}` as MessageKey)}</option>)}
-                  </select>
-                  <Input aria-label={t("docs.db.optionName")} value={option.name} maxLength={100} onChange={(event) => setOptions((list) => list.map((o, i) => (i === index ? { ...o, name: event.target.value } : o)))} className="h-8 flex-1 text-sm" />
-                  {(destroy || !option.id) && <button type="button" aria-label={t("docs.db.remove")} className="text-muted hover:text-danger" onClick={() => setOptions((list) => list.filter((_, i) => i !== index))}><X size={14} /></button>}
-                </li>
-              ))}
-            </ul>
-            <Button size="sm" variant="ghost" className="mt-1" onClick={() => setOptions((list) => [...list, { name: "", color: (COLOR_NAMES[list.length % COLOR_NAMES.length] ?? "gray") as DbOption["color"] }])}><Plus size={13} /> {t("docs.db.addOption")}</Button>
+            <ul className="space-y-1">{options.map(optionRow)}</ul>
+            <Button size="sm" variant="ghost" className="mt-1" onClick={() => addOption()}><Plus size={13} /> {t("docs.db.addOption")}</Button>
           </div>
         )}
+        {status && (
+          <div data-status-options>
+            {STATUS_GROUPS.map((group) => (
+              <div key={group} className="mb-2" data-status-group-editor={group}>
+                <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted"><StatusGroupChip group={group} /></div>
+                <ul className="space-y-1">{options.map((o, i) => ((o.group ?? "todo") === group ? optionRow(o, i) : null))}</ul>
+                <Button size="sm" variant="ghost" className="mt-0.5" onClick={() => addOption(group)}><Plus size={13} /> {t("docs.db.addOptionIn", { group: t(`docs.db.status.${group}` as MessageKey) })}</Button>
+              </div>
+            ))}
+          </div>
+        )}
+        {type === "rollup" && (
+          relations.length === 0 ? <p className="text-xs text-muted" data-rollup-no-relation>{t("docs.db.rollupNoRelation")}</p> : (
+            <div className="grid gap-2" data-rollup-settings>
+              <Field label={t("docs.db.rollupRelation")}>
+                <select aria-label={t("docs.db.rollupRelation")} value={rollup.relation_prop_id} onChange={(event) => setRollup({ relation_prop_id: event.target.value, target_prop_id: "", fn: "" })} className="h-9 w-full rounded-lg border border-line bg-canvas px-2 text-sm">
+                  {relations.map((r) => <option key={r.id} value={r.id}>{propName(r)}</option>)}
+                </select>
+              </Field>
+              {relatedProps === null ? <Loader2 size={14} className="animate-spin text-muted" /> : readable.length === 0 ? <p className="text-xs text-muted">{t("docs.db.rollupUnreadable")}</p> : (
+                <>
+                  <Field label={t("docs.db.rollupTarget")}>
+                    <select aria-label={t("docs.db.rollupTarget")} value={rollup.target_prop_id}
+                      onChange={(event) => { const next = readable.find((p) => p.id === event.target.value); setRollup({ ...rollup, target_prop_id: event.target.value, fn: next ? (rollupFnsFor(next.type).includes(rollup.fn as DbRollupFn) ? rollup.fn : "show_original") : "" }); }}
+                      className="h-9 w-full rounded-lg border border-line bg-canvas px-2 text-sm"
+                    >
+                      <option value="">—</option>
+                      {readable.map((p) => <option key={p.id} value={p.id}>{propName(p)}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={t("docs.db.rollupFn")}>
+                    <select aria-label={t("docs.db.rollupFn")} value={rollup.fn} disabled={!targetProp} onChange={(event) => setRollup({ ...rollup, fn: event.target.value as DbRollupFn })} className="h-9 w-full rounded-lg border border-line bg-canvas px-2 text-sm">
+                      <option value="">—</option>
+                      {fns.map((fn) => <option key={fn} value={fn}>{fn === "show_original" || fn === "show_unique" ? t(`docs.db.rollupFnName.${fn}` as MessageKey) : t(`docs.db.calc.${fn}` as MessageKey)}</option>)}
+                    </select>
+                  </Field>
+                </>
+              )}
+            </div>
+          )
+        )}
+        {type === "unique_id" && (
+          <Field label={t("docs.db.uniquePrefix")} hint={t("docs.db.uniquePrefixHint")}>
+            <Input aria-label={t("docs.db.uniquePrefix")} value={prefix} maxLength={10} placeholder="EQ" onChange={(event) => setPrefix(event.target.value.replace(/\s/g, ""))} />
+          </Field>
+        )}
+        {prop?.type === "unique_id" && !retyping && prop.unique_id && <p className="text-xs text-muted" data-unique-next>{t("docs.db.uniqueNext", { n: prop.unique_id.next })}</p>}
         {type === "relation" && (!prop || retyping) && (
           <>
             <Field label={t("docs.db.relationTarget")}>
@@ -584,7 +867,7 @@ export function PropertyDialog({ ctx, prop, databases, onClose }: { ctx: DbCtx; 
         ) : <span />}
         <div className="flex gap-2">
           <Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button disabled={busy || (type === "relation" && !target)} onClick={() => void save()}>{busy && <Loader2 size={14} className="animate-spin" />}{prop ? t("common.save") : t("docs.db.add")}</Button>
+          <Button disabled={busy || (type === "relation" && !target) || (type === "rollup" && (!prop || retyping) && !rollupReady)} onClick={() => void save()}>{busy && <Loader2 size={14} className="animate-spin" />}{prop ? t("common.save") : t("docs.db.add")}</Button>
         </div>
       </div>
     </Modal>

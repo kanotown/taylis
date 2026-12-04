@@ -3,7 +3,7 @@
  * columns from a view, and the calendar's month grid with multi-day rows laid out in lanes (and the agenda list a
  * narrow screen shows instead). The server sorts and filters; nothing here reorders rows.
  */
-import type { DatabaseOut, DbAggregate, DbCalcFn, DbCsvExport, DbDateValue, DbFilterGroup, DbFilterOp, DbGroupBy, DbGroupOut, DbProperty, DbPropType, DbRelativeDate, DbRow, DbRowRef, DbView, DbViewColumn, DbViewIn, DbViewType } from "../api/types";
+import type { DatabaseOut, DbAggregate, DbCalcFn, DbCsvExport, DbDateValue, DbFileRef, DbFilterGroup, DbFilterOp, DbGroupBy, DbGroupOut, DbOption, DbProperty, DbPropType, DbRelativeDate, DbRollupFn, DbRollupValue, DbRow, DbRowRef, DbStatusGroup, DbView, DbViewColumn, DbViewIn, DbViewType } from "../api/types";
 
 export const TITLE_ID = "title";
 
@@ -21,12 +21,18 @@ export const OPTION_COLORS: Record<string, string> = {
 };
 export const COLOR_NAMES = Object.keys(OPTION_COLORS);
 
-/** Types a person sets (the others are computed by the server). */
-export const EDITABLE_TYPES: readonly DbPropType[] = ["title", "text", "number", "select", "multi_select", "date", "person", "checkbox", "url", "relation"];
+/** Types a person sets (the others are computed by the server). M229: files too. */
+export const EDITABLE_TYPES: readonly DbPropType[] = ["title", "text", "number", "select", "multi_select", "date", "person", "checkbox", "url", "relation", "files"];
 export const COMPUTED_TYPES: readonly DbPropType[] = ["created_time", "updated_time", "created_by", "updated_by"];
-/** What「プロパティを追加」 offers, in order. */
-export const NEW_TYPES = ["text", "number", "select", "multi_select", "date", "person", "checkbox", "url", "relation", "created_time", "updated_time", "created_by", "updated_by"] as const;
-export type NewType = (typeof NEW_TYPES)[number];
+/** M229: what nobody edits in a cell: the computed ones, a rollup (worked out at every read) and a unique ID (numbered by the
+ * server). */
+export const READ_ONLY_TYPES: ReadonlySet<DbPropType> = new Set<DbPropType>([...COMPUTED_TYPES, "rollup", "unique_id"]);
+/** What「プロパティを追加」 offers, in order. M229: 「ステータス」 is a select with `status` (its options in three groups). */
+export const NEW_TYPES = ["text", "number", "select", "status", "multi_select", "date", "person", "checkbox", "url", "files", "relation", "rollup", "unique_id", "created_time", "updated_time", "created_by", "updated_by"] as const;
+export type NewType = Exclude<(typeof NEW_TYPES)[number], "status">;
+/** A property's kind as the type menu shows it (a status is a select with `status`). */
+export type PropKind = (typeof NEW_TYPES)[number] | "title";
+export const kindOf = (prop: Pick<DbProperty, "type" | "status">): PropKind => (prop.type === "select" && prop.status ? "status" : (prop.type as PropKind));
 
 export const isEditable = (type: DbPropType) => EDITABLE_TYPES.includes(type);
 export const isDateish = (type: DbPropType) => type === "date" || type === "created_time" || type === "updated_time";
@@ -67,6 +73,8 @@ export function cellValue(prop: DbProperty, row: DbRow): unknown {
       return [row.updated_by];
     case "relation":
       return row.relations[prop.id] ?? [];
+    case "rollup": // M229: worked out by the server for me (none: a database I cannot read)
+      return rollupOf(prop, row)?.value ?? null;
     default:
       return row.props[prop.id] ?? null;
   }
@@ -126,6 +134,14 @@ export function cellText(prop: DbProperty, row: DbRow, ctx: { locale: string; na
       if (row.hidden_relations.includes(prop.id)) titles.push(ctx.hidden);
       return titles.join(", ");
     }
+    case "unique_id":
+      return uniqueIdText(prop, value);
+    case "files":
+      return filesOf(prop, row).map((f) => f.filename).join(", ");
+    case "rollup": {
+      const rolled = rollupOf(prop, row);
+      return rolled ? rollupText(prop, rolled, ctx.locale, (n) => String(n)) : "";
+    }
   }
   return "";
 }
@@ -142,17 +158,35 @@ const OPS: Record<string, DbFilterOp[]> = {
   person: ["contains", "not_contains", "is_empty", "is_not_empty"],
   checkbox: ["equals"],
   relation: ["contains", "not_contains", "is_empty", "is_not_empty"],
+  files: ["is_empty", "is_not_empty"],
 };
 
 function family(type: DbPropType): string {
   if (type === "title" || type === "text" || type === "url") return "text";
   if (isDateish(type)) return "date";
   if (type === "person" || type === "created_by" || type === "updated_by") return "person";
+  if (type === "unique_id") return "number";
   return type;
+}
+
+/** How a property is filtered, sorted and calculated (the server's rules): its type's family; M229: a unique ID as a number,
+ * a rollup as what it reads as (a number, a date, or its texts as one text). */
+export function familyOf(prop: Pick<DbProperty, "type" | "rollup">): string {
+  if (prop.type === "rollup") {
+    const result = prop.rollup?.result ?? "number";
+    return result === "date" ? "date" : result === "list" ? "text" : "number";
+  }
+  return family(prop.type);
 }
 
 export function opsFor(type: DbPropType): DbFilterOp[] {
   return OPS[family(type)] ?? [];
+}
+
+/** The operators of a property (M229: a rollup's by what it reads as; a status also 「グループが」). */
+export function opsOf(prop: Pick<DbProperty, "type" | "rollup" | "status">): DbFilterOp[] {
+  const ops = OPS[familyOf(prop)] ?? [];
+  return prop.type === "select" && prop.status ? [...ops, "group_is", "group_is_not"] : ops;
 }
 
 export function opNeedsValue(op: DbFilterOp): boolean {
@@ -162,8 +196,8 @@ export function opNeedsValue(op: DbFilterOp): boolean {
 /** A new condition on a property: its first operator with an empty value of the right kind (M221: a date is 「今日」,
  * counted from today at every query, as Notion's). */
 export function newCondition(prop: DbProperty): { prop_id: string; op: DbFilterOp; value: unknown } {
-  const op = opsFor(prop.type)[0]!;
-  const fam = family(prop.type);
+  const op = opsOf(prop)[0]!;
+  const fam = familyOf(prop);
   const value = fam === "checkbox" ? true : fam === "number" ? 0 : fam === "date" ? ({ relative: "today" } satisfies DbRelativeDate) : fam === "select" || fam === "multi_select" ? prop.options[0]?.id ?? "" : fam === "person" ? "me" : "";
   return { prop_id: prop.id, op, value };
 }
@@ -238,6 +272,17 @@ export function calcsFor(type: DbPropType): { count: DbCalcFn[]; percent: DbCalc
 
 export const takesCalc = (type: DbPropType, fn: DbCalcFn) => Object.values(calcsFor(type)).some((list) => list.includes(fn));
 
+/** M229: a property's calculations (a rollup's by what it reads as; a unique ID and files only count). */
+export function calcsOf(prop: Pick<DbProperty, "type" | "rollup">): { count: DbCalcFn[]; percent: DbCalcFn[]; more: DbCalcFn[] } {
+  if (prop.type === "rollup") {
+    const fam = familyOf(prop);
+    return calcsFor(fam === "number" ? "number" : fam === "date" ? "date" : "text");
+  }
+  return calcsFor(prop.type);
+}
+
+export const takesCalcOf = (prop: Pick<DbProperty, "type" | "rollup">, fn: DbCalcFn) => Object.values(calcsOf(prop)).some((list) => list.includes(fn));
+
 function calcNumber(value: number, fn: DbCalcFn, format: DbProperty["number_format"], locale: string): string {
   if (format === "percent") return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value * 100)}%`;
   if (format === "yen") return new Intl.NumberFormat(locale, { style: "currency", currency: "JPY", maximumFractionDigits: fn === "average" || fn === "median" ? 2 : 0 }).format(value);
@@ -250,6 +295,8 @@ function calcNumber(value: number, fn: DbCalcFn, format: DbProperty["number_form
 export function aggregateText(prop: DbProperty, aggregate: DbAggregate, locale: string, days: (n: number) => string): string {
   const value = aggregate.value;
   if (value === null || value === undefined) return "—";
+  // M229: a rollup's numbers in its own format (a sum of yen, percentages).
+  const format = prop.type === "rollup" ? (prop.rollup?.result === "percent" ? "percent" : prop.rollup?.number_format ?? null) : prop.number_format;
   switch (aggregate.fn) {
     case "percent_empty":
     case "percent_not_empty":
@@ -261,7 +308,7 @@ export function aggregateText(prop: DbProperty, aggregate: DbAggregate, locale: 
     case "min":
     case "max":
     case "range":
-      return calcNumber(Number(value), aggregate.fn, prop.number_format, locale);
+      return calcNumber(Number(value), aggregate.fn, format, locale);
     case "earliest":
     case "latest":
       return formatDate({ start: String(value), end: null, time: String(value).length > 10 }, locale);
@@ -276,7 +323,7 @@ export function aggregateText(prop: DbProperty, aggregate: DbAggregate, locale: 
  * It is shown as an inaccessible row and sent back as it is: the server keeps the hidden row when the view is saved. */
 export const isRestrictedValue = (value: unknown): value is string => typeof value === "string" && value.startsWith("restricted:");
 
-export const sortable = (type: DbPropType) => type !== "relation";
+export const sortable = (type: DbPropType) => type !== "relation" && type !== "files";
 
 /**
  * What 「CSV で書き出し」 asks for: the rows as the view shows them (Functional review v0.1.84 #2) — the draft's sort,
@@ -350,6 +397,7 @@ export function viewBody(view: DbView): DbViewIn {
   return {
     name: view.name, type: view.type, columns: view.columns, sort: view.sort, filter: view.filter ?? null, date_prop_id: view.date_prop_id ?? null,
     group_by: view.group_by ?? null, cover: view.cover ?? "body", card_size: view.card_size ?? "medium", calcs: view.calcs ?? {},
+    cover_prop_id: view.cover_prop_id ?? null,
     // M222: a page-only view stays its page's (a server before M222 never sends one, nor is sent the key).
     ...(view.host_page_id ? { host_page_id: view.host_page_id } : {}),
   };
@@ -357,7 +405,7 @@ export function viewBody(view: DbView): DbViewIn {
 
 /** Whether the screen's sort / filter / columns / groups / cards / calculations differ from the saved view (「ビューを保存」). */
 export function viewDiffers(saved: DbView, draft: DbViewIn): boolean {
-  const group = (g: DbViewIn["group_by"]) => (g ? { p: g.prop_id, u: g.date_unit ?? null, h: g.hidden ?? [], e: !!g.hide_empty } : null);
+  const group = (g: DbViewIn["group_by"]) => (g ? { p: g.prop_id, u: g.date_unit ?? null, h: g.hidden ?? [], e: !!g.hide_empty, s: !!g.status_group } : null);
   // M221: the filter with its groups, whatever optional keys a side leaves out; calculations in key order.
   const filter = (f: DbViewIn["filter"]) => (f && filterSize(f) > 0
     ? { c: f.combinator ?? "and", k: f.conditions ?? [], g: (f.groups ?? []).map((sub) => ({ c: sub.combinator ?? "and", k: sub.conditions ?? [] })) }
@@ -365,7 +413,7 @@ export function viewDiffers(saved: DbView, draft: DbViewIn): boolean {
   const calcs = (c: DbViewIn["calcs"]) => Object.entries(c ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const norm = (v: DbViewIn) => JSON.stringify({
     c: v.columns ?? [], s: v.sort ?? [], f: filter(v.filter), d: v.date_prop_id ?? null,
-    g: group(v.group_by), cv: v.cover ?? "body", cs: v.card_size ?? "medium", k: calcs(v.calcs),
+    g: group(v.group_by), cv: v.cover ?? "body", cp: v.cover === "files" ? v.cover_prop_id ?? null : null, cs: v.card_size ?? "medium", k: calcs(v.calcs),
   });
   return norm(viewBody(saved)) !== norm(draft);
 }
@@ -400,6 +448,12 @@ export function firstBoardProp(database: Pick<DatabaseOut, "properties">): DbPro
 export function boardValue(prop: DbProperty, row: DbRow, from: string, to: string): unknown {
   if (prop.type === "checkbox") return to === "true";
   if (to === NONE_GROUP) return null;
+  // M229: a status's group: the card keeps its option when it is already in it, else takes the group's first.
+  if (isStatus(prop) && isStatusGroupKey(to)) {
+    const current = row.props[prop.id] as string | undefined;
+    if (current && statusGroupOf(prop, current) === to) return current;
+    return groupFirstOption(prop, to) ?? to;
+  }
   if (prop.type === "person") {
     const current = ((row.props[prop.id] as string[] | undefined) ?? []).filter((id) => id !== from);
     return current.includes(to) ? current : [...current, to];
@@ -413,7 +467,7 @@ export function groupValue(prop: DbProperty, key: string, unit: DbGroupBy["date_
   if (key === NONE_GROUP) return undefined;
   switch (prop.type) {
     case "select":
-      return key;
+      return isStatus(prop) && isStatusGroupKey(key) ? groupFirstOption(prop, key) ?? key : key;
     case "multi_select":
     case "person":
       return [key];
@@ -633,4 +687,70 @@ export function agenda(spans: ReadonlyArray<{ rowId: string; first: string; last
     }
   }
   return [...days.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, rowIds]) => ({ day, rowIds }));
+}
+
+// --- M229 (WIKI.md §34.3-10): statuses, unique IDs, rollups, files ------------------------------------------------
+
+/** A status's three groups (未着手・進行中・完了), in order. */
+export const STATUS_GROUPS: readonly DbStatusGroup[] = ["todo", "doing", "done"];
+/** A group's colour (its chip on a board grouped by the groups). */
+export const STATUS_COLORS: Record<DbStatusGroup, DbOption["color"]> = { todo: "gray", doing: "blue", done: "green" };
+
+export const isStatus = (prop: Pick<DbProperty, "type" | "status">) => prop.type === "select" && !!prop.status;
+export const isStatusGroupKey = (key: string): key is DbStatusGroup => (STATUS_GROUPS as readonly string[]).includes(key);
+
+/** The group of a status's option (null: not a status's, or gone). */
+export function statusGroupOf(prop: Pick<DbProperty, "options">, optionId: string): DbStatusGroup | null {
+  return prop.options.find((o) => o.id === optionId)?.group ?? null;
+}
+
+/** The first option of a status's group (what a card moved into the group takes). */
+export function groupFirstOption(prop: Pick<DbProperty, "options">, group: DbStatusGroup): string | null {
+  return prop.options.find((o) => o.group === group)?.id ?? null;
+}
+
+/** A unique ID as it reads: 「EQ-12」, 「12」 without a prefix. */
+export function uniqueIdText(prop: Pick<DbProperty, "unique_id">, value: unknown): string {
+  if (typeof value !== "number") return "";
+  const prefix = prop.unique_id?.prefix ?? "";
+  return prefix ? `${prefix}-${Math.trunc(value)}` : String(Math.trunc(value));
+}
+
+/** A rollup cell as the server worked it out for me (null: none, e.g. a related database I cannot read). */
+export function rollupOf(prop: Pick<DbProperty, "id">, row: Pick<DbRow, "computed">): DbRollupValue | null {
+  const found = row.computed?.[prop.id];
+  return found && !Array.isArray(found) ? found : null;
+}
+
+/** A files cell's files that are still there, in its order. */
+export function filesOf(prop: Pick<DbProperty, "id">, row: Pick<DbRow, "computed">): DbFileRef[] {
+  const found = row.computed?.[prop.id];
+  return Array.isArray(found) ? found : [];
+}
+
+/** The functions a rollup offers for a property of this type: its calculations, then 「元の値」「一意の値」. */
+export function rollupFnsFor(type: DbPropType): DbRollupFn[] {
+  if (type === "relation" || type === "rollup" || type === "files") return [];
+  const lists = calcsFor(type);
+  return [...lists.count, ...lists.percent, ...lists.more, "show_original", "show_unique"] as DbRollupFn[];
+}
+
+/** A rollup's value as text: a count or a number in the read property's format, a percentage, a date, days, or the values
+ * joined. "" when there is nothing. */
+export function rollupText(prop: Pick<DbProperty, "rollup">, rolled: DbRollupValue, locale: string, days: (n: number) => string): string {
+  const value = rolled.value;
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return value.join(", ");
+  switch (prop.rollup?.result) {
+    case "percent":
+      return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(Number(value));
+    case "date":
+      return formatDate({ start: String(value), end: null, time: String(value).length > 10 }, locale);
+    case "days":
+      return days(Number(value));
+    default: {
+      const format = prop.rollup?.number_format ?? null;
+      return format ? formatNumber(Number(value), format, locale) : new Intl.NumberFormat(locale, { maximumFractionDigits: 4, useGrouping: false }).format(Number(value));
+    }
+  }
 }

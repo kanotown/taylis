@@ -50,7 +50,7 @@ function fakeController(api: Record<string, unknown>) {
   return { controller, errors };
 }
 
-const p = (id: string, name: string, type: DbProperty["type"], extra: Partial<DbProperty> = {}): DbProperty => ({ id, name, type, options: [], number_format: null, relation: null, ...extra });
+const p = (id: string, name: string, type: DbProperty["type"], extra: Partial<DbProperty> = {}): DbProperty => ({ id, name, type, options: [], number_format: null, relation: null, status: false, ...extra });
 const PROPS: DbProperty[] = [
   p("title", "", "title"),
   p("stage", "段階", "select", { options: [{ id: "o1", name: "読む", color: "blue" }, { id: "o2", name: "読んだ", color: "green" }] }),
@@ -320,7 +320,7 @@ describe("the table's selected cell (WIKI.md §29)", () => {
 
 describe("a grouped table and the edited cell (WIKI.md §29.1)", () => {
   const TAGS = p("tags", "タグ", "multi_select", { options: [{ id: "t1", name: "A", color: "blue" }, { id: "t2", name: "B", color: "green" }] });
-  const GROUPED = [{ ...TABLE[0]!, group_by: { prop_id: "tags", date_unit: null, hidden: [], hide_empty: false } }];
+  const GROUPED = [{ ...TABLE[0]!, group_by: { prop_id: "tags", date_unit: null, hidden: [], hide_empty: false, status_group: false } }];
   const line = (group: string, rowId: string, propId: string) => document.querySelector(`[data-row='${rowId}'][data-group='${group}'] [data-cell='${propId}'] [data-cell-focus]`) as HTMLElement;
 
   it("an edit that takes the row out of its group ends the edit with the line: the next click edits, keys work", async () => {

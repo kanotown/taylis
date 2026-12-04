@@ -542,6 +542,12 @@ export interface DbRelativeDate {
   /** past_days / next_days only: 1 … 365. */
   n?: number;
 }
+// M229 (WIKI.md §34.3-10): rollups, unique IDs, files cells and statuses.
+export type DbRollup = components["schemas"]["RollupOut"];
+export type DbRollupFn = DbRollup["fn"];
+export type DbRollupValue = components["schemas"]["RollupValue"];
+export type DbFileRef = components["schemas"]["FileRef"];
+export type DbStatusGroup = NonNullable<DbOption["group"]>;
 // M145 (WIKI.md §22.3): templates and copies.
 export type WikiTemplatesOut = components["schemas"]["TemplatesOut"];
 export type DbTemplateRef = components["schemas"]["TemplateRef"];
