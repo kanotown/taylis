@@ -1146,7 +1146,10 @@ struct WikiPageDocument: View {
             }
             if let item {
                 Button("ページの情報", systemImage: "info.circle") { manageSheet = .info(item, body: saver.text) }
-                Button("共有", systemImage: "person.2") { manageSheet = .share(item) }
+                // A row has no sharing of its own (its database's, §4.2): not offered there (as on Android).
+                if WikiManage.offersSharing(item) {
+                    Button("共有", systemImage: "person.2") { manageSheet = .share(item) }
+                }
             }
             Button("本文をコピー", systemImage: "doc.on.doc") { controller.copyCanvasText(saver.text) }
             Button("リンクをコピー", systemImage: "link") { controller.copyPageLink(pageId) }
@@ -1155,7 +1158,7 @@ struct WikiPageDocument: View {
             }
             if let item, WikiManage.canTrash(item, level: hub.level(of: pageId)) {
                 Divider()
-                Button(item.kind == "row" ? "行をゴミ箱に移す" : "ゴミ箱に移す", systemImage: "trash", role: .destructive) { trashing = item }
+                Button(item.kind == "row" ? "行をゴミ箱へ" : "ゴミ箱に移す", systemImage: "trash", role: .destructive) { trashing = item }
             }
         } label: {
             Image(systemName: "ellipsis.circle")

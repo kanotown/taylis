@@ -272,6 +272,28 @@ final class FakeWikiDbApi: WikiDbApi {
         return answer
     }
 
+    /// M225 「ビューを保存」: the database's JSON as the server sends it (nil: `database` encoded), and the views PUT.
+    var databaseJSON: JSONValue?
+    var savedViews: [(viewId: String, body: JSONValue)] = []
+
+    func wikiDatabaseJSON(id: String) async throws -> JSONValue {
+        if failNetwork { throw ApiError.network(URLError(.notConnectedToInternet)) }
+        if let databaseJSON { return databaseJSON }
+        return try JSON.plainDecoder.decode(JSONValue.self, from: JSON.snakeEncoder.encode(database))
+    }
+
+    func putWikiView(databaseId: String, viewId: String, body: JSONValue) async throws -> WikiDatabase {
+        savedViews.append((viewId, body))
+        if database.locked { throw ApiError.api(status: 409, code: "wiki_page_locked", message: "") }
+        guard let index = database.views.firstIndex(where: { $0.id == viewId }) else {
+            throw ApiError.api(status: 404, code: "wiki_view_not_found", message: "")
+        }
+        database.views[index].filter = try? body["filter"]?.decode(DbFilter.self)
+        database.views[index].sort = (try? body["sort"]?.decode([DbSortKey].self)) ?? []
+        database.schemaVersion += 1
+        return database
+    }
+
     /// M148: a grouped answer (when the query asks for one): the groups and the rows by group, as the server makes them.
     var grouping: ((DbRow) -> [String])?
     var groupOrder: [String] = []

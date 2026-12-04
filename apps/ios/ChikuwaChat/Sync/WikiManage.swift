@@ -27,6 +27,9 @@ enum WikiManage {
     /// 「このバージョンに戻す」: edit, and not a locked page (§33.4: 409 wiki_page_locked; naming a version stays).
     static func canRestoreVersion(level: WikiLevel?, locked: Bool) -> Bool { (level ?? .view) >= .edit && !locked }
 
+    /// ⋯ 「共有」 (read only): not on a database row, which has no sharing of its own (its database's, §4.2).
+    static func offersSharing(_ item: WikiPageItem?) -> Bool { item.map { $0.kind != "row" } ?? false }
+
     /// 「完全に削除」 in the trash: administrators only (§4.3, audited).
     static func canPurge(isAdmin: Bool) -> Bool { isAdmin }
 
@@ -126,10 +129,10 @@ enum WikiManage {
         }
     }
 
-    /// Where an inherited entry comes from: 「「題名」から」, or 「上位のページから」 for an ancestor I cannot read; nil for
-    /// this page's own entry.
-    static func sourceLine(_ entry: WikiEffectiveGrant) -> String? {
-        guard entry.inherited else { return nil }
+    /// Where an entry comes from: 「「題名」から」, 「上位のページから」 for an ancestor I cannot read, 「このページで共有」
+    /// for this page's own (Android's words).
+    static func sourceLine(_ entry: WikiEffectiveGrant) -> String {
+        guard entry.inherited else { return tr("このページで共有") }
         if let title = entry.sourceTitle {
             let shown = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? tr("無題") : title
             return tr("「\(shown)」から")

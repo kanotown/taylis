@@ -5,11 +5,15 @@ import SwiftUI
 /// on a computer (§34.1 G); the server filters, searches and calculates.
 
 /// The bar over the rows: the search in the view (sent once typing stops), the filter and sort button with the number
-/// of conditions changed here, and while they apply 「元に戻す」.
+/// of conditions changed here, and while they apply 「元に戻す」 and, for editors of an unlocked database, 「ビューを保存」
+/// (only the filter and sort go into the view, as on Android).
 struct WikiDbQueryBar: View {
     let model: WikiDatabaseModel
     @Binding var searchText: String
     let onEdit: () -> Void
+    /// A failed save is said by the screen.
+    var onError: (Error) -> Void = { _ in }
+    @State private var saving = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -43,17 +47,34 @@ struct WikiDbQueryBar: View {
                 .accessibilityIdentifier("wiki-db-query")
             }
             if model.draft != nil {
-                HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("この画面だけの絞り込み・並べ替えです（保存されません）").font(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    Button("元に戻す") { Task { await model.apply(nil) } }.font(.caption.weight(.semibold)).buttonStyle(.borderless)
+                    HStack(spacing: 16) {
+                        Button("元に戻す") { Task { await model.apply(nil) } }
+                        if model.canSaveView {
+                            Button("ビューを保存") { Task { await save() } }
+                                .disabled(saving)
+                                .accessibilityIdentifier("wiki-db-save-view")
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless)
                 }
             }
         }
     }
 }
 
-/// The view's calculations under the rows (the desktop's row under a table), one line each: 「点数 合計 112.8」.
+extension WikiDbQueryBar {
+    private func save() async {
+        saving = true
+        defer { saving = false }
+        do { try await model.saveView() } catch { onError(error) }
+    }
+}
+
+/// The view's calculations under a table's rows (read only: chosen on a computer), one line each: 「点数：合計 112.8」.
 struct WikiDbAggregatesView: View {
     let lines: [String]
 
@@ -189,7 +210,7 @@ struct WikiDbQuerySheet: View {
                 Section {
                     Button("ビューの設定に戻す", systemImage: "arrow.uturn.backward") { load(DbQueryDraft.of(model.view)) }
                 } footer: {
-                    Text("ここでの絞り込みと並べ替えは、この画面で見るためのものです。保存されず、ほかの人には影響しません。ビューの設定はパソコンで変えられます。")
+                    Text("ここでの絞り込みと並べ替えは、この画面で見るためのもので、ほかの人には影響しません。編集できる人は「ビューを保存」でビューに保存できます（ほかの設定はパソコンで）。")
                 }
             }
             .navigationTitle("絞り込み・並べ替え")

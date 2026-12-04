@@ -260,9 +260,11 @@ struct WikiDatabaseScreen: View {
                         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                         .listRowSeparator(.hidden)
                 }
-                // M225 (WIKI.md §34.3-7): the search in the view and the filter and sort on the spot (not saved).
+                // M225 (WIKI.md §34.3-7): the search in the view and the filter and sort on the spot (an editor may save
+                // them into the view).
                 if model.offlineSince == nil {
-                    WikiDbQueryBar(model: model, searchText: $searchText) { querying = true }
+                    WikiDbQueryBar(model: model, searchText: $searchText, onEdit: { querying = true },
+                                   onError: { controller.error = controller.describe($0) })
                         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                         .listRowSeparator(.hidden)
                 }
@@ -362,8 +364,9 @@ struct WikiDatabaseScreen: View {
         if model.total > 0 {
             Text("\(model.total) 行").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity).listRowSeparator(.hidden)
         }
-        // M225: the view's calculations (set on a computer), over every row that matches.
-        if let database = model.database {
+        // M225: a table's calculations (set on a computer, read only here), over every row that matches — not under a
+        // board, list, gallery or calendar (as the desktop and Android).
+        if let database = model.database, model.view?.type == "table" {
             WikiDbAggregatesView(lines: DbQueryRules.aggregateLines(database, model.aggregates, locale: UILanguage.shared.locale))
                 .listRowSeparator(.hidden)
         }

@@ -8,6 +8,9 @@ protocol WikiDbApi: AnyObject {
     /// M225 (WIKI.md §34.12.4): with `view` a page-only view (M222) the answer's `views` ends with it (an embed's
     /// `#view=<id>`); a database view or nil answers as `wikiDatabase(id:)`.
     func wikiDatabase(id: String, view: String?) async throws -> WikiDatabase
+    /// M225 「ビューを保存」: the database's JSON as sent (its views with every key), and the view PUT back.
+    func wikiDatabaseJSON(id: String) async throws -> JSONValue
+    func putWikiView(databaseId: String, viewId: String, body: JSONValue) async throws -> WikiDatabase
     func queryRows(databaseId: String, _ query: DbQuery) async throws -> DbQueryOut
     func createRow(databaseId: String, _ create: DbRowCreate) async throws -> DbRowWithRefs
     func wikiRow(id: String) async throws -> DbRowDetail
@@ -246,6 +249,27 @@ final class WikiDatabaseModel {
         let changed = next.flatMap { $0 == saved || $0.ready == saved.ready ? nil : $0 }
         guard changed != draft else { return }
         draft = changed
+        nextCursor = nil
+        await reloadRows()
+    }
+
+    /// M225 「ビューを保存」 (as Android's, §34.15): offered to editors of an unlocked database while a draft differs from the
+    /// saved view, online.
+    var canSaveView: Bool {
+        draft != nil && view != nil && rights.editCells && database?.locked != true && offlineSince == nil
+    }
+
+    /// M225: the draft's filter and sort into the saved view — the view as the server has it now with only those two
+    /// replaced (DbQueryRules.savedView); the database the server answers, no draft left, the rows read again.
+    func saveView() async throws {
+        guard let api, let draft, let viewId = view?.id else { return }
+        let raw = try await api.wikiDatabaseJSON(id: databaseId)
+        guard let body = DbQueryRules.savedView(raw, viewId: viewId, draft: draft) else {
+            throw ApiError.api(status: 404, code: "wiki_view_not_found", message: "")
+        }
+        let saved = try await api.putWikiView(databaseId: databaseId, viewId: viewId, body: body)
+        database = saved
+        self.draft = nil
         nextCursor = nil
         await reloadRows()
     }

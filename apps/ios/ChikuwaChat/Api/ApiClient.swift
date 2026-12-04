@@ -1686,6 +1686,22 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
     /// Who has access (anyone who can read the page).
     func pageAccess(id: String) async throws -> WikiAccessOut { try await request("GET", "/api/v1/wiki/pages/\(id)/access") }
 
+    /// M225: a database as the server sends it, its keys untouched (「ビューを保存」 sends a view back with every setting this
+    /// app does not know).
+    func wikiDatabaseJSON(id: String) async throws -> JSONValue {
+        let (data, _) = try await requestRaw("GET", "/api/v1/wiki/databases/\(id)", body: nil, auth: true, retry401: true)
+        do {
+            return try JSON.plainDecoder.decode(JSONValue.self, from: data)
+        } catch {
+            throw ApiError.api(status: 0, code: "decode_error", message: "Unexpected response: \(error)")
+        }
+    }
+
+    /// M225: PUT a saved view (edit access; 409 wiki_page_locked on a locked database). The database comes back.
+    func putWikiView(databaseId: String, viewId: String, body: JSONValue) async throws -> WikiDatabase {
+        try await request("PUT", "/api/v1/wiki/databases/\(databaseId)/views/\(viewId)", body: body)
+    }
+
     /// M224: 「ページの情報」 and 「ページの記録」.
     func pageInfo(id: String) async throws -> WikiPageInfo { try await request("GET", "/api/v1/wiki/pages/\(id)/info") }
 

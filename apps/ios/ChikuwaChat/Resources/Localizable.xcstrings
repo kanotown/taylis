@@ -40865,22 +40865,6 @@
         }
       }
     },
-    "行をゴミ箱に移す" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Move row to trash"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将行移到回收站"
-          }
-        }
-      }
-    },
     "ドキュメントのゴミ箱" : {
       "localizations" : {
         "en" : {
@@ -42657,22 +42641,6 @@
         }
       }
     },
-    "ここでの絞り込みと並べ替えは、この画面で見るためのものです。保存されず、ほかの人には影響しません。ビューの設定はパソコンで変えられます。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This filter and sort are only for looking at this screen: they are not saved and change nothing for others. Views are changed on a computer."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这里的筛选和排序仅用于在此画面查看：不会保存，也不影响其他人。视图的设置请在电脑上更改。"
-          }
-        }
-      }
-    },
     "適用" : {
       "localizations" : {
         "en" : {
@@ -42877,6 +42845,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "标题（留空则使用模板的标题）"
+          }
+        }
+      }
+    },
+    "このページで共有" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared on this page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在此页面共享"
+          }
+        }
+      }
+    },
+    "%@：%@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@ %3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：%2$@ %3$@"
+          }
+        }
+      }
+    },
+    "ビューを保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save the view"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存视图"
+          }
+        }
+      }
+    },
+    "ここでの絞り込みと並べ替えは、この画面で見るためのもので、ほかの人には影響しません。編集できる人は「ビューを保存」でビューに保存できます（ほかの設定はパソコンで）。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This filter and sort are for looking at this screen and change nothing for others. People who can edit can keep them with “Save the view” (other settings are changed on a computer)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里的筛选和排序仅用于在此画面查看，不影响其他人。可编辑的人可以用“保存视图”保存到视图中（其他设置请在电脑上更改）。"
+          }
+        }
+      }
+    },
+    "行をゴミ箱へ" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move row to trash"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将行移到回收站"
           }
         }
       }

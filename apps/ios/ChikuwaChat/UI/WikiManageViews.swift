@@ -353,9 +353,8 @@ struct WikiShareSheet: View {
                             HStack(spacing: 6) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     WikiPrincipalLabel(controller: controller, principal: entry.principal)
-                                    if let source = WikiManage.sourceLine(entry) {
-                                        Text(verbatim: source).font(.caption2).foregroundStyle(.secondary).lineLimit(1).padding(.leading, 34)
-                                    }
+                                    Text(verbatim: WikiManage.sourceLine(entry)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                        .padding(.leading, 34)
                                 }
                                 Spacer(minLength: 4)
                                 Text(verbatim: WikiManage.levelName(entry.level)).font(.subheadline).foregroundStyle(.secondary)

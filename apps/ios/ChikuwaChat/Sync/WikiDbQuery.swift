@@ -304,6 +304,19 @@ enum DbQueryRules {
     static func canAdd(_ filter: DbFilter) -> Bool { filter.size < maxConditions }
     static func canAddGroup(_ filter: DbFilter) -> Bool { canAdd(filter) && filter.groups.count < maxGroups }
 
+    /// 「ビューを保存」 (M225, as Android's): the view `viewId` of the database's JSON as the server sent it, with only its
+    /// `filter` and `sort` replaced by the draft's (what is filled in) and without its `id` (`ViewIn` forbids it) — every
+    /// setting this app does not know (column widths, `calcs`, a gallery's …) goes back as it was. nil: no such view.
+    static func savedView(_ database: JSONValue, viewId: String, draft: DbQueryDraft) -> JSONValue? {
+        guard case .array(let views)? = database["views"],
+              case .object(var fields)? = views.first(where: { $0["id"]?.stringValue == viewId }) else { return nil }
+        let ready = draft.ready
+        fields["id"] = nil
+        fields["filter"] = ready.filter.json
+        fields["sort"] = .array(ready.sort.map(\.json))
+        return .object(fields)
+    }
+
     /// The search as sent: trimmed, at most 200 characters; nil when empty.
     static func search(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -358,11 +371,11 @@ enum DbQueryRules {
         }
     }
 
-    /// The view's calculations in the order of its properties: 「点数 合計 112.8」.
+    /// The view's calculations in the order of its properties: 「点数：合計 112.8」 (Android's words).
     static func aggregateLines(_ database: WikiDatabase, _ aggregates: [String: DbAggregate]?, locale: Locale = .current) -> [String] {
         guard let aggregates, !aggregates.isEmpty else { return [] }
         return database.properties.compactMap { prop in
-            aggregates[prop.id].map { "\(prop.displayName) \(calcLabel($0.fn)) \(aggregateText(prop, $0, locale: locale))" }
+            aggregates[prop.id].map { tr("\(prop.displayName)：\(calcLabel($0.fn)) \(aggregateText(prop, $0, locale: locale))") }
         }
     }
 }

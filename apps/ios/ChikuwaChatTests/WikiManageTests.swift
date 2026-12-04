@@ -133,7 +133,12 @@ final class WikiManageRulesTests: XCTestCase {
         XCTAssertEqual(sorted.map(\.id), ["workspace:", "group:g1", "user:u2", "user:u1"])
         XCTAssertEqual(WikiManage.sourceLine(sorted[0]), "「研究室」から")
         XCTAssertEqual(WikiManage.sourceLine(sorted[1]), "上位のページから")
-        XCTAssertNil(WikiManage.sourceLine(sorted[2]))
+        XCTAssertEqual(WikiManage.sourceLine(sorted[2]), "このページで共有")
+        // A row has no sharing of its own: not offered there.
+        XCTAssertTrue(WikiManage.offersSharing(page("p")))
+        XCTAssertTrue(WikiManage.offersSharing(page("d", kind: "database")))
+        XCTAssertFalse(WikiManage.offersSharing(page("r", kind: "row")))
+        XCTAssertFalse(WikiManage.offersSharing(nil))
         XCTAssertEqual(WikiManage.inheritLine(access), "親ページの共有を受け継いでいます")
         var stopped = access
         stopped.inheritAccess = false

@@ -180,6 +180,29 @@ final class DbQueryRulesTests: XCTestCase {
         XCTAssertEqual(DbQueryDraft.of(nil), DbQueryDraft(filter: DbFilter(), sort: []))
     }
 
+    func testSavingAViewReplacesOnlyItsFilterAndSort() throws {
+        let raw = try JSON.plainDecoder.decode(JSONValue.self, from: Data(##"{"page_id":"db1","views":[{"id":"v0","name":"他"},{"id":"v1","name":"今月","type":"table","columns":[{"prop_id":"sc","width":140,"hidden":false}],"sort":[{"prop_id":"due","direction":"desc"}],"filter":{"combinator":"and","conditions":[{"prop_id":"st","op":"equals","value":"o1"}],"groups":[]},"calcs":{"sc":"sum"},"date_prop_id":null,"group_by":null,"cover":"body","card_size":"medium","host_page_id":null,"future_setting":{"x":1}}]}"##.utf8))
+        let draft = DbQueryDraft(filter: DbFilter(combinator: "or", conditions: [
+            condition("st", "equals", .string("o2")),
+            condition("title", "contains", .string("")),  // not filled in: not saved
+        ], groups: [DbFilterSubGroup(combinator: "and", conditions: [condition("due", "on_or_after", relative("past_days", 7))])]),
+                                 sort: [DbSortKey(propId: "sc", direction: "asc")])
+        let body = try XCTUnwrap(DbQueryRules.savedView(raw, viewId: "v1", draft: draft))
+        // Its id goes (ViewIn forbids it); every other key comes back as the server sent it.
+        XCTAssertNil(body["id"])
+        XCTAssertEqual(body["calcs"], .object(["sc": .string("sum")]))
+        XCTAssertEqual(body["columns"], raw["views"]?.arrayValue?[1]["columns"])
+        XCTAssertEqual(body["future_setting"], .object(["x": .number(1)]))
+        XCTAssertEqual(body["name"], .string("今月"))
+        XCTAssertEqual(body["host_page_id"], .null)
+        // The filter and the sort are the draft's, as a query sends them.
+        XCTAssertEqual(body["filter"], DbQueryRules.ready(draft.filter).json)
+        XCTAssertEqual(body["filter"]?["conditions"]?.arrayValue?.count, 1)
+        XCTAssertEqual(body["sort"], .array([.object(["prop_id": .string("sc"), "direction": .string("asc")])]))
+        XCTAssertNil(DbQueryRules.savedView(raw, viewId: "gone", draft: draft))
+        XCTAssertNil(DbQueryRules.savedView(.object([:]), viewId: "v1", draft: draft))
+    }
+
     func testTheCalculationsReadAsTheDesktopShowsThem() throws {
         XCTAssertEqual(DbQueryRules.aggregateText(score, DbAggregate(fn: "sum", value: .number(1200)), locale: ja), "¥1,200")
         XCTAssertEqual(DbQueryRules.aggregateText(titleProp, DbAggregate(fn: "count_all", value: .number(17)), locale: ja), "17")
@@ -191,7 +214,7 @@ final class DbQueryRulesTests: XCTestCase {
         let database = WikiDatabase(pageId: "db", properties: [titleProp, score, due], views: [])
         XCTAssertEqual(DbQueryRules.aggregateLines(database, ["sc": DbAggregate(fn: "sum", value: .number(5)),
                                                               "title": DbAggregate(fn: "count_all", value: .number(2))], locale: ja),
-                       ["名前 件数 2", "点数 合計 ¥5"])
+                       ["名前：件数 2", "点数：合計 ¥5"])
         XCTAssertEqual(DbQueryRules.aggregateLines(database, nil), [])
         let answer = try JSON.snakeDecoder.decode(DbQueryOut.self, from: Data(##"{"rows":[],"refs":[],"total":0,"next_cursor":null,"schema_version":1,"aggregates":{"sc":{"fn":"sum","value":112.8},"due":{"fn":"latest","value":null}},"groups":[{"key":"o1","count":1,"hidden":false,"aggregates":{"sc":{"fn":"sum","value":1}}},{"key":"o2","count":0,"hidden":true,"aggregates":null}]}"##.utf8))
         XCTAssertEqual(answer.aggregates?["sc"], DbAggregate(fn: "sum", value: .number(112.8)))
@@ -271,6 +294,42 @@ final class WikiDbQueryModelTests: XCTestCase {
         XCTAssertNil(api.queries.last?.q)
         XCTAssertNil(api.queries.last?.filter)
         XCTAssertNotNil(api.queries.last?.range)
+    }
+
+    func testAnEditorSavesTheDraftIntoTheViewAndAReaderOrALockedDatabaseCannot() async throws {
+        let api = api()
+        let model = WikiDatabaseModel(databaseId: "db1", api: api, store: Store(), zone: tokyo, reloadDelay: 0)
+        await model.load()
+        XCTAssertFalse(model.canSaveView) // nothing changed here
+        var draft = DbQueryDraft.of(model.view)
+        draft.filter.conditions = [condition("st", "equals", .string("o2"))]
+        draft.sort = []
+        await model.apply(draft)
+        XCTAssertTrue(model.canSaveView)
+        try await model.saveView()
+        XCTAssertEqual(api.savedViews.map(\.viewId), ["v1"])
+        XCTAssertNil(api.savedViews.first?.body["id"])
+        XCTAssertEqual(api.savedViews.first?.body["name"], .string("実験中"))
+        // Saved: no draft any more, the view's own filter now, the view's query again.
+        XCTAssertNil(model.draft)
+        XCTAssertFalse(model.canSaveView)
+        XCTAssertEqual(model.view?.filter?.conditions.first?.value, .string("o2"))
+        XCTAssertEqual(model.view?.sort, [])
+        XCTAssertEqual(api.queries.last?.json, .object(["view_id": .string("v1"), "limit": .number(100)]))
+        // A reader, and a locked database: not offered.
+        let reader = self.api()
+        reader.database.myLevel = .view
+        let readerModel = WikiDatabaseModel(databaseId: "db1", api: reader, store: Store(), zone: tokyo, reloadDelay: 0)
+        await readerModel.load()
+        await readerModel.apply(draft)
+        XCTAssertNotNil(readerModel.draft)
+        XCTAssertFalse(readerModel.canSaveView)
+        let locked = self.api()
+        locked.database.locked = true
+        let lockedModel = WikiDatabaseModel(databaseId: "db1", api: locked, store: Store(), zone: tokyo, reloadDelay: 0)
+        await lockedModel.load()
+        await lockedModel.apply(draft)
+        XCTAssertFalse(lockedModel.canSaveView)
     }
 
     func testTheCalculationsComeWithTheRowsAndAFilteredListIsNotKeptOffline() async {
