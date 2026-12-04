@@ -958,7 +958,7 @@ final class SyncEngine {
             struct Payload: Decodable { let userId: String; let profile: LabProfileOut? }
             let payload = try frame.data.decode(Payload.self)
             store.applyRoster(payload.userId, payload.profile)
-        case "reminder.updated":
+        case "reminder.updated", "wiki.reminder.updated":  // M233: a page's date mention's (the same payload, no message)
             struct Payload: Decodable { let reminder: ReminderOut }
             let reminder = try frame.data.decode(Payload.self).reminder
             let before = store.reminders[reminder.id]?.status

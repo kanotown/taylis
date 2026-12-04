@@ -101,8 +101,10 @@ final class CanvasSearchResults {
         loading = false
     }
 
-    /// The server's excerpt is the body's plain text: an image reference reads as 「[画像]」 instead of its id.
-    nonisolated static func readableSnippet(_ snippet: String) -> String {
+    /// The server's excerpt is the body's plain text: an image reference reads as 「[画像]」 instead of its id. M233: a date
+    /// mention as its reading (`2026-12-04 15:00`; the server's excerpts have it so already, an older one's not).
+    nonisolated static func readableSnippet(_ raw: String) -> String {
+        let snippet = DateMention.readable(raw)
         let ns = snippet as NSString
         var out = ""
         var last = 0

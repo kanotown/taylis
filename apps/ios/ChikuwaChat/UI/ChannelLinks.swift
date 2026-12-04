@@ -287,6 +287,7 @@ enum TopicText {
             case .math(let tex, let display): text(display ? "$$\(tex)$$" : "$\(tex)$")
             case .newline: text(" ")
             case .highlight(let value): text(value) // the canvas dialect's only (a topic is a message's)
+            case .date(let value): text("<@date:\(value)>") // M233: likewise
             }
         }
         return out

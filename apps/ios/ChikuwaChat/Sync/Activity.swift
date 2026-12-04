@@ -190,7 +190,7 @@ enum ActivityRules {
         if let reservation = item.reservation { return reservation.text }  // M112
         if let lending = item.lending { return lending.text }  // M171
         if item.kind == "page_update", let page = item.page { return changedLines(page) }  // M228: no excerpt, the lines
-        if let page = item.page { return page.excerpt }  // M122
+        if let page = item.page { return DateMention.readable(page.excerpt) }  // M122; M233: a date as its reading
         guard let message = item.message else { return "" }
         return excerpt(message, users: users, groups: groups)
     }

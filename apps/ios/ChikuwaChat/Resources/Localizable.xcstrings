@@ -13370,6 +13370,22 @@
         }
       }
     },
+    "「%@」：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@”：%2$@"
+          }
+        }
+      }
+    },
     "「%@」というワークフローはこのチャンネルにありません" : {
       "localizations" : {
         "en" : {
@@ -31344,6 +31360,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正文"
+          }
+        }
+      }
+    },
+    "本文から日付が消えました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The date is no longer on the page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日期已不在正文中"
           }
         }
       }

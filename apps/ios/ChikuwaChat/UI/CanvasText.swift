@@ -580,3 +580,199 @@ enum CanvasText {
         lines[..<min(index, lines.count)].reduce(0) { $0 + ($1 as NSString).length + 1 }
     }
 }
+
+// MARK: - date mentions (M233)
+
+/// M233 (docs/WIKI.md §34.24, CANVAS.md §4.2, apps/shared/inline-format.json `date_mention`): `<@date:2026-12-04>`, or
+/// with a time `<@date:2026-12-04T15:00+09:00>` (hours and minutes and the offset it was written in), is a chip in the
+/// canvas dialect only (canvases and Docs pages: BodyTokenizer reads the token; messages keep it as text). Only a real
+/// date (and time and offset) is one; anything else stays the text it was. Pure functions, as the server's
+/// `doctext/dates.py`: the value, what a reader's plain text has of it (`reading`) and the chip's words (`label`),
+/// written out by hand from fixed tables (not DateFormatter) so the three clients say exactly the same.
+/// The calendar is the proleptic Gregorian one, as Python's `date`: Foundation's Gregorian calendar turns Julian before
+/// October 1582, which would move an old date's weekday and leap days.
+enum DateMention {
+    /// A value as written: its day, and its time with the offset (minutes east of UTC) when it has one.
+    struct Value: Equatable {
+        let year: Int
+        let month: Int
+        let day: Int
+        let time: Time?
+    }
+
+    struct Time: Equatable {
+        let hour: Int
+        let minute: Int
+        let offset: Int
+    }
+
+    /// The value's shape (ASCII digits, as the desktop's JavaScript `\d`); `parse` checks the numbers.
+    static let valuePattern = #"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2})?"#
+    private static let shape = try! NSRegularExpression(
+        pattern: #"^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2})([+-])([0-9]{2}):([0-9]{2}))?\z"#)
+    private static let token = try! NSRegularExpression(pattern: "<@date:(" + valuePattern + ")>")
+    /// A code span as the server's reading skips it (`dates._sub_outside_code`).
+    private static let codeSpan = try! NSRegularExpression(pattern: #"(`+)(?:(?!\1).)+?\1"#)
+
+    /// The value of `<@date:value>` when it is a real date (year 0001–9999, the month's days), hour 00–23, minute 00–59
+    /// and offset ±00:00–±14:59; nil otherwise.
+    static func parse(_ value: String) -> Value? {
+        let ns = value as NSString
+        guard ns.length <= 22, let match = shape.firstMatch(in: value, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        func number(_ index: Int) -> Int? {
+            let range = match.range(at: index)
+            return range.location == NSNotFound ? nil : Int(ns.substring(with: range))
+        }
+        guard let year = number(1), let month = number(2), let day = number(3), (1...9999).contains(year), (1...12).contains(month),
+              (1...daysIn(year, month)).contains(day) else { return nil }
+        guard let hour = number(4) else { return Value(year: year, month: month, day: day, time: nil) }
+        guard let minute = number(5), let offsetHours = number(7), let offsetMinutes = number(8),
+              hour <= 23, minute <= 59, offsetHours <= 14, offsetMinutes <= 59 else { return nil }
+        let sign = ns.substring(with: match.range(at: 6)) == "-" ? -1 : 1
+        return Value(year: year, month: month, day: day,
+                     time: Time(hour: hour, minute: minute, offset: sign * (offsetHours * 60 + offsetMinutes)))
+    }
+
+    /// What a reader's plain text has of a value: `2026-12-04`, with a time `2026-12-04 15:00` (the clock it was written
+    /// in); nil when it is not a date.
+    static func reading(_ value: String) -> String? {
+        guard parse(value) != nil else { return nil }
+        let ns = value as NSString
+        guard ns.length > 10 else { return value }
+        return ns.substring(to: 10) + " " + ns.substring(with: NSRange(location: 11, length: 5))
+    }
+
+    /// A line with its date mentions as their readings, code spans kept as written (`reading` in the shared cases):
+    /// the phone's excerpts of a page or canvas (search hits, activity rows, a reminder's line).
+    static func readable(_ line: String) -> String {
+        guard line.contains("<@date:") else { return line }
+        let ns = line as NSString
+        var out = ""
+        var last = 0
+        func outside(_ end: Int) {
+            guard end > last else { return }
+            let piece = ns.substring(with: NSRange(location: last, length: end - last))
+            let pieceNs = piece as NSString
+            var at = 0
+            for match in token.matches(in: piece, range: NSRange(location: 0, length: pieceNs.length)) {
+                out += pieceNs.substring(with: NSRange(location: at, length: match.range.location - at))
+                out += reading(pieceNs.substring(with: match.range(at: 1))) ?? pieceNs.substring(with: match.range)
+                at = match.range.location + match.range.length
+            }
+            out += pieceNs.substring(from: at)
+        }
+        for span in codeSpan.matches(in: line, range: NSRange(location: 0, length: ns.length)) {
+            outside(span.range.location)
+            out += ns.substring(with: span.range)
+            last = span.range.location + span.range.length
+        }
+        outside(ns.length)
+        return out
+    }
+
+    /// The chip's words for a reader at `now` in `timeZone` whose UI language is `locale` ("ja", "en", "zh-Hans"; any
+    /// other reads as Japanese): 昨日 / 今日 / 明日 by the reader's own calendar day, else the month, day and weekday
+    /// (12月25日（金）, Fri, Dec 25, 12月25日（周五）) with the year when it is not the reader's current year. A date alone
+    /// is never moved between zones; a time is the instant in the reader's zone (its day too), `H:mm` after the day (a
+    /// space after a relative word and in English, none after the full-width parenthesis). nil when it is not a date.
+    static func label(_ value: String, now: Date, timeZone: TimeZone, locale: String) -> String? {
+        guard let parsed = parse(value) else { return nil }
+        let language = locale == "en" || locale == "zh-Hans" ? locale : "ja"
+        var dayNumber = days(parsed.year, parsed.month, parsed.day)
+        var clock: String?
+        if let time = parsed.time {
+            let instant = dayNumber * 86400 + time.hour * 3600 + time.minute * 60 - time.offset * 60
+            let local = instant + timeZone.secondsFromGMT(for: Date(timeIntervalSince1970: TimeInterval(instant)))
+            dayNumber = floorDiv(local, 86400)
+            let seconds = local - dayNumber * 86400
+            clock = "\(seconds / 3600):" + String(format: "%02d", seconds % 3600 / 60)
+        }
+        let nowSeconds = Int(now.timeIntervalSince1970.rounded(.down))
+        let today = floorDiv(nowSeconds + timeZone.secondsFromGMT(for: now), 86400)
+        let relative: [String]
+        switch language {
+        case "en": relative = ["Yesterday", "Today", "Tomorrow"]
+        case "zh-Hans": relative = ["昨天", "今天", "明天"]  // i18n-ignore
+        default: relative = ["昨日", "今日", "明日"]  // i18n-ignore
+        }
+        if (-1...1).contains(dayNumber - today) {
+            let word = relative[dayNumber - today + 1]
+            return clock.map { word + " " + $0 } ?? word
+        }
+        let (year, month, day) = civil(dayNumber)
+        let weekday = ((dayNumber % 7) + 7 + 4) % 7  // 1970-01-01 was a Thursday; 0 = Sunday
+        let otherYear = year != civil(today).year
+        let date: String
+        switch language {
+        case "en":
+            date = "\(enWeekdays[weekday]), \(enMonths[month - 1]) \(day)" + (otherYear ? ", \(year)" : "")
+            return clock.map { date + " " + $0 } ?? date
+        case "zh-Hans":
+            date = (otherYear ? "\(year)年" : "") + "\(month)月\(day)日（\(zhWeekdays[weekday])）"  // i18n-ignore
+        default:
+            date = (otherYear ? "\(year)年" : "") + "\(month)月\(day)日（\(jaWeekdays[weekday])）"  // i18n-ignore
+        }
+        return date + (clock ?? "")
+    }
+
+    /// What VoiceOver reads of a chip: the full date (its year and weekday) in the UI language, with the time in the
+    /// reader's zone when it has one. nil when it is not a date.
+    static func spoken(_ value: String, timeZone: TimeZone, locale: Locale) -> String? {
+        guard let parsed = parse(value) else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.gregorianStartDate = .distantPast  // proleptic, as `label`
+        formatter.dateStyle = .full
+        let dayNumber = days(parsed.year, parsed.month, parsed.day)
+        guard let time = parsed.time else {
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.timeStyle = .none
+            return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(dayNumber * 86400 + 43200)))
+        }
+        formatter.timeZone = timeZone
+        formatter.timeStyle = .short
+        let instant = dayNumber * 86400 + time.hour * 3600 + time.minute * 60 - time.offset * 60
+        return formatter.string(from: Date(timeIntervalSince1970: TimeInterval(instant)))
+    }
+
+    private static let jaWeekdays = ["日", "月", "火", "水", "木", "金", "土"]  // i18n-ignore
+    private static let zhWeekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]  // i18n-ignore
+    private static let enWeekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    private static let enMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    private static func isLeap(_ year: Int) -> Bool { year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) }
+
+    private static func daysIn(_ year: Int, _ month: Int) -> Int {
+        switch month {
+        case 2: isLeap(year) ? 29 : 28
+        case 4, 6, 9, 11: 30
+        default: 31
+        }
+    }
+
+    private static func floorDiv(_ a: Int, _ b: Int) -> Int { a >= 0 ? a / b : -((-a + b - 1) / b) }
+
+    /// Days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's `days_from_civil`).
+    static func days(_ year: Int, _ month: Int, _ day: Int) -> Int {
+        let y = month <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yearOfEra = y - era * 400
+        let dayOfYear = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1
+        let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+        return era * 146097 + dayOfEra - 719468
+    }
+
+    /// The proleptic Gregorian date `days` after 1970-01-01 (`civil_from_days`).
+    static func civil(_ days: Int) -> (year: Int, month: Int, day: Int) {
+        let z = days + 719468
+        let era = (z >= 0 ? z : z - 146096) / 146097
+        let dayOfEra = z - era * 146097
+        let yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146096) / 365
+        let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
+        let mp = (5 * dayOfYear + 2) / 153
+        let day = dayOfYear - (153 * mp + 2) / 5 + 1
+        let month = mp < 10 ? mp + 3 : mp - 9
+        return (yearOfEra + era * 400 + (month <= 2 ? 1 : 0), month, day)
+    }
+}

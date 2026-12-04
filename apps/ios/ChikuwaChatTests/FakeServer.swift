@@ -504,8 +504,10 @@ final class FakeServer {
         let open = row.status == "pending" || row.status == "fired"
         reminders[userId] = (reminders[userId] ?? []).filter { $0.id != row.id } + (open ? [row] : [])
         eventId += 1
-        emit([userId], .object(["type": .string("event"), "id": .number(Double(eventId)), "event": .string("reminder.updated"), "ts": .string(now()),
-                                "channel_id": .string(row.channelId), "seq": .null,
+        // M233: a page's reminder has its own event (an older app reads reminder.updated's ids as always there).
+        emit([userId], .object(["type": .string("event"), "id": .number(Double(eventId)),
+                                "event": .string(row.pageId != nil ? "wiki.reminder.updated" : "reminder.updated"), "ts": .string(now()),
+                                "channel_id": row.channelId.map(JSONValue.string) ?? .null, "seq": .null,
                                 "data": .object(["reminder": try! JSONValue.from(row)])]))
     }
 

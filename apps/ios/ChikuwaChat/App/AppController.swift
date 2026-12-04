@@ -824,7 +824,16 @@ final class AppController {
             self.postedFromHere(in: channelId)
         }
         engine.onReminder = { [weak self] reminder in
-            self?.notice = "⏰ " + ((reminder.note?.isEmpty == false ? reminder.note! + " — " : "") + reminder.preview)
+            guard let self else { return }
+            let note = reminder.note?.isEmpty == false ? reminder.note! + " — " : ""
+            if let pageId = reminder.pageId {
+                // M233: a page's date — worded like its push (「題名」：the line) and opening the page when tapped.
+                let text = "⏰ " + note + PageReminderText.line(reminder, users: store.users, groups: store.groups)
+                noticePage = (text, pageId, nil)
+                notice = text
+                return
+            }
+            notice = "⏰ " + note + reminder.preview
         }
         // M52: my calendar alarm while the app is open (the server's push covers the background), worded like that push.
         // Review v0.1.22 #9: nil when the occurrence it is for is not known here: a neutral line, never another occurrence's.

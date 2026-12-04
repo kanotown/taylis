@@ -874,6 +874,55 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertNil(older.kind) // an older server
     }
 
+    /// M233 (WIKI.md §34.24): a reminder about a page's date mention — no message or channel, the page, its title, the
+    /// mention and its state; it arrives on its own event (wiki.reminder.updated) and nudges like a message's.
+    func testM233PageReminderDecodesAndArrivesOnItsOwnEvent() async throws {
+        let json = #"{"id":"r","message_id":null,"channel_id":null,"note":"準備","preview":"締切は 2026-12-04 15:00 です","remind_at":"2026-12-04T05:00:00Z","status":"pending","fired_at":null,"created_at":"2026-12-03T00:00:00Z","kind":"personal","page_id":"p1","page_title":"計画","mention":"2026-12-04T15:00+09:00","mention_state":"orphaned"}"#
+        let page = try JSON.snakeDecoder.decode(ReminderOut.self, from: Data(json.utf8))
+        XCTAssertNil(page.messageId)
+        XCTAssertNil(page.channelId)
+        XCTAssertEqual(page.pageId, "p1")
+        XCTAssertEqual(page.pageTitle, "計画")
+        XCTAssertEqual(page.mention, "2026-12-04T15:00+09:00")
+        XCTAssertEqual(page.mentionState, "orphaned")
+        XCTAssertTrue(page.isPage)
+        let message = try JSON.snakeDecoder.decode(ReminderOut.self, from: Data(#"{"id":"r","message_id":"m","channel_id":"c","note":null,"preview":"p","remind_at":"2026-09-29T00:00:00Z","status":"pending","fired_at":null,"created_at":"2026-09-29T00:00:00Z"}"#.utf8))
+        XCTAssertFalse(message.isPage) // a server before M233 has none of the page fields
+        XCTAssertNil(message.mentionState)
+        // The row's words: the page's title, its line (the date alone when the page has none), and the push's wording.
+        XCTAssertEqual(PageReminderText.title(page), "計画")
+        let untitled = ReminderOut(id: "u", messageId: nil, channelId: nil, note: nil, preview: "", remindAt: page.remindAt, status: "fired",
+                                   firedAt: nil, createdAt: page.createdAt, pageId: "p2", pageTitle: nil, mention: "2026-12-05", mentionState: "ok")
+        XCTAssertEqual(PageReminderText.title(untitled), "無題")
+        XCTAssertEqual(PageReminderText.preview(untitled, users: [:], groups: [:]), "2026-12-05")
+        XCTAssertEqual(PageReminderText.line(page, users: [:], groups: [:]), "「計画」：締切は 2026-12-04 15:00 です")
+
+        let server = FakeServer()
+        let alice = server.addUser("alice")
+        let store = Store()
+        var options = EngineOptions()
+        options.sleep = { _ in }
+        let engine = SyncEngine(api: server.api(for: alice.id), connect: server.connector(for: alice.id), wsUrl: URL(string: "ws://fake")!, store: store,
+                                getAccessToken: { "t" }, options: options)
+        var nudges: [String] = []
+        engine.onReminder = { nudges.append($0.id) }
+        await engine.start()
+        await settle(engine)
+        server.emitReminder(alice.id, page)
+        await settle(engine)
+        XCTAssertEqual(store.listReminders().map(\.pageId), ["p1"])
+        let fired = ReminderOut(id: page.id, messageId: nil, channelId: nil, note: page.note, preview: page.preview, remindAt: page.remindAt,
+                                status: "fired", firedAt: "2026-12-04T05:00:00Z", createdAt: page.createdAt, kind: "personal",
+                                pageId: page.pageId, pageTitle: page.pageTitle, mention: page.mention, mentionState: "ok")
+        server.emitReminder(alice.id, fired)
+        server.emitReminder(alice.id, fired) // a replayed event
+        await settle(engine)
+        XCTAssertEqual(nudges, ["r"])
+        XCTAssertEqual(store.firedReminderCount, 1)
+        XCTAssertEqual(store.reminders["r"]?.mentionState, "ok")
+        engine.stop()
+    }
+
     func testRemindersLoadListFiredFirstAndNudgeOnce() async throws {
         let server = FakeServer()
         let alice = server.addUser("alice")

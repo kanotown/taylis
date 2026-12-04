@@ -922,7 +922,14 @@ struct MainView: View {
                 Task { if await controller.revealMessage(message) { show(message.channelId, parentId: message.parentId, on: tab) } }
             }
         case RemindersView.selectionId:
-            RemindersView(controller: controller) { row in Task { await controller.openPermalink(row.messageId) } }
+            RemindersView(controller: controller) { row in
+                // M233: a page's date opens the page (over everything, as a page link), a message's the message.
+                if let pageId = row.pageId {
+                    controller.pageLink = PageLinkTarget(id: pageId)
+                } else if let messageId = row.messageId {
+                    Task { await controller.openPermalink(messageId) }
+                }
+            }
         case CalendarView.selectionId:
             CalendarView(controller: controller)  // M52
         case MyTasksView.selectionId:

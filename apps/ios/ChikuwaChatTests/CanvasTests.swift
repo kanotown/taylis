@@ -27,6 +27,7 @@ final class CanvasMarkdownFixtureTests: XCTestCase {
             case .mentionAll(let target): return "@" + target
             case .math(let tex, _): return tex
             case .newline: return "\n"
+            case .date(let value): return DateMention.reading(value) ?? value
             }
         }.joined()
     }

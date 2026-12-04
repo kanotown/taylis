@@ -240,6 +240,21 @@ final class ApiClientTests: XCTestCase {
         XCTAssertEqual(paths, ["/api/v1/messages/m1/revisions"])
     }
 
+    /// M233: the list asks for the reminders about pages' dates too (`include=page`), whose message and channel are null.
+    func testRemindersIncludePagesAndDecodeWithoutAMessage() async throws {
+        var urls: [String] = []
+        StubProtocol.handler = { request in
+            urls.append(request.url!.absoluteString)
+            return (200, Data(#"[{"id":"r","message_id":null,"channel_id":null,"note":null,"preview":"","remind_at":"2026-12-04T00:00:00Z","status":"pending","fired_at":null,"created_at":"2026-12-03T00:00:00Z","kind":"personal","page_id":"p","page_title":"計画","mention":"2026-12-04","mention_state":"ok"}]"#.utf8))
+        }
+        let client = makeClient()
+        client.accessToken = "a"
+        let rows = try await client.listReminders()
+        XCTAssertEqual(urls, ["http://server/api/v1/reminders?include=page"])
+        XCTAssertEqual(rows.map(\.pageId), ["p"])
+        XCTAssertNil(rows.first?.messageId)
+    }
+
     func testSidebarSectionCallsReturnTheWholeList() async throws {
         var calls: [String] = []
         StubProtocol.handler = { request in

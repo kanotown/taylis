@@ -571,7 +571,9 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
             "note": note.map(JSONValue.string) ?? .null,
         ]))
     }
-    func listReminders() async throws -> [ReminderOut] { try await request("GET", "/api/v1/reminders") }
+    /// M233: `include=page` — the reminders about date mentions on pages too (an older app never asks, so never gets one
+    /// without a message).
+    func listReminders() async throws -> [ReminderOut] { try await request("GET", "/api/v1/reminders?include=page") }
     /// Cancels a pending reminder or marks a fired one done.
     func closeReminder(id: String) async throws {
         _ = try await requestRaw("DELETE", "/api/v1/reminders/\(id)", body: nil, auth: true, retry401: true)

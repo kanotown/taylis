@@ -51,6 +51,7 @@ final class InlineFormatFixtureTests: XCTestCase {
             case .math(let tex, let display): return display ? ["math", tex, "display"] : ["math", tex]
             case .newline: return ["newline"]
             case .highlight(let text): return ["highlight", text]
+            case .date(let value): return ["date", value]
             }
         }
     }
@@ -76,6 +77,81 @@ final class InlineFormatFixtureTests: XCTestCase {
         let started = Date()
         _ = BodyTokenizer.tokenizeInline(String(repeating: "==a ", count: 5000), canvas: true)
         XCTAssertLessThan(Date().timeIntervalSince(started), 1.0)
+    }
+
+    private struct DateMentions: Decodable {
+        struct Case: Decodable { let name: String; let line: String; let tokens: [[String]]; let canvas: Bool?; let reading: String? }
+        struct Label: Decodable { let name: String; let value: String; let now: String; let zone: String; let locale: String; let text: String }
+        struct Section: Decodable { let cases: [Case]; let labels: [Label] }
+        let date_mention: Section
+    }
+
+    private func dateMentions() throws -> DateMentions.Section {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/inline-format.json")
+        return try JSONDecoder().decode(DateMentions.self, from: Data(contentsOf: url)).date_mention
+    }
+
+    /// M233 (`date_mention`): `<@date:…>` is a date token in the canvas dialect only, a real date or the text it was;
+    /// the reading (excerpts) has `2026-12-04` / `2026-12-04 15:00`. Messages (and old apps) keep the text.
+    func testDateMentions() throws {
+        let fixture = try dateMentions()
+        XCTAssertGreaterThanOrEqual(fixture.cases.count, 13)
+        for c in fixture.cases {
+            let canvas = c.canvas ?? true
+            XCTAssertEqual(simple(BodyTokenizer.tokenizeInline(c.line, canvas: canvas)), c.tokens, c.name)
+            if let reading = c.reading { XCTAssertEqual(DateMention.readable(c.line), reading, "\(c.name) (reading)") }
+        }
+        // Full-width (any non-ASCII) digits are no date: `[0-9]`, as JavaScript's `\d` (NSRegularExpression's `\d` and
+        // Int(_:) would take other digits).
+        let wide = "<@date:２０２６-１２-０４> <@date:٢٠٢٦-١٢-٠٤>"
+        XCTAssertEqual(simple(BodyTokenizer.tokenizeInline(wide, canvas: true)), [["text", wide]])
+        XCTAssertEqual(DateMention.readable(wide), wide)
+        XCTAssertNil(DateMention.parse("２０２６-１２-０４"))
+        // A message's whole body never reads one, nor does a block of a message.
+        XCTAssertEqual(simple(BodyTokenizer.tokenize("<@date:2026-12-04>")), [["text", "<@date:2026-12-04>"]])
+        // A page's blocks do (a heading, a list item, a table cell, a toggle's title), and their text is the reading.
+        let blocks = BodyTokenizer.parseLinedBlocks("# 締切 <@date:2026-12-04>\n- <@date:2026-12-05T09:00+09:00>\n\n| a |\n| - |\n| <@date:2026-12-06> |\n\n::: toggle <@date:2026-12-07>\n中\n:::",
+                                                   canvas: true).map(\.block).filter { if case .paragraph = $0 { false } else { true } }
+        guard blocks.count == 4, case .heading(1, let heading) = blocks[0], case .list(_, _, let items) = blocks[1],
+              case .table(_, _, let rows) = blocks[2], case .toggle(let title, _, _) = blocks[3] else {
+            return XCTFail("blocks: \(blocks)")
+        }
+        XCTAssertEqual(heading.last, .date("2026-12-04"))
+        XCTAssertEqual(items.first?.tokens, [.date("2026-12-05T09:00+09:00")])
+        XCTAssertEqual(rows.first?.first, [.date("2026-12-06")])
+        XCTAssertEqual(title, [.date("2026-12-07")])
+        XCTAssertEqual(CanvasText.visibleText(heading), "締切 2026-12-04")
+        XCTAssertEqual(CanvasText.outline("## 会議 <@date:2026-12-04T15:00+09:00>").map(\.text), ["会議 2026-12-04 15:00"])
+        // Search hits and activity excerpts: the reading (an older server's raw text too).
+        XCTAssertEqual(CanvasSearchResults.readableSnippet("締切 <@date:2026-12-04> ![図](attachment:\(UUID().uuidString.lowercased()))"),
+                       "締切 2026-12-04 [画像：図]")
+    }
+
+    /// M233 (`date_mention.labels`): the chip's words by the reader's day, zone and UI language.
+    func testDateMentionLabels() throws {
+        let fixture = try dateMentions()
+        XCTAssertEqual(fixture.labels.count, 27)
+        let iso = ISO8601DateFormatter()
+        for c in fixture.labels {
+            let now = try XCTUnwrap(iso.date(from: c.now), c.name)
+            let zone = try XCTUnwrap(TimeZone(identifier: c.zone), c.name)
+            XCTAssertEqual(DateMention.label(c.value, now: now, timeZone: zone, locale: c.locale), c.text, c.name)
+        }
+        XCTAssertNil(DateMention.label("2027-02-29", now: Date(), timeZone: .current, locale: "ja"))
+        // The proleptic Gregorian calendar, as the server's: 0001-01-01 was a Monday, 1500-02-29 is no date.
+        let now = try XCTUnwrap(iso.date(from: "2026-12-03T10:00:00+09:00"))
+        let tokyo = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        XCTAssertEqual(DateMention.label("0001-01-01", now: now, timeZone: tokyo, locale: "en"), "Mon, Jan 1, 1")
+        XCTAssertEqual(DateMention.label("1582-10-04", now: now, timeZone: tokyo, locale: "ja"), "1582年10月4日（月）")
+        XCTAssertNil(DateMention.parse("1500-02-29"))
+        XCTAssertNotNil(DateMention.parse("2000-02-29"))
+        XCTAssertEqual(DateMention.civil(DateMention.days(9999, 12, 31)).year, 9999)
+        // VoiceOver: the full date, with the time in the reader's zone.
+        let spoken = try XCTUnwrap(DateMention.spoken("2026-12-04T15:00+09:00", timeZone: tokyo, locale: Locale(identifier: "en_US")))
+        XCTAssertTrue(spoken.contains("December 4, 2026") && spoken.contains("3:00"), spoken)
+        let day = try XCTUnwrap(DateMention.spoken("2026-12-04", timeZone: TimeZone(identifier: "America/Los_Angeles")!, locale: Locale(identifier: "ja_JP")))
+        XCTAssertTrue(day.contains("2026年12月4日"), day)  // a date alone is not moved between zones
     }
 
     func testTheSharedCases() throws {
@@ -427,6 +503,7 @@ final class MathFixtureTests: XCTestCase {
             case .mentionAll(let target): return ["mention_all", target]
             case .newline: return ["newline"]
             case .highlight(let text): return ["highlight", text]
+            case .date(let value): return ["date", value]
             }
         }
     }

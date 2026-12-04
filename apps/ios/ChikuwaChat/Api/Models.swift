@@ -1563,10 +1563,12 @@ struct FileListOut: Codable {
 }
 
 /// A personal reminder about a message (M12e); `status` is pending | fired | done | cancelled.
+/// M233 (WIKI.md §34.24): or about a date mention on a Docs page (`GET /reminders?include=page`, `wiki.reminder.updated`):
+/// `messageId` / `channelId` nil, `pageId` and `mention` set.
 struct ReminderOut: Codable, Identifiable, Equatable {
     let id: String
-    let messageId: String
-    let channelId: String
+    let messageId: String?
+    let channelId: String?
     let note: String?
     let preview: String
     let remindAt: String
@@ -1576,6 +1578,16 @@ struct ReminderOut: Codable, Identifiable, Equatable {
     /// L4 (M31): "ack" when a message's author asked me to acknowledge it; L6 (M59): "collect", a nudge after a recurring
     /// post's due time to a target who has not replied; "personal" (or missing) otherwise.
     var kind: String? = nil
+    /// M233: the page whose date mention it is about, its title (nil once I cannot read it) and the mention's value as
+    /// written (`2026-12-04T15:00+09:00`); `preview` is the page's line that holds it, as a reader reads it.
+    var pageId: String? = nil
+    var pageTitle: String? = nil
+    var mention: String? = nil
+    /// M233: "ok", or "orphaned" once the date is no longer in the page's text (it still fires at its time).
+    var mentionState: String? = nil
+
+    /// M233: a reminder about a page's date rather than a message.
+    var isPage: Bool { pageId != nil }
 }
 
 /// A message the server posts later (M12d); `status` is pending | sent | failed | cancelled.

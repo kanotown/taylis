@@ -18,6 +18,9 @@ enum BodyToken: Equatable {
     /// M156 (apps/shared/inline-format.json `highlight`): `==text==`, one marker colour, in the canvas dialect only
     /// (canvases and Docs pages); its text as written (marks inside stay text, mentions are drawn as mentions).
     case highlight(String)
+    /// M233 (WIKI.md §34.24, apps/shared/inline-format.json `date_mention`): `<@date:2026-12-04>` /
+    /// `<@date:2026-12-04T15:00+09:00>`, a real date (DateMention.parse), in the canvas dialect only; the value as written.
+    case date(String)
 }
 
 /// One list item (apps/shared/lists.json): its level (0–2), its kind, its number (0 for a bullet) and the marker drawn.
@@ -147,8 +150,11 @@ enum BodyTokenizer {
     private static let escaped = try! NSRegularExpression(pattern: #"\\([_*~`$])"#)
     /// M156 (apps/shared/inline-format.json `highlight`): the canvas dialect also reads `==text==` (groups 28–29, after
     /// every other construct, so the leftmost one wins as everywhere) and `\=` as a literal `=`. Messages keep both as text.
+    /// M233 (`date_mention`): and a date mention `<@date:…>` (groups 30–31, the last alternative: only `<@group:`, `<@id>`
+    /// and `<!…>` also start with `<`, and none of them reads it); a value that is not a real date stays text.
     private static let inlineCanvas = inline.replacingOccurrences(of: #"(\\([_*~`$]))"#, with: #"(\\([_*~`$=]))"#)
         + #"|(==(?![\s=])((?:\\.|[^=\n\\])*?(?:\\.|[^\s=\\]))==)"#
+        + "|(<@date:(" + DateMention.valuePattern + ")>)"
     private static let escapedCanvas = try! NSRegularExpression(pattern: #"\\([_*~`$=])"#)
     /// The mention tokens, as the inline pattern reads them (groups 14–19 there).
     private static let mentionTokens = try! NSRegularExpression(pattern: #"<@group:([0-9a-f-]{36})>|<@([0-9a-f-]{36})>|<!(channel|here)>"#)
@@ -313,6 +319,10 @@ enum BodyTokenizer {
                 }
             }
             else if canvas, group(28) != nil { tokens.append(.highlight(unescape(group(29) ?? ""))) }
+            else if canvas, let whole = group(30) {
+                // M233: not a real date (2026-02-30, 24:00, +15:00 …): the text it was.
+                if let value = group(31), DateMention.parse(value) != nil { tokens.append(.date(value)) } else { text(whole) }
+            }
             else { tokens.append(.newline) }
             last = match.range.location + match.range.length
         }
@@ -356,6 +366,7 @@ enum BodyTokenizer {
         case .mentionAll(let target): return "<!\(target)>"
         case .math(let tex, let display): return display ? "$$\(tex)$$" : "$\(tex)$" // the source as written
         case .newline: return "\n"
+        case .date(let value): return DateMention.reading(value) ?? "<@date:\(value)>"  // M233: 2026-12-04 (15:00)
         }
     }
 
@@ -1333,7 +1344,27 @@ struct MessageBodyView: View {
         case .math(let tex, let display): return MathRender.inlineText(tex, display: display)
         case .newline: return Text("\n")
         case .highlight(let text): return highlighted(text, textSize: textSize)
+        case .date(let value): return Self.dateChip(value)
         }
+    }
+
+    /// M233: the faint tint behind a date mention's words (the accent colour, as a mention's text).
+    static let dateChipColor = Color.accentColor.opacity(0.14)
+
+    /// M233 (WIKI.md §34.24): a date mention as a chip — its words for this reader (今日 / 明日 / 12月25日（金）… in the UI
+    /// language and the device's time zone, DateMention.label) in the accent colour on a faint tint, a thin space at
+    /// each end; VoiceOver reads the full date (its year, weekday and time). Read only: the phone does not edit them.
+    static func dateChip(_ value: String, now: Date = Date(), timeZone: TimeZone = .current) -> Text {
+        let language = UILanguage.shared
+        guard let label = DateMention.label(value, now: now, timeZone: timeZone, locale: language.effective.rawValue) else {
+            return Text(verbatim: "<@date:\(value)>")
+        }
+        var chip = AttributedString("\u{2009}" + label + "\u{2009}")
+        chip.backgroundColor = dateChipColor
+        chip.foregroundColor = Color.accentColor
+        let text = Text(chip)
+        guard let spoken = DateMention.spoken(value, timeZone: timeZone, locale: language.locale) else { return text }
+        return text.accessibilityLabel(spoken)
     }
 }
 
