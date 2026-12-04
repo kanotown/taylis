@@ -56,7 +56,8 @@ final class AppController {
     /// M166: a drive file's viewer opened from a message's card (photo, video, PDF / Office), over everything.
     var driveViewer: DriveViewing?
     /// M122: the notice on screen opens this page when tapped (an in-app page mention or share); kept with its text.
-    var noticePage: (notice: String, pageId: String)?
+    /// M227: a comment's opens its thread too.
+    var noticePage: (notice: String, pageId: String, threadId: String?)?
     /// M185: the notice on screen has a button (「プレビューを削除しました」's 「元に戻す」); kept with its text.
     var noticeAction: NoticeAction?
     /// L8: the Times feed's rows while the app runs (TIMES_FEED.md §5), one per open workspace.
@@ -838,6 +839,7 @@ final class AppController {
         engine.onReservationNotice = { [weak self] notice in self?.sayReservationNotice(notice) }
         engine.onLendingNotice = { [weak self] notice in self?.sayLendingNotice(notice) }
         engine.onWikiNotice = { [weak self] notice, shared in self?.sayWikiNotice(notice, shared: shared) }
+        engine.onWikiComment = { [weak self] notice in self?.sayWikiComment(notice) }
         // L8: the Times feed keeps its rows with the live message events (TIMES_FEED.md §5).
         timesFeed = TimesFeedModel()
         engine.onTimelineMessage = { [weak self, weak engine] event, message, thread in
@@ -1088,7 +1090,9 @@ final class AppController {
             return
         }
         if payload.opensPage, let pageId = payload.pageId {
-            // M122 (docs/WIKI.md §9.3, kind = page): the page, on the home tab over 「ドキュメント」.
+            // M122 (docs/WIKI.md §9.3, kind = page): the page, on the home tab over 「ドキュメント」. M227: a comment's
+            // push (`comment_thread_id`) opens the page's comments at its thread.
+            if let threadId = payload.commentThreadId { wiki?.comments.requestThread(pageId: pageId, threadId: threadId) }
             PushCenter.shared.pendingPage = pageId
             engine?.reconnectNow()
             return

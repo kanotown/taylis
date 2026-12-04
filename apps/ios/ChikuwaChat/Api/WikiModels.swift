@@ -474,7 +474,8 @@ struct WikiBootstrap: Codable, Equatable {
     let changeSeq: Int
 }
 
-/// A `page_mention` / `page_shared` activity item's page (§14.2), listed while I can read the page.
+/// A `page_mention` / `page_shared` activity item's page (§14.2), listed while I can read the page. M227: a
+/// `page_comment` item's too, with the thread it opens and the comment its excerpt is of.
 struct ActivityPage: Codable, Equatable {
     let itemId: String
     let pageId: String
@@ -483,8 +484,11 @@ struct ActivityPage: Codable, Equatable {
     var excerpt: String = ""
     var revId: String? = nil
     var level: String? = nil
+    var threadId: String? = nil
+    var commentId: String? = nil
 
-    init(itemId: String, pageId: String, title: String = "", icon: String? = nil, excerpt: String = "", revId: String? = nil, level: String? = nil) {
+    init(itemId: String, pageId: String, title: String = "", icon: String? = nil, excerpt: String = "", revId: String? = nil, level: String? = nil,
+         threadId: String? = nil, commentId: String? = nil) {
         self.itemId = itemId
         self.pageId = pageId
         self.title = title
@@ -492,9 +496,11 @@ struct ActivityPage: Codable, Equatable {
         self.excerpt = excerpt
         self.revId = revId
         self.level = level
+        self.threadId = threadId
+        self.commentId = commentId
     }
 
-    private enum CodingKeys: String, CodingKey { case itemId, pageId, title, icon, excerpt, revId, level }
+    private enum CodingKeys: String, CodingKey { case itemId, pageId, title, icon, excerpt, revId, level, threadId, commentId }
 
     /// The ids are required (the row opens the page); the words read as empty when missing.
     init(from decoder: Decoder) throws {
@@ -506,6 +512,8 @@ struct ActivityPage: Codable, Equatable {
         excerpt = (try? c.decodeIfPresent(String.self, forKey: .excerpt)) ?? ""
         revId = try? c.decodeIfPresent(String.self, forKey: .revId)
         level = try? c.decodeIfPresent(String.self, forKey: .level)
+        threadId = (try? c.decodeIfPresent(String.self, forKey: .threadId)) ?? nil
+        commentId = (try? c.decodeIfPresent(String.self, forKey: .commentId)) ?? nil
     }
 }
 

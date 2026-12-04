@@ -265,6 +265,8 @@ final class WikiHub {
     /// M224 (WIKI.md §34.3-6): 「最近」 as GET /wiki/recent last answered, the newest first, with the pages opened here
     /// since put on top (nil: not read yet, or the server has no such list).
     private(set) var recent: [RecentPage]?
+    /// M227 (WIKI.md §34.11, §34.17): the comments of the pages on screen (none from a client or server without them).
+    let comments: WikiCommentsHub
 
     @ObservationIgnored private let api: WikiApi?
     @ObservationIgnored private let store: Store
@@ -293,6 +295,7 @@ final class WikiHub {
         self.clock = clock ?? SystemCanvasClock()
         self.options = options
         self.feedDelay = feedDelay
+        comments = WikiCommentsHub(api: api as? WikiCommentsApi)
         if let raw = store.wikiValue(Self.treeKey), let kept = try? JSON.plainDecoder.decode(WikiTree.self, from: Data(raw.utf8)) {
             tree = kept
             available = api != nil
@@ -443,6 +446,12 @@ final class WikiHub {
             struct Payload: Decodable { let databaseId: String; let schemaVersion: Int? }
             guard let payload = try? data.decode(Payload.self) else { return }
             rowsChanged(databaseId: payload.databaseId, schemaVersion: payload.schemaVersion)
+        case "wiki.comments.changed":
+            // M227: a comment written, edited, deleted, resolved or reopened, or a new head moved the threads: a page on
+            // screen reads its comments again.
+            struct Payload: Decodable { let pageId: String }
+            guard let payload = try? data.decode(Payload.self) else { return }
+            comments.changed(pageId: payload.pageId)
         default:
             break
         }
@@ -1012,6 +1021,7 @@ final class WikiHub {
         reconnects += 1
         scheduleFavorites(after: 0) // M157: changed elsewhere while away
         scheduleRecent(after: 0) // M224: likewise (opened on another device, trashed, shared away)
+        comments.online() // M227: the comments of the pages on screen (an event may have been missed)
         for saver in savers.values { saver.online() }
         for key in store.wikiKeys(prefix: Self.pendingPrefix) {
             let id = String(key.dropFirst(Self.pendingPrefix.count))
@@ -1036,6 +1046,7 @@ final class WikiHub {
         favoritesTask = nil
         recentTask?.cancel()
         recentTask = nil
+        comments.stop()
         for saver in savers.values { saver.dispose() }
         savers = [:]
         holds = [:]

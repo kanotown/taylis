@@ -49,7 +49,7 @@ extension ErrorMessages {
 /// Thin HTTP client: bearer auth, single-flight refresh on token_expired, structured errors.
 @MainActor
 final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasApi, MyCanvasesApi, WikiApi, CalendarApi, CalendarFeedApi, TaskApi, RecurringApi, AiApi, WorkflowApi, ReservationsApi,
-                       RecordingApi {
+                       RecordingApi, WikiCommentsApi {
     let baseUrl: URL
     private var sessionVersion = 0
     var accessToken: String?
@@ -701,7 +701,7 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
     /// M77 (CANVAS.md §20.3): the kinds beyond M39's this build shows, sent on every activity call (the list, the badge,
     /// marking read and bootstrap's `activity_include`) so the badge counts what the list shows. A server before M76
     /// ignores it.
-    static let activityInclude = ["canvas_mention", "reservation", "page_mention", "page_shared", "lending"]  // M112: reservation notices; M122: pages; M171: equipment
+    static let activityInclude = ["canvas_mention", "reservation", "page_mention", "page_shared", "lending", "page_comment"]  // M112: reservation notices; M122: pages; M171: equipment; M227: page comments
 
     private static var activityIncludeItems: [URLQueryItem] { activityInclude.map { URLQueryItem(name: "include", value: $0) } }
 
@@ -1709,6 +1709,30 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
         var items: [URLQueryItem] = []
         if let cursor { items.append(URLQueryItem(name: "cursor", value: cursor)) }
         return try await request("GET", Self.pathWithQuery("/api/v1/wiki/pages/\(id)/activity", items))
+    }
+
+    // M227 (docs/WIKI.md §34.11): a page's comments (anyone who can read the page reads and writes them).
+
+    func pageComments(pageId: String) async throws -> CommentsOut { try await request("GET", "/api/v1/wiki/pages/\(pageId)/comments") }
+
+    func createComment(pageId: String, _ create: CommentCreate) async throws -> CommentThread {
+        try await request("POST", "/api/v1/wiki/pages/\(pageId)/comments", body: create.json)
+    }
+
+    func editComment(id: String, body: String) async throws -> CommentThread {
+        try await request("PATCH", "/api/v1/wiki/comments/\(id)", body: .object(["body": .string(body)]))
+    }
+
+    func deleteComment(id: String) async throws { try await requestNoContent("DELETE", "/api/v1/wiki/comments/\(id)") }
+
+    func resolveCommentThread(id: String, resolved: Bool) async throws -> CommentThread {
+        try await request("POST", "/api/v1/wiki/comments/\(id)/\(resolved ? "resolve" : "reopen")")
+    }
+
+    func readComments(pageId: String, readAt: String) async throws -> String {
+        struct Out: Decodable { let readAt: String }
+        let out: Out = try await request("PUT", "/api/v1/wiki/pages/\(pageId)/comments/read", body: .object(["read_at": .string(readAt)]))
+        return out.readAt
     }
 
     /// §8.1: pages I can read whose title or body matches; typed modifiers stay in `q`.

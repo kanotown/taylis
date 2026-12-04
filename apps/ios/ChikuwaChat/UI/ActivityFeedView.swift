@@ -316,8 +316,8 @@ struct ActivityRowView: View {
     @ViewBuilder
     private var kindBadge: some View {
         if item.kind == "canvas_mention" || item.page != nil {
-            // M77: 📝, where a message's mention has its @ (M122: 📄 for a page).
-            Text(item.page != nil ? "📄" : "📝")
+            // M77: 📝, where a message's mention has its @ (M122: 📄 for a page; M227: 💬 for a page's comment).
+            Text(item.kind == "page_comment" ? "💬" : item.page != nil ? "📄" : "📝")
                 .font(.system(size: 10))
                 .frame(width: 18, height: 18)
                 .background(Color(.secondarySystemBackground), in: Circle())

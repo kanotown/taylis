@@ -658,8 +658,10 @@ struct MainView: View {
         ActivityView(controller: controller, onOpenMention: { message in
             Task { if await controller.revealMessage(message) { showFromActivity(message, on: tab) } }
         }, onOpenItem: { item in
-            // M122: a page that mentions me or was shared with me: the page on this tab's stack.
+            // M122: a page that mentions me or was shared with me: the page on this tab's stack. M227: a comment's
+            // opens the page's comments at its thread.
             if let page = item.page {
+                if let threadId = page.threadId { controller.wiki?.comments.requestThread(pageId: page.pageId, threadId: threadId) }
                 nav.openPage(page.pageId, on: tab)
                 return
             }

@@ -17,7 +17,7 @@ enum ActivityRules {
     /// The filters in the order the tab shows them (the GET /activity `filter` values).
     static let filters = ["all", "mentions", "threads", "reactions"]
     static let kinds: Set<String> = ["mention", "reaction", "thread_reply", "canvas_mention", "reservation", "page_mention", "page_shared",
-                                     "lending"]
+                                     "lending", "page_comment"]
 
     static func filterLabel(_ filter: String) -> String {
         switch filter {
@@ -150,6 +150,8 @@ enum ActivityRules {
         // M122: a page that mentions me, or one shared with me by name.
         case "page_mention": return (name, tr(" が「\(pageTitle(item.page))」であなたをメンションしました"))
         case "page_shared": return (name, tr(" が「\(pageTitle(item.page))」を共有しました"))
+        // M227: a comment on a page that mentions me or answers a thread I wrote in.
+        case "page_comment": return (name, tr(" が「\(pageTitle(item.page))」にコメントしました"))
         default:
             let others = max(0, item.actorIds.count - 1)
             return others > 0 ? (tr("\(name) ほか \(others) 人"), tr("が")) : (name, tr(" が"))
@@ -228,7 +230,7 @@ enum ActivityRules {
         switch item.kind {
         case "thread_reply": tr("\(conversation) のスレッド")
         case "canvas_mention": tr("\(conversation) のキャンバス")
-        case "page_mention", "page_shared": tr("ドキュメント")  // M122: a page belongs to no conversation
+        case "page_mention", "page_shared", "page_comment": tr("ドキュメント")  // M122: a page belongs to no conversation
         default: conversation
         }
     }

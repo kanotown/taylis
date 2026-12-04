@@ -15,15 +15,26 @@ extension AppController {
     func sayWikiNotice(_ notice: WikiNotice, shared: Bool) {
         guard !DND.isActive(currentMe?.asPublic), !(wiki?.isShown(notice.pageId) ?? false) else { return }
         let text = "📄 " + notice.text(shared: shared) { [store] id in store.users[id]?.displayName }
-        noticePage = (text, notice.pageId)
+        noticePage = (text, notice.pageId, nil)
         self.notice = text
     }
 
-    /// The tapped notice's page.
+    /// M227: wiki.commented while the app is open (a comment mentions me or answers a thread I wrote in): the push's
+    /// words, unless I do not want to be disturbed now or the page is on screen (its comments are read again there).
+    /// Tapping the notice opens the page at the thread.
+    func sayWikiComment(_ notice: WikiCommentNotice) {
+        guard !DND.isActive(currentMe?.asPublic), !(wiki?.isShown(notice.pageId) ?? false) else { return }
+        let text = "💬 " + notice.text { [store] id in store.users[id]?.displayName }
+        noticePage = (text, notice.pageId, notice.threadId)
+        self.notice = text
+    }
+
+    /// The tapped notice's page (and a comment's thread).
     func openNoticePage(_ notice: String) {
         guard let entry = noticePage, entry.notice == notice else { return }
         noticePage = nil
         self.notice = nil
+        if let threadId = entry.threadId { wiki?.comments.requestThread(pageId: entry.pageId, threadId: threadId) }
         pageLink = PageLinkTarget(id: entry.pageId)
     }
 

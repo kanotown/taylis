@@ -914,8 +914,11 @@ final class SyncEngine {
             drafts.applyEvent(try frame.data.decode(DraftUpdated.self))
         case "canvas.created", "canvas.updated", "canvas.deleted":  // M45 (CANVAS.md §4.6)
             canvases.applyEvent(frame.event, frame.data)
-        case "wiki.changed", "wiki.page.updated", "wiki.rows.changed", "wiki.favorites.updated":  // M122 (WIKI.md §14.3), M124, M157
+        case "wiki.changed", "wiki.page.updated", "wiki.rows.changed", "wiki.favorites.updated", "wiki.comments.changed":  // M122 (WIKI.md §14.3), M124, M157, M227
             wiki.applyEvent(frame.event, frame.data)
+        case "wiki.commented":  // M227 (WIKI.md §34.11): an activity item for me; the push's words while the app is open
+            scheduleActivityRefresh()
+            if let notice = try? frame.data.decode(WikiCommentNotice.self) { onWikiComment?(notice) }
         case "wiki.mentioned", "wiki.shared":  // M122: an activity item for me; the push's words while the app is open
             scheduleActivityRefresh()
             if let notice = try? frame.data.decode(WikiNotice.self) { onWikiNotice?(notice, frame.event == "wiki.shared") }
@@ -1255,6 +1258,8 @@ final class SyncEngine {
     var onCanvasMention: ((CanvasMentioned, ChannelState) -> Void)?
     /// M122: wiki.mentioned / wiki.shared while the app is open (`true`: shared).
     var onWikiNotice: ((WikiNotice, Bool) -> Void)?
+    /// M227: wiki.commented while the app is open.
+    var onWikiComment: ((WikiCommentNotice) -> Void)?
     /// M112: reservation.notice while the app is open (the server pushes to phones not on screen).
     var onReservationNotice: ((ReservationNotice) -> Void)?
     /// M171: lending.notice while the app is open (the server pushes to phones not on screen).
