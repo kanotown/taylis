@@ -26,6 +26,7 @@
   "push.reminder.title_ack": {"ja": "確認のお願い", "en": "Acknowledgement requested", "zh-Hans": "请求确认"},
   "push.reminder.title_collect": {"ja": "提出のお願い", "en": "Submission requested", "zh-Hans": "请求提交"},
   "push.reminder.hidden": {"ja": "リマインダーの時間です", "en": "It's time for your reminder", "zh-Hans": "提醒时间到了"},
+  "push.reminder.page": {"ja": "「{title}」：{text}", "en": "“{title}”: {text}", "zh-Hans": "“{title}”：{text}"},
 
   "push.calendar.title": {"ja": "予定", "en": "Event", "zh-Hans": "日程"},
   "push.calendar.hidden": {"ja": "予定の時間です", "en": "An event is coming up", "zh-Hans": "日程时间到了"},

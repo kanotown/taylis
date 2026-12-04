@@ -139,6 +139,8 @@ def _when(ctx: ToolContext, value: str) -> datetime:
 
 
 def reminder_view(ctx: ToolContext, directory: Directory, row: ReminderOut) -> dict[str, Any]:
+    # A message's reminder: the tools list only those (M233's page reminders stay in the apps).
+    assert row.message_id is not None and row.channel_id is not None
     local = row.remind_at.astimezone(ctx.zone)
     out: dict[str, Any] = {
         "id": str(row.id),
@@ -175,8 +177,10 @@ async def _open(ctx: ToolContext) -> list[ReminderOut]:
 
 def _note(ctx: ToolContext, row: ReminderOut) -> None:
     ctx.note.reminder_ids.add(row.id)
-    ctx.note.message_ids.add(row.message_id)
-    ctx.note.channel_ids.add(row.channel_id)
+    if row.message_id is not None:
+        ctx.note.message_ids.add(row.message_id)
+    if row.channel_id is not None:
+        ctx.note.channel_ids.add(row.channel_id)
 
 
 async def _answer(ctx: ToolContext, row: ReminderOut, head: dict[str, Any]) -> dict[str, Any]:
@@ -206,7 +210,7 @@ async def list_reminders(ctx: ToolContext, args: ListRemindersArgs) -> dict[str,
     await directory.load_for_texts([r.preview for r in rows])
     people: set[uuid.UUID] = set()
     for r in rows:
-        channel = directory.channels.get(r.channel_id)
+        channel = directory.channels.get(r.channel_id) if r.channel_id is not None else None
         if channel is not None:
             people.update(channel.dm_user_ids or [])
     await directory.load_people(people)

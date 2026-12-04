@@ -38,7 +38,10 @@ inline, the hook says which) is the Docs' database embed ``![title](page:…)`` 
 WIKI.md §26.1; in a list item or a quote, where an embed cannot be, the link line as before); an
 embed, and a video kept elsewhere, is its URL alone on its line like a bookmark (a card in the
 Docs; M223 plays the allowed ones); a date mention is readable text (``2026-12-03``,
-``2026-12-03 15:00`` in the lab's zone, a range ``… → …``; M233 makes it a chip). And every form
+``2026-12-03 15:00`` in the lab's zone, a range ``… → …``). M233 (docs/WIKI.md §34.24): in a page
+a date mention is the Docs' date chip ``<@date:2026-12-03>`` / ``<@date:2026-12-03T15:00+09:00>``
+(the time in the lab's zone; a range keeps its start and is counted ``date_range``; a chip holds
+no bold or italic); a comment (the message dialect) keeps the readable text. And every form
 the Docs cannot hold is counted by a short code in `Rendered.dropped` (the run's report,
 NOTION_SYNC.md §4.9): text colours (``text_color:<colour>``), background colours that are not the
 one highlight (``background:<colour>``: another colour, or one on text that cannot be ``==…==``),
@@ -46,8 +49,8 @@ underline, block colours (``block_color:<colour>`` / ``block_background:<colour>
 synced blocks, embeds by host (``embed:<host>``; M223: not an allowed provider's URL on its line,
 which the Docs now show as its click-to-load embed, app/core/embeds.py), files kept elsewhere
 (``external_file:<kind>``),
-date and template mentions, the blocks left out (``block:<type>``), containers nested past what
-the Docs hold, a table of contents in a list, links to pages the sync does not have.
+date ranges and template mentions, the blocks left out (``block:<type>``), containers nested past
+what the Docs hold, a table of contents in a list, links to pages the sync does not have.
 
 M227 (docs/WIKI.md §34.3-8, NOTION_SYNC.md §4.12): `Rendered.lines` says which lines of the body
 each block became (its children's included), so a Notion comment on a block becomes a comment on
@@ -63,6 +66,7 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from app.core.doctext import dates
 from app.core.embeds import embed_for
 from app.modules.importer.notion_export import MAX_CONTAINER_DEPTH, label_text
 
@@ -139,6 +143,39 @@ def date_text(value: Any, zone: tzinfo = LAB_ZONE) -> str | None:
         return None
     end = one(value["end"]) if isinstance(value.get("end"), str) and value["end"] else None
     return f"{start} → {end}" if end else start
+
+
+def date_value(value: Any, zone: tzinfo = LAB_ZONE) -> tuple[str, bool] | None:
+    """M233: a date mention as the value of a Docs date chip (``<@date:value>``): its day, or with
+    a time the instant in `zone` to the minute (a time without an offset — Notion's `time_zone` —
+    is in that zone, else in `zone`); and whether it was a range (its end is dropped). None when
+    it is not a date."""
+    if not isinstance(value, dict) or not isinstance(value.get("start"), str):
+        return None
+    raw = value["start"]
+    if "T" not in raw:
+        day = raw[:10]
+        if dates.parse(day) is None or len(raw) != 10:
+            return None
+        parsed: str = day
+    else:
+        try:
+            at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if at.tzinfo is None:
+            named = value.get("time_zone")
+            try:
+                at = at.replace(
+                    tzinfo=ZoneInfo(named) if isinstance(named, str) and named else zone
+                )
+            except (KeyError, ValueError):
+                at = at.replace(tzinfo=zone)
+        at = at.astimezone(zone).replace(second=0, microsecond=0)
+        parsed = dates.format_value(at.date(), at)
+        if dates.parse(parsed) is None:
+            return None
+    return parsed, bool(value.get("end"))
 
 
 def bare_url(url: str) -> bool:
@@ -337,9 +374,15 @@ class _Renderer:
                 url = str((mention.get(what) or {}).get("url", "")) or plain
                 return f"[{label_text(plain) or url}]({url})", form, True
             if what == "date":
-                # M220: readable text for now (M233: a date chip).
-                self.out.dropped["date_mention"] += 1
-                return date_text(mention.get("date"), self.zone) or plain, form, False
+                # M233: a page's date chip (a range keeps its start; no emphasis on a chip). A
+                # comment is in the message dialect, which has no chips: readable text (M220).
+                chip = date_value(mention.get("date"), self.zone) if self.highlight else None
+                if chip is None:
+                    return date_text(mention.get("date"), self.zone) or plain, form, False
+                value, ranged = chip
+                if ranged:
+                    self.out.dropped["date_range"] += 1
+                return dates.mention(value), (False, False, False, False, False), True
             if what == "template_mention":
                 self.out.dropped["template_mention"] += 1
             return plain, form, False

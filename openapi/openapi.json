@@ -22553,6 +22553,40 @@
         "title": "PageRef",
         "type": "object"
       },
+      "PageReminderCreate": {
+        "description": "M233 (docs/WIKI.md §34.24): a reminder about a date mention on a page. `mention` is the\nmention's value as the body has it (`2026-12-04`, `2026-12-04T15:00+09:00`); the page's head\nmust hold `<@date:mention>`.",
+        "properties": {
+          "mention": {
+            "maxLength": 32,
+            "minLength": 10,
+            "title": "Mention",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "remind_at": {
+            "format": "date-time",
+            "title": "Remind At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mention",
+          "remind_at"
+        ],
+        "title": "PageReminderCreate",
+        "type": "object"
+      },
       "PageRevisionMeta": {
         "properties": {
           "author_id": {
@@ -25361,9 +25395,16 @@
       "ReminderOut": {
         "properties": {
           "channel_id": {
-            "format": "uuid",
-            "title": "Channel Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Id"
           },
           "created_at": {
             "format": "date-time",
@@ -25397,10 +25438,43 @@
             "title": "Kind",
             "type": "string"
           },
+          "mention": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mention"
+          },
+          "mention_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "orphaned"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mention State"
+          },
           "message_id": {
-            "format": "uuid",
-            "title": "Message Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
           },
           "note": {
             "anyOf": [
@@ -25412,6 +25486,29 @@
               }
             ],
             "title": "Note"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "page_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Title"
           },
           "preview": {
             "title": "Preview",
@@ -52360,8 +52457,25 @@
     },
     "/api/v1/reminders": {
       "get": {
-        "description": "My open reminders: fired ones first (newest nudge on top), then pending by time.",
+        "description": "My open reminders: fired ones first (newest nudge on top), then pending by time. M233:\nwith `include=page`, those about date mentions on pages too.",
         "operationId": "list_reminders_api_v1_reminders_get",
+        "parameters": [
+          {
+            "description": "Extra reminders this client shows (repeat for several): page (M233, a date mention on a Docs page: message_id and channel_id null, page_id and mention set). Unknown values are ignored.",
+            "in": "query",
+            "name": "include",
+            "required": false,
+            "schema": {
+              "default": [],
+              "description": "Extra reminders this client shows (repeat for several): page (M233, a date mention on a Docs page: message_id and channel_id null, page_id and mention set). Unknown values are ignored.",
+              "items": {
+                "type": "string"
+              },
+              "title": "Include",
+              "type": "array"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -52376,6 +52490,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [
@@ -52391,7 +52515,7 @@
     },
     "/api/v1/reminders/{reminder_id}": {
       "delete": {
-        "description": "Cancels a pending reminder or marks a fired one done.",
+        "description": "Cancels a pending reminder or marks a fired one done (M233: a page's too).",
         "operationId": "close_reminder_api_v1_reminders__reminder_id__delete",
         "parameters": [
           {
@@ -59438,6 +59562,65 @@
         "summary": "Move Page",
         "tags": [
           "wiki"
+        ]
+      }
+    },
+    "/api/v1/wiki/pages/{page_id}/reminders": {
+      "post": {
+        "description": "M233 (docs/WIKI.md §34.24): 「リマインダー」 on a date chip — a nudge only I get at\nremind_at about the date mention `<@date:mention>` of a page I can read (404\npage_not_found otherwise). The page's head must hold it (409 date_mention_not_found: save\nfirst); a value that is not a date is 400 invalid_date_mention. The same pending reminder\nagain (same date and time) answers 200 with it. The server moves it with the date when the\npage changes (mention_state orphaned once the date went; it still fires).",
+        "operationId": "create_page_reminder_api_v1_wiki_pages__page_id__reminders_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageReminderCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Page Reminder",
+        "tags": [
+          "reminders"
         ]
       }
     },

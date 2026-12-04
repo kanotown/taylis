@@ -436,6 +436,11 @@
    "en": "Reload the page.",
    "zh-Hans": "请重新加载页面。"
   },
+  "date_mention_not_found": {
+   "ja": "この日付はページにありません。保存してからもう一度お試しください",
+   "en": "This date is not on the page. Save it and try again.",
+   "zh-Hans": "页面中没有这个日期。请先保存后重试。"
+  },
   "default_channel_archived": {
    "ja": "アーカイブ済みのチャンネルは既定のチャンネルにできません",
    "en": "An archived channel can't be a default channel.",
@@ -705,6 +710,11 @@
    "ja": "一覧を読み直してください",
    "en": "Reload the list.",
    "zh-Hans": "请重新加载列表。"
+  },
+  "invalid_date_mention": {
+   "ja": "日付として読めません",
+   "en": "This is not a valid date.",
+   "zh-Hans": "无法识别为日期。"
   },
   "invalid_page_cover": {
    "ja": "カバーにできるのは、このページの画像か、アップロードした画像だけです",

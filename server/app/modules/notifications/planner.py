@@ -45,7 +45,7 @@ from app.modules.notifications.service import is_muted, push_level
 from app.modules.reads import rules as unread_rules
 from app.modules.reads import service as reads
 from app.modules.reminders import service as reminders
-from app.modules.reminders.events import REMINDER_UPDATED
+from app.modules.reminders.events import PAGE_REMINDER_UPDATED, REMINDER_UPDATED
 from app.modules.reservations import access as reservation_access
 from app.modules.reservations.events import RESERVATION_NOTICE
 from app.modules.reservations.models import ReservationNotice
@@ -98,6 +98,9 @@ class PushPlanner:
     async def handle(self, db: AsyncSession, event: OutboxEvent, audience: Audience) -> None:
         if event.event_type == REMINDER_UPDATED:
             await self.handle_reminder(db, event)
+            return
+        if event.event_type == PAGE_REMINDER_UPDATED:
+            await self.handle_page_reminder(db, event)
             return
         if event.event_type == REACTION_ADDED:
             await self.handle_reaction(db, event)
@@ -265,6 +268,68 @@ class PushPlanner:
                 collapse_key=str(payload["collapse_key"]),
                 channel_id=channel_id,
                 message_id=message_id,
+                message_seq=None,
+                payload=payload,
+                expires_at=expires_at,
+            )
+
+    async def handle_page_reminder(self, db: AsyncSession, event: OutboxEvent) -> None:
+        """M233 (docs/WIKI.md §34.24): a fired reminder about a date mention on a page nudges its
+        owner's devices like a message's (DND honoured, not held back on another device: it is an
+        alarm). Kind page with page_id, so every app opens the page (the apps before M233 too);
+        only while the owner can read the page (the worker cancels it otherwise)."""
+        reminder = event.payload.get("reminder") or {}
+        if reminder.get("status") != "fired" or not reminder.get("page_id"):
+            return
+        user_id = uuid.UUID(str(event.audience_id))
+        user = await users.get_user(db, user_id)
+        now = utcnow()
+        if user is None or user.deactivated_at is not None or dnd_active(user, now):
+            return
+        page_id = uuid.UUID(str(reminder["page_id"]))
+        if not await wiki.can_read(db, user, page_id):
+            return
+        page = await wiki.load(db, page_id)
+        if page is None:
+            return
+        devices = await repo.push_devices_for_users(db, [user_id])
+        if not devices:
+            return
+        note = (reminder.get("note") or "").strip()
+        text = str(reminder.get("preview") or "") or str(reminder.get("mention") or "")
+        expires_at = now + timedelta(seconds=self.settings.push_alert_ttl_seconds)
+        workspace_id = await workspace.workspace_id(db)
+        badge = max(await self.badge_for(db, user_id), 1)
+        page_title = page.title
+
+        def build(lc: str) -> dict[str, Any]:
+            hidden = i18n.t("push.reminder.hidden", lc)
+            line = i18n.t("push.reminder.page", lc, title=page_title, text=text)
+            body = f"{note} — {line}" if note else line
+            return PushPayload(
+                kind="page",
+                workspace_id=workspace_id,
+                page_id=page_id,
+                seq=None,
+                title=i18n.t("push.reminder.title", lc),
+                subtitle=None,
+                body=(body if self.settings.push_include_content else hidden)[:240] or hidden,
+                badge=badge,
+                collapse_key=f"reminder:{reminder.get('id')}",
+                sent_at=now,
+            ).model_dump(mode="json") | {"expires_at": expires_at.isoformat()}
+
+        payloads = _ByLocale(build)
+        for device in devices:
+            payload = payloads(i18n.device_locale(user, device))
+            await repo.add_delivery(
+                db,
+                event_id=event.id,
+                device=device,
+                kind="alert",
+                collapse_key=str(payload["collapse_key"]),
+                channel_id=None,
+                message_id=None,
                 message_seq=None,
                 payload=payload,
                 expires_at=expires_at,

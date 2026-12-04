@@ -134,7 +134,7 @@ def test_mentions_and_links_between_pages() -> None:
     )
     assert body == (
         f"<@taro-uuid> and @Guest see [Guide](page:{TAYLIS_PAGE}) or Elsewhere and "
-        f"[this](page:{TAYLIS_PAGE}) [rel](page:{TAYLIS_PAGE}) 2026-10-07\n"
+        f"[this](page:{TAYLIS_PAGE}) [rel](page:{TAYLIS_PAGE}) <@date:2026-10-07>\n"
     )
 
 
@@ -576,7 +576,8 @@ def test_m220_inline_databases_embeds_dates_and_what_is_counted() -> None:
         "Elsewhere\n\nhttps://www.youtube.com/watch?v=x\n\nTalk\n\nhttps://maps.example/p\n\n"
         "[https://slides.example/end.](https://slides.example/end.)\n\nhttps://youtu.be/abc\n\n"
         "[https://img.example/x.png](https://img.example/x.png)\n\n"
-        "Due 2026-12-03, call 2026-12-03 15:00, trip 2026-12-24 → 2026-12-26 @Today\n\n"
+        "Due <@date:2026-12-03>, call <@date:2026-12-03T15:00+09:00>, trip <@date:2026-12-24> "
+        "@Today\n\n"
         "red block\n\n## Tinted\n\n::: callout tone=green\ntoned\n:::\n\n"
         "a\n\nb\n\ncopied\n"
     )
@@ -587,7 +588,7 @@ def test_m220_inline_databases_embeds_dates_and_what_is_counted() -> None:
         "embed:slides.example": 1,
         "embed:youtu.be": 1,
         "external_file:image": 1,
-        "date_mention": 3,
+        "date_range": 1,
         "template_mention": 1,
         "block_color:red": 1,
         "block_background:blue": 1,

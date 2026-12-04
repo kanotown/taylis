@@ -3,6 +3,13 @@
 A reminder is personal: only its owner sees it. When its time comes the worker marks it
 `fired` and writes reminder.updated; the push planner turns that event into a nudge on the
 owner's devices, and the clients list fired reminders until they are marked done.
+
+M233 (docs/WIKI.md §34.24): a reminder may be about a date mention on a Docs page instead of a
+message (`page_id` and the mention's value; page_anchors.py moves it with the date). Those go out
+as wiki.reminder.updated and are listed only for a client that asks (`include=page`): the clients
+before M233 read every reminder's `message_id` and `channel_id` as there. They are shown, and
+fire, while their owner can read the page (a page in the trash or no longer shared: left out of
+the list, cancelled when due), like a message's while its owner is in the conversation.
 """
 
 import uuid
@@ -11,6 +18,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import i18n
+from app.core.doctext import dates
 from app.core.errors import AppError, bad_request, conflict, forbidden, not_found
 from app.core.roles import has_capability
 from app.core.time import utcnow
@@ -18,12 +26,20 @@ from app.events.outbox import write_outbox
 from app.modules.channels import service as channels
 from app.modules.messages import service as messages
 from app.modules.messages.mentions import notification_text
+from app.modules.reminders import page_anchors
 from app.modules.reminders import repository as repo
 from app.modules.reminders.events import REMINDER_UPDATED, ReminderUpdatedData
 from app.modules.reminders.models import Reminder
-from app.modules.reminders.schemas import AckRemindOut, ReminderCreate, ReminderOut
+from app.modules.reminders.schemas import (
+    AckRemindOut,
+    PageReminderCreate,
+    ReminderCreate,
+    ReminderOut,
+)
 from app.modules.users import service as users
 from app.modules.users.models import User
+from app.modules.wiki import access as wiki_access
+from app.modules.wiki.models import WikiPage
 
 MIN_LEAD = timedelta(seconds=30)
 MAX_LEAD = timedelta(days=366)
@@ -70,13 +86,29 @@ async def _emit(db: AsyncSession, row: Reminder, body: str | None) -> None:
 
 async def _visible_bodies(db: AsyncSession, rows: list[Reminder]) -> dict[uuid.UUID, str]:
     """Bodies of the reminded messages the owners can still see (live, and still members)."""
-    bodies = await messages.live_bodies(db, [row.message_id for row in rows])
+    ids = [row.message_id for row in rows if row.message_id is not None]
+    bodies = await messages.live_bodies(db, ids) if ids else {}
     visible: dict[uuid.UUID, str] = {}
     for row in rows:
+        if row.message_id is None or row.channel_id is None:
+            continue
         body = bodies.get(row.message_id)
         if body is not None and await channels.membership_of(db, row.user_id, row.channel_id):
             visible[row.message_id] = body
     return visible
+
+
+async def _readable_page(db: AsyncSession, row: Reminder) -> WikiPage | None:
+    """M233: the page of a page's reminder while its owner can read it (live, shared with them)."""
+    if row.page_id is None:
+        return None
+    page = await wiki_access.load_page(db, row.page_id)
+    if page is None or page.is_deleted:
+        return None
+    owner = await users.get_user(db, row.user_id)
+    if owner is None or await wiki_access.level_of(db, owner, page.id) < 1:
+        return None
+    return page
 
 
 async def create(
@@ -105,30 +137,80 @@ async def create(
     return to_out(row, message.body or "")
 
 
-async def _shown(
-    db: AsyncSession, user_id: uuid.UUID, rows: list[Reminder]
-) -> list[tuple[Reminder, str]]:
+async def _shown(db: AsyncSession, user_id: uuid.UUID, rows: list[Reminder]) -> list[ReminderOut]:
     """The open rows the owner's list shows. Reminders whose message is gone (or whose channel
     they left) are left out; the worker cancels them when they come due. A request to
     acknowledge that they have since acknowledged is left out too (L4), and a request to submit
-    once they have replied in the thread (L6)."""
+    once they have replied in the thread (L6). M233: a page's reminder while they can read the
+    page."""
     bodies = await _visible_bodies(db, rows)
-    answered = {
-        row.message_id
-        for row in rows
-        if (row.kind == "ack" and await messages.has_acked(db, row.message_id, user_id))
-        or (row.kind == "collect" and await messages.has_live_reply(db, row.message_id, user_id))
-    }
-    return [
-        (row, bodies[row.message_id])
-        for row in rows
-        if row.message_id in bodies and row.message_id not in answered
-    ]
+    answered: set[uuid.UUID] = set()
+    for row in rows:
+        if row.message_id is None:
+            continue
+        if (row.kind == "ack" and await messages.has_acked(db, row.message_id, user_id)) or (
+            row.kind == "collect" and await messages.has_live_reply(db, row.message_id, user_id)
+        ):
+            answered.add(row.message_id)
+    shown: list[ReminderOut] = []
+    for row in rows:
+        if row.page_id is not None:
+            page = await _readable_page(db, row)
+            if page is not None:
+                shown.append(page_anchors.page_out(row, page))
+        elif row.message_id in bodies and row.message_id not in answered:
+            shown.append(to_out(row, bodies[row.message_id]))
+    return shown
 
 
-async def list_mine(db: AsyncSession, actor: User) -> list[ReminderOut]:
+async def list_mine(db: AsyncSession, actor: User, *, pages: bool = False) -> list[ReminderOut]:
+    """My open reminders. M233: those about pages only with `pages` (GET /reminders?include=page:
+    the clients before M233 read every row's message_id as there)."""
     rows = await repo.list_open_for_user(db, actor.id)
-    return [to_out(row, body) for row, body in await _shown(db, actor.id, rows)]
+    if not pages:
+        rows = [row for row in rows if row.page_id is None]
+    return await _shown(db, actor.id, rows)
+
+
+async def create_for_page(
+    db: AsyncSession, actor: User, page_id: uuid.UUID, data: PageReminderCreate
+) -> tuple[ReminderOut, bool]:
+    """M233 (docs/WIKI.md §34.24): 「リマインダー」 on a date chip — a reminder only I see, about
+    the date mention `data.mention` on a page I can read (its head must hold it: the client saves
+    first). The same pending reminder again (same page, date and time) is the one there (False:
+    not made now)."""
+    page = await wiki_access.load_page(db, page_id)
+    if page is None or page.is_deleted or await wiki_access.level_of(db, actor, page_id) < 1:
+        raise wiki_access.page_not_found()
+    if dates.parse(data.mention) is None:
+        raise bad_request("invalid_date_mention", "Not a date mention's value")
+    if data.mention not in dates.values_in(page.body):
+        raise conflict("date_mention_not_found", "The page does not hold this date")
+    now = utcnow()
+    if data.remind_at < now + MIN_LEAD:
+        raise bad_request("remind_at_too_soon", "Pick a time at least a minute ahead")
+    if data.remind_at > now + MAX_LEAD:
+        raise bad_request("remind_at_too_far", "Pick a time within a year")
+    for row in await page_anchors.open_on_page(db, actor.id, page.id):
+        same = row.mention == data.mention and row.remind_at == data.remind_at
+        if row.status == "pending" and same:
+            return page_anchors.page_out(row, page), False
+    if await repo.count_open_for_user(db, actor.id) >= MAX_OPEN_PER_USER:
+        raise conflict("too_many_reminders", f"At most {MAX_OPEN_PER_USER} reminders at a time")
+    row = Reminder(
+        user_id=actor.id,
+        page_id=page.id,
+        mention=data.mention,
+        mention_state="ok",
+        note=(data.note or "").strip() or None,
+        preview="",  # read from the page when shown
+        remind_at=data.remind_at,
+    )
+    db.add(row)
+    await db.flush()
+    await page_anchors.emit_page(db, row, page)
+    await db.commit()
+    return page_anchors.page_out(row, page), True
 
 
 async def remind_unacknowledged(
@@ -213,8 +295,11 @@ async def close(db: AsyncSession, actor: User, reminder_id: uuid.UUID) -> None:
         raise not_found("reminder_not_found", "No such reminder")
     row.status = "cancelled" if row.status == "pending" else "done"
     row.updated_at = utcnow()
-    bodies = await _visible_bodies(db, [row])
-    await _emit(db, row, bodies.get(row.message_id))
+    if row.page_id is not None:
+        await page_anchors.emit_page(db, row, await _readable_page(db, row))
+    else:
+        bodies = await _visible_bodies(db, [row])
+        await _emit(db, row, bodies.get(row.message_id) if row.message_id else None)
     await db.commit()
 
 
@@ -226,7 +311,19 @@ async def fire_due(db: AsyncSession, *, now: datetime | None = None, limit: int 
     bodies = await _visible_bodies(db, rows)
     for row in rows:
         row.updated_at = moment
-        if row.message_id not in bodies:
+        if row.page_id is not None:
+            # M233: a page's reminder fires while its owner can read the page (an orphaned one
+            # too: the date went from the page, the reminder was still asked for).
+            page = await _readable_page(db, row)
+            if page is None:
+                row.status = "cancelled"
+            else:
+                row.status = "fired"
+                row.fired_at = moment
+                fired += 1
+            await page_anchors.emit_page(db, row, page)
+            continue
+        if row.message_id is None or row.message_id not in bodies:
             # Deleted, or the owner left the channel: nothing to remind of, nothing to leak.
             row.status = "cancelled"
             await _emit(db, row, None)
@@ -261,5 +358,5 @@ async def close_answered(
     for row in rows:
         row.status = "done"
         row.updated_at = now
-        await _emit(db, row, bodies.get(row.message_id))
+        await _emit(db, row, bodies.get(message_id))
     await db.commit()

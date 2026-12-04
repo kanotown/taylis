@@ -7654,9 +7654,16 @@
           "ReminderOut": {
             "properties": {
               "channel_id": {
-                "format": "uuid",
-                "title": "Channel Id",
-                "type": "string"
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Channel Id"
               },
               "created_at": {
                 "format": "date-time",
@@ -7690,10 +7697,45 @@
                 "title": "Kind",
                 "type": "string"
               },
+              "mention": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Mention"
+              },
+              "mention_state": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "ok",
+                      "orphaned"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Mention State"
+              },
               "message_id": {
-                "format": "uuid",
-                "title": "Message Id",
-                "type": "string"
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Message Id"
               },
               "note": {
                 "anyOf": [
@@ -7705,6 +7747,31 @@
                   }
                 ],
                 "title": "Note"
+              },
+              "page_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Page Id"
+              },
+              "page_title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Page Title"
               },
               "preview": {
                 "title": "Preview",
@@ -10486,6 +10553,180 @@
           "change"
         ],
         "title": "WikiPageUpdatedData",
+        "type": "object"
+      }
+    },
+    "wiki.reminder.updated": {
+      "audience": "user",
+      "consumes_seq": false,
+      "data": {
+        "$defs": {
+          "ReminderOut": {
+            "properties": {
+              "channel_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Channel Id"
+              },
+              "created_at": {
+                "format": "date-time",
+                "title": "Created At",
+                "type": "string"
+              },
+              "fired_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Fired At"
+              },
+              "id": {
+                "format": "uuid",
+                "title": "Id",
+                "type": "string"
+              },
+              "kind": {
+                "default": "personal",
+                "enum": [
+                  "personal",
+                  "ack",
+                  "collect"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "mention": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Mention"
+              },
+              "mention_state": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "ok",
+                      "orphaned"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Mention State"
+              },
+              "message_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Message Id"
+              },
+              "note": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Note"
+              },
+              "page_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Page Id"
+              },
+              "page_title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Page Title"
+              },
+              "preview": {
+                "title": "Preview",
+                "type": "string"
+              },
+              "remind_at": {
+                "format": "date-time",
+                "title": "Remind At",
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "pending",
+                  "fired",
+                  "done",
+                  "cancelled"
+                ],
+                "title": "Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "message_id",
+              "channel_id",
+              "note",
+              "preview",
+              "remind_at",
+              "status",
+              "fired_at",
+              "created_at"
+            ],
+            "title": "ReminderOut",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "reminder": {
+            "$ref": "#/$defs/ReminderOut"
+          }
+        },
+        "required": [
+          "reminder"
+        ],
+        "title": "ReminderUpdatedData",
         "type": "object"
       }
     },

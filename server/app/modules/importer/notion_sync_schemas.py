@@ -68,7 +68,7 @@ class NotionSyncDroppedOut(BaseModel):
     # A short code, `<what>[:<detail>]`: text_color:<colour>, background:<colour> (a background
     # colour that is not the one yellow highlight), underline, block_color:<colour>,
     # block_background:<colour>, columns, synced_block, synced_block_unreadable, embed:<host>,
-    # external_file:<block type>, date_mention, template_mention, block:<type> (left out),
+    # external_file:<block type>, date_range (M233), template_mention, block:<type> (left out),
     # nested_callout, nested_toggle, toc_in_list, deep_nesting, unresolved_link,
     # icon:<image|custom_emoji|…>, cover:<external|not_image|…>, property:<type>:<stored as>
     # (stored as text / number / checkbox / date / select / body / none), formula_fn:<name>,

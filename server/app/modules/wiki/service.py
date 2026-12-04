@@ -42,6 +42,7 @@ from app.modules.canvases import repository as canvas_templates
 from app.modules.canvases import templates as tpl
 from app.modules.groups import service as groups
 from app.modules.groups.models import UserGroup, UserGroupMember
+from app.modules.reminders import page_anchors as reminder_anchors
 from app.modules.users import service as users
 from app.modules.users.models import User
 from app.modules.wiki import access, comment_anchors, events, follows, ordering, visits
@@ -821,6 +822,8 @@ async def _set_body(
     await _after_body_change(db, actor, page, before=before, revision_id=revision.id, notify=notify)
     # M226 (WIKI.md §34.11): the open comment threads follow their words (never the body).
     await comment_anchors.after_body_change(db, page, before)
+    # M233 (WIKI.md §34.24): the reminders on its date mentions follow their dates.
+    await reminder_anchors.after_body_change(db, page, before)
     # M228 (WIKI.md §34.3-9): the other followers' 「更新」 (an activity item, never a push).
     await follows.notify_update(db, page, actor, revision, previous_head)
     await events.emit_page_updated(db, page, change)

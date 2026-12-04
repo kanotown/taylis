@@ -249,8 +249,8 @@ def test_reading_text() -> None:
 
 
 def test_migration_writes_the_same_pattern() -> None:
-    """The index expression (since M156 migration 0143, which supersedes 0109's) and the query's
-    (blocks.BODY_SQL) must be equal; 0143 goes back to 0109's."""
+    """The index expression (since M233 migration 0148, which supersedes 0143's and 0109's) and
+    the query's (blocks.BODY_SQL) must be equal; 0148 goes back to 0143's, 0143 to 0109's."""
     versions = Path(__file__).parents[1] / "migrations" / "versions"
 
     def load(name: str) -> Any:
@@ -261,7 +261,9 @@ def test_migration_writes_the_same_pattern() -> None:
         return module
 
     m0143 = load("0143_search_m156_signs")
-    assert m0143.BODY_SQL == BODY_SQL
+    m0148 = load("0148_page_reminders")  # M233: the date mentions' signs too
+    assert m0148.BODY_SQL == BODY_SQL
+    assert m0148.BODY_SQL_0143 == m0143.BODY_SQL
     assert m0143.BODY_SQL_0109 == load("0109_search_container_lines").BODY_SQL
     assert "'" not in BODY_SQL
 

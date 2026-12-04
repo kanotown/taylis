@@ -95,6 +95,7 @@ from app.modules.importer.notion_export import (
     split_page,
     split_properties,
 )
+from app.modules.reminders import page_anchors as reminder_anchors
 from app.modules.users.models import User
 from app.modules.wiki import access, comment_anchors, events, ordering
 from app.modules.wiki import dbschema as ds
@@ -1368,6 +1369,7 @@ class NotionImport:
         # M226 (WIKI.md §34.11): the page's open comment threads follow their words.
         await self.db.flush()
         await comment_anchors.after_body_change(self.db, page, before)
+        await reminder_anchors.after_body_change(self.db, page, before)  # M233
         await events.emit_page_updated(self.db, page, "props" if plan.kind == "row" else "content")
         await self.db.flush()
         plan.seen = self._seen(page, revision_id)
@@ -1816,6 +1818,7 @@ async def rewrite_callouts(
         page.updated_at = utcnow()
         await db.flush()
         await comment_anchors.after_body_change(db, page, before)
+        await reminder_anchors.after_body_change(db, page, before)  # M233
         await events.emit_page_updated(db, page, "content")
         report.changed.append(_callout_label(page))
     if report.changed:

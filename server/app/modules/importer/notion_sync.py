@@ -146,8 +146,8 @@ MAX_ITEMS = 1000
 # M220: the converter's version, remembered with each page's last_edited_time (`stamp`): when the
 # conversion changes, every page is read once more and gets the new form. M229: "3" (a row's
 # files are its files cell now, no longer links at the end of its body). M227: "4" (every page
-# is read once more for its comments).
-CONVERTER = "4"
+# is read once more for its comments). M233: "5" (date mentions are date chips).
+CONVERTER = "5"
 # M220: the `dropped` report: at most this many kinds, each with this many pages as examples.
 MAX_DROPPED_KINDS = 80
 DROPPED_EXAMPLES = 5

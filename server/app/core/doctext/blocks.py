@@ -13,12 +13,16 @@ contents line ``[[toc]]``, an image's fragment (``![図](attachment:<id>#w=60&al
 the highlight marks (``==text==``) are signs too: the readings of a body and the search indexes drop
 them (the highlighted text stays).
 
+M233 (WIKI.md §34.24, inline-format.json `date_mention`): a date mention (``<@date:2026-12-04>``,
+``<@date:2026-12-04T15:00+09:00>``) reads as ``2026-12-04`` / ``2026-12-04 15:00`` (dates.py); the
+search indexes keep its date and time without ``<@date:``, the offset and ``>``.
+
 Pure functions, no imports from the modules (as markers.py).
 """
 
 import re
 
-from app.core.doctext import markers
+from app.core.doctext import dates, markers
 
 # The opener `::: callout 💡` / `::: toggle 見出し` (lower case; the rest of the line is the icon
 # or the title) and the close `:::` (canvas_markdown.json `containers`).
@@ -36,12 +40,17 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 # M156 (migration 0143): also a callout opener's colour word, a toggle heading's #s, a `[[toc]]`
 # line and an image's fragment after its id (lookbehinds keep them to their lines). The highlight's
 # `==` need not go: PGroonga's tokenizer reads the text between them as words of its own.
+# M233 (migration 0148): a date mention's `<@date:`, its offset and its `>` (the date and the time
+# stay, so "2026-12-04" finds it and "date" does not). Capturing groups again for text().
 CONTAINER_SQL = (
     r"^:::[ \t]*(callout|toggle)(?=[ \t]|$)|^:::[ \t]*$"
     r"|(?<=^:::[ \t]*callout[^\n]*)[ \t]+tone=[a-z]+(?=[ \t]*$)"
     r"|(?<=^:::[ \t]*toggle)[ \t]+#{1,3}(?=[ \t])"
     r"|^\[\[toc\]\][ \t]*$"
     r"|(?<=\(attachment:[0-9a-fA-F-]{36})#[^)\s]*(?=\))"
+    r"|<@date:(?=\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}[+-]\d{2}:\d{2})?>)"
+    r"|(?<=<@date:\d{4}-\d{2}-\d{2}T\d{2}:\d{2})[+-]\d{2}:\d{2}(?=>)"
+    r"|(?<=<@date:\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}[+-]\d{2}:\d{2})?)>"
 )
 # The task markers and the dialect's signs in one pattern (flags 'gn').
 BODY_SQL = f"{markers.MARKER_SQL}|{CONTAINER_SQL}"
@@ -57,8 +66,9 @@ CODE_SPAN = re.compile(r"((`+)(?:(?!\2).)+?\2)")
 
 
 def _inline_signs(line: str) -> str:
-    """M156: a line without its images' fragments and its highlights' `==` (code spans kept)."""
-    if "==" not in line and "attachment:" not in line:
+    """M156: a line without its images' fragments and its highlights' `==` (code spans kept).
+    M233: its date mentions as their readings."""
+    if "==" not in line and "attachment:" not in line and "<@date:" not in line:
         return line
     parts = CODE_SPAN.split(line)
     out: list[str] = []
@@ -66,6 +76,8 @@ def _inline_signs(line: str) -> str:
     while k < len(parts):
         if k % 3 == 0:
             piece = IMAGE_FRAGMENT.sub(r"\1", parts[k])
+            if "<@date:" in piece:
+                piece = dates.DATE_MENTION.sub(lambda m: dates.reading(m[1]) or m[0], piece)
             out.append(HIGHLIGHT.sub(r"\1", piece) if "==" in piece else piece)
             k += 1
         else:
@@ -86,13 +98,14 @@ def _opener_rest(kind: str, rest: str) -> str:
 def strip_container_markers(text: str) -> str:
     """The text without the container lines: an opener becomes its icon or title (or goes when
     it has none), a close goes. M156: without a `[[toc]]` line, a callout's colour word, a toggle
-    heading's #s, an image's fragment and a highlight's `==`. Lines in fenced code are kept as
-    they are."""
+    heading's #s, an image's fragment and a highlight's `==`. M233: date mentions as their
+    readings. Lines in fenced code are kept as they are."""
     if (
         ":::" not in text
         and "[[toc]]" not in text
         and "==" not in text
         and "attachment:" not in text
+        and "<@date:" not in text
     ):
         return text
     out: list[str] = []
