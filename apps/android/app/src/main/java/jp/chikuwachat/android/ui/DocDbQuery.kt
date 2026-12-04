@@ -59,6 +59,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -199,7 +201,15 @@ fun DbQueryBar(controller: AppController, session: DatabaseSession, database: Da
             leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Sort, null, Modifier.size(16.dp)) },
             label = { Text(if (draft.sort.isNotEmpty()) stringResource(R.string.docs_db_sort_count, draft.sort.size) else stringResource(R.string.docs_db_sort)) },
         )
-        if (session.changed) {
+    }
+    if (searching) DbSearchField(session) { searching = false }
+    // A draft: what it is, 「元に戻す」 and (an editor) 「ビューを保存」 on a line of their own (never scrolled out of sight).
+    if (session.changed) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.docs_db_not_saved), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+            )
             TextButton(onClick = { session.resetDraft() }) { Text(stringResource(R.string.docs_db_reset)) }
             if (canSave) TextButton(enabled = !saving, onClick = {
                 saving = true
@@ -217,8 +227,6 @@ fun DbQueryBar(controller: AppController, session: DatabaseSession, database: Da
             }) { Text(stringResource(R.string.docs_db_save_view), fontWeight = FontWeight.SemiBold) }
         }
     }
-    if (searching) DbSearchField(session) { searching = false }
-    if (session.changed) Text(stringResource(R.string.docs_db_not_saved), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (filtering) DbFilterSheet(controller, session) { filtering = false }
     if (sorting) DbSortSheet(session) { sorting = false }
 }
@@ -226,6 +234,9 @@ fun DbQueryBar(controller: AppController, session: DatabaseSession, database: Da
 @Composable
 private fun DbSearchField(session: DatabaseSession, onClose: () -> Unit) {
     var text by rememberSaveable(session.view?.id) { mutableStateOf(session.search) }
+    val focus = remember { FocusRequester() }
+    // Opened by 🔍: ready to type (an opened field that is already searching keeps the keyboard down).
+    LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
     OutlinedTextField(
         text,
         { next ->
@@ -242,7 +253,7 @@ private fun DbSearchField(session: DatabaseSession, onClose: () -> Unit) {
                 onClose()
             }) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.docs_db_clear_search)) }
         },
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).focusRequester(focus),
     )
 }
 
