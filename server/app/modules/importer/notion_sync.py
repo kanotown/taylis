@@ -1205,6 +1205,8 @@ class NotionSync(NotionImport):
         existing = self._existing_schema.get(dbp.plan.target)
         if not existing or dbp.plan.state not in ("same", "edited"):
             return
+        # A copy: the loaded schema is the database record's own (written only as planned).
+        existing = self._existing_schema[dbp.plan.target] = json.loads(json.dumps(existing))
         props = existing.get("properties", [])
         for column in dbp.columns:
             new = column.guess.type
