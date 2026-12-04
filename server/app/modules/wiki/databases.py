@@ -477,19 +477,17 @@ async def _links_of(
     if where is None:
         return {}
     source_db, prop_id, forward = where
+    # One line per cell (the links in its order), not one per link.
     sql = (
-        "SELECT src_page_id, dst_page_id FROM wiki_relations "
-        "WHERE src_database_id = :db AND prop_id = :prop ORDER BY position, seq"
+        "SELECT src_page_id, array_agg(dst_page_id ORDER BY position, seq) FROM wiki_relations "
+        "WHERE src_database_id = :db AND prop_id = :prop GROUP BY src_page_id"
         if forward
-        else "SELECT dst_page_id, src_page_id FROM wiki_relations "
-        "WHERE src_database_id = :db AND prop_id = :prop ORDER BY seq"
+        else "SELECT dst_page_id, array_agg(src_page_id ORDER BY seq) FROM wiki_relations "
+        "WHERE src_database_id = :db AND prop_id = :prop GROUP BY dst_page_id"
     )
     wanted = {r.id for r in rows}
-    found: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
-    for row_id, target in (await db.execute(text(sql), {"db": source_db, "prop": prop_id})).all():
-        if row_id in wanted:
-            found[row_id].append(target)
-    return found
+    found = await db.execute(text(sql), {"db": source_db, "prop": prop_id})
+    return {row_id: list(targets) for row_id, targets in found.all() if row_id in wanted}
 
 
 def _rollup_ids(schema: Mapping[str, Any]) -> list[str]:
@@ -559,13 +557,16 @@ async def _roll(
             linked = await _rows_by_id(db, targets, parent=target_id)
         elsewhere = await _live_rows(db, targets - linked.keys())
         hidden = {k for k, ids in links.items() if any(t in elsewhere for t in ids)}
+        cells = [
+            (row, [linked[t] for t in links.get(row.id, ()) if t in linked], row.id in hidden)
+            for row in rows
+        ]
         for rollup in rollups:
             cfg = rollup.get("rollup") or {}
             target_prop = target_props.get(str(cfg.get("target_prop_id")))
             cell = ds.roller(target_prop, str(cfg.get("fn")), ctx)
-            for row in rows:
-                found = [linked[t] for t in links.get(row.id, ()) if t in linked]
-                row.computed[rollup["id"]] = cell(found, row.id in hidden)
+            for row, found, partial in cells:
+                row.computed[rollup["id"]] = cell(found, partial)
 
 
 async def _file_refs(
