@@ -292,3 +292,61 @@ final class WikiDbQueryModelTests: XCTestCase {
         XCTAssertNil(model.aggregates)
     }
 }
+
+// MARK: - an embed of a page-only view (M222, WIKI.md §34.12.4)
+
+@MainActor
+final class WikiEmbedViewTests: XCTestCase {
+    private func api() -> FakeWikiDbApi {
+        let api = FakeWikiDbApi()
+        api.database = WikiDatabase(pageId: "db1", schemaVersion: 3, properties: [titleProp, status],
+                                    views: [DbView(id: "v1", name: "すべて"), DbView(id: "v2", name: "実験中")])
+        api.pageViews = [DbView(id: "n0123456789abcdef0123", name: "このページの絞り込み", filter: DbFilter(conditions: [
+            DbFilterCondition(propId: "st", op: "equals", value: .string("o1")),
+        ]))]
+        return api
+    }
+
+    func testAPageOnlyViewIsReadWithItsIdAndItsRowsAreQueriedWithIt() async throws {
+        let api = api()
+        let phase = try await CanvasEmbedView.fetch(api: api, pageId: "db1", viewId: "n0123456789abcdef0123", names: { _ in "?" }, locale: ja)
+        XCTAssertEqual(api.databaseReads, ["n0123456789abcdef0123"])
+        XCTAssertEqual(api.queries.last?.viewId, "n0123456789abcdef0123")
+        XCTAssertEqual(api.queries.last?.limit, CanvasEmbedView.rowLimit)
+        guard case .shown(let viewName, let rows) = phase else { return XCTFail("\(phase)") }
+        XCTAssertEqual(viewName, "このページの絞り込み")
+        XCTAssertEqual(rows.map(\.id), api.rows.map(\.id))
+    }
+
+    func testADatabaseViewNoViewAndAViewGoneStillShow() async throws {
+        let api = api()
+        _ = try await CanvasEmbedView.fetch(api: api, pageId: "db1", viewId: "v2", names: { _ in "?" }, locale: ja)
+        XCTAssertEqual(api.queries.last?.viewId, "v2")
+        // No `#view=`: the database's first view, read without `?view=` (as before M222).
+        let first = try await CanvasEmbedView.fetch(api: api, pageId: "db1", viewId: nil, names: { _ in "?" }, locale: ja)
+        XCTAssertEqual(api.databaseReads.last, .some(nil))
+        XCTAssertEqual(api.queries.last?.viewId, "v1")
+        guard case .shown(let name, _) = first else { return XCTFail("\(first)") }
+        XCTAssertEqual(name, "すべて")
+        // A page-only view deleted since (the server does not add it): the first view.
+        _ = try await CanvasEmbedView.fetch(api: api, pageId: "db1", viewId: "ngone", names: { _ in "?" }, locale: ja)
+        XCTAssertEqual(api.databaseReads.last, "ngone")
+        XCTAssertEqual(api.queries.last?.viewId, "v1")
+    }
+
+    func testTheClientAsksForTheViewInTheQuery() async throws {
+        var seen: [String] = []
+        StubProtocol.handler = { request in
+            seen.append(request.url!.path + (request.url!.query.map { "?" + $0 } ?? ""))
+            return (200, Data(#"{"page_id":"db1","schema_version":1,"properties":[],"views":[],"my_level":"view","row_count":0}"#.utf8))
+        }
+        defer { StubProtocol.handler = nil }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubProtocol.self]
+        let client = ApiClient(baseUrl: URL(string: "http://server")!, session: URLSession(configuration: configuration))
+        client.accessToken = "a"
+        _ = try await client.wikiDatabase(id: "db1", view: "n0123456789abcdef0123")
+        _ = try await client.wikiDatabase(id: "db1", view: nil)
+        XCTAssertEqual(seen, ["/api/v1/wiki/databases/db1?view=n0123456789abcdef0123", "/api/v1/wiki/databases/db1"])
+    }
+}

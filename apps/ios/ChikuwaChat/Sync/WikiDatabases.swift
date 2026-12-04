@@ -5,6 +5,9 @@ import Observation
 @MainActor
 protocol WikiDbApi: AnyObject {
     func wikiDatabase(id: String) async throws -> WikiDatabase
+    /// M225 (WIKI.md §34.12.4): with `view` a page-only view (M222) the answer's `views` ends with it (an embed's
+    /// `#view=<id>`); a database view or nil answers as `wikiDatabase(id:)`.
+    func wikiDatabase(id: String, view: String?) async throws -> WikiDatabase
     func queryRows(databaseId: String, _ query: DbQuery) async throws -> DbQueryOut
     func createRow(databaseId: String, _ create: DbRowCreate) async throws -> DbRowWithRefs
     func wikiRow(id: String) async throws -> DbRowDetail
@@ -16,6 +19,11 @@ protocol WikiDbApi: AnyObject {
 
 extension ApiClient: WikiDbApi {
     func wikiDatabase(id: String) async throws -> WikiDatabase { try await requestJSON("GET", "/api/v1/wiki/databases/\(id)") }
+
+    func wikiDatabase(id: String, view: String?) async throws -> WikiDatabase {
+        guard let view else { return try await wikiDatabase(id: id) }
+        return try await requestJSON("GET", Self.pathWithQuery("/api/v1/wiki/databases/\(id)", [URLQueryItem(name: "view", value: view)]))
+    }
 
     func queryRows(databaseId: String, _ query: DbQuery) async throws -> DbQueryOut {
         try await requestJSON("POST", "/api/v1/wiki/databases/\(databaseId)/query", body: query.json)

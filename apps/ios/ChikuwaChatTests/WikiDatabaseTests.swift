@@ -260,6 +260,18 @@ final class FakeWikiDbApi: WikiDbApi {
         return database
     }
 
+    /// M225 / M222: page-only views (answered only when asked for with `?view=`, after the database's own) and the
+    /// `view` each read asked for.
+    var pageViews: [DbView] = []
+    var databaseReads: [String?] = []
+
+    func wikiDatabase(id: String, view: String?) async throws -> WikiDatabase {
+        databaseReads.append(view)
+        var answer = try await wikiDatabase(id: id)
+        if let view, let pageView = pageViews.first(where: { $0.id == view }) { answer.views.append(pageView) }
+        return answer
+    }
+
     /// M148: a grouped answer (when the query asks for one): the groups and the rows by group, as the server makes them.
     var grouping: ((DbRow) -> [String])?
     var groupOrder: [String] = []

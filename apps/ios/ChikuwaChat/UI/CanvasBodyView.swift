@@ -682,22 +682,30 @@ struct CanvasEmbedView: View {
             return
         }
         do {
-            let database = try await api.wikiDatabase(id: pageId)
-            let view = database.view(viewId) ?? database.views.first
-            let out = try await api.queryRows(databaseId: pageId, DbQuery(viewId: view?.id, limit: Self.rowLimit))
-            let properties = WikiDb.cardProperties(database, view: view)
-            let refs = Dictionary(out.refs.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
-            let rows = out.rows.prefix(Self.rowLimit).map { row in
-                let icon = row.icon.flatMap { $0.isEmpty || $0.hasPrefix(":") ? nil : $0 }
-                let detail = WikiDb.card(row, properties: properties, refs: refs, names: names, locale: UILanguage.shared.locale).first?.text
-                return RowLine(id: row.id, title: (icon.map { $0 + " " } ?? "") + row.displayTitle, detail: detail)
-            }
-            phase = .shown(viewName: view?.displayName ?? "", rows: rows)
+            phase = try await Self.fetch(api: api, pageId: pageId, viewId: viewId, names: names, locale: UILanguage.shared.locale)
         } catch is CancellationError {
             return
         } catch {
             phase = Self.failed(error, was: phase)
         }
+    }
+
+    /// The embed's view and its first rows. M225 (WIKI.md §34.12.4): the database is read with `?view=` when the embed
+    /// names one, so a page-only view (M222: a linked view with its own filter and sort, never in the database's own
+    /// `views`) is there to show and to query; a view not there (deleted) falls back to the first one.
+    @MainActor
+    static func fetch(api: WikiDbApi, pageId: String, viewId: String?, names: WikiDb.Names, locale: Locale) async throws -> Phase {
+        let database = try await api.wikiDatabase(id: pageId, view: viewId)
+        let view = database.view(viewId) ?? database.views.first
+        let out = try await api.queryRows(databaseId: pageId, DbQuery(viewId: view?.id, limit: rowLimit))
+        let properties = WikiDb.cardProperties(database, view: view)
+        let refs = Dictionary(out.refs.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        let rows = out.rows.prefix(rowLimit).map { row in
+            let icon = row.icon.flatMap { $0.isEmpty || $0.hasPrefix(":") ? nil : $0 }
+            let detail = WikiDb.card(row, properties: properties, refs: refs, names: names, locale: locale).first?.text
+            return RowLine(id: row.id, title: (icon.map { $0 + " " } ?? "") + row.displayTitle, detail: detail)
+        }
+        return .shown(viewName: view?.displayName ?? "", rows: rows)
     }
 }
 
