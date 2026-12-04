@@ -3174,6 +3174,14 @@ class AppController(private val app: Application) {
         return attempt { hub.moveFavorite(pageId, up) }.onFailure { report(it) }.isSuccess
     }
 
+    /** M228 (docs/WIKI.md §34.3-9): ⋯ 「フォロー」 / 「フォローをやめる」; the open page takes the answer, the banner says so. */
+    suspend fun setWikiFollowing(pageId: String, on: Boolean): Boolean {
+        val hub = engine?.wiki ?: return false
+        return attempt { hub.setFollowing(pageId, on) }
+            .onSuccess { out -> if (out != null) notice = L10n.str(if (out.following) R.string.docs_follow_done else R.string.docs_unfollow_done) }
+            .onFailure { report(it) }.isSuccess
+    }
+
     // --- templates and duplicating (M146, docs/WIKI.md §24.3) ------------------------------------------
 
     /** The create sheet's gallery: built-in templates and the template pages I can read. */

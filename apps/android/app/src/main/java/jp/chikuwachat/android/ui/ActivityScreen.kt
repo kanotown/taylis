@@ -59,6 +59,7 @@ import java.time.Instant
 import java.time.ZonedDateTime
 import jp.chikuwachat.android.api.ActivityItem
 import jp.chikuwachat.android.api.ActivityListOut
+import jp.chikuwachat.android.api.ActivityPage
 import jp.chikuwachat.android.api.MessageOut
 import jp.chikuwachat.android.app.AppController
 import jp.chikuwachat.android.sync.ActivityRules
@@ -92,6 +93,7 @@ object ActivityText {
         // M227 (WIKI.md §34.11): 「佐藤 が「題名」にコメントしました」.
         item.page?.let { page ->
             val title = page.title.ifBlank { L10n.str(R.string.docs_untitled) }
+            if (item.kind == "page_update") return pageEdited(item.actorIds, title, name) // M228
             val actor = actors(item.actorIds, name)
             return when (item.kind) {
                 "page_shared" -> L10n.str(R.string.docs_shared_with_you, actor, title)
@@ -107,6 +109,23 @@ object ActivityText {
             "canvas_mention" -> L10n.str(R.string.activity_screen_mentioned_you_in_canvas, who, item.canvas?.title ?: L10n.str(R.string.common_canvas))
             else -> who.trim()
         }
+    }
+
+    /**
+     * M228 (WIKI.md §34.3-9): a page_update item's headline — 「佐藤 が「題名」を編集しました」, with several people
+     * 「佐藤 ほか 2 人が「題名」を編集しました」 (`ids`: everyone who saved, the newest first).
+     */
+    fun pageEdited(ids: List<String>, title: String, name: (String) -> String?): String {
+        val first = ids.firstOrNull()?.let(name) ?: L10n.str(R.string.activity_screen_someone)
+        return if (ids.size > 1) L10n.str(R.string.docs_page_edited_others, first, ids.size - 1, title)
+        else L10n.str(R.string.docs_page_edited, first, title)
+    }
+
+    /** M228: a page_update item's second line, 「+12 −3 行」; empty (left out) when the saves changed no line. */
+    fun pageEditedLines(page: ActivityPage): String {
+        val added = page.linesAdded ?: 0
+        val removed = page.linesRemoved ?: 0
+        return if (added == 0 && removed == 0) "" else L10n.str(R.string.docs_page_edited_lines, added, removed)
     }
 
     /** The conversation the item is in (a message's, or the canvas's). */
@@ -129,7 +148,7 @@ object ActivityText {
         if (item.reservation != null) return ActivityTarget.Reservations
         item.lending?.let { return ActivityTarget.Lending(it.lendingItemId, it.loanId) } // M172
         item.canvas?.takeIf { item.kind == "canvas_mention" }?.let { return ActivityTarget.Canvas(it.channelId, it.canvasId) }
-        // M122; M227: a comment's item opens the page at its thread.
+        // M122; M227: a comment's item opens the page at its thread; M228: an update's opens the page (as it is now).
         item.page?.let { return ActivityTarget.Page(it.pageId, it.threadId.takeIf { _ -> item.kind == "page_comment" }) }
         return item.message?.let { ActivityTarget.Message(it) }
     }
@@ -167,6 +186,8 @@ object ActivityText {
         item.reservation?.let { return it.text } // M112
         item.lending?.let { return it.text } // M172: the server's line in my language
         item.canvas?.takeIf { item.kind == "canvas_mention" }?.let { return if (it.itemId in blanked) "" else it.excerpt }
+        // M228: an update's lines instead of an excerpt (it has none).
+        item.page?.takeIf { item.kind == "page_update" }?.let { return pageEditedLines(it) }
         item.page?.let { return if (it.itemId in blanked) "" else it.excerpt } // M122: a mention's line; a share has none
         return item.message?.let(messageLine) ?: ""
     }

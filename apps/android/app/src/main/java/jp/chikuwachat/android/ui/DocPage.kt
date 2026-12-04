@@ -39,6 +39,8 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Refresh
@@ -457,6 +459,8 @@ private fun DocPageView(
                         onRemoveIcon = { scope.launch { controller.setWikiPageIcon(pageId, null) } },
                         trashRow = kind == "row",
                         onTrash = if (usable && WikiManage.canTrash(level, locked, kind)) ({ trashAsking = true }) else null,
+                        following = page?.following?.takeIf { usable },
+                        onFollow = { on -> scope.launch { controller.setWikiFollowing(pageId, on) } },
                     ),
                 )
             }
@@ -972,11 +976,14 @@ private class PageMenuExtras(
     val onRemoveIcon: () -> Unit,
     val trashRow: Boolean,
     val onTrash: (() -> Unit)?,
+    /** M228 (WIKI.md §34.3-9): whether I follow the page (null: not offered — not loaded yet, gone). */
+    val following: Boolean? = null,
+    val onFollow: (Boolean) -> Unit = {},
 )
 
 /**
- * ⋮: 子ページを作る (edit), 題名を変更 (edit), M225's アイコン (edit), 複製, お気に入り, ページ内を検索, 履歴…, ページの情報,
- * 共有, 移動先… (full), ロック (full), リンクをコピー, 本文をコピー, 再読み込み, ゴミ箱に移す (full; a row: edit).
+ * ⋮: 子ページを作る (edit), 題名を変更 (edit), M225's アイコン (edit), 複製, お気に入り, M228's フォロー, ページ内を検索, 履歴…,
+ * ページの情報, 共有, 移動先… (full), ロック (full), リンクをコピー, 本文をコピー, 再読み込み, ゴミ箱に移す (full; a row: edit).
  */
 @Composable
 private fun PageMenu(
@@ -1017,6 +1024,14 @@ private fun PageMenu(
                 leadingIcon = { Icon(if (favorite) Icons.Outlined.StarOutline else Icons.Outlined.Star, null) },
                 onClick = { open = false; onFavorite(!favorite) },
             )
+            // M228: 「フォロー」 / 「フォローをやめる」 (any page I can read: rows and databases too).
+            extras.following?.takeIf { !gone }?.let { following ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (following) R.string.docs_unfollow else R.string.docs_follow)) },
+                    leadingIcon = { Icon(if (following) Icons.Outlined.NotificationsOff else Icons.Outlined.NotificationsNone, null) },
+                    onClick = { open = false; extras.onFollow(!following) },
+                )
+            }
             if (lock != null && !gone) DropdownMenuItem(
                 text = { Text(stringResource(if (lock) R.string.docs_lock_unlock else if (database) R.string.docs_lock_lock_database else R.string.docs_lock_lock)) },
                 leadingIcon = { Icon(if (lock) Icons.Outlined.LockOpen else Icons.Outlined.Lock, null) },

@@ -48,6 +48,10 @@
     <string name="docs_someone">誰か</string>
     <string name="docs_mentioned_you">%1$s が「%2$s」であなたをメンションしました</string>
     <string name="docs_shared_with_you">%1$s が「%2$s」を共有しました</string>
+    <!-- M228 (docs/WIKI.md §34.3-9): a page_update activity item (someone else saved a page I follow) and its lines. -->
+    <string name="docs_page_edited">%1$s が「%2$s」を編集しました</string>
+    <string name="docs_page_edited_others">%1$s ほか %2$d 人が「%3$s」を編集しました</string>
+    <string name="docs_page_edited_lines">+%1$d −%2$d 行</string>
     <string name="docs_activity_where">ドキュメント</string>
     <string name="docs_search_empty">一致するページはありません</string>
     <string name="docs_search_hint">ページの題名と本文から探します（読めるページだけ）。</string>

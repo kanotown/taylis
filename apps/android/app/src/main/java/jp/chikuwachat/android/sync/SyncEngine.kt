@@ -1136,6 +1136,18 @@ class SyncEngine(
                 if (commented.byUserId != null && (commented.byUserId == me?.id || store.isBlocked(commented.byUserId))) return
                 onWikiCommented?.invoke(commented)
             }
+            // M228 (WIKI.md §34.3-9): I follow a page now or no longer (another device of mine, or I made / commented on
+            // it): an open page's ⋯ follows.
+            "wiki.follow.updated" -> {
+                val pageId = frame.data.str("page_id") ?: return
+                wiki.followUpdated(pageId, frame.data.bool("following") ?: return)
+            }
+            // M228 (U8): someone else saved a page I follow — a page_update activity item of mine was written or gained a
+            // person: the badge and the list read again. Never a banner or a notification (updates never notify).
+            "wiki.edited" -> {
+                store.noteActivity()
+                scheduleActivityRefresh()
+            }
             "canvas.mentioned" -> {
                 // M77 (CANVAS.md §20.5): the save wrote (or moved) my canvas activity item: the badge and the list on
                 // screen read again, collapsed like a message mention.

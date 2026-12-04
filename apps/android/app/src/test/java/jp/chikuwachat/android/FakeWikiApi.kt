@@ -53,7 +53,7 @@ class FakeWikiApi : WikiApi {
     fun pageOut(): PageOut = PageOut(
         id = pageId, parentId = null, position = "a", title = "マニュアル", version = version, headRevId = head, myLevel = level,
         createdBy = "u1", updatedBy = "u2", createdAt = "2026-10-07T00:00:00Z", updatedAt = "2026-10-07T00:00:00Z", body = body,
-        breadcrumbs = crumbs, children = emptyList(),
+        breadcrumbs = crumbs, children = emptyList(), following = following,
     )
 
     override suspend fun wikiTree(etag: String?): Pair<WikiTreeOut?, String?> {
@@ -72,7 +72,8 @@ class FakeWikiApi : WikiApi {
         calls.add("page $pageId " + (etag ?: "-"))
         fail()
         if (pageId != this.pageId) throw ApiException.Api(404, "page_not_found", "Page not found")
-        return if (etag == "\"v$version-$level\"") null else pageOut()
+        // M228: the server's ETag says whether I follow the page too.
+        return if (etag == "\"v$version-$level${if (following) "-f" else ""}\"") null else pageOut()
     }
 
     override suspend fun saveWikiPage(pageId: String, baseRevId: String, body: String, clientSaveId: String, onConflict: String): PageSaveOut {
@@ -156,5 +157,29 @@ class FakeWikiApi : WikiApi {
         recentCalls.add(limit)
         recentFailures.removeFirstOrNull()?.let { throw it }
         return jp.chikuwachat.android.api.RecentPagesOut(recent.take(limit))
+    }
+
+    // M228: whether I follow the page (in GET's answer and its ETag), kept out of `calls` like the favorites.
+    var following = false
+    var followReason: String? = null
+    val followCalls = ArrayList<String>()
+    val followFailures = ArrayDeque<Throwable>()
+
+    override suspend fun followWikiPage(pageId: String): jp.chikuwachat.android.api.FollowOut {
+        followCalls.add("PUT $pageId")
+        followFailures.removeFirstOrNull()?.let { throw it }
+        if (pageId != this.pageId) throw ApiException.Api(404, "page_not_found", "Page not found")
+        following = true
+        if (followReason == null) followReason = "manual"
+        return jp.chikuwachat.android.api.FollowOut(pageId, true, followReason)
+    }
+
+    override suspend fun unfollowWikiPage(pageId: String): jp.chikuwachat.android.api.FollowOut {
+        followCalls.add("DELETE $pageId")
+        followFailures.removeFirstOrNull()?.let { throw it }
+        if (pageId != this.pageId) throw ApiException.Api(404, "page_not_found", "Page not found")
+        following = false
+        followReason = null
+        return jp.chikuwachat.android.api.FollowOut(pageId, false, null)
     }
 }

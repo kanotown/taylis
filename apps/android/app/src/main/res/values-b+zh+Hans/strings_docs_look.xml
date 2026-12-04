@@ -15,6 +15,10 @@
     <string name="docs_lock_ask_full">拥有完全访问权限的人可以解锁。</string>
     <string name="docs_favorite_add">添加到收藏</string>
     <string name="docs_favorite_remove">从收藏中移除</string>
+    <string name="docs_follow">关注</string>
+    <string name="docs_unfollow">取消关注</string>
+    <string name="docs_follow_done">已关注此页面</string>
+    <string name="docs_unfollow_done">已取消关注</string>
     <string name="docs_favorite_section">收藏</string>
     <string name="docs_recent_section">最近</string>
     <string name="docs_recent_more">查看更多</string>

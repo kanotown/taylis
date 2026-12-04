@@ -7,6 +7,7 @@ import jp.chikuwachat.android.api.CanvasOut
 import jp.chikuwachat.android.api.CanvasSaveOut
 import jp.chikuwachat.android.api.Codec
 import jp.chikuwachat.android.api.FavoritesOut
+import jp.chikuwachat.android.api.FollowOut
 import jp.chikuwachat.android.api.PageConflictDetails
 import jp.chikuwachat.android.api.PageItem
 import jp.chikuwachat.android.api.PageOut
@@ -72,6 +73,11 @@ interface WikiApi {
 
     /** M224 (WIKI.md §34.3-6): GET /wiki/recent — the pages I opened lately, newest first. */
     suspend fun wikiRecent(limit: Int): RecentPagesOut
+
+    /** M228 (WIKI.md §34.3-9): PUT …/follow (201 now, 200 already) — 「フォロー」; 404 page_not_found for a page I cannot read. */
+    suspend fun followWikiPage(pageId: String): FollowOut
+    /** M228: DELETE …/follow — 「フォローをやめる」 (nothing to do is fine). */
+    suspend fun unfollowWikiPage(pageId: String): FollowOut
 }
 
 /** A page's copy for offline reading: what the server last gave, and when (CachedCanvas's counterpart). */
@@ -86,10 +92,11 @@ fun PageOut.toCanvas(): CanvasOut = CanvasOut(
 )
 
 /**
- * One open page's endpoints for [CanvasSaver]: GET /wiki/pages/{id} (If-None-Match `"v<version>-<level>"`) and PUT
- * …/content. The page's own parts (level, breadcrumbs, children, icon) are kept in [page]; a save's answer and a
- * conflict's head have no breadcrumbs or children, so the last ones stay. 409 page_conflict / page_base_expired come
- * back as the canvas codes with the head in the canvas shape, so the saver's choices work unchanged.
+ * One open page's endpoints for [CanvasSaver]: GET /wiki/pages/{id} (If-None-Match `"v<version>-<level>"`, M228: with
+ * `-f` while I follow it) and PUT …/content. The page's own parts (level, breadcrumbs, children, icon, whether I follow
+ * it) are kept in [page]; a save's answer and a conflict's head have no breadcrumbs, children or follow state, so the
+ * last ones stay. 409 page_conflict / page_base_expired come back as the canvas codes with the head in the canvas shape,
+ * so the saver's choices work unchanged.
  */
 class WikiPageSource(val id: String, private val api: WikiApi, private val onPage: (PageOut) -> Unit = {}) : CanvasSaveApi {
     private val _page = MutableStateFlow<PageOut?>(null)
@@ -106,8 +113,16 @@ class WikiPageSource(val id: String, private val api: WikiApi, private val onPag
 
     private fun take(next: PageOut) {
         val known = _page.value
-        _page.value = if (next.breadcrumbs == null && known != null) next.copy(breadcrumbs = known.breadcrumbs, children = known.children) else next
+        _page.value = if (next.breadcrumbs == null && known != null) {
+            next.copy(breadcrumbs = known.breadcrumbs, children = known.children, following = known.following)
+        } else next
         onPage(_page.value!!)
+    }
+
+    /** M228: the toggle's answer or wiki.follow.updated — what the next read's ETag says too (a 304 keeps it). */
+    fun applyFollowing(following: Boolean) {
+        val known = _page.value ?: return
+        if (known.following != following) _page.value = known.copy(following = following)
     }
 
     /**
@@ -121,8 +136,8 @@ class WikiPageSource(val id: String, private val api: WikiApi, private val onPag
     }
 
     override suspend fun getCanvas(canvasId: String, knownVersion: Long?): CanvasOut? {
-        val level = _page.value?.myLevel
-        val etag = if (knownVersion != null && level != null) "\"v$knownVersion-$level\"" else null
+        val known = _page.value
+        val etag = if (knownVersion != null && known != null) etag(knownVersion, known.myLevel, known.following) else null
         val got = api.wikiPage(id, etag) ?: return null
         take(got)
         return got.toCanvas()
@@ -152,6 +167,14 @@ class WikiPageSource(val id: String, private val api: WikiApi, private val onPag
             CanvasConflictDetails.serializer(), CanvasConflictDetails(details.head.toCanvas(), details.conflicts, details.timedOut),
         )
         return ApiException.Api(e.status, code, e.detail, mapped)
+    }
+
+    companion object {
+        /**
+         * The server's ETag for the page as I see it: `"v<version>-<level>"`, and M228 `-f` while I follow it (a follow
+         * changed elsewhere then reads the page again instead of answering 304).
+         */
+        fun etag(version: Long, level: String, following: Boolean): String = "\"v$version-$level${if (following) "-f" else ""}\""
     }
 }
 
@@ -468,6 +491,32 @@ class WikiHub(
         favorites = api.favoriteWikiPage(pageId, before, after).pages
         emit()
     }
+
+    // --- M228: follows (WIKI.md §34.3-9) ---------------------------------------------------------------
+
+    /**
+     * Whether I follow the page, as the open page knows it: its last read (200; a 304 keeps it), the toggle's answer and
+     * wiki.follow.updated. False for a page not open here (nothing shows it).
+     */
+    fun isFollowing(pageId: String): Boolean = source(pageId)?.page?.value?.following == true
+
+    /** 「フォロー」 / 「フォローをやめる」: the open page takes the server's answer at once. Throws what the server said. */
+    suspend fun setFollowing(pageId: String, on: Boolean): FollowOut? {
+        val api = api ?: return null
+        val out = if (on) api.followWikiPage(pageId) else api.unfollowWikiPage(pageId)
+        followUpdated(pageId, out.following)
+        return out
+    }
+
+    /** wiki.follow.updated (another device of mine, or I made / commented on the page): the open page's toggle follows. */
+    fun followUpdated(pageId: String, following: Boolean) {
+        val source = source(pageId) ?: return
+        source.applyFollowing(following)
+        emit()
+    }
+
+    private fun source(pageId: String): WikiPageSource? =
+        sources[pageId] ?: sources.entries.firstOrNull { it.key.equals(pageId, ignoreCase = true) }?.value
 
     // --- M224: the recent pages (WIKI.md §34.3-6) ---------------------------------------------------------
 

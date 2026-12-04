@@ -16,6 +16,11 @@
     <string name="docs_lock_ask_full">解除できるのはフルアクセスの人です</string>
     <string name="docs_favorite_add">お気に入りに追加</string>
     <string name="docs_favorite_remove">お気に入りから外す</string>
+    <!-- M228 (docs/WIKI.md §34.3-9): ⋯ 「フォロー」 / 「フォローをやめる」 and the banner after it. -->
+    <string name="docs_follow">フォロー</string>
+    <string name="docs_unfollow">フォローをやめる</string>
+    <string name="docs_follow_done">このページをフォローしました</string>
+    <string name="docs_unfollow_done">フォローをやめました</string>
     <string name="docs_favorite_section">お気に入り</string>
     <string name="docs_recent_section">最近</string>
     <string name="docs_recent_more">もっと見る</string>

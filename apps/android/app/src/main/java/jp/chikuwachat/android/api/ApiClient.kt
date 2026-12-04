@@ -1147,6 +1147,14 @@ class ApiClient(
     /** M224 (docs/WIKI.md §34.3-6): the pages I opened lately, newest first (`limit` 1…100). */
     override suspend fun wikiRecent(limit: Int): RecentPagesOut = request("GET", "/api/v1/wiki/recent?limit=${limit.coerceIn(1, 100)}")
 
+    /** M228 (docs/WIKI.md §34.3-9): 「フォロー」 (201 now, 200 already). */
+    override suspend fun followWikiPage(pageId: String): jp.chikuwachat.android.api.FollowOut =
+        request("PUT", "/api/v1/wiki/pages/$pageId/follow")
+
+    /** M228: 「フォローをやめる」. */
+    override suspend fun unfollowWikiPage(pageId: String): jp.chikuwachat.android.api.FollowOut =
+        request("DELETE", "/api/v1/wiki/pages/$pageId/follow")
+
     // --- M225 (docs/WIKI.md §34.3-7): history, trash, move, sharing (read), icon, page info --------------------------
 
     /** The versions, newest first (no side versions, no bodies); everyone who reads the page. */

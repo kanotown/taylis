@@ -48,6 +48,9 @@
     <string name="docs_someone">有人</string>
     <string name="docs_mentioned_you">%1$s 在“%2$s”中提到了您</string>
     <string name="docs_shared_with_you">%1$s 与您共享了“%2$s”</string>
+    <string name="docs_page_edited">%1$s 编辑了“%2$s”</string>
+    <string name="docs_page_edited_others">%1$s 等 %2$d 人编辑了“%3$s”</string>
+    <string name="docs_page_edited_lines">+%1$d −%2$d 行</string>
     <string name="docs_activity_where">文档</string>
     <string name="docs_search_empty">没有匹配的页面</string>
     <string name="docs_search_hint">搜索页面标题和正文（仅限您可读的页面）。</string>

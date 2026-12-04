@@ -1007,7 +1007,10 @@ data class ActivityItem(
     val canvas: ActivityCanvas? = null,
     /** M112: a reservation item's notice (asked for with `include=reservation`). */
     val reservation: ActivityReservation? = null,
-    /** M122 (docs/WIKI.md §9.3): a page_mention / page_shared item's page (asked for with `include=page_mention` / `page_shared`). */
+    /**
+     * M122 (docs/WIKI.md §9.3): a page_mention / page_shared item's page (asked for with `include=page_mention` /
+     * `page_shared`); M227 a page_comment's, M228 a page_update's (someone else saved a page I follow).
+     */
     val page: ActivityPage? = null,
     /** M172 (docs/LENDING.md §8.2): an equipment notice (asked for with `include=lending`). */
     val lending: ActivityLending? = null,
@@ -1033,7 +1036,7 @@ data class ActivityItem(
         "mention", "reaction", "thread_reply" -> message != null
         "canvas_mention" -> canvas != null
         "reservation" -> reservation != null
-        "page_mention", "page_shared", "page_comment" -> page != null
+        "page_mention", "page_shared", "page_comment", "page_update" -> page != null
         "lending" -> lending != null
         else -> false
     }
@@ -1059,7 +1062,7 @@ data class ActivityCanvas(
 /** M77 (CANVAS.md §20.3): the kinds beyond M39's this device reads, sent on every activity call (`include=`). */
 object ActivityInclude {
     /** M112: reservation notices too. */
-    val VALUES = listOf("canvas_mention", "reservation", "page_mention", "page_shared", "lending", "page_comment") // M227: comments
+    val VALUES = listOf("canvas_mention", "reservation", "page_mention", "page_shared", "lending", "page_comment", "page_update") // M227: comments; M228: updates
 
     /** `name=canvas_mention&name=reservation&…` (M122: the pages' two kinds too). */
     fun query(name: String): String = VALUES.joinToString("&") { "$name=$it" }

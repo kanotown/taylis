@@ -15,6 +15,10 @@
     <string name="docs_lock_ask_full">Someone with full access can unlock it.</string>
     <string name="docs_favorite_add">Add to favorites</string>
     <string name="docs_favorite_remove">Remove from favorites</string>
+    <string name="docs_follow">Follow</string>
+    <string name="docs_unfollow">Unfollow</string>
+    <string name="docs_follow_done">Following this page</string>
+    <string name="docs_unfollow_done">Unfollowed</string>
     <string name="docs_favorite_section">Favorites</string>
     <string name="docs_recent_section">Recent</string>
     <string name="docs_recent_more">Show more</string>

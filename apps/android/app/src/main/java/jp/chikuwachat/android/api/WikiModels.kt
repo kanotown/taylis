@@ -93,6 +93,12 @@ data class PageOut(
     val locked: Boolean = false,
     val lockedBy: String? = null,
     val lockedAt: String? = null,
+    /**
+     * M228 (WIKI.md §34.3-9): I follow the page (its saves by others become a page_update activity item). Only GET
+     * /wiki/pages/{id} says it (absent from an older server, a save's answer and a conflict's head: false here, and
+     * [jp.chikuwachat.android.sync.WikiPageSource] keeps what it knew).
+     */
+    val following: Boolean = false,
 ) {
     val item: PageItem
         get() = PageItem(
@@ -112,6 +118,13 @@ data class PageOut(
 /** M157 (WIKI.md §33.2): GET /wiki/favorites and the answers of PUT / DELETE …/favorite — my favorites, in my order. */
 @Serializable
 data class FavoritesOut(val pages: List<PageItem> = emptyList())
+
+/**
+ * M228 (WIKI.md §34.3-9): PUT / DELETE /wiki/pages/{id}/follow — whether I follow the page now, and why (`reason` auto: I
+ * made it or commented on it; manual: 「フォロー」; null when I do not). Lenient, like the others.
+ */
+@Serializable
+data class FollowOut(val pageId: String, val following: Boolean = false, val reason: String? = null)
 
 /**
  * M224 (WIKI.md §34.3-6): a page I opened lately (GET /wiki/recent) — [PageItem]'s fields as I see the page now, and
@@ -221,6 +234,8 @@ data class PageSearchOut(
 /**
  * A page_mention / page_shared activity item's page (asked for with `include=page_mention` / `page_shared`). M227: a
  * page_comment item's too (`include=page_comment`), with the thread it opens and the comment its excerpt is from.
+ * M228: a page_update item's (`include=page_update`): someone else saved a page I follow — `revId` the newest version,
+ * `fromRevId` the one before the first save (null: the page's first), the lines the saves added and removed; no excerpt.
  */
 @Serializable
 data class ActivityPage(
@@ -233,6 +248,9 @@ data class ActivityPage(
     val level: String? = null,
     val threadId: String? = null,
     val commentId: String? = null,
+    val fromRevId: String? = null,
+    val linesAdded: Int? = null,
+    val linesRemoved: Int? = null,
 )
 
 /** wiki.mentioned / wiki.shared (to me): who did it and where. Lenient, like CanvasMentioned. */
@@ -468,8 +486,9 @@ data class CommentAnchorIn(
 data class CommentsReadOut(val readAt: String = "")
 
 /**
- * wiki.commented (to me, while I can read the page): a comment mentions me (`reason` mention) or answers a thread I wrote
- * in (thread). The activity item page_comment and a push come with it. Lenient, like WikiNotice.
+ * wiki.commented (to me, while I can read the page): a comment mentions me (`reason` mention), answers a thread I wrote
+ * in (thread) or (M228) is new on a page I follow (follow; any other value reads the same). The activity item
+ * page_comment and a push come with it. Lenient, like WikiNotice.
  */
 @Serializable
 data class WikiCommented(

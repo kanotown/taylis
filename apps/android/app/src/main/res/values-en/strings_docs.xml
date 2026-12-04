@@ -48,6 +48,9 @@
     <string name="docs_someone">Someone</string>
     <string name="docs_mentioned_you">%1$s mentioned you in \"%2$s\"</string>
     <string name="docs_shared_with_you">%1$s shared \"%2$s\" with you</string>
+    <string name="docs_page_edited">%1$s edited “%2$s”</string>
+    <string name="docs_page_edited_others">%1$s and %2$d others edited “%3$s”</string>
+    <string name="docs_page_edited_lines">+%1$d −%2$d lines</string>
     <string name="docs_activity_where">Docs</string>
     <string name="docs_search_empty">No matching pages</string>
     <string name="docs_search_hint">Searches page titles and text (only pages you can read).</string>
