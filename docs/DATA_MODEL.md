@@ -501,8 +501,11 @@ CREATE TABLE emoji_preset_removals (
 CREATE TABLE reminders (
   id          uuid PRIMARY KEY,
   user_id     uuid NOT NULL REFERENCES users(id),
-  message_id  uuid NOT NULL REFERENCES messages(id),
-  channel_id  uuid NOT NULL REFERENCES channels(id),
+  message_id  uuid REFERENCES messages(id),           -- M233 (0148) から NULL 可：ページの日付のリマインダーは NULL
+  channel_id  uuid REFERENCES channels(id),           -- 同上
+  page_id     uuid REFERENCES wiki_pages(id) ON DELETE CASCADE, -- M233：日付のメンションのあるページ
+  mention     varchar(32),                            -- M233：`<@date:…>` の値（`2026-12-04`・`2026-12-04T15:00+09:00`）
+  mention_state varchar(16),                          -- M233：ok（head にある）| orphaned（本文から消えた。発火はする）
   note        varchar(200),
   preview     text,                                   -- 使わない (空)。表示・通知の文面は元のメッセージから毎回作る
   remind_at   timestamptz NOT NULL,
@@ -515,7 +518,20 @@ CREATE TABLE reminders (
 CREATE INDEX reminders_due_idx  ON reminders (status, remind_at);
 CREATE INDEX reminders_user_idx ON reminders (user_id, status, remind_at);
 CREATE INDEX reminders_message_kind_idx ON reminders (message_id, kind, created_at);
+CREATE INDEX reminders_page_idx ON reminders (page_id, status) WHERE page_id IS NOT NULL; -- M233
+-- M233: ck_reminders_target — メッセージ（message_id・channel_id）かページ（page_id・mention・mention_state）のどちらか一方
 ```
+
+- **ページの日付のリマインダー（M233、移行 0148、WIKI.md §34.24）**：ページの日付のチップの「リマインダー」で、本人だけのものを
+  `POST /wiki/pages/{id}/reminders {mention, remind_at, note?}` で作る（読める人なら誰でも。head にその日付が無ければ
+  `409 date_mention_not_found`、日付でない値は `400 invalid_date_mention`、同じ日付・時刻の pending があればそれを 200）。**本文には
+  書かない**（Markdown からは誰が置いたか分からない）。ページの head が変わるたび（保存・マージ・版の復元・テンプレート・Notion の
+  上書き）同じトランザクションで pending のものを動かす（`reminders/page_anchors.py`）：新しい head に同じ値があればそのまま（orphaned
+  なら ok に戻す）、ちょうど 1 つの値が消えて 1 つの値が増えたなら（日付を直した）その差だけ `remind_at` をずらして値を替える（両方に
+  時刻があれば時刻の差、ほかは日の差）、それ以外は `orphaned`（消さず、時刻になれば発火する）。読めなくなったページ（ゴミ箱・共有を
+  外された）のものは一覧に出さず、時刻に `cancelled`。ページを完全に消すと CASCADE。一覧は `GET /reminders?include=page` のときだけ
+  （M233 より前の端末は `message_id` を必ずあるものとして読むため）、イベントは `wiki.reminder.updated`（同じ形）、プッシュは
+  `kind = page`。上限 200 件・バッジの数え方はメッセージのものと同じ。
 
 - 個人データ。時刻になるとワーカー (予約送信と同じループ) が `fired` にして `reminder.updated` (audience=user)
   を書き、PushPlanner がその行から本人の端末へ `kind = reminder` のプッシュを作る (DND 中は出さない)。
@@ -2312,6 +2328,11 @@ CREATE INDEX messages_mention_all_idx     ON messages (created_at) WHERE mention
   M223（2026-12-04、WIKI.md §34.13、ケースは同じファイルの `m223`）：書き方は変えない。1 行が `[名前](attachment:<id>)` だけの
   行は**ファイルのブロック**（画像の行と同じく段落とリストを終わらせ、種類で描く）、ブックマークの URL が
   `apps/shared/embed-providers.json` の提供元のものなら押すと読み込む**埋め込み**として描く。検索の索引・抜粋は変わらない。
+  M233（2026-12-04、WIKI.md §34.24、ケースは `inline-format.json` の `date_mention`）：**日付のメンション** `<@date:2026-12-04>`・
+  `<@date:2026-12-04T15:00+09:00>`（ASCII の数字、時刻にはいつもオフセット。本当の日付でなければ文字、強調とハイライトの中は文字）。
+  読む人の日・時間帯・言語のチップ（「明日」「12月25日（金）」「明日 15:00」）。読む文字（検索の抜粋・AI・MCP）は `2026-12-04` /
+  `2026-12-04 15:00`、検索の索引（移行 0148）は `<@date:`・オフセット・`>` を外す。メッセージでは文字。古いアプリは文字のまま見せる。
+  リマインダーは本文に書かない（下の `reminders` の `page_id`・`mention`）。
 プレーンテキスト保存は将来の全文検索・意味検索・要約の前提でもある (ARCHITECTURE.md §10)。
 
 ### 各操作と seq / updated_seq
