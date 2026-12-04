@@ -1822,6 +1822,7 @@
       },
       "AddProperty": {
         "additionalProperties": false,
+        "description": "M229: `status: true` with type select makes a status (its options default to 未着手 /\n進行中 / 完了, one in each group); a rollup needs `rollup`; a unique ID takes `unique_id`\n(its numbers are given to the rows there are, oldest first).",
         "properties": {
           "after_id": {
             "anyOf": [
@@ -1881,6 +1882,21 @@
               }
             ]
           },
+          "rollup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RollupIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "default": false,
+            "title": "Status",
+            "type": "boolean"
+          },
           "type": {
             "enum": [
               "text",
@@ -1895,10 +1911,23 @@
               "created_time",
               "updated_time",
               "created_by",
-              "updated_by"
+              "updated_by",
+              "rollup",
+              "unique_id",
+              "files"
             ],
             "title": "Type",
             "type": "string"
+          },
+          "unique_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UniqueIdIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -15198,9 +15227,66 @@
         "title": "FileListOut",
         "type": "object"
       },
+      "FileRef": {
+        "description": "M229: a file of a files cell (an attachment of the row's page: GET /attachments/{id}/content,\n…/thumbnail when `has_thumbnail`).",
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "has_thumbnail": {
+            "default": false,
+            "title": "Has Thumbnail",
+            "type": "boolean"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "content_type",
+          "size_bytes"
+        ],
+        "title": "FileRef",
+        "type": "object"
+      },
       "FilterCondition": {
         "additionalProperties": false,
-        "description": "One condition. value: text (contains…), a number (gt…), an option id (select), a user\nid or \"me\" (person), a row id (relation), true / false (checkbox), \"YYYY-MM-DD\" or (M221) a\nrelative date (date), or {\"start\", \"end\"} dates, each either (between). is_empty /\nis_not_empty take none.\n\nM221 (WIKI.md §34.3-2), a relative date: {\"relative\": RelativeDate, \"n\"?: 1 … 365 (only and\nalways for past_days / next_days)}, counted from today in the query's `tz` (Asia/Tokyo when\nleft out) at every query. A day (today, tomorrow, yesterday) or a span: a week (from\nMonday), a month, a year, or the past / next n days with today ([today - n, today],\n[today, today + n]). `equals` matches a date that touches the span, `before` one that\nstarts before its first day, `after` one that ends after its last day, `on_or_before` /\n`on_or_after` take the span's last / first day in; `between` runs from its start's first day\nto its end's last day. A time is on its day in the query's `tz` (relative: Asia/Tokyo when\nleft out; a fixed day without `tz`: its own offset's day, as before M221).\n\nRelation: a saved view's condition on a row the reader cannot read comes as\n\"restricted:<n>\" (n: the condition's index in the saved view) instead of the row id\n(WIKI.md §5.7). Clients show it as an unreadable row and send it back unchanged: saving the\nview keeps the hidden row id; in a query it matches like an unreadable row (nothing).",
+        "description": "One condition. value: text (contains…), a number (gt…), an option id (select), a user\nid or \"me\" (person), a row id (relation), true / false (checkbox), \"YYYY-MM-DD\" or (M221) a\nrelative date (date), or {\"start\", \"end\"} dates, each either (between). is_empty /\nis_not_empty take none.\n\nM221 (WIKI.md §34.3-2), a relative date: {\"relative\": RelativeDate, \"n\"?: 1 … 365 (only and\nalways for past_days / next_days)}, counted from today in the query's `tz` (Asia/Tokyo when\nleft out) at every query. A day (today, tomorrow, yesterday) or a span: a week (from\nMonday), a month, a year, or the past / next n days with today ([today - n, today],\n[today, today + n]). `equals` matches a date that touches the span, `before` one that\nstarts before its first day, `after` one that ends after its last day, `on_or_before` /\n`on_or_after` take the span's last / first day in; `between` runs from its start's first day\nto its end's last day. A time is on its day in the query's `tz` (relative: Asia/Tokyo when\nleft out; a fixed day without `tz`: its own offset's day, as before M221).\n\nM229 (WIKI.md §34.3-10): a unique ID takes the number ops on its number; a files cell\nis_empty / is_not_empty; a rollup the ops of what it reads as (a number, a date, or its\ntexts joined as one text); a status (a select with groups) also group_is / group_is_not with\n\"todo\" / \"doing\" / \"done\".\n\nRelation: a saved view's condition on a row the reader cannot read comes as\n\"restricted:<n>\" (n: the condition's index in the saved view) instead of the row id\n(WIKI.md §5.7). Clients show it as an unreadable row and send it back unchanged: saving the\nview keeps the hidden row id; in a query it matches like an unreadable row (nothing).",
         "properties": {
           "op": {
             "enum": [
@@ -15219,7 +15305,9 @@
               "after",
               "on_or_before",
               "on_or_after",
-              "between"
+              "between",
+              "group_is",
+              "group_is_not"
             ],
             "title": "Op",
             "type": "string"
@@ -15518,6 +15606,11 @@
             "pattern": "^[a-z0-9_]{1,24}$",
             "title": "Prop Id",
             "type": "string"
+          },
+          "status_group": {
+            "default": false,
+            "title": "Status Group",
+            "type": "boolean"
           }
         },
         "required": [
@@ -20652,7 +20745,7 @@
       },
       "OptionIn": {
         "additionalProperties": false,
-        "description": "An option in a schema change: a new one has no id (the server gives one).",
+        "description": "An option in a schema change: a new one has no id (the server gives one). M229, a status:\nits group; left out, a known option keeps its own and a new one goes to `todo` (an older\nclient that edits a status's options never loses the groups).",
         "properties": {
           "color": {
             "default": "gray",
@@ -20669,6 +20762,22 @@
             ],
             "title": "Color",
             "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "enum": [
+                  "todo",
+                  "doing",
+                  "done"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
           },
           "id": {
             "anyOf": [
@@ -23970,6 +24079,21 @@
               }
             ]
           },
+          "rollup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RollupOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "default": false,
+            "title": "Status",
+            "type": "boolean"
+          },
           "type": {
             "enum": [
               "title",
@@ -23985,10 +24109,23 @@
               "created_time",
               "updated_time",
               "created_by",
-              "updated_by"
+              "updated_by",
+              "rollup",
+              "unique_id",
+              "files"
             ],
             "title": "Type",
             "type": "string"
+          },
+          "unique_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UniqueIdOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -25531,6 +25668,21 @@
               }
             ]
           },
+          "rollup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RollupIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "default": false,
+            "title": "Status",
+            "type": "boolean"
+          },
           "type": {
             "enum": [
               "text",
@@ -25545,10 +25697,23 @@
               "created_time",
               "updated_time",
               "created_by",
-              "updated_by"
+              "updated_by",
+              "rollup",
+              "unique_id",
+              "files"
             ],
             "title": "Type",
             "type": "string"
+          },
+          "unique_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UniqueIdIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -26143,6 +26308,200 @@
         "title": "RolloverPreviewOut",
         "type": "object"
       },
+      "RollupIn": {
+        "additionalProperties": false,
+        "description": "M229 (WIKI.md §34.3-10): a rollup's settings: a relation property of this database, a\nproperty of the database it links to (one the person setting it can read; not a relation,\na rollup or files) and a function that fits that property's type (show_original /\nshow_unique fit any).",
+        "properties": {
+          "fn": {
+            "enum": [
+              "count_all",
+              "count_values",
+              "count_empty",
+              "count_not_empty",
+              "count_unique",
+              "percent_empty",
+              "percent_not_empty",
+              "sum",
+              "average",
+              "median",
+              "min",
+              "max",
+              "range",
+              "earliest",
+              "latest",
+              "date_range",
+              "checked",
+              "unchecked",
+              "percent_checked",
+              "show_original",
+              "show_unique"
+            ],
+            "title": "Fn",
+            "type": "string"
+          },
+          "relation_prop_id": {
+            "pattern": "^[a-z0-9_]{1,24}$",
+            "title": "Relation Prop Id",
+            "type": "string"
+          },
+          "target_prop_id": {
+            "pattern": "^[a-z0-9_]{1,24}$",
+            "title": "Target Prop Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "relation_prop_id",
+          "target_prop_id",
+          "fn"
+        ],
+        "title": "RollupIn",
+        "type": "object"
+      },
+      "RollupOut": {
+        "description": "M229 (WIKI.md §34.3-10): a rollup: `fn` over the values of `target_prop_id` in the rows\nits relation `relation_prop_id` links to. `target_type` / `number_format` describe the target\nas the reader may read it (null: the related database is one they cannot read, or the\nrelation or the target is gone or no longer fits `fn` — the cells are then empty).",
+        "properties": {
+          "fn": {
+            "enum": [
+              "count_all",
+              "count_values",
+              "count_empty",
+              "count_not_empty",
+              "count_unique",
+              "percent_empty",
+              "percent_not_empty",
+              "sum",
+              "average",
+              "median",
+              "min",
+              "max",
+              "range",
+              "earliest",
+              "latest",
+              "date_range",
+              "checked",
+              "unchecked",
+              "percent_checked",
+              "show_original",
+              "show_unique"
+            ],
+            "title": "Fn",
+            "type": "string"
+          },
+          "number_format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "number",
+                  "integer",
+                  "percent",
+                  "yen"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number Format"
+          },
+          "relation_prop_id": {
+            "title": "Relation Prop Id",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "number",
+              "percent",
+              "date",
+              "days",
+              "list"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "target_prop_id": {
+            "title": "Target Prop Id",
+            "type": "string"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "title",
+                  "text",
+                  "number",
+                  "select",
+                  "multi_select",
+                  "date",
+                  "person",
+                  "checkbox",
+                  "url",
+                  "relation",
+                  "created_time",
+                  "updated_time",
+                  "created_by",
+                  "updated_by",
+                  "rollup",
+                  "unique_id",
+                  "files"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type"
+          }
+        },
+        "required": [
+          "relation_prop_id",
+          "target_prop_id",
+          "fn",
+          "result"
+        ],
+        "title": "RollupOut",
+        "type": "object"
+      },
+      "RollupValue": {
+        "description": "M229 (WIKI.md §34.3-10): a rollup cell, worked out at every read over the related rows the\nreader can read (never stored). value: as the property's `rollup.result` says (a count or a\nnumber, a fraction, a stored date or time, days, or a list of texts); null when there is\nnothing to compute. `partial`: the cell also links to rows the reader cannot read; they are in\nno count (how many is never said).",
+        "properties": {
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "RollupValue",
+        "type": "object"
+      },
       "RowCover": {
         "description": "M147: a gallery card's picture, the first image of the row's body (an image attached to\nthe row), or (M157) the row's page cover: GET /attachments/{attachment_id}/thumbnail when\n`thumbnail`, else …/content. `offset`: the page cover's vertical position (0 … 100; 50 for a\nbody image).",
         "properties": {
@@ -26401,6 +26760,23 @@
       "RowOut": {
         "description": "A row without its body (GET /wiki/pages/{id} has the body).",
         "properties": {
+          "computed": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/RollupValue"
+                },
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/FileRef"
+                  },
+                  "type": "array"
+                }
+              ]
+            },
+            "title": "Computed",
+            "type": "object"
+          },
           "cover": {
             "anyOf": [
               {
@@ -26605,7 +26981,8 @@
                 "enum": [
                   "body",
                   "none",
-                  "page_cover"
+                  "page_cover",
+                  "files"
                 ],
                 "type": "string"
               },
@@ -26614,6 +26991,18 @@
               }
             ],
             "title": "Cover"
+          },
+          "cover_prop_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Prop Id"
           },
           "covers": {
             "default": false,
@@ -27559,6 +27948,22 @@
             ],
             "title": "Color",
             "type": "string"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "enum": [
+                  "todo",
+                  "doing",
+                  "done"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
           },
           "id": {
             "pattern": "^[a-z0-9_]{1,24}$",
@@ -30562,6 +30967,39 @@
         "title": "TreeOut",
         "type": "object"
       },
+      "UniqueIdIn": {
+        "additionalProperties": false,
+        "description": "M229: a unique ID's prefix (\"EQ\" → EQ-12; \"\" for the number alone).",
+        "properties": {
+          "prefix": {
+            "default": "",
+            "maxLength": 12,
+            "title": "Prefix",
+            "type": "string"
+          }
+        },
+        "title": "UniqueIdIn",
+        "type": "object"
+      },
+      "UniqueIdOut": {
+        "description": "M229: a unique ID: `prefix`-n (\"EQ-12\"; n alone without a prefix). `next` is the number the\nnext row gets (numbers are never given twice).",
+        "properties": {
+          "next": {
+            "title": "Next",
+            "type": "integer"
+          },
+          "prefix": {
+            "title": "Prefix",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prefix",
+          "next"
+        ],
+        "title": "UniqueIdOut",
+        "type": "object"
+      },
       "UnreadSummaryOut": {
         "description": "What the workspace switcher shows for a workspace that is not open (WORKSPACES.md §6).",
         "properties": {
@@ -30638,6 +31076,37 @@
               }
             ],
             "title": "Options"
+          },
+          "rollup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RollupIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "unique_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UniqueIdIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -31531,10 +32000,23 @@
             "enum": [
               "body",
               "none",
-              "page_cover"
+              "page_cover",
+              "files"
             ],
             "title": "Cover",
             "type": "string"
+          },
+          "cover_prop_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Prop Id"
           },
           "date_prop_id": {
             "anyOf": [
@@ -31667,10 +32149,23 @@
             "enum": [
               "body",
               "none",
-              "page_cover"
+              "page_cover",
+              "files"
             ],
             "title": "Cover",
             "type": "string"
+          },
+          "cover_prop_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Prop Id"
           },
           "date_prop_id": {
             "anyOf": [

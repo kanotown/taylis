@@ -9157,7 +9157,12 @@ export interface components {
             /** Unread Count */
             unread_count: number;
         };
-        /** AddProperty */
+        /**
+         * AddProperty
+         * @description M229: `status: true` with type select makes a status (its options default to 未着手 /
+         *     進行中 / 完了, one in each group); a rollup needs `rollup`; a unique ID takes `unique_id`
+         *     (its numbers are given to the rows there are, oldest first).
+         */
         AddProperty: {
             /** After Id */
             after_id?: string | null;
@@ -9176,11 +9181,18 @@ export interface components {
             /** Options */
             options?: components["schemas"]["OptionIn"][];
             relation?: components["schemas"]["RelationIn"] | null;
+            rollup?: components["schemas"]["RollupIn"] | null;
+            /**
+             * Status
+             * @default false
+             */
+            status: boolean;
             /**
              * Type
              * @enum {string}
              */
-            type: "text" | "number" | "select" | "multi_select" | "date" | "person" | "checkbox" | "url" | "relation" | "created_time" | "updated_time" | "created_by" | "updated_by";
+            type: "text" | "number" | "select" | "multi_select" | "date" | "person" | "checkbox" | "url" | "relation" | "created_time" | "updated_time" | "created_by" | "updated_by" | "rollup" | "unique_id" | "files";
+            unique_id?: components["schemas"]["UniqueIdIn"] | null;
         };
         /** AdminEffective */
         AdminEffective: {
@@ -14090,6 +14102,33 @@ export interface components {
             next_cursor: string | null;
         };
         /**
+         * FileRef
+         * @description M229: a file of a files cell (an attachment of the row's page: GET /attachments/{id}/content,
+         *     …/thumbnail when `has_thumbnail`).
+         */
+        FileRef: {
+            /** Content Type */
+            content_type: string;
+            /** Filename */
+            filename: string;
+            /**
+             * Has Thumbnail
+             * @default false
+             */
+            has_thumbnail: boolean;
+            /** Height */
+            height?: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Width */
+            width?: number | null;
+        };
+        /**
          * FilterCondition
          * @description One condition. value: text (contains…), a number (gt…), an option id (select), a user
          *     id or "me" (person), a row id (relation), true / false (checkbox), "YYYY-MM-DD" or (M221) a
@@ -14106,6 +14145,11 @@ export interface components {
          *     to its end's last day. A time is on its day in the query's `tz` (relative: Asia/Tokyo when
          *     left out; a fixed day without `tz`: its own offset's day, as before M221).
          *
+         *     M229 (WIKI.md §34.3-10): a unique ID takes the number ops on its number; a files cell
+         *     is_empty / is_not_empty; a rollup the ops of what it reads as (a number, a date, or its
+         *     texts joined as one text); a status (a select with groups) also group_is / group_is_not with
+         *     "todo" / "doing" / "done".
+         *
          *     Relation: a saved view's condition on a row the reader cannot read comes as
          *     "restricted:<n>" (n: the condition's index in the saved view) instead of the row id
          *     (WIKI.md §5.7). Clients show it as an unreadable row and send it back unchanged: saving the
@@ -14116,7 +14160,7 @@ export interface components {
              * Op
              * @enum {string}
              */
-            op: "contains" | "not_contains" | "equals" | "not_equals" | "starts_with" | "is_empty" | "is_not_empty" | "gt" | "gte" | "lt" | "lte" | "before" | "after" | "on_or_before" | "on_or_after" | "between";
+            op: "contains" | "not_contains" | "equals" | "not_equals" | "starts_with" | "is_empty" | "is_not_empty" | "gt" | "gte" | "lt" | "lte" | "before" | "after" | "on_or_before" | "on_or_after" | "between" | "group_is" | "group_is_not";
             /** Prop Id */
             prop_id: string;
             /** Value */
@@ -14251,6 +14295,11 @@ export interface components {
             hide_empty: boolean;
             /** Prop Id */
             prop_id: string;
+            /**
+             * Status Group
+             * @default false
+             */
+            status_group: boolean;
         };
         /** GroupCreate */
         GroupCreate: {
@@ -16313,7 +16362,9 @@ export interface components {
         };
         /**
          * OptionIn
-         * @description An option in a schema change: a new one has no id (the server gives one).
+         * @description An option in a schema change: a new one has no id (the server gives one). M229, a status:
+         *     its group; left out, a known option keeps its own and a new one goes to `todo` (an older
+         *     client that edits a status's options never loses the groups).
          */
         OptionIn: {
             /**
@@ -16322,6 +16373,8 @@ export interface components {
              * @enum {string}
              */
             color: "gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red";
+            /** Group */
+            group?: ("todo" | "doing" | "done") | null;
             /** Id */
             id?: string | null;
             /** Name */
@@ -17667,11 +17720,18 @@ export interface components {
             /** Options */
             options: components["schemas"]["SelectOption"][];
             relation: components["schemas"]["RelationOut"] | null;
+            rollup?: components["schemas"]["RollupOut"] | null;
+            /**
+             * Status
+             * @default false
+             */
+            status: boolean;
             /**
              * Type
              * @enum {string}
              */
-            type: "title" | "text" | "number" | "select" | "multi_select" | "date" | "person" | "checkbox" | "url" | "relation" | "created_time" | "updated_time" | "created_by" | "updated_by";
+            type: "title" | "text" | "number" | "select" | "multi_select" | "date" | "person" | "checkbox" | "url" | "relation" | "created_time" | "updated_time" | "created_by" | "updated_by" | "rollup" | "unique_id" | "files";
+            unique_id?: components["schemas"]["UniqueIdOut"] | null;
         };
         /**
          * ProviderKeyIn
@@ -18308,11 +18368,18 @@ export interface components {
              */
             op: "retype";
             relation?: components["schemas"]["RelationIn"] | null;
+            rollup?: components["schemas"]["RollupIn"] | null;
+            /**
+             * Status
+             * @default false
+             */
+            status: boolean;
             /**
              * Type
              * @enum {string}
              */
-            type: "text" | "number" | "select" | "multi_select" | "date" | "person" | "checkbox" | "url" | "relation" | "created_time" | "updated_time" | "created_by" | "updated_by";
+            type: "text" | "number" | "select" | "multi_select" | "date" | "person" | "checkbox" | "url" | "relation" | "created_time" | "updated_time" | "created_by" | "updated_by" | "rollup" | "unique_id" | "files";
+            unique_id?: components["schemas"]["UniqueIdIn"] | null;
         };
         /** RevisionMeta */
         RevisionMeta: {
@@ -18528,6 +18595,68 @@ export interface components {
             items: components["schemas"]["RolloverPreviewItem"][];
         };
         /**
+         * RollupIn
+         * @description M229 (WIKI.md §34.3-10): a rollup's settings: a relation property of this database, a
+         *     property of the database it links to (one the person setting it can read; not a relation,
+         *     a rollup or files) and a function that fits that property's type (show_original /
+         *     show_unique fit any).
+         */
+        RollupIn: {
+            /**
+             * Fn
+             * @enum {string}
+             */
+            fn: "count_all" | "count_values" | "count_empty" | "count_not_empty" | "count_unique" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest" | "latest" | "date_range" | "checked" | "unchecked" | "percent_checked" | "show_original" | "show_unique";
+            /** Relation Prop Id */
+            relation_prop_id: string;
+            /** Target Prop Id */
+            target_prop_id: string;
+        };
+        /**
+         * RollupOut
+         * @description M229 (WIKI.md §34.3-10): a rollup: `fn` over the values of `target_prop_id` in the rows
+         *     its relation `relation_prop_id` links to. `target_type` / `number_format` describe the target
+         *     as the reader may read it (null: the related database is one they cannot read, or the
+         *     relation or the target is gone or no longer fits `fn` — the cells are then empty).
+         */
+        RollupOut: {
+            /**
+             * Fn
+             * @enum {string}
+             */
+            fn: "count_all" | "count_values" | "count_empty" | "count_not_empty" | "count_unique" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest" | "latest" | "date_range" | "checked" | "unchecked" | "percent_checked" | "show_original" | "show_unique";
+            /** Number Format */
+            number_format?: ("number" | "integer" | "percent" | "yen") | null;
+            /** Relation Prop Id */
+            relation_prop_id: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "number" | "percent" | "date" | "days" | "list";
+            /** Target Prop Id */
+            target_prop_id: string;
+            /** Target Type */
+            target_type?: ("title" | "text" | "number" | "select" | "multi_select" | "date" | "person" | "checkbox" | "url" | "relation" | "created_time" | "updated_time" | "created_by" | "updated_by" | "rollup" | "unique_id" | "files") | null;
+        };
+        /**
+         * RollupValue
+         * @description M229 (WIKI.md §34.3-10): a rollup cell, worked out at every read over the related rows the
+         *     reader can read (never stored). value: as the property's `rollup.result` says (a count or a
+         *     number, a fraction, a stored date or time, days, or a list of texts); null when there is
+         *     nothing to compute. `partial`: the cell also links to rows the reader cannot read; they are in
+         *     no count (how many is never said).
+         */
+        RollupValue: {
+            /**
+             * Partial
+             * @default false
+             */
+            partial: boolean;
+            /** Value */
+            value: number | string | string[] | null;
+        };
+        /**
          * RowCover
          * @description M147: a gallery card's picture, the first image of the row's body (an image attached to
          *     the row), or (M157) the row's page cover: GET /attachments/{attachment_id}/thumbnail when
@@ -18652,6 +18781,10 @@ export interface components {
          * @description A row without its body (GET /wiki/pages/{id} has the body).
          */
         RowOut: {
+            /** Computed */
+            computed?: {
+                [key: string]: components["schemas"]["RollupValue"] | components["schemas"]["FileRef"][];
+            };
             cover?: components["schemas"]["RowCover"] | null;
             /**
              * Created At
@@ -18741,7 +18874,9 @@ export interface components {
                 [key: string]: "count_all" | "count_values" | "count_empty" | "count_not_empty" | "count_unique" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest" | "latest" | "date_range" | "checked" | "unchecked" | "percent_checked";
             } | null;
             /** Cover */
-            cover?: ("body" | "none" | "page_cover") | null;
+            cover?: ("body" | "none" | "page_cover" | "files") | null;
+            /** Cover Prop Id */
+            cover_prop_id?: string | null;
             /**
              * Covers
              * @default false
@@ -19055,6 +19190,8 @@ export interface components {
              * @enum {string}
              */
             color: "gray" | "brown" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink" | "red";
+            /** Group */
+            group?: ("todo" | "doing" | "done") | null;
             /** Id */
             id: string;
             /** Name */
@@ -20176,6 +20313,28 @@ export interface components {
             pages: components["schemas"]["PageItem"][];
         };
         /**
+         * UniqueIdIn
+         * @description M229: a unique ID's prefix ("EQ" → EQ-12; "" for the number alone).
+         */
+        UniqueIdIn: {
+            /**
+             * Prefix
+             * @default
+             */
+            prefix: string;
+        };
+        /**
+         * UniqueIdOut
+         * @description M229: a unique ID: `prefix`-n ("EQ-12"; n alone without a prefix). `next` is the number the
+         *     next row gets (numbers are never given twice).
+         */
+        UniqueIdOut: {
+            /** Next */
+            next: number;
+            /** Prefix */
+            prefix: string;
+        };
+        /**
          * UnreadSummaryOut
          * @description What the workspace switcher shows for a workspace that is not open (WORKSPACES.md §6).
          */
@@ -20204,6 +20363,10 @@ export interface components {
             op: "update";
             /** Options */
             options?: components["schemas"]["OptionIn"][] | null;
+            rollup?: components["schemas"]["RollupIn"] | null;
+            /** Status */
+            status?: boolean | null;
+            unique_id?: components["schemas"]["UniqueIdIn"] | null;
         };
         /** UserMe */
         UserMe: {
@@ -20446,7 +20609,9 @@ export interface components {
              * @default body
              * @enum {string}
              */
-            cover: "body" | "none" | "page_cover";
+            cover: "body" | "none" | "page_cover" | "files";
+            /** Cover Prop Id */
+            cover_prop_id?: string | null;
             /** Date Prop Id */
             date_prop_id?: string | null;
             filter?: components["schemas"]["FilterGroup"] | null;
@@ -20486,7 +20651,9 @@ export interface components {
              * @default body
              * @enum {string}
              */
-            cover: "body" | "none" | "page_cover";
+            cover: "body" | "none" | "page_cover" | "files";
+            /** Cover Prop Id */
+            cover_prop_id?: string | null;
             /** Date Prop Id */
             date_prop_id?: string | null;
             filter?: components["schemas"]["FilterGroup"] | null;
