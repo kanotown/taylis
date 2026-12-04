@@ -398,6 +398,8 @@ export function viewBody(view: DbView): DbViewIn {
     name: view.name, type: view.type, columns: view.columns, sort: view.sort, filter: view.filter ?? null, date_prop_id: view.date_prop_id ?? null,
     group_by: view.group_by ?? null, cover: view.cover ?? "body", card_size: view.card_size ?? "medium", calcs: view.calcs ?? {},
     cover_prop_id: view.cover_prop_id ?? null,
+    // M231 (WIKI.md §34.3-12): a timeline's end date, scale and arrows (only a timeline has them).
+    ...(view.type === "timeline" ? { end_prop_id: view.end_prop_id ?? null, zoom: view.zoom ?? "month", arrows_by: view.arrows_by ?? null } : {}),
     // M222: a page-only view stays its page's (a server before M222 never sends one, nor is sent the key).
     ...(view.host_page_id ? { host_page_id: view.host_page_id } : {}),
   };
@@ -414,6 +416,7 @@ export function viewDiffers(saved: DbView, draft: DbViewIn): boolean {
   const norm = (v: DbViewIn) => JSON.stringify({
     c: v.columns ?? [], s: v.sort ?? [], f: filter(v.filter), d: v.date_prop_id ?? null,
     g: group(v.group_by), cv: v.cover ?? "body", cp: v.cover === "files" ? v.cover_prop_id ?? null : null, cs: v.card_size ?? "medium", k: calcs(v.calcs),
+    tl: v.type === "timeline" ? { e: v.end_prop_id ?? null, z: v.zoom ?? "month", a: v.arrows_by ?? null } : null,
   });
   return norm(viewBody(saved)) !== norm(draft);
 }

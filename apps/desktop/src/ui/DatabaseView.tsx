@@ -10,6 +10,8 @@
  *   from one, ✎ to edit it, ☆ to make it the default), a blank row and a new template.
  * - calendar: a month by a date property; a row with a range spans its days, a click on a day adds a row on that day,
  *   a row dragged to another day moves its date (and its end with it). On a narrow screen, the month as an agenda.
+ * - timeline (M231, WIKI.md §34.3-12, DbTimeline.tsx): bars across days to quarters, the window around the shown days
+ *   asked for with `range`; a drag writes both dates in one write, with 「元に戻す」. On a narrow screen, an agenda.
  */
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, Eye, EyeOff, FileText, Filter, LayoutTemplate, Loader2, Maximize2, MoreHorizontal, Pencil, Plus, Save, Star, Trash2, X } from "lucide-react";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -22,6 +24,8 @@ import { CellDisplay, CellEditor, type DbCtx, PropertyDialog, PropIcon, propName
 import { CalcCell, FilterButton, SearchBox, selectClass, ToolButton } from "./DbQuery";
 import { type CellKey, cellDomKey, cellFromDomKey, cellSelector, sameCell, stepCell, typedSeed } from "./dbTableNav";
 import { BoardEmpty, BoardView, GalleryView, type Grouping, LayoutButton, ListView, SectionHeader, ViewFooter, viewIcon } from "./DbViews";
+import { before as valuesBefore, DEFAULT_ZOOM, timelineWindow, type Zoom } from "./dbTimelineLayout";
+import { TimelineAgenda, TimelineView } from "./DbTimeline";
 import { localZone, pageTitle } from "./docsActions";
 import { useWikiHub } from "./DocsTree";
 import { isImeKeyEvent, isPlainEnter } from "./ime";
@@ -96,6 +100,7 @@ const VIEW_WORDS: Record<DbViewType, MessageKey> = {
   board: "docs.db.board",
   list: "docs.db.list",
   gallery: "docs.db.gallery",
+  timeline: "docs.db.timeline",
 };
 
 export function viewName(view: Pick<DbView, "name" | "type">): string {
@@ -108,6 +113,10 @@ export function newView(database: DatabaseOut, type: DbViewType): DbViewIn {
   const base: DbViewIn = { name: "", type, columns: [], sort: [], filter: null, date_prop_id: null, group_by: null, cover: "body", card_size: "medium" };
   if (type === "calendar") return { ...base, date_prop_id: firstDateProp(database)?.id ?? null };
   if (type === "table") return base;
+  // M231: a timeline by the first date, a month across; its bars show the title only until properties are shown.
+  if (type === "timeline") {
+    return { ...base, date_prop_id: firstDateProp(database)?.id ?? null, end_prop_id: null, zoom: DEFAULT_ZOOM, arrows_by: null, columns: database.properties.map((p) => ({ prop_id: p.id, hidden: p.type !== "title" })) };
+  }
   const board = type === "board" ? firstBoardProp(database) : null;
   let shown = 0;
   const columns = database.properties.map((p) => {
@@ -164,6 +173,8 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
   const [loading, setLoading] = useState(false);
   const [peek, setPeek] = useState<string | null>(null);
   const [month, setMonth] = useState(() => { const now = new Date(); return { year: now.getFullYear(), month: now.getMonth() }; });
+  // M231: the day the timeline's window is around (today at first; scrolling near an edge moves it).
+  const [timelineAnchor, setTimelineAnchor] = useState(() => todayIso());
   const [propDialog, setPropDialog] = useState<{ prop: DbProperty | null } | null>(null);
   const [renaming, setRenaming] = useState<DbView | null>(null);
   // M221 (WIKI.md §34.3-2): the search in the view (not saved) and the answer's calculations over every row.
@@ -210,7 +221,17 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
 
   const datePropId = draft?.type === "calendar" ? draft.date_prop_id ?? (database ? firstDateProp(database)?.id ?? null : null) : null;
   const grid = useMemo(() => monthGrid(month.year, month.month, 1), [month]);
-  const range = draft?.type === "calendar" && datePropId ? { prop_id: datePropId, start: grid[0]![0]!, end: grid[5]![6]! } : null;
+  // M231 (WIKI.md §34.3-12): a timeline asks for the rows that touch its window (up to the end date, if any) and those
+  // with no date (「日付なし」).
+  const timelineStart = draft?.type === "timeline" ? database?.properties.find((p) => p.id === draft.date_prop_id && isDateish(p.type)) ?? null : null;
+  const timelineEnd = timelineStart && draft?.end_prop_id ? database?.properties.find((p) => p.id === draft.end_prop_id && isDateish(p.type) && p.id !== timelineStart.id) ?? null : null;
+  const zoom: Zoom = (draft?.zoom as Zoom | null | undefined) ?? DEFAULT_ZOOM;
+  const timelineWin = useMemo(() => timelineWindow(timelineAnchor, zoom), [timelineAnchor, zoom]);
+  const range = draft?.type === "calendar" && datePropId
+    ? { prop_id: datePropId, start: grid[0]![0]!, end: grid[5]![6]! }
+    : timelineStart
+      ? { prop_id: timelineStart.id, start: timelineWin.start, end: timelineWin.end, end_prop_id: timelineEnd?.id ?? null, undated: true }
+      : null;
   // M147: every view but the calendar may be grouped (a board always is, once it has its property).
   const grouped = !!draft && draft.type !== "calendar" && !!draft.group_by?.prop_id;
   // M157 (WIKI.md §33): a gallery's pictures are the first image of each row's body or its page cover.
@@ -230,7 +251,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
   const loadRows = useCallback(async (more = false) => {
     const api = controller.api;
     if (!api || !draft || !view) return;
-    if (draft.type === "calendar" && !range) {
+    if ((draft.type === "calendar" || draft.type === "timeline") && !range) {
       setRows([]);
       setTotal(0);
       return;
@@ -317,6 +338,40 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
       void loadRows(false);
     }
   }, [controller, database, loadRows, grouped]);
+
+  /** M231: a timeline's drag — a row's dates in one write (`PATCH …/props`), shown at once; the notice's 「元に戻す」 writes
+   * the values before back (not undone again). A refusal (a locked row, no access) shows its error and reads the rows. */
+  const writeDates = useCallback(async (row: DbRow, set: Record<string, unknown>, undoable = true) => {
+    const api = controller.api;
+    if (!api) return;
+    const prior = valuesBefore(row, set);
+    setRows((current) => current.map((r) => {
+      if (r.id !== row.id) return r;
+      const props = { ...r.props } as Record<string, unknown>;
+      for (const [id, value] of Object.entries(set)) {
+        if (value === null) delete props[id];
+        else props[id] = value;
+      }
+      return { ...r, props: props as DbRow["props"] };
+    }));
+    try {
+      const out = await api.setWikiCells(row.id, set, crypto.randomUUID());
+      setRows((current) => current.map((r) => (r.id === out.row.id ? out.row : r)));
+      // A date may be the lanes' groups: read them again.
+      if (grouped && draft?.group_by && draft.group_by.prop_id in set) void loadRows(false);
+      if (undoable) {
+        controller.setNotice(t("docs.timeline.moved", { title: out.row.title || t("docs.untitled") }), {
+          label: t("docs.timeline.undo"),
+          run: () => void writeDatesRef.current(out.row, prior, false),
+        });
+      }
+    } catch (error) {
+      controller.setError(error);
+      void loadRows(false);
+    }
+  }, [controller, grouped, draft?.group_by, loadRows]);
+  const writeDatesRef = useRef(writeDates);
+  writeDatesRef.current = writeDates;
 
   const changeSchema = useCallback(async (ops: DbSchemaOp[]) => {
     const api = controller.api;
@@ -532,9 +587,9 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
                 <button type="button" aria-label={t("docs.db.addView")} title={t("docs.db.addView")} className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-ink/6 hover:text-ink"><Plus size={15} /></button>
               </MenuTrigger>
               <MenuContent align="start">
-                {(["table", "board", "list", "gallery", "calendar"] as const).map((type) => {
+                {(["table", "board", "list", "gallery", "calendar", "timeline"] as const).map((type) => {
                   const Icon = viewIcon(type);
-                  const disabled = (type === "calendar" && !firstDateProp(database)) || (type === "board" && !firstBoardProp(database));
+                  const disabled = ((type === "calendar" || type === "timeline") && !firstDateProp(database)) || (type === "board" && !firstBoardProp(database));
                   return (
                     <MenuItem key={type} disabled={disabled} title={type === "board" && disabled ? t("docs.db.needBoardProp") : undefined} onSelect={() => void saveView(newView(database, type), newViewId())}>
                       <Icon size={14} /> {t(VIEW_WORDS[type])}
@@ -629,6 +684,26 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
                 },
               }}
             />
+          ) : draft.type === "timeline" ? (
+            timelineStart ? (
+              compact ? (
+                <TimelineAgenda ctx={ctx} rows={rows} startProp={timelineStart} endProp={timelineEnd} zoom={zoom} />
+              ) : (
+                <TimelineView ctx={ctx} rows={rows} columns={columns} startProp={timelineStart} endProp={timelineEnd}
+                  arrowsBy={draft.arrows_by ?? null} zoom={zoom} win={timelineWin} anchor={timelineAnchor} grouping={grouping}
+                  onWindow={setTimelineAnchor}
+                  onZoom={(next, around) => { setTimelineAnchor(around); setDraft({ ...draft, zoom: next }); }}
+                  onWrite={(row, set) => void writeDates(row, set)}
+                  onCreate={async (set, group) => {
+                    const value = group !== null && groupProp ? groupValue(groupProp, group, draft.group_by?.date_unit ?? null) : undefined;
+                    const row = await addRow({ ...(value === undefined || !groupProp ? {} : { [groupProp.id]: value }), ...set });
+                    if (row) openRow(row.id);
+                  }}
+                />
+              )
+            ) : (
+              <p className="py-6 text-sm text-muted">{t("docs.timeline.needDateProp")}</p>
+            )
           ) : datePropId ? (
             compact ? (
               <AgendaView ctx={ctx} rows={rows} propId={datePropId} month={month} />

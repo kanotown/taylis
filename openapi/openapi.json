@@ -10935,9 +10935,15 @@
             "type": "string"
           },
           "undated": {
-            "default": false,
-            "title": "Undated",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undated"
           }
         },
         "required": [

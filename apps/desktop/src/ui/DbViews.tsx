@@ -10,7 +10,7 @@
  *
  * The server groups, counts, sorts and filters (`POST …/query` with `grouped`); nothing here reorders rows.
  */
-import { ChevronDown, ChevronRight, Eye, EyeOff, ImageOff, LayoutGrid, List, MoreHorizontal, Plus, Settings2, SquareKanban, Table2, CalendarDays, ArrowUp, ArrowDown } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, EyeOff, ImageOff, LayoutGrid, List, MoreHorizontal, Plus, Settings2, SquareKanban, Table2, CalendarDays, ArrowUp, ArrowDown, ChartGantt } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { DbGroupBy, DbGroupOut, DbProperty, DbRow, DbRowCover, DbViewIn, DbViewType } from "../api/types";
@@ -18,6 +18,7 @@ import { getLocale, intlLocale, t, type MessageKey } from "../i18n";
 import { Avatar } from "./Avatar";
 import { CellDisplay, type DbCtx, OptionChip, propName, StatusGroupChip } from "./DbCells";
 import { PageIcon } from "./PageIcon";
+import { arrowProps } from "./dbTimelineLayout";
 import { Button, cn, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, PopoverContent, PopoverRoot, PopoverTrigger } from "./primitives";
 import { cellValue, type Column, formatDate, groupableProps, groupDate, isDateish, isStatus, isStatusGroupKey, NONE_GROUP, type Section } from "./wikiDb";
 
@@ -34,6 +35,8 @@ export function viewIcon(type: DbViewType) {
       return List;
     case "gallery":
       return LayoutGrid;
+    case "timeline":
+      return ChartGantt;
     default:
       return Table2;
   }
@@ -81,6 +84,42 @@ export function GroupLabel({ ctx, prop, groupKey, unit }: { ctx: Pick<DbCtx, "co
 
 const selectClass = "h-8 rounded-md border border-line bg-canvas px-1.5 text-sm";
 
+/** M231 (WIKI.md §34.3-12): a timeline's start date, its end (the same date's end, or another date) and its arrows (a
+ * relation of the database to itself), at the top of 「レイアウト」 (as Notion's). */
+function TimelineSettings({ ctx, draft, onChange }: { ctx: DbCtx; draft: DbViewIn; onChange: (next: DbViewIn) => void }) {
+  const dates = ctx.database.properties.filter((p) => isDateish(p.type));
+  const relations = arrowProps(ctx.database);
+  const start = draft.date_prop_id ?? "";
+  return (
+    <div className="mb-3 space-y-3 border-b border-line pb-3" data-timeline-settings>
+      <div>
+        <label className="block text-xs font-semibold text-muted" htmlFor="tl-start">{t("docs.timeline.startBy")}</label>
+        <select id="tl-start" className={cn(selectClass, "mt-1 w-full")} value={start}
+          onChange={(event) => onChange({ ...draft, date_prop_id: event.target.value || null, end_prop_id: draft.end_prop_id === event.target.value ? null : draft.end_prop_id ?? null })}
+        >
+          {!start && <option value="">—</option>}
+          {dates.map((p) => <option key={p.id} value={p.id}>{propName(p)}</option>)}
+        </select>
+      </div>
+      <div>
+        <label className="block text-xs font-semibold text-muted" htmlFor="tl-end">{t("docs.timeline.endBy")}</label>
+        <select id="tl-end" className={cn(selectClass, "mt-1 w-full")} value={draft.end_prop_id ?? ""} onChange={(event) => onChange({ ...draft, end_prop_id: event.target.value || null })}>
+          <option value="">{t("docs.timeline.endSame")}</option>
+          {dates.filter((p) => p.id !== start).map((p) => <option key={p.id} value={p.id}>{propName(p)}</option>)}
+        </select>
+      </div>
+      <div>
+        <label className="block text-xs font-semibold text-muted" htmlFor="tl-arrows">{t("docs.timeline.arrowsBy")}</label>
+        <select id="tl-arrows" className={cn(selectClass, "mt-1 w-full")} value={draft.arrows_by ?? ""} onChange={(event) => onChange({ ...draft, arrows_by: event.target.value || null })} disabled={relations.length === 0}>
+          <option value="">{t("docs.timeline.noArrows")}</option>
+          {relations.map((p) => <option key={p.id} value={p.id}>{propName(p)}</option>)}
+        </select>
+        <p className="mt-1 text-xs text-muted">{t(relations.length ? "docs.timeline.arrowsHint" : "docs.timeline.arrowsNone")}</p>
+      </div>
+    </div>
+  );
+}
+
 /** 「レイアウト」: the groups (or a board's columns), a date's unit, which groups show, and a gallery's cards. */
 export function LayoutButton({ ctx, draft, groups, onChange }: { ctx: DbCtx; draft: DbViewIn; groups: readonly DbGroupOut[] | null; onChange: (next: DbViewIn) => void }) {
   const type = draft.type ?? "table";
@@ -100,6 +139,7 @@ export function LayoutButton({ ctx, draft, groups, onChange }: { ctx: DbCtx; dra
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-3" data-layout-panel>
+        {type === "timeline" && <TimelineSettings ctx={ctx} draft={draft} onChange={onChange} />}
         <label className="block text-xs font-semibold text-muted" htmlFor="db-group-by">{type === "board" ? t("docs.db.columnsBy") : t("docs.db.groupBy")}</label>
         <select id="db-group-by" className={cn(selectClass, "mt-1 w-full")} value={group?.prop_id ?? ""}
           onChange={(event) => {

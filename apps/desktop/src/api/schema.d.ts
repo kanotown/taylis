@@ -12500,11 +12500,8 @@ export interface components {
             prop_id: string;
             /** Start */
             start: string;
-            /**
-             * Undated
-             * @default false
-             */
-            undated: boolean;
+            /** Undated */
+            undated?: boolean | null;
         };
         /**
          * DateValue
