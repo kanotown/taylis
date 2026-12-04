@@ -649,13 +649,13 @@ class NotionSync(NotionImport):
     def _add(self, found: Found) -> None:
         self.found[found.nid] = found
         remembered = self.versions.get(found.nid)
-        if self.only == found.nid or remembered != stamp(found.edited):
+        if self.only == found.nid:
+            self.fresh.add(found.nid)
+        elif remembered != stamp(found.edited):
             # M227: a page whose comments could not be read before is read again only by a run
             # that can read them (_probe_comments).
-            if not (
-                remembered == stamp(found.edited, comments=False)
-                and self.comments_state is not None
-            ):
+            unread = remembered == stamp(found.edited, comments=False)
+            if not (unread and self.comments_state is not None):
                 self.fresh.add(found.nid)
 
     async def discover(self) -> None:
