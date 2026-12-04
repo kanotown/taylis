@@ -1279,6 +1279,19 @@ class NotionSync(NotionImport):
                 if top + 1 > int(cfg.get("next") or 1):
                     cfg["next"] = top + 1
                     dbp.schema_changed = True
+            # A unique ID added in Taylis (not Notion's): the rows the run makes take the next
+            # numbers, as a row made in Taylis does.
+            synced = {id(c.prop) for c in dbp.columns if c.prop is not None}
+            for prop in dbp.schema.get("properties", []):
+                if prop.get("type") != "unique_id" or id(prop) in synced:
+                    continue
+                cfg = prop.setdefault("unique_id", {"prefix": "", "next": 1})
+                for row in dbp.rows:
+                    if row.state == "new" and prop["id"] not in row.props:
+                        number = int(cfg.get("next") or 1)
+                        row.props = {**row.props, prop["id"]: number}
+                        cfg["next"] = number + 1
+                        dbp.schema_changed = True
 
     async def _plan_cell_files(self) -> None:
         """M229: each row's files cells: Notion's own files, fetched as the row's attachments (a

@@ -1274,3 +1274,26 @@ async def test_m229_rollups_ids_files_and_statuses_from_notion(
     assert record is not None
     numbered = next(p for p in record.schema_doc["properties"] if p["id"] == key_id)
     assert numbered["unique_id"]["next"] == 3
+
+    # An ID added in Taylis to a synced database: the rows the sync makes take its next numbers.
+    people_id = (await _page(db, w.people)).id
+    current = (await client.get(f"{API}/wiki/databases/{people_id}")).json()
+    response = await client.patch(
+        f"{API}/wiki/databases/{people_id}/schema",
+        json={
+            "base_schema_version": current["schema_version"],
+            "ops": [{"op": "add", "name": "No", "type": "unique_id"}],
+        },
+    )
+    assert response.status_code == 200, response.text
+    no_id = next(p["id"] for p in response.json()["properties"] if p["name"] == "No")
+    w.fake.add_row(w.people, "Carol", {})
+    await _sync(app, client)
+    db.expire_all()
+    await db.refresh(users["admin"])
+    carol = (
+        await db.execute(
+            select(WikiPage).where(WikiPage.parent_id == people_id, WikiPage.title == "Carol")
+        )
+    ).scalar_one()
+    assert (carol.props or {})[no_id] == 3  # Ann 1, Bob 2
