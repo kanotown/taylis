@@ -584,9 +584,11 @@ struct WikiDbCard: View {
                     if !field.options.isEmpty {
                         HStack(spacing: 4) { ForEach(field.options) { DbOptionChip(option: $0) } }
                     } else if let symbol = field.symbol {
-                        Label { Text(verbatim: field.text).lineLimit(2) } icon: { Image(systemName: symbol).foregroundStyle(.secondary) }
-                            .font(.subheadline)
-                            .labelStyle(.titleAndIcon)
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                            Image(systemName: symbol).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                            Text(verbatim: field.text).lineLimit(2)
+                        }
+                        .font(.subheadline)
                     } else {
                         Text(verbatim: field.text).font(.subheadline).lineLimit(2)
                     }
