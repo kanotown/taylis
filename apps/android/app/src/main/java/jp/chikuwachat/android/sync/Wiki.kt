@@ -220,6 +220,19 @@ class WikiHub(
     /** M124: moves on every reconnect (open databases and rows read again: events may have been missed). */
     val reconnects: StateFlow<Int> = _reconnects
 
+    /** M227 (WIKI.md §34.11): the page comments' endpoints (the same client). */
+    val commentsApi: WikiCommentsApi? get() = api as? WikiCommentsApi
+
+    private val _commentsSignal = MutableStateFlow<Map<String, Long>>(emptyMap())
+    /** M227: per page, how many wiki.comments.changed came (an open page reads its comments again, folded). */
+    val commentsSignal: StateFlow<Map<String, Long>> = _commentsSignal
+
+    /** wiki.comments.changed: a comment was written, edited, deleted, resolved or reopened, or the threads' lines moved. */
+    fun commentsChanged(pageId: String) {
+        val id = pageId.lowercase()
+        _commentsSignal.value = _commentsSignal.value + (id to ((_commentsSignal.value[id] ?: 0) + 1))
+    }
+
     /** wiki.rows.changed: rows, the schema or the views of a database changed. */
     fun rowsChanged(databaseId: String) {
         _rowsSignal.value = _rowsSignal.value + (databaseId to ((_rowsSignal.value[databaseId] ?: 0) + 1))

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M227 (docs/WIKI.md §34.11): page comments on the phone (Simplified Chinese; the desktop's docs.comments.* wording). -->
+<resources>
+    <string name="docs_comments_title">评论</string>
+    <string name="docs_comments_add">评论</string>
+    <string name="docs_comments_button">评论（%1$d 条未解决）</string>
+    <string name="docs_comments_unread">有未读评论</string>
+    <string name="docs_comments_open">未解决</string>
+    <string name="docs_comments_resolved">已解决</string>
+    <string name="docs_comments_close">关闭评论</string>
+    <string name="docs_comments_empty">没有未解决的评论</string>
+    <string name="docs_comments_empty_hint">长按某个块并选择“评论”，即可对该块评论。</string>
+    <string name="docs_comments_empty_resolved">没有已解决的评论</string>
+    <string name="docs_comments_page_placeholder">评论整个页面…（用 @ 提及）</string>
+    <string name="docs_comments_placeholder">输入评论…（用 @ 提及）</string>
+    <string name="docs_comments_reply_placeholder">回复…</string>
+    <string name="docs_comments_send">发送</string>
+    <string name="docs_comments_whole">整个页面</string>
+    <string name="docs_comments_orphaned">原文已更改</string>
+    <string name="docs_comments_resolve">解决</string>
+    <string name="docs_comments_reopen">重新打开</string>
+    <string name="docs_comments_resolved_by">%1$s 已解决 · %2$s</string>
+    <string name="docs_comments_edit">编辑</string>
+    <string name="docs_comments_delete_confirm">删除此评论？</string>
+    <string name="docs_comments_deleted">此评论已被删除。</string>
+    <string name="docs_comments_edited">（已编辑）</string>
+    <string name="docs_comments_jump">跳到正文位置</string>
+    <string name="docs_comments_actions">评论操作</string>
+    <string name="docs_comments_failed">无法加载评论。</string>
+    <string name="docs_comments_unread_thread">未读评论</string>
+    <string name="docs_comments_show">查看评论（%1$d 条）</string>
+    <string name="docs_comments_badge">此块的评论（%1$d 条）</string>
+    <string name="docs_comments_commented">%1$s 评论了“%2$s”</string>
+</resources>

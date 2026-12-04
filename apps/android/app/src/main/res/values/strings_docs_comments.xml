@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M227 (docs/WIKI.md §34.3-8, §34.11): page comments on the phone — the sheet, a block's long press and 💬, the editor's 「コメント」, notifications and activity. Japanese, the default; values-en / values-b+zh+Hans translate it. The wording is the desktop's (docs.comments.*, notification.pageComment). -->
+<resources>
+    <string name="docs_comments_title">コメント</string>
+    <string name="docs_comments_add">コメント</string>
+    <string name="docs_comments_button">コメント（未解決 %1$d 件）</string>
+    <string name="docs_comments_unread">未読のコメントがあります</string>
+    <string name="docs_comments_open">未解決</string>
+    <string name="docs_comments_resolved">解決済み</string>
+    <string name="docs_comments_close">コメントを閉じる</string>
+    <string name="docs_comments_empty">未解決のコメントはありません</string>
+    <string name="docs_comments_empty_hint">ブロックを長押しして「コメント」を選ぶと、そのブロックにコメントできます</string>
+    <string name="docs_comments_empty_resolved">解決済みのコメントはありません</string>
+    <string name="docs_comments_page_placeholder">ページ全体にコメント…（@ でメンション）</string>
+    <string name="docs_comments_placeholder">コメントを入力…（@ でメンション）</string>
+    <string name="docs_comments_reply_placeholder">返信…</string>
+    <string name="docs_comments_send">送信</string>
+    <string name="docs_comments_whole">ページ全体</string>
+    <string name="docs_comments_orphaned">元の文は変わりました</string>
+    <string name="docs_comments_resolve">解決</string>
+    <string name="docs_comments_reopen">再開</string>
+    <string name="docs_comments_resolved_by">%1$s が解決 · %2$s</string>
+    <string name="docs_comments_edit">編集</string>
+    <string name="docs_comments_delete_confirm">このコメントを削除しますか？</string>
+    <string name="docs_comments_deleted">このコメントは削除されました</string>
+    <string name="docs_comments_edited">（編集済み）</string>
+    <string name="docs_comments_jump">本文の位置へ</string>
+    <string name="docs_comments_actions">コメントの操作</string>
+    <string name="docs_comments_failed">コメントを読めませんでした</string>
+    <string name="docs_comments_unread_thread">未読のコメント</string>
+    <string name="docs_comments_show">コメントを表示（%1$d 件）</string>
+    <string name="docs_comments_badge">このブロックのコメント（%1$d 件）</string>
+    <string name="docs_comments_commented">%1$s が「%2$s」にコメントしました</string>
+</resources>

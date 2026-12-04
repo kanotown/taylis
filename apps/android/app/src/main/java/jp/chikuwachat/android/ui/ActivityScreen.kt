@@ -89,10 +89,15 @@ object ActivityText {
         // M172 (docs/LENDING.md §12.1): 「カメラ A · 備品」, 「カメラ A · 許可の確認」 (the teacher's to-do), 「備品 · 備品係」 (the summary).
         item.lending?.let { return LendingRules.activityLead(it) }
         // M122 (docs/WIKI.md §9.3): 「佐藤 が「題名」であなたをメンションしました」 / 「佐藤 が「題名」を共有しました」.
+        // M227 (WIKI.md §34.11): 「佐藤 が「題名」にコメントしました」.
         item.page?.let { page ->
             val title = page.title.ifBlank { L10n.str(R.string.docs_untitled) }
             val actor = actors(item.actorIds, name)
-            return if (item.kind == "page_shared") L10n.str(R.string.docs_shared_with_you, actor, title) else L10n.str(R.string.docs_mentioned_you, actor, title)
+            return when (item.kind) {
+                "page_shared" -> L10n.str(R.string.docs_shared_with_you, actor, title)
+                "page_comment" -> L10n.str(R.string.docs_comments_commented, actor, title)
+                else -> L10n.str(R.string.docs_mentioned_you, actor, title)
+            }
         }
         val who = actors(item.actorIds, name) + if (item.actorIds.size > 1) "" else " "
         return when (item.kind) {
@@ -124,7 +129,8 @@ object ActivityText {
         if (item.reservation != null) return ActivityTarget.Reservations
         item.lending?.let { return ActivityTarget.Lending(it.lendingItemId, it.loanId) } // M172
         item.canvas?.takeIf { item.kind == "canvas_mention" }?.let { return ActivityTarget.Canvas(it.channelId, it.canvasId) }
-        item.page?.let { return ActivityTarget.Page(it.pageId) } // M122
+        // M122; M227: a comment's item opens the page at its thread.
+        item.page?.let { return ActivityTarget.Page(it.pageId, it.threadId.takeIf { _ -> item.kind == "page_comment" }) }
         return item.message?.let { ActivityTarget.Message(it) }
     }
 
@@ -173,8 +179,8 @@ sealed interface ActivityTarget {
     data class Canvas(val channelId: String, val canvasId: String) : ActivityTarget
     /** M112: 「予約」. */
     data object Reservations : ActivityTarget
-    /** M122 (docs/WIKI.md §9.3): a page of 「ドキュメント」, on the activity tab's stack. */
-    data class Page(val pageId: String) : ActivityTarget
+    /** M122 (docs/WIKI.md §9.3): a page of 「ドキュメント」, on the activity tab's stack; M227: at a comment thread. */
+    data class Page(val pageId: String, val threadId: String? = null) : ActivityTarget
     /** M172: 「備品」 at the loan, else the item, else (both null: the keepers' summary) the overdue list. */
     data class Lending(val itemId: String?, val loanId: String?) : ActivityTarget
 }
@@ -444,7 +450,11 @@ fun ActivityScreen(
                                         is ActivityTarget.Message -> onOpenMessage(target.message)
                                         is ActivityTarget.Canvas -> onOpenCanvas(target.channelId, target.canvasId)
                                         ActivityTarget.Reservations -> onOpenReservations()
-                                        is ActivityTarget.Page -> onOpenPage(target.pageId)
+                                        is ActivityTarget.Page -> {
+                                            // M227: the page opens its comments at the thread.
+                                            target.threadId?.let { controller.commentRequest = jp.chikuwachat.android.app.CommentRequest(target.pageId, it) }
+                                            onOpenPage(target.pageId)
+                                        }
                                         is ActivityTarget.Lending -> onOpenLending(target.itemId, target.loanId)
                                         null -> Unit
                                     }

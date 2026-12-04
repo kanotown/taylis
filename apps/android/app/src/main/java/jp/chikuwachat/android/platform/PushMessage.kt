@@ -32,6 +32,8 @@ data class PushMessage(
     val canvasId: String? = null,
     /** M122 (docs/WIKI.md §9.3): the page that mentions me or was shared with me (`kind = page`). */
     val pageId: String? = null,
+    /** M227 (docs/WIKI.md §34.11): a page comment's thread (`kind = page`); the tap opens the page at it. */
+    val commentThreadId: String? = null,
     /**
      * PUSH_NOTIFICATIONS.md §16 (`kind = message`): who sent it, their picture's version (null without one) and the
      * conversation's type (public / private / dm / group_dm), for the MessagingStyle notification with the sender's picture.
@@ -116,8 +118,9 @@ data class PushMessage(
         "task" -> collapseKey ?: taskId?.let { "task:$it" }
         // M73: one per canvas ("canvas:<canvas id>"): the next mention in it replaces it; a read of the conversation keeps it.
         "canvas" -> collapseKey ?: canvasId?.let { "canvas:$it" }
-        // M122: one per page ("page:<page id>", the server's collapse key).
-        "page" -> collapseKey ?: pageId?.let { "page:$it" }
+        // M122: one per page ("page:<page id>", the server's collapse key); M227: one per comment thread
+        // ("page_comment:<thread id>").
+        "page" -> collapseKey ?: commentThreadId?.let { "page_comment:$it" } ?: pageId?.let { "page:$it" }
         // M112: one per notice ("reservation:<item id>", the server's collapse key).
         "reservation" -> collapseKey ?: "reservation"
         // M172: one per loan ("lending:loan:<loan id>", the server's collapse key): the next morning's reminder replaces it.
@@ -148,6 +151,7 @@ data class PushMessage(
                 taskId = data["task_id"]?.takeIf { it.isNotBlank() },
                 canvasId = data["canvas_id"]?.takeIf { it.isNotBlank() },
                 pageId = data["page_id"]?.takeIf { it.isNotBlank() },
+                commentThreadId = data["comment_thread_id"]?.takeIf { it.isNotBlank() },
                 senderId = data["sender_id"]?.takeIf { it.isNotBlank() },
                 senderName = data["sender_name"]?.takeIf { it.isNotBlank() },
                 senderAvatar = data["sender_avatar"]?.takeIf { it.isNotBlank() },

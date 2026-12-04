@@ -201,6 +201,9 @@ class CanvasSaver(
 
     val dirty: Boolean get() = text != synced
 
+    /** M227: the version [text]'s lines are of when nothing is unsaved (a new comment's `rev_id`); null before the first read. */
+    val baseRevision: String? get() = baseRevId
+
     /** Anything not on the server yet (typed, on the wire, or waiting for a choice). */
     val unsaved: Boolean get() = dirty || inFlight != null || conflict != null || expired != null
 

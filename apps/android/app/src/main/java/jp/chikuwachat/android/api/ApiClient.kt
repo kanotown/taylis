@@ -125,7 +125,7 @@ class ApiClient(
     jp.chikuwachat.android.sync.WikiDbApi, jp.chikuwachat.android.sync.WikiTemplatesApi, jp.chikuwachat.android.sync.DriveApi,
     jp.chikuwachat.android.sync.DriveWriteApi, jp.chikuwachat.android.sync.LendingApi, jp.chikuwachat.android.sync.AlbumApi,
     jp.chikuwachat.android.sync.MessagePreviewApi,
-    jp.chikuwachat.android.sync.DrivePostApi {
+    jp.chikuwachat.android.sync.DrivePostApi, jp.chikuwachat.android.sync.WikiCommentsApi {
     @Volatile private var sessionVersion = 0
     @Volatile var accessToken: String? = null
     @Volatile var refreshToken: String? = null
@@ -1207,6 +1207,29 @@ class ApiClient(
     /** M225: 「ビューを保存」 (edit; 409 wiki_page_locked on a locked database). */
     suspend fun putDatabaseView(databaseId: String, viewId: String, view: JsonObject): DatabaseOut =
         request("PUT", "/api/v1/wiki/databases/$databaseId/views/$viewId", view)
+
+    // --- M227 (docs/WIKI.md §34.11): page comments (the M226 API; anyone who reads the page) ----------------------------
+
+    override suspend fun wikiComments(pageId: String): jp.chikuwachat.android.api.CommentsOut =
+        request("GET", "/api/v1/wiki/pages/$pageId/comments")
+
+    override suspend fun createWikiComment(
+        pageId: String, threadId: String?, body: String, anchor: jp.chikuwachat.android.api.CommentAnchorIn?, clientId: String,
+    ): jp.chikuwachat.android.api.CommentThreadOut =
+        request("POST", "/api/v1/wiki/pages/$pageId/comments", jp.chikuwachat.android.sync.WikiComments.createBody(threadId, body, anchor, clientId))
+
+    override suspend fun editWikiComment(commentId: String, body: String): jp.chikuwachat.android.api.CommentThreadOut =
+        request("PATCH", "/api/v1/wiki/comments/$commentId", buildJsonObject { put("body", body) })
+
+    override suspend fun deleteWikiComment(commentId: String) {
+        requestRaw("DELETE", "/api/v1/wiki/comments/$commentId", null, auth = true, retry401 = true)
+    }
+
+    override suspend fun resolveWikiThread(threadId: String, resolved: Boolean): jp.chikuwachat.android.api.CommentThreadOut =
+        request("POST", "/api/v1/wiki/comments/$threadId/" + (if (resolved) "resolve" else "reopen"), buildJsonObject {})
+
+    override suspend fun readWikiComments(pageId: String, readAt: String): jp.chikuwachat.android.api.CommentsReadOut =
+        request("PUT", "/api/v1/wiki/pages/$pageId/comments/read", buildJsonObject { put("read_at", readAt) })
 
     override suspend fun searchPages(q: String, limit: Int, offset: Int): PageSearchOut {
         val tzOffset = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000

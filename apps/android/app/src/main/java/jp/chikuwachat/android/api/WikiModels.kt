@@ -218,7 +218,10 @@ data class PageSearchOut(
     val totalCapped: Boolean = false,
 )
 
-/** A page_mention / page_shared activity item's page (asked for with `include=page_mention` / `page_shared`). */
+/**
+ * A page_mention / page_shared activity item's page (asked for with `include=page_mention` / `page_shared`). M227: a
+ * page_comment item's too (`include=page_comment`), with the thread it opens and the comment its excerpt is from.
+ */
 @Serializable
 data class ActivityPage(
     val itemId: String,
@@ -228,6 +231,8 @@ data class ActivityPage(
     val excerpt: String = "",
     val revId: String? = null,
     val level: String? = null,
+    val threadId: String? = null,
+    val commentId: String? = null,
 )
 
 /** wiki.mentioned / wiki.shared (to me): who did it and where. Lenient, like CanvasMentioned. */
@@ -381,3 +386,97 @@ data class PageActivityItem(
 
 @Serializable
 data class PageActivityPage(val items: List<PageActivityItem> = emptyList(), val nextCursor: String? = null)
+
+// --- M227 (docs/WIKI.md §34.11, §34.3-8): page comments on the phone (the M226 API as it is) ---------------------------
+
+/**
+ * Where a thread points (kept outside the body; the server moves it on every new head). `state`: ok (the lines hold the
+ * quote) or orphaned (the words are gone: 「元の文は変わりました」, no mark). `revId`: the version the lines are of.
+ */
+@Serializable
+data class CommentAnchorOut(
+    val lineStart: Int,
+    val lineEnd: Int,
+    val quote: String = "",
+    val prefix: String = "",
+    val suffix: String = "",
+    val state: String = "ok",
+    val revId: String? = null,
+)
+
+/** One comment; `body` is written as a message is (`<@id>` mentions) and "" once deleted. */
+@Serializable
+data class CommentOut(
+    val id: String,
+    val threadId: String,
+    val authorId: String,
+    val body: String = "",
+    val createdAt: String = "",
+    val editedAt: String? = null,
+    /** Deleted while its thread still has live comments (「このコメントは削除されました」). */
+    val deleted: Boolean = false,
+)
+
+/** A thread: its id is its first comment's; `anchor` null is a comment on the whole page. Comments oldest first. */
+@Serializable
+data class CommentThreadOut(
+    val id: String,
+    val pageId: String = "",
+    val anchor: CommentAnchorOut? = null,
+    val resolvedAt: String? = null,
+    val resolvedBy: String? = null,
+    val createdAt: String = "",
+    /** The newest comment's time. */
+    val lastAt: String = "",
+    /** Live comments by others after my read position. */
+    val unreadCount: Int = 0,
+    val comments: List<CommentOut> = emptyList(),
+)
+
+/**
+ * GET /wiki/pages/{id}/comments: the open threads (ranges by their first line, then the whole page's) then the resolved
+ * ones (the latest 100). `readAt`: how far I have read (null: never); `unreadCount`: the bar's dot.
+ */
+@Serializable
+data class CommentsOut(
+    val pageId: String = "",
+    val headRevId: String? = null,
+    val threads: List<CommentThreadOut> = emptyList(),
+    val openCount: Int = 0,
+    val resolvedCount: Int = 0,
+    val readAt: String? = null,
+    val unreadCount: Int = 0,
+)
+
+/**
+ * A new thread's place: lines of the body as shown (0-based, inclusive) and the words as a reader sees them (a phone
+ * sends a block's lines and the first 60 characters of its text, docs/WIKI.md §34.11). `revId`: the version the lines
+ * are of (null: the head).
+ */
+@Serializable
+data class CommentAnchorIn(
+    val lineStart: Int,
+    val lineEnd: Int,
+    val quote: String,
+    val prefix: String = "",
+    val suffix: String = "",
+    val revId: String? = null,
+)
+
+/** PUT /wiki/pages/{id}/comments/read's answer: the position kept (never back, never past now). */
+@Serializable
+data class CommentsReadOut(val readAt: String = "")
+
+/**
+ * wiki.commented (to me, while I can read the page): a comment mentions me (`reason` mention) or answers a thread I wrote
+ * in (thread). The activity item page_comment and a push come with it. Lenient, like WikiNotice.
+ */
+@Serializable
+data class WikiCommented(
+    val pageId: String,
+    val threadId: String,
+    val commentId: String? = null,
+    val title: String = "",
+    val byUserId: String? = null,
+    val reason: String = "mention",
+)

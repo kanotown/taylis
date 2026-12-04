@@ -63,6 +63,8 @@ import jp.chikuwachat.android.L10n
  * loader; [CanvasImage]) and rules. A heading offers 「このセクションを編集」 when `onEditSection` is given.
  * M73 (CANVAS.md §18.3 / §18.5): an open checklist item's long press (and its accessibility action) offers
  * 「タスクにする」 when `onMakeTask` is given.
+ * M227 (docs/WIKI.md §34.3-8): a page's reader gives a top-level block its [comments] — each part it draws on its own
+ * (DocComments.kt) offers 「コメント」 on a long press and shows its threads' 💬.
  */
 @Composable
 fun CanvasBlockView(
@@ -72,14 +74,43 @@ fun CanvasBlockView(
     onToggle: ((line: Int, done: Boolean) -> Unit)?,
     onEditSection: ((line: Int) -> Unit)?,
     onMakeTask: ((line: Int) -> Unit)? = null,
+    comments: BlockComments? = null,
 ) {
+    if (comments != null) {
+        CommentedBlock(block, inline, controller, onToggle, onEditSection, comments)
+        return
+    }
     when (block) {
-        is BodyBlock.Tasks -> androidx.compose.foundation.layout.Column(Modifier.padding(vertical = 2.dp)) {
-            block.items.forEach { item ->
+        is BodyBlock.Tasks -> CanvasTasksView(block, inline, onToggle, onMakeTask)
+        is BodyBlock.Image -> CanvasImage(block.attachmentId, block.alt, controller, width = block.width, align = block.align, caption = true)
+        // M156 (WIKI.md §32): a bookmark's card, `[[toc]]`, and code with its language and 「コピー」. M223 (§34.3-5): an
+        // allowed provider's bookmark is its embed's card (opened in Custom Tabs), a file alone on its line the file.
+        is BodyBlock.Bookmark -> block.embed?.let { EmbedBlock(block.url, it, controller) } ?: BookmarkBlock(block.url, inline, controller)
+        is BodyBlock.File -> FileBlock(block, controller)
+        is BodyBlock.Toc -> TocBlock()
+        is BodyBlock.CodeBlock -> CanvasCodeBlock(block, controller)
+        is BodyBlock.Heading -> CanvasHeading(block, inline, onEditSection)
+        // M149 (WIKI.md §22.5): what a container holds is drawn here too (boxes tick with their lines in the body, images
+        // load); a heading inside one offers no section editing (its section would run past the container's close).
+        is BodyBlock.Callout -> CalloutBox(block, inline) { CanvasBlockView(it, inline, controller, onToggle, null, onMakeTask) }
+        is BodyBlock.Toggle -> ToggleBox(block, inline) { CanvasBlockView(it, inline, controller, onToggle, null, onMakeTask) }
+        is BodyBlock.Embed -> EmbeddedDatabase(block, controller)
+        else -> BodyBlockView(block, inline)
+    }
+}
+
+/** A canvas's (and a page's) checklist: boxes that tick; M227: [wrap] wraps each item (a page's comment unit). */
+@Composable
+internal fun CanvasTasksView(
+    block: BodyBlock.Tasks, inline: BodyInline, onToggle: ((line: Int, done: Boolean) -> Unit)?, onMakeTask: ((line: Int) -> Unit)?,
+    wrap: PartWrap? = null,
+) {
+    androidx.compose.foundation.layout.Column(Modifier.padding(vertical = 2.dp)) {
+            block.items.forEachIndexed { index, item ->
                 val label = visibleText(item.tokens)
                 var menu by remember { mutableStateOf(false) }
                 val makeTask = onMakeTask?.takeIf { !item.done }
-                Box {
+                val row = @Composable { Box {
                     Row(
                         Modifier
                             .padding(start = (item.level * 24).dp)
@@ -115,41 +146,33 @@ fun CanvasBlockView(
                             )
                         }
                     }
-                }
+                } }
+                if (wrap == null) row() else wrap(index, row)
+            }
+    }
+}
+
+/** A heading of a canvas or page, with 「このセクションを編集」 when [onEditSection] is given. */
+@Composable
+private fun CanvasHeading(block: BodyBlock.Heading, inline: BodyInline, onEditSection: ((line: Int) -> Unit)?) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = if (block.level == 1) 10.dp else 6.dp).headingTarget(block.line),
+    ) {
+        Text(
+            inline.build(block.tokens),
+            inlineContent = inline.inlineContent,
+            // h4 (2026-10-16): the body's size and bold, as the message body's h4.
+            style = when (block.level) { 1 -> MaterialTheme.typography.headlineSmall; 2 -> MaterialTheme.typography.titleLarge; 3 -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.bodyLarge },
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        val line = block.line
+        if (onEditSection != null && line != null) {
+            IconButton(onClick = { onEditSection(line) }) {
+                Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.canvas_body_edit_this_section) + visibleText(block.tokens), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }
-        is BodyBlock.Image -> CanvasImage(block.attachmentId, block.alt, controller, width = block.width, align = block.align, caption = true)
-        // M156 (WIKI.md §32): a bookmark's card, `[[toc]]`, and code with its language and 「コピー」. M223 (§34.3-5): an
-        // allowed provider's bookmark is its embed's card (opened in Custom Tabs), a file alone on its line the file.
-        is BodyBlock.Bookmark -> block.embed?.let { EmbedBlock(block.url, it, controller) } ?: BookmarkBlock(block.url, inline, controller)
-        is BodyBlock.File -> FileBlock(block, controller)
-        is BodyBlock.Toc -> TocBlock()
-        is BodyBlock.CodeBlock -> CanvasCodeBlock(block, controller)
-        is BodyBlock.Heading -> Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(top = if (block.level == 1) 10.dp else 6.dp).headingTarget(block.line),
-        ) {
-            Text(
-                inline.build(block.tokens),
-                inlineContent = inline.inlineContent,
-                // h4 (2026-10-16): the body's size and bold, as the message body's h4.
-                style = when (block.level) { 1 -> MaterialTheme.typography.headlineSmall; 2 -> MaterialTheme.typography.titleLarge; 3 -> MaterialTheme.typography.titleMedium; else -> MaterialTheme.typography.bodyLarge },
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            val line = block.line
-            if (onEditSection != null && line != null) {
-                IconButton(onClick = { onEditSection(line) }) {
-                    Icon(Icons.Outlined.Edit, contentDescription = stringResource(R.string.canvas_body_edit_this_section) + visibleText(block.tokens), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                }
-            }
-        }
-        // M149 (WIKI.md §22.5): what a container holds is drawn here too (boxes tick with their lines in the body, images
-        // load); a heading inside one offers no section editing (its section would run past the container's close).
-        is BodyBlock.Callout -> CalloutBox(block, inline) { CanvasBlockView(it, inline, controller, onToggle, null, onMakeTask) }
-        is BodyBlock.Toggle -> ToggleBox(block, inline) { CanvasBlockView(it, inline, controller, onToggle, null, onMakeTask) }
-        is BodyBlock.Embed -> EmbeddedDatabase(block, controller)
-        else -> BodyBlockView(block, inline)
     }
 }
 

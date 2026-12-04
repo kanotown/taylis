@@ -302,6 +302,8 @@ private fun DocPageView(
     } else null
     val text = remember(revision) { saver.text }
     val headings = remember(text) { CanvasText.outline(text) }
+    // M227: the reader's blocks with their lines (its comment units), shared with the reader.
+    val readerSpans = remember(text) { parseBlockSpans(text, canvas = true) }
     // The titles of the pages this body links to that the tree does not have (asked once a session).
     LaunchedEffect(text, wikiVersion) { hub.resolve(WikiLinks.pageIds(text, controller.serverBase)) }
     val title = page?.title ?: treeItem?.title ?: ""
@@ -337,6 +339,25 @@ private fun DocPageView(
     var trashBusy by remember(pageId) { mutableStateOf(false) }
     var pickingIcon by remember(pageId) { mutableStateOf(false) }
     val find = remember(pageId) { PageFindState() }
+    // M227 (WIKI.md §34.3-8, §34.11): the page's comments — 💬 in the bar, the sheet, a block's long press and its 💬.
+    val comments = rememberPageComments(hub, pageId, enabled = usable)
+    val commentsVersion = comments?.version?.collectAsState()?.value ?: 0
+    var commentsOpen by rememberSaveable(pageId) { mutableStateOf(false) }
+    var commentDraft by remember(pageId) { mutableStateOf<CommentDraft?>(null) }
+    var commentFocus by remember(pageId) { mutableStateOf<String?>(null) }
+    var activeThread by remember(pageId) { mutableStateOf<String?>(null) }
+    val commentRequest = controller.commentRequest
+    LaunchedEffect(commentRequest, comments != null) {
+        val request = commentRequest ?: return@LaunchedEffect
+        if (comments == null || !request.pageId.equals(pageId, ignoreCase = true)) return@LaunchedEffect
+        controller.commentRequest = null
+        commentFocus = request.threadId.lowercase()
+        commentsOpen = true
+    }
+    fun openComments(threadId: String?) {
+        commentFocus = threadId
+        commentsOpen = true
+    }
     val pageItem = treeItem ?: page?.item
     val isTemplate = page?.isTemplate ?: treeItem?.isTemplate ?: false
     fun lock(next: Boolean) {
@@ -364,6 +385,31 @@ private fun DocPageView(
     LaunchedEffect(pageId, page?.version, controller.engineStatus) { controller.wikiBacklinks(pageId)?.let { backlinks = it } }
     val children = remember(wikiVersion, page, pageId) { DocPageText.children(hub.pages, page, pageId) }
     val crumbs = remember(page?.breadcrumbs) { DocPageText.crumbs(page?.breadcrumbs.orEmpty()) }
+    // M227: the reader's comment units — a long press offers 「コメント」, an open thread's 💬 sits at its unit.
+    val commentUnits = remember(readerSpans) { CommentBlocks.units(readerSpans) }
+    val commentHost = if (comments != null && comments.supported && usable) {
+        val threads = comments.data?.threads.orEmpty()
+        val badges = remember(commentUnits, threads) { CommentBlocks.badges(commentUnits, threads) }
+        CommentUnitHost(
+            badges, activeThread, store.users, store.groups,
+            onNew = { unit, quote ->
+                commentDraft = CommentDraft(CommentBlocks.anchor(unit, quote))
+                openComments(null)
+            },
+            onOpen = { id ->
+                activeThread = id
+                openComments(id)
+            },
+        )
+    } else null
+    // 「本文の位置へ」: the sheet closes and the page scrolls to the thread's block, its unit tinted.
+    val jumpToThread: (String) -> Unit = { id ->
+        val line = comments?.thread(id)?.anchor?.lineStart
+        commentsOpen = false
+        activeThread = id
+        val index = line?.let { CommentBlocks.blockAt(readerSpans, it) } ?: -1
+        if (index >= 0) scope.launch { listState.animateScrollToItem(1 + index) }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= DOC_WIDE
@@ -380,6 +426,10 @@ private fun DocPageView(
                     if (!wide && !editing && headings.size >= 3) OutlineMenu(headings) { entry -> navigator.jump(entry.line) }
                     if (canChange && !gone && loadError == null) ModeSwitch(mode, ::changeMode)
                     if (editing && wysiwygEnabled && host != null && host.failed == null) EditorChoiceSwitch(wysiwyg, ::switchEditor)
+                }
+                // M227: 💬 with the open threads' number and the unread dot.
+                if (usable && comments != null && comments.supported) {
+                    CommentsButton(comments.openCount, comments.unread) { openComments(null) }
                 }
                 if (usable) FavoriteButton(controller, pageId, favorite)
                 PageMenu(
@@ -453,6 +503,13 @@ private fun DocPageView(
                     controller, editorHost, saver, pageId, title, icon, readOnly = false, caretLine = caretLine,
                     bringKeyboard = keyboardOnSwitch || keyboardOnRestore, restoring = restoring, onOpenPage = onOpenPage,
                     onCaret = { caretLine = it }, modifier = Modifier.fillMaxSize(),
+                    // M227: the format row's 「コメント」 — the caret's block, in the body the editor just handed over.
+                    onComment = if (comments != null && comments.supported) ({ line ->
+                        CommentBlocks.draftAt(saver.text, line, store.users, store.groups)?.let { draft ->
+                            commentDraft = draft
+                            openComments(null)
+                        }
+                    }) else null,
                 )
                 editing && wide -> Row(Modifier.fillMaxSize()) {
                     // The editor and the preview scroll together (the side last touched drives), as for a canvas.
@@ -486,7 +543,7 @@ private fun DocPageView(
                             { databaseItems(controller, session, dbVersion, version, selectedRow.takeIf { sideBySide }, openRow) { addingRow = true } }
                         },
                         onRefresh = onRefresh, refreshing = refreshing, navigator = navigator,
-                        find = find.takeIf { it.open },
+                        find = find.takeIf { it.open }, spans = readerSpans, commentHost = commentHost,
                     )
                     if (addingRow && dbSession != null) {
                         NewRowDialog(
@@ -566,6 +623,24 @@ private fun DocPageView(
             note = if (locked && WikiLevels.canEdit(level)) stringResource(R.string.docs_history_locked_note) else null,
         )
         HistoryDialog(controller, history, historyRights) { historyOpen = false }
+    }
+    if (commentsOpen && comments != null) {
+        CommentsSheet(
+            controller, comments, level, commentDraft, commentFocus,
+            onDraftDone = { commentDraft = null },
+            onDismiss = {
+                commentsOpen = false
+                commentDraft = null
+                commentFocus = null
+            },
+            // A new thread's lines are of the version on screen: what is typed goes out first, then its head.
+            beforeSend = {
+                saver.flush()
+                saver.settled()
+                saver.baseRevision
+            },
+            onJump = if (editing) null else jumpToThread,
+        )
     }
     if (infoOpen) PageInfoDialog(controller, pageId, title, saver.text) { infoOpen = false }
     if (sharingOpen) ShareViewDialog(controller, pageId, title) { sharingOpen = false }
@@ -702,10 +777,14 @@ private fun PageReader(
     look: PageItem? = null,
     /** M225: 「ページ内を検索」 while its bar is open (null: no marks). */
     find: PageFindState? = null,
+    /** M227: the comment units' long press and 💬 (null: none — the editor's preview, no comments on this server). */
+    commentHost: CommentUnitHost? = null,
 ) {
     val revision by saver.revision.collectAsState()
     val text = remember(revision) { saver.text }
     val blocks = remember(text, spans) { spans?.map { it.block } ?: parseBlocks(text, canvas = true) }
+    // A block's lines are known only with [spans] (the reader's own, M227): the units need them.
+    val blockComments = commentHost?.takeIf { spans != null && spans.size == blocks.size }
     val store = controller.store
     val drawn = bodyInline(
         store.users, internalBase = controller.serverBase,
@@ -777,9 +856,13 @@ private fun PageReader(
                 }
             }
         } }
-        itemsIndexed(blocks) { _, block ->
+        itemsIndexed(blocks) { index, block ->
             Box(column.padding(vertical = 1.dp)) {
-                CanvasBlockView(block, inline, controller, onToggle, onEditSection)
+                val blockSpan = spans?.getOrNull(index)
+                CanvasBlockView(
+                    block, inline, controller, onToggle, onEditSection,
+                    comments = if (blockComments != null && blockSpan != null) BlockComments(blockSpan, blockComments) else null,
+                )
             }
         }
         if (!preview && children.isNotEmpty()) {

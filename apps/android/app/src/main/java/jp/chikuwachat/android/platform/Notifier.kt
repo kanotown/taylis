@@ -67,9 +67,11 @@ class Notifier(private val context: Context) {
         lending: LendingTarget? = null,
         /** M192: the summary of what a pause held back: the tap opens 「アクティビティ」. */
         activity: Boolean = false,
+        /** M227: a page comment's thread: the tap opens the page at it. */
+        commentThreadId: String? = null,
     ) {
         if (!permitted) return
-        val pending = contentIntent(channelId, key, workspace, messageId, parentId, reveal, eventId, taskId, canvasId, reservations, pageId, lending, activity)
+        val pending = contentIntent(channelId, key, workspace, messageId, parentId, reveal, eventId, taskId, canvasId, reservations, pageId, lending, activity, commentThreadId)
         val builder = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -158,7 +160,7 @@ class Notifier(private val context: Context) {
     private fun contentIntent(
         channelId: String?, key: String, workspace: String?, messageId: String?, parentId: String?, reveal: Boolean = false,
         eventId: String? = null, taskId: String? = null, canvasId: String? = null, reservations: Boolean = false, pageId: String? = null,
-        lending: LendingTarget? = null, activity: Boolean = false,
+        lending: LendingTarget? = null, activity: Boolean = false, commentThreadId: String? = null,
     ): PendingIntent {
         // M16c: the tap opens the notification's workspace first (WORKSPACES.md §7).
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -170,6 +172,7 @@ class Notifier(private val context: Context) {
             if (reservations) putExtra(EXTRA_RESERVATIONS, true)
             if (activity) putExtra(EXTRA_ACTIVITY, true)
             if (pageId != null) putExtra(EXTRA_PAGE_ID, pageId)
+            if (pageId != null && commentThreadId != null) putExtra(EXTRA_COMMENT_THREAD_ID, commentThreadId)
             if (lending != null) {
                 putExtra(EXTRA_LENDING, true)
                 lending.itemId?.let { putExtra(EXTRA_LENDING_ITEM_ID, it) }
@@ -261,6 +264,8 @@ class Notifier(private val context: Context) {
         /** M73: the canvas of a mention's notification. */
         const val EXTRA_CANVAS_ID = "canvas_id"
         const val EXTRA_PAGE_ID = "page_id"
+        /** M227: the page comment thread a page's notification opens. */
+        const val EXTRA_COMMENT_THREAD_ID = "comment_thread_id"
         const val EXTRA_RESERVATIONS = "reservations"
         /** M192: the summary after a pause opens 「アクティビティ」. */
         const val EXTRA_ACTIVITY = "activity"

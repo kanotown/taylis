@@ -134,9 +134,12 @@ class MainActivity : ComponentActivity() {
         val pageId = intent?.getStringExtra(Notifier.EXTRA_PAGE_ID)
         if (pageId != null) {
             val workspace = intent.getStringExtra(Notifier.EXTRA_WORKSPACE)
+            // M227: a comment's notification opens the page at its thread.
+            val threadId = intent.getStringExtra(Notifier.EXTRA_COMMENT_THREAD_ID)
             intent.removeExtra(Notifier.EXTRA_PAGE_ID)
+            intent.removeExtra(Notifier.EXTRA_COMMENT_THREAD_ID)
             intent.removeExtra(Notifier.EXTRA_WORKSPACE)
-            controller.openPageFromNotification(workspace, pageId)
+            controller.openPageFromNotification(workspace, pageId, threadId)
             return
         }
         // M73: a canvas mention's notification opens the canvas in its conversation's 「キャンバス」 tab.

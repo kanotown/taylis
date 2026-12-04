@@ -136,6 +136,12 @@ import jp.chikuwachat.android.R
 import jp.chikuwachat.android.L10n
 
 /**
+ * M227 (docs/WIKI.md §34.11): a page's comments to open at a thread (a tapped comment notification or activity row); the
+ * page on screen with this id takes it (opens its comments there) and clears it.
+ */
+data class CommentRequest(val pageId: String, val threadId: String)
+
+/**
  * Application controller: login, session restore and the sync engine lifecycle. Everything runs on
  * the main thread (Compose state + the engine's work queue); network I/O is dispatched inside ApiClient.
  */
@@ -263,6 +269,8 @@ class AppController(private val app: Application) {
     var pendingCanvas by mutableStateOf<Pair<String, String>?>(null)
     /** M122: a page of 「ドキュメント」 to open on the home tab (a tapped notification, a page activity row from elsewhere). */
     var pendingPage by mutableStateOf<String?>(null)
+    /** M227: a page's comments to open at a thread once that page is on screen ([CommentRequest]). */
+    var commentRequest by mutableStateOf<CommentRequest?>(null)
     /**
      * M52: a calendar event to open once the main screen sees it (a tapped alarm): its channel (null: my own) and id. From
      * the 今日 widget, one occurrence of a series: its series, its key and the local day it is on (read from that day).
@@ -806,6 +814,7 @@ class AppController(private val app: Application) {
         pendingReveal = null
         pendingCanvas = null
         pendingPage = null
+        commentRequest = null
         pendingEvent = null
         calendarFilterPreset = null
         calendarForm = null
@@ -1582,6 +1591,16 @@ class AppController(private val app: Application) {
             notice = "📄 $text"
             if (!dndActive(store)) notify(workspace(), null, L10n.str(R.string.docs_title), text, key = "page:${wiki.pageId}", pageId = wiki.pageId)
         }
+        // M227 (docs/WIKI.md §34.11): a comment mentions me or answers my thread while the app is open: the banner and a local
+        // notification worded like the push (one per thread, its key); the tap opens the page at the thread.
+        engine.onWikiCommented = { commented ->
+            val who = commented.byUserId?.let { store.users[it]?.displayName } ?: L10n.str(R.string.docs_someone)
+            val text = L10n.str(R.string.docs_comments_commented, who, commented.title.ifBlank { L10n.str(R.string.docs_untitled) })
+            notice = "💬 $text"
+            if (!dndActive(store)) {
+                notify(workspace(), null, L10n.str(R.string.docs_title), text, key = "page_comment:${commented.threadId}", pageId = commented.pageId, commentThreadId = commented.threadId)
+            }
+        }
         // M112: a reservation notice while the app is open: the banner and a local notification (the push is not shown then).
         engine.onReservationNotice = { notice ->
             notice.text.let { text ->
@@ -1694,7 +1713,7 @@ class AppController(private val app: Application) {
         entry: Workspace?, channelId: String?, title: String, body: String, key: String = channelId ?: "", messageId: String? = null, parentId: String? = null,
         reveal: Boolean = false, eventId: String? = null, taskId: String? = null, canvasId: String? = null, reservations: Boolean = false,
         conversation: ConversationNote? = null, pageId: String? = null, lending: jp.chikuwachat.android.platform.LendingTarget? = null,
-        activity: Boolean = false,
+        activity: Boolean = false, commentThreadId: String? = null,
     ) {
         val named = workspaces.size >= 2
         if (conversation != null && channelId != null) {
@@ -1718,6 +1737,7 @@ class AppController(private val app: Application) {
             channelId, title, body, key = key, workspace = entry?.serverUrl, subText = if (named) entry?.name else null,
             messageId = messageId, parentId = parentId, reveal = reveal, badge = totalBadge(), eventId = eventId, taskId = taskId,
             canvasId = canvasId, reservations = reservations, pageId = pageId, lending = lending, activity = activity,
+            commentThreadId = commentThreadId,
         )
     }
 
@@ -1771,7 +1791,7 @@ class AppController(private val app: Application) {
                 // M52: a calendar alarm's push is shown the same way (while live, the socket's calendar.alarm.updated says it).
                 // §15: a test push is what the reader just asked for: shown even with the app open and the socket live.
                 if (message.shown && (message.isTest || (!live && !reading)) && key != null) {
-                    notify(target, message.channelId, message.displayTitle, message.body, key, messageId = message.messageId, parentId = message.parentId, reveal = message.isReaction, eventId = message.eventId, taskId = message.taskId, canvasId = message.canvasId, reservations = message.isReservation, conversation = message.conversation, pageId = message.pageId, lending = message.lendingTarget, activity = message.isDigest)
+                    notify(target, message.channelId, message.displayTitle, message.body, key, messageId = message.messageId, parentId = message.parentId, reveal = message.isReaction, eventId = message.eventId, taskId = message.taskId, canvasId = message.canvasId, reservations = message.isReservation, conversation = message.conversation, pageId = message.pageId, lending = message.lendingTarget, activity = message.isDigest, commentThreadId = message.commentThreadId)
                 }
                 // M28c: the push's own conversation catches up too (the socket may be stale), not only the open one.
                 engine?.pushReceived(message.channelId, message.messageId)
@@ -1781,7 +1801,7 @@ class AppController(private val app: Application) {
             // summary after a pause is of unread mentions and DMs too.
             if (message.kind == "message" || message.isDigest) updateWorkspace(target.serverUrl) { it.copy(hasUnread = true, badge = message.badge ?: it.badge) }
             if (message.shown && key != null) {
-                notify(target, message.channelId, message.displayTitle, message.body, key, messageId = message.messageId, parentId = message.parentId, reveal = message.isReaction, eventId = message.eventId, taskId = message.taskId, canvasId = message.canvasId, reservations = message.isReservation, conversation = message.conversation, pageId = message.pageId, lending = message.lendingTarget, activity = message.isDigest)
+                notify(target, message.channelId, message.displayTitle, message.body, key, messageId = message.messageId, parentId = message.parentId, reveal = message.isReaction, eventId = message.eventId, taskId = message.taskId, canvasId = message.canvasId, reservations = message.isReservation, conversation = message.conversation, pageId = message.pageId, lending = message.lendingTarget, activity = message.isDigest, commentThreadId = message.commentThreadId)
             }
         }
     }
@@ -1842,11 +1862,19 @@ class AppController(private val app: Application) {
         bringWorkspace { pendingCanvas = target }
     }
 
-    /** M122 (docs/WIKI.md §9.3): a tapped page notification: its workspace comes on screen, then the page on the home tab. */
-    fun openPageFromNotification(workspaceKey: String?, pageId: String) {
+    /**
+     * M122 (docs/WIKI.md §9.3): a tapped page notification: its workspace comes on screen, then the page on the home tab.
+     * M227: a comment's ([threadId]) opens the page's comments at that thread.
+     */
+    fun openPageFromNotification(workspaceKey: String?, pageId: String, threadId: String? = null) {
         pendingWorkspaceKey = workspaceKey
+        val request = threadId?.let { CommentRequest(pageId.lowercase(), it.lowercase()) }
         pendingPage = pageId
-        bringWorkspace { pendingPage = pageId }
+        commentRequest = request
+        bringWorkspace {
+            pendingPage = pageId
+            commentRequest = request
+        }
     }
 
     /**

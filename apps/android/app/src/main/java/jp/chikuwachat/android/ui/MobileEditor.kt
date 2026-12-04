@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.outlined.FormatIndentIncreas
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Code
@@ -543,6 +544,11 @@ internal fun MobileEditor(
     controller: AppController, host: MobileEditorHost, saver: CanvasSaver, pageId: String, title: String, icon: String?,
     readOnly: Boolean, caretLine: Int?, bringKeyboard: Boolean, restoring: Boolean,
     onOpenPage: (String) -> Unit, onCaret: (Int) -> Unit, modifier: Modifier = Modifier,
+    /**
+     * M227 (docs/WIKI.md §34.11): the format row's 「コメント」 — the body as the editor holds it goes to the loop (and out),
+     * then this gets the line the caret's block starts on (the bridge's `requestBody` answer). Null: no button.
+     */
+    onComment: ((caretLine: Int) -> Unit)? = null,
 ) {
     val store = controller.store
     val dark = controller.appearance.isDark(isSystemInDarkTheme())
@@ -693,6 +699,7 @@ internal fun MobileEditor(
                     session.blur()
                     keyboard?.hide()
                 },
+                onComment = onComment?.let { comment -> { session.requestBody(flush = true) { line -> comment(line) } } },
             )
         }
     }
@@ -769,6 +776,8 @@ private fun PageTitleField(
 @Composable
 private fun EditorKeyboardRow(
     selection: WebMessage.Selection?, onCommand: (EditorCommand) -> Unit, onImage: () -> Unit, onDone: () -> Unit,
+    /** M227: 「コメント」 on the caret's block (null: none). */
+    onComment: (() -> Unit)? = null,
 ) {
     @Composable
     fun Mark(command: EditorCommand, icon: ImageVector, label: String) {
@@ -796,6 +805,7 @@ private fun EditorKeyboardRow(
             IconButton(onClick = onImage) { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = stringResource(R.string.common_image)) }
             IconButton(onClick = { onCommand(EditorCommand.OUTDENT) }) { Icon(Icons.AutoMirrored.Outlined.FormatIndentDecrease, contentDescription = stringResource(R.string.docs_wysiwyg_outdent)) }
             IconButton(onClick = { onCommand(EditorCommand.INDENT) }) { Icon(Icons.AutoMirrored.Outlined.FormatIndentIncrease, contentDescription = stringResource(R.string.docs_wysiwyg_indent)) }
+            if (onComment != null) IconButton(onClick = onComment) { Icon(Icons.Outlined.AddComment, contentDescription = stringResource(R.string.docs_comments_add)) }
         }
         VerticalDivider(Modifier.height(24.dp))
         IconButton(onClick = { onCommand(EditorCommand.UNDO) }, enabled = selection?.canUndo ?: true) {

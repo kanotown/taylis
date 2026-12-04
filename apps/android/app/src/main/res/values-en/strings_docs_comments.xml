@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M227 (docs/WIKI.md §34.11): page comments on the phone (English; the desktop's docs.comments.* wording). -->
+<resources>
+    <string name="docs_comments_title">Comments</string>
+    <string name="docs_comments_add">Comment</string>
+    <string name="docs_comments_button">Comments (%1$d open)</string>
+    <string name="docs_comments_unread">Unread comments</string>
+    <string name="docs_comments_open">Open</string>
+    <string name="docs_comments_resolved">Resolved</string>
+    <string name="docs_comments_close">Close comments</string>
+    <string name="docs_comments_empty">No open comments</string>
+    <string name="docs_comments_empty_hint">Long-press a block and choose Comment to comment on it.</string>
+    <string name="docs_comments_empty_resolved">No resolved comments</string>
+    <string name="docs_comments_page_placeholder">Comment on the whole page… (@ to mention)</string>
+    <string name="docs_comments_placeholder">Write a comment… (@ to mention)</string>
+    <string name="docs_comments_reply_placeholder">Reply…</string>
+    <string name="docs_comments_send">Send</string>
+    <string name="docs_comments_whole">Whole page</string>
+    <string name="docs_comments_orphaned">The original text has changed</string>
+    <string name="docs_comments_resolve">Resolve</string>
+    <string name="docs_comments_reopen">Reopen</string>
+    <string name="docs_comments_resolved_by">Resolved by %1$s · %2$s</string>
+    <string name="docs_comments_edit">Edit</string>
+    <string name="docs_comments_delete_confirm">Delete this comment?</string>
+    <string name="docs_comments_deleted">This comment was deleted.</string>
+    <string name="docs_comments_edited">(edited)</string>
+    <string name="docs_comments_jump">Show in the page</string>
+    <string name="docs_comments_actions">Comment actions</string>
+    <string name="docs_comments_failed">Couldn’t load the comments.</string>
+    <string name="docs_comments_unread_thread">Unread comment</string>
+    <string name="docs_comments_show">Show comments (%1$d)</string>
+    <string name="docs_comments_badge">Comments on this block (%1$d)</string>
+    <string name="docs_comments_commented">%1$s commented on \"%2$s\"</string>
+</resources>

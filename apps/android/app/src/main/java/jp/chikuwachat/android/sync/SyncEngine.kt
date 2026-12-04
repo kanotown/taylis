@@ -479,6 +479,8 @@ class SyncEngine(
 
     /** M122: wiki.mentioned / wiki.shared (to me) while the app is open; `shared`: shared with me by name. */
     var onWikiNotice: ((jp.chikuwachat.android.api.WikiNotice, Boolean) -> Unit)? = null
+    /** M227 (WIKI.md §34.11): wiki.commented (to me) while the app is open — not for my own comments nor a blocked person's. */
+    var onWikiCommented: ((jp.chikuwachat.android.api.WikiCommented) -> Unit)? = null
     /** A channel became fully read (here or on another device): dismiss its notification. */
     var onRead: ((String) -> Unit)? = null
     /**
@@ -1122,6 +1124,17 @@ class SyncEngine(
                 val me = store.me
                 if (notice.byUserId != null && (notice.byUserId == me?.id || store.isBlocked(notice.byUserId))) return
                 onWikiNotice?.invoke(notice, frame.event == "wiki.shared")
+            }
+            // M227 (WIKI.md §34.11): an open page's comments read again (folded by the screen).
+            "wiki.comments.changed" -> frame.data.str("page_id")?.let { wiki.commentsChanged(it) }
+            "wiki.commented" -> {
+                // A page_comment activity item of mine was written: the badge and the list read again; said while open.
+                store.noteActivity()
+                scheduleActivityRefresh()
+                val commented = runCatching { Codec.snake.decodeFromJsonElement(jp.chikuwachat.android.api.WikiCommented.serializer(), frame.data) }.getOrNull() ?: return
+                val me = store.me
+                if (commented.byUserId != null && (commented.byUserId == me?.id || store.isBlocked(commented.byUserId))) return
+                onWikiCommented?.invoke(commented)
             }
             "canvas.mentioned" -> {
                 // M77 (CANVAS.md §20.5): the save wrote (or moved) my canvas activity item: the badge and the list on

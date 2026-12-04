@@ -1033,7 +1033,7 @@ data class ActivityItem(
         "mention", "reaction", "thread_reply" -> message != null
         "canvas_mention" -> canvas != null
         "reservation" -> reservation != null
-        "page_mention", "page_shared" -> page != null
+        "page_mention", "page_shared", "page_comment" -> page != null
         "lending" -> lending != null
         else -> false
     }
@@ -1059,7 +1059,7 @@ data class ActivityCanvas(
 /** M77 (CANVAS.md §20.3): the kinds beyond M39's this device reads, sent on every activity call (`include=`). */
 object ActivityInclude {
     /** M112: reservation notices too. */
-    val VALUES = listOf("canvas_mention", "reservation", "page_mention", "page_shared", "lending")
+    val VALUES = listOf("canvas_mention", "reservation", "page_mention", "page_shared", "lending", "page_comment") // M227: comments
 
     /** `name=canvas_mention&name=reservation&…` (M122: the pages' two kinds too). */
     fun query(name: String): String = VALUES.joinToString("&") { "$name=$it" }

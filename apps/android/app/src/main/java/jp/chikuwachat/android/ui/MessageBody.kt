@@ -393,8 +393,14 @@ internal val CodeBlockTextStyle = TextStyle(fontFamily = CodeFont, fontSize = 13
  */
 private val PARAGRAPH_GAP = 10.dp
 
+/**
+ * M227 (docs/WIKI.md §34.3-8): what wraps each part of a block the reader draws on its own (a paragraph's run of lines,
+ * a list item) — a page's comment unit; [index] is the part's in the block. Null: drawn as they are.
+ */
+typealias PartWrap = @Composable (index: Int, content: @Composable () -> Unit) -> Unit
+
 @Composable
-private fun ParagraphView(layout: ParagraphLayout, inline: BodyInline) {
+internal fun ParagraphView(layout: ParagraphLayout, inline: BodyInline, wrap: PartWrap? = null) {
     if (layout.groups.isEmpty()) {
         Spacer(Modifier.height(PARAGRAPH_GAP)) // only blank lines between two blocks: one gap
         return
@@ -403,8 +409,44 @@ private fun ParagraphView(layout: ParagraphLayout, inline: BodyInline) {
         Modifier.padding(top = if (layout.gapBefore) PARAGRAPH_GAP else 0.dp, bottom = if (layout.gapAfter) PARAGRAPH_GAP else 0.dp),
         verticalArrangement = Arrangement.spacedBy(PARAGRAPH_GAP),
     ) {
-        for (group in layout.groups) {
-            Text(inline.joined(group), inlineContent = inline.inlineContent, style = MaterialTheme.typography.bodyLarge)
+        layout.groups.forEachIndexed { index, group ->
+            val text = @Composable { Text(inline.joined(group), inlineContent = inline.inlineContent, style = MaterialTheme.typography.bodyLarge) }
+            if (wrap == null) text() else wrap(index, text)
+        }
+    }
+}
+
+/**
+ * apps/shared/lists.json: each item's marker (1. a. i. / • ◦ ▪) comes from the parser; a wide one ("viii.") pushes its
+ * text over rather than wrapping. M227: [wrap] wraps each item (a page's comment unit).
+ */
+@Composable
+internal fun ListBlockView(block: BodyBlock.ListBlock, inline: BodyInline, wrap: PartWrap? = null) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.padding(vertical = 1.dp)) {
+        val bulletLift = with(LocalDensity.current) { BULLET_LIFT.roundToPx() }
+        block.items.forEachIndexed { index, item ->
+            val row = @Composable {
+                Row(Modifier.padding(start = (item.level * 20).dp), verticalAlignment = Alignment.Top) {
+                    if (item.ordered) {
+                        Text(
+                            item.marker,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = muted,
+                            maxLines = 1,
+                            softWrap = false,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.alignByBaseline().widthIn(min = 20.dp).padding(end = 6.dp),
+                        )
+                    } else {
+                        Box(Modifier.alignBy { it.measuredHeight / 2 + bulletLift }.widthIn(min = 20.dp).padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                            ListBulletMark(item.level)
+                        }
+                    }
+                    Text(inline.build(item.tokens), inlineContent = inline.inlineContent, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.alignByBaseline())
+                }
+            }
+            if (wrap == null) row() else wrap(index, row)
         }
     }
 }
@@ -435,31 +477,7 @@ fun BodyBlockView(block: BodyBlock, inline: BodyInline) {
                 Column { block.blocks.forEach { BodyBlockView(it, inline) } }
             }
         }
-        // apps/shared/lists.json: each item's marker (1. a. i. / • ◦ ▪) comes from the parser; a wide one ("viii.")
-        // pushes its text over rather than wrapping.
-        is BodyBlock.ListBlock -> Column(Modifier.padding(vertical = 1.dp)) {
-            val bulletLift = with(LocalDensity.current) { BULLET_LIFT.roundToPx() }
-            block.items.forEach { item ->
-                Row(Modifier.padding(start = (item.level * 20).dp), verticalAlignment = Alignment.Top) {
-                    if (item.ordered) {
-                        Text(
-                            item.marker,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = muted,
-                            maxLines = 1,
-                            softWrap = false,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.alignByBaseline().widthIn(min = 20.dp).padding(end = 6.dp),
-                        )
-                    } else {
-                        Box(Modifier.alignBy { it.measuredHeight / 2 + bulletLift }.widthIn(min = 20.dp).padding(end = 8.dp), contentAlignment = Alignment.CenterEnd) {
-                            ListBulletMark(item.level)
-                        }
-                    }
-                    Text(inline.build(item.tokens), inlineContent = inlineContent, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.alignByBaseline())
-                }
-            }
-        }
+        is BodyBlock.ListBlock -> ListBlockView(block, inline)
         is BodyBlock.Table -> MarkdownTable(block, inline.build, inlineContent)
         is BodyBlock.CodeBlock -> Column(
             Modifier.fillMaxWidth().padding(vertical = 2.dp)
