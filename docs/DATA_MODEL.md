@@ -1547,11 +1547,17 @@ CREATE TABLE wiki_effective_grants (                        -- 受け継ぎを�
 );
 CREATE INDEX wiki_effective_principal_idx ON wiki_effective_grants (principal_type, principal_id, page_id);
 CREATE TABLE wiki_links (src_page_id, dst_page_id, PRIMARY KEY (src_page_id, dst_page_id));  -- バックリンク。保存のたびに入れ直す
-CREATE TABLE wiki_notices (                                 -- アクティビティ (page_mention / page_shared / M226 page_comment)
-  id uuid PRIMARY KEY, user_id uuid NOT NULL, page_id uuid NOT NULL, kind varchar(16) NOT NULL,  -- mention | shared | comment
+CREATE TABLE wiki_notices (                                 -- アクティビティ (page_mention / page_shared / M226 page_comment / M228 page_update)
+  id uuid PRIMARY KEY, user_id uuid NOT NULL, page_id uuid NOT NULL, kind varchar(16) NOT NULL,  -- mention | shared | comment | update
   rev_id uuid, actor_id uuid, excerpt varchar(200) NOT NULL DEFAULT '', level varchar(8), at timestamptz NOT NULL, …,
-  thread_id uuid, comment_id uuid                           -- M226 (移行 0146)：comment の開くスレッドと抜粋の元 (消すと抜粋を空に)
+  thread_id uuid, comment_id uuid,                          -- M226 (移行 0146)：comment の開くスレッドと抜粋の元 (消すと抜粋を空に)
+  actor_ids uuid[], lines_added integer, lines_removed integer, from_rev_id uuid
+                                                            -- M228 (移行 0147)：update (フォローしているページを人が保存した) の
+                                                            --   保存した人 (新しい順、20 人まで)・足した / 消した行 (保存ごとに足す)・
+                                                            --   最初の保存の前の head (差分の左。rev_id は新しい版)。ページごとに未読の間・
+                                                            --   その人の同じ日 (静かな時間の帯、無ければ Asia/Tokyo) は 1 つにまとめる。90 日で消す
 );
+CREATE INDEX wiki_notices_update_idx ON wiki_notices (page_id, user_id, at DESC) WHERE kind = 'update';  -- M228
 CREATE TABLE wiki_tombstones (page_id uuid PRIMARY KEY, seq bigint NOT NULL, purged_at timestamptz NOT NULL);  -- 30 日
 CREATE TABLE wiki_feed_state (id smallint PRIMARY KEY CHECK (id = 1), purged_through bigint NOT NULL DEFAULT 0);
 -- M123 (移行 0098、docs/WIKI.md §5・§18): データベース。行は wiki_pages (kind = 'row'、親はデータベース、props に値)
@@ -1625,6 +1631,19 @@ CREATE TABLE wiki_page_view_days (
   PRIMARY KEY (page_id, day)
 );
 CREATE INDEX wiki_page_view_days_day_idx ON wiki_page_view_days (day);
+-- M228 (移行 0147、docs/WIKI.md §34.19)：一人ひとりがフォローしているページ。作った (ページ・行・複製・テンプレート)・
+-- コメントしたページは自動 (auto、U8。編集しただけではフォローしない)、⋯ の「フォロー」は manual。「フォローをやめる」で消す
+-- (後でコメントすればまた auto)。読めなくなっても行は残し、読める間だけ「更新」(活動 page_update、プッシュなし) とコメントが届く。
+-- 移行で、Taylis で作ったページ (版の kind = 'create'。取り込みは除く) の作成者とコメントを書いた人を auto で入れた (ボット・停止した人は除く)。
+-- 匿名化で消す
+CREATE TABLE wiki_follows (
+  user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  page_id    uuid NOT NULL REFERENCES wiki_pages(id) ON DELETE CASCADE,
+  reason     varchar(8) NOT NULL CHECK (reason IN ('auto', 'manual')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, page_id)
+);
+CREATE INDEX wiki_follows_page_idx ON wiki_follows (page_id);  -- 保存のときのフォロワー
 -- M226 (移行 0146、docs/WIKI.md §34.11)：ページのコメント。スレッドの最初のコメント (id = thread_id) だけが位置と解決の印を持つ。
 -- 位置は本文の外 (本文はコメントで変わらない)。head が変わるたびサーバが同じトランザクションで未解決のスレッドの位置を付け替える
 CREATE TABLE wiki_comments (

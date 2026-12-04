@@ -212,7 +212,7 @@
 | `ping` | `{ active: bool }`。`heartbeat_interval_sec` ごとに送る。`active` はウィンドウがフォーカスされている / アプリがフォアグラウンドなら true (プッシュ抑制の判定に使う。PUSH_NOTIFICATIONS.md §4.1) |
 | `typing` | `{ channel_id, parent_id? }`。揮発。入力中に 3 秒に 1 回まで送る (サーバは 1 接続あたり 2 秒に 1 回だけ中継し、メンバーでなければ捨てる) |
 | `canvas_presence` | `{ canvas_id, editing, section?, caret? }` (M72、CANVAS.md §18.2)。揮発。キャンバスの編集欄にフォーカスがある間 `editing: true` (見出しが変わればすぐ、そのままなら 20 秒ごと)、やめたら false。`caret` (2026-10-24、CANVAS.md §25) は `{line, column}`：保存される形の本文の行 (0 始まり) と UTF-16 の桁。カーソルが動いたら 300 ms に 1 回まで (最後の位置は必ず送る)。サーバは 1 接続・1 キャンバスにつき同じ内容を 2 秒に 1 回、カーソルだけの変化を 0.2 秒に 1 回だけ中継し、キャンバスが無い・ゴミ箱・メンバーでなければ捨てる |
-| `wiki_presence` | `{ page_id, state: "viewing" \| "editing" \| "left" }`（M157、docs/WIKI.md §33.3）。揮発。ドキュメントのページを開いている間 `viewing`、そのページのエディタを開いている間 `editing`（変わればすぐ、そのままなら 20 秒ごと）、閉じたら `left`。再接続の後は開いているページの分を送り直す。サーバは 1 接続・1 ページにつき同じ状態を 2 秒に 1 回だけ中継し、ページが無い・ゴミ箱・送った人が読めなければ捨てる（`left` は読めなくても中継する） |
+| `wiki_presence` | `{ page_id, state: "viewing" \| "editing" \| "left", caret? }`（M157、docs/WIKI.md §33.3。`caret` は M228、§34.19）。揮発。ドキュメントのページを開いている間 `viewing`、そのページのエディタを開いている間 `editing`（変わればすぐ、そのままなら 20 秒ごと）、閉じたら `left`。再接続の後は開いているページの分を送り直す。サーバは 1 接続・1 ページにつき同じ状態を 2 秒に 1 回だけ中継し、ページが無い・ゴミ箱・送った人が読めなければ捨てる（`left` は読めなくても中継する） |
 
 サーバ → クライアント:
 
@@ -223,7 +223,7 @@
 | `event` | `{ id, event, ts, channel_id?, seq?, data }`。`event` がイベント名 (§6)、`id` は outbox の id |
 | `typing` | `{ channel_id, parent_id, user_id }`。揮発 (M11b)。送った本人以外のメンバーに届く。クライアントは 5 秒で消す。AI ボットがメンションに応える準備をしている間は、サーバがボットの `user_id` で 3 秒ごとに同じ形を送る（docs/AI.md §2.2 の 6） |
 | `canvas_presence` | `{ canvas_id, channel_id, user_id, editing, section, caret }` (M72)。揮発。キャンバスの会話の、送った本人以外のメンバーに届く。クライアントは 45 秒送り直しが無ければ消す。送った接続が切れると、その接続が最後に `editing: true` を送ったキャンバスに `editing: false` が届く。`caret` (CANVAS.md §25) は `editing: false` では null。DB には書かない |
-| `wiki_presence` | `{ page_id, user_id, state }`（M157）。揮発。送る時点でそのページを読める、接続中の人（送った本人を除く）に届く。ゲストの接続には、その人が見てよい相手（presence と同じ `visible`）の分だけ。あるページに来た接続（その接続で初めての `viewing` / `editing`）には、そのページに今いるほかの人の分も 1 人 1 つずつ届く（45 秒以内の状態。`editing` が優先）。クライアントは 45 秒送り直しが無ければ消す。送った接続が切れると、その接続がいたページに `left` が届く。DB には書かない（プロセス内の状態） |
+| `wiki_presence` | `{ page_id, user_id, state, caret }`（M157。`caret` は M228）。揮発。送る時点でそのページを読める、接続中の人（送った本人を除く）に届く。ゲストの接続には、その人が見てよい相手（presence と同じ `visible`）の分だけ。あるページに来た接続（その接続で初めての `viewing` / `editing`）には、そのページに今いるほかの人の分も 1 人 1 つずつ届く（45 秒以内の状態。`editing` が優先）。クライアントは 45 秒送り直しが無ければ消す。送った接続が切れると、その接続がいたページに `left` が届く。DB には書かない（プロセス内の状態） |
 | `presence` | `{ user_id, status: "online" \| "away" \| "offline" }`。揮発 (M11b)。接続 / 切断、`ping` の `active: true`、5 分間 active な ping が無いときの away 判定 (30 秒ごとの sweep) で、接続中の全員に届く。在席を隠した人 (`users.presence_hidden`、L4。メニューの「オフライン表示」) は常に offline として配り、bootstrap の `presence` にも載せない (本人にも offline に見える)。自分で「離席中」を選んだ人 (`users.presence_manual = 'away'`、PRESENCE.md §11) は、つながっている間は使っていても away として配る。値は今も online / away / offline の 3 つだけ。「取り込み中」はこのフレームではなく、UserPublic の `dnd_until` から端末が描く (PRESENCE.md §11.3)。プロセス内の状態なので、複数プロセス化するときは Redis に移す (ARCHITECTURE.md §12) |
 | `error` | `{ code, message }`。`auth_required` / `invalid_token` / `invalid_frame` / `already_authenticated` など |
 
@@ -286,7 +286,9 @@
 | `wiki.rows.changed` | page（送る時点でデータベースを読める人） | — | `{ database_id, seq, schema_version }`（M123）。行・値・題名・ゴミ箱・スキーマ・ビューが変わった。開いている表を読み直す（§17） |
 | `wiki.favorites.updated` | user（本人だけ） | — | `{ page_id, favorite }`（M157、docs/WIKI.md §33）。自分の「お気に入り」が変わった（足した・外した・並べ替えた。ほかの端末から）。`GET /wiki/favorites` を読み直す |
 | `wiki.comments.changed` | page（送る時点でページを読める人） | — | `{ page_id, thread_id, open_count }`（M226、docs/WIKI.md §34.11）。コメントが書かれた・直された・消された・解決・再開された（`thread_id`）、またはページの head が変わってスレッドの位置が動いた（`thread_id: null`）。コメントを出していれば `GET /wiki/pages/{id}/comments` を読み直す |
-| `wiki.commented` | user（読める人だけ） | — | `{ page_id, thread_id, comment_id, title, by_user_id, reason }`（M226）。コメントで新しくメンションされた（`reason: mention`）か、前に書いたスレッドに返信が来た（`thread`）。活動 `page_comment` とプッシュも来る |
+| `wiki.commented` | user（読める人だけ） | — | `{ page_id, thread_id, comment_id, title, by_user_id, reason }`（M226）。コメントで新しくメンションされた（`reason: mention`）か、前に書いたスレッドに返信が来た（`thread`）か、（M228）フォローしているページに新しいコメントが付いた（`follow`）。活動 `page_comment` とプッシュも来る |
+| `wiki.follow.updated` | user（本人だけ） | — | `{ page_id, following }`（M228、docs/WIKI.md §34.19）。そのページをフォローした・やめた（ほかの端末から、または作った・コメントしたことで自動に）。開いているページの「フォロー」を置き換える |
+| `wiki.edited` | user（読める人だけ） | — | `{ page_id, item_id, title, by_user_id }`（M228）。フォローしているページをほかの人が保存し、活動 `page_update` ができた（その日の項目に新しい人が加わったときも。保存のたびには来ない）。一覧とバッジを読み直すだけ。**プッシュ・バナー・通知は無い** |
 | `drive.changed` | drive（送る時点でその場所を読める人） | — | `{ location_id, folder_ids, seq }`（M160、§18）。名前を載せない。`folder_ids` のフォルダを開いていれば 300 ms まとめて読み直す。ゴミ箱を開いていれば読み直す。CF1：チャンネルにファイルを投稿したときも（「投稿のファイル › 年月」とその上の作ったフォルダ）、メッセージの削除が投稿のファイルをゴミ箱に入れたときも出す |
 | `drive.upload.updated` | user（上げた本人） | — | `{ upload: DriveUploadOut }`（M160、§18）。バックグラウンドで完了した・完了できなかった（`error`）・期限切れになった |
 | `drive.location.updated` | drive（送る時点でその場所を読める人） | — | `{ location_id }`（M162、§18）。場所の設定（容量の上限）が変わった。場所の一覧を読み直す |
@@ -1381,6 +1383,13 @@ base・送られた本文・head を 3-way マージする。
   ときも、端末は `line_start` を含むブロックの中で `quote` を探して印を付けるだけで、見つからなければブロック全体に付ける。新しい
   スレッドは表示中の `head_rev_id` を `anchor.rev_id` に入れて送る（古ければサーバが今の head へ付け替える）。書き込みは
   `client_id` で冪等（同じ id の再送は前のコメントを 200 で返す）。未読の点は `PUT /wiki/pages/{id}/comments/read`（前にだけ進む）。
+- **フォローと「更新」・相手のカーソル（M228、WIKI.md §34.19）**：フォローしているかは `GET /wiki/pages/{id}` の `following`。
+  サーバの ETag はフォロー中だけ `"v<version>-<level>-f"` なので、端末は If-None-Match にも自分の知っている `-f` を付ける（違えば 200 で
+  正しい値が来る。付けない古い端末はフォロー中のページで 304 にならないだけ）。`PUT` / `DELETE /wiki/pages/{id}/follow` の答えと
+  `wiki.follow.updated`（本人だけ）で置き換える。ほかの人の保存は活動 `page_update`（`include=page_update`）と `wiki.edited` で、
+  活動の一覧とバッジを読み直すだけ。**本文の同期の仕方は変わらない**：カーソルは `wiki_presence` の `caret {line, column}`（揮発、DB に
+  書かない）で、相手の文は今までどおり保存とマージで届く。ほかの人が同じページを `editing` の間だけ、端末は自動保存の間隔を 2 秒から
+  0.8 秒にする（1 人 120 回 / 分の上限の中）。
 
 ## 18. ドライブ（M160、docs/DRIVE.md §14）
 
