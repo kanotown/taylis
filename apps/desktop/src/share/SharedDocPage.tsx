@@ -211,11 +211,13 @@ function SharedPages({ api, info, rootId }: { api: ShareApi; info: SharedWikiInf
     return <Problem gone={shown.status === 410 || shown.status === 404} message={shown.message} onRetry={() => void read(pageId)} />;
   }
   const current = shown.page;
+  // The same column as the page's text (`.page`: 48rem, or 72rem full width; 1.5rem margins, 1rem on a phone).
+  const column = `${current.full_width ? "max-w-6xl" : "max-w-3xl"} px-4 sm:px-6`;
   return (
     <div data-shared-page={current.id}>
       <style>{DOC_CSS + DOC_THEMED_CSS}</style>
       {current.breadcrumbs.length > 0 && (
-        <nav aria-label={t("share.page.path")} className="mx-auto flex max-w-3xl flex-wrap items-center gap-1 px-4 pt-4 text-xs text-muted" data-shared-crumbs="">
+        <nav aria-label={t("share.page.path")} className={`mx-auto flex flex-wrap items-center gap-1 pt-4 text-xs text-muted ${column}`} data-shared-crumbs="">
           {current.breadcrumbs.map((crumb) => (
             <span key={crumb.id} className="inline-flex items-center gap-1">
               <a href={`#p=${crumb.id.toLowerCase()}`} className="hover:text-ink hover:underline">{crumb.icon ? `${crumb.icon} ` : ""}{crumb.title || t("docs.untitled")}</a>
@@ -226,7 +228,7 @@ function SharedPages({ api, info, rootId }: { api: ShareApi; info: SharedWikiInf
       )}
       <div className={`taylis-doc themed${current.full_width ? " wide" : ""}`} onClick={onClick} dangerouslySetInnerHTML={{ __html: markup }} />
       {current.children.length > 0 && (
-        <nav aria-label={t("docs.children")} className="mx-auto max-w-3xl px-4 pb-8" data-shared-children="">
+        <nav aria-label={t("docs.children")} className={`mx-auto pb-8 ${column}`} data-shared-children="">
           <h2 className="mb-1 border-t border-line pt-4 text-xs font-semibold uppercase tracking-wide text-muted">{t("docs.children")}</h2>
           <ul className="space-y-0.5">
             {current.children.map((child) => (
@@ -240,7 +242,7 @@ function SharedPages({ api, info, rootId }: { api: ShareApi; info: SharedWikiInf
           </ul>
         </nav>
       )}
-      <p className="mx-auto max-w-3xl px-4 pb-6 text-xs text-muted" data-shared-meta="">
+      <p className={`mx-auto pb-6 text-xs text-muted ${column}`} data-shared-meta="">
         {[t("share.page.updated", { at: new Intl.DateTimeFormat(intlLocale(), { dateStyle: "medium" }).format(new Date(current.updated_at)) }), current.expires_at ? t("share.until", { at: new Intl.DateTimeFormat(intlLocale(), { dateStyle: "medium", timeStyle: "short" }).format(new Date(current.expires_at)) }) : null]
           .filter(Boolean)
           .join(" · ")}
