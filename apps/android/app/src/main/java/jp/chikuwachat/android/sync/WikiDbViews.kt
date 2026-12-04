@@ -48,6 +48,8 @@ data class DbGroupWords(
     val weekOf: (String) -> String,
     /** A month as shown ("y年M月"). */
     val monthPattern: String,
+    /** M229: a status's group (未着手・進行中・完了). */
+    val statusGroup: (String) -> String = { it },
 )
 
 /** A group as shown: its key, how many rows it has (all of them, not only those read), the rows read so far. */
@@ -138,6 +140,8 @@ object WikiDbViews {
     fun groupLabel(prop: DbProperty?, key: String, unit: String?, ctx: DbCellContext, words: DbGroupWords): String {
         if (prop?.type == "checkbox") return if (key == "true") words.checked else words.unchecked
         if (key.isEmpty() || prop == null) return words.none
+        // M229: a status grouped by its groups (`group_by.status_group`): 未着手・進行中・完了.
+        if (WikiDbTypes.isGroupKey(prop, key)) return words.statusGroup(key)
         return when (prop.type) {
             "select", "multi_select" -> prop.options.firstOrNull { it.id == key }?.name?.ifBlank { null } ?: words.none
             "person", "created_by", "updated_by" -> ctx.names(key)
@@ -155,8 +159,18 @@ object WikiDbViews {
     }
 
     /** A select group's colour (the option's), for its chip; null for other types and 「なし」. */
-    fun groupColor(prop: DbProperty?, key: String): String? =
-        if (prop?.type == "select" || prop?.type == "multi_select") prop.options.firstOrNull { it.id == key }?.color else null
+    fun groupColor(prop: DbProperty?, key: String): String? = when {
+        WikiDbTypes.isGroupKey(prop, key) -> WikiDbTypes.groupColor(key)
+        prop?.type == "select" || prop?.type == "multi_select" -> prop.options.firstOrNull { it.id == key }?.color
+        else -> null
+    }
+
+    /** M229: a status's group mark for a group's chip (the group, or the option's group; null: none). */
+    fun groupMark(prop: DbProperty?, key: String): String? = when {
+        WikiDbTypes.isGroupKey(prop, key) -> key
+        WikiDbTypes.isStatus(prop) -> prop?.let { WikiDbTypes.groupOf(it, key) }
+        else -> null
+    }
 
     /** Whether a board's cards can be moved here: an editor (M144), by a select, a person or a checkbox. */
     fun canMove(database: DatabaseOut?, view: DbView?): Boolean {
@@ -174,7 +188,9 @@ object WikiDbViews {
      */
     fun moveSet(prop: DbProperty, row: DbRow, from: String, to: String): JsonObject? {
         val value: JsonElement = when (prop.type) {
-            "select" -> WikiDb.encodeSelect(to.ifEmpty { null })
+            // M229: a column of a status's groups — the option it has in that group, else the group's first.
+            "select" -> if (WikiDbTypes.isGroupKey(prop, to)) WikiDb.encodeSelect(WikiDbTypes.moveOption(prop, WikiDb.string(row.props[prop.id]), to))
+            else WikiDb.encodeSelect(to.ifEmpty { null })
             "checkbox" -> WikiDb.encodeCheckbox(to == "true")
             "person" -> if (to.isEmpty()) JsonNull else {
                 val now = WikiDb.strings(WikiDb.cellValue(prop, row))

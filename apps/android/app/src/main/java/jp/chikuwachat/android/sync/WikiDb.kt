@@ -92,6 +92,8 @@ data class DbCellContext(
     /** M146: a row template's 「今日」 ({"start": "@today"}) and 「自分」 ("@me") as shown. */
     val todayWord: String = WikiTemplates.TODAY,
     val meWord: String = WikiTemplates.ME,
+    /** M229: a number of days (a rollup's date range): 「3 日」. */
+    val days: (Int) -> String = { "$it 日" },
 )
 
 /** A card of the table: the row's icon and title, then the chosen properties that have a value (name, text). */
@@ -106,8 +108,8 @@ data class AgendaDay(val day: LocalDate, val entries: List<AgendaEntry>)
 
 object WikiDb {
     const val TITLE = "title"
-    /** Types a person sets on a row (title too, through the page's title). */
-    val EDITABLE = setOf("title", "text", "number", "select", "multi_select", "date", "person", "checkbox", "url", "relation")
+    /** Types a person sets on a row (title too, through the page's title). M229: files too (on the row's page). */
+    val EDITABLE = setOf("title", "text", "number", "select", "multi_select", "date", "person", "checkbox", "url", "relation", "files")
     /** Computed by the server from the row: shown, never edited. */
     val COMPUTED = setOf("created_time", "updated_time", "created_by", "updated_by")
 
@@ -195,6 +197,16 @@ object WikiDb {
     /** A cell as plain text (cards, the agenda, a read-only form field). */
     fun cellText(prop: DbProperty, row: DbRow, ctx: DbCellContext): String {
         if (prop.type == "relation") return relationTitles(prop, row, ctx.refs, ctx.hidden, ctx.untitled).joinToString(", ")
+        // M229: the server's values for me (a rollup with 🔒 when some links are not counted), a files cell's names.
+        when (prop.type) {
+            "rollup" -> {
+                val rolled = WikiDbTypes.rollupOf(prop, row) ?: return ""
+                val text = WikiDbTypes.rollupText(prop, rolled, ctx.locale, ctx.zone, ctx.datePattern, ctx.days)
+                return if (rolled.partial && text.isNotEmpty()) "$text 🔒" else text
+            }
+            "files" -> return WikiDbTypes.filesOf(prop, row).joinToString(", ") { it.filename }
+            "unique_id" -> return WikiDbTypes.uniqueIdText(prop, row.props[prop.id])
+        }
         val value = cellValue(prop, row) ?: return ""
         return when (prop.type) {
             "title", "text", "url" -> string(value).orEmpty()
@@ -340,6 +352,7 @@ object WikiDb {
     fun applyLocal(row: DbRow, propId: String, value: JsonElement, type: String?): DbRow = when {
         propId == TITLE -> row.copy(title = string(value).orEmpty())
         type == "relation" -> row.copy(relations = row.relations + (propId to strings(value)))
+        type == "files" -> WikiDbTypes.applyFiles(row, propId, value)
         value is JsonNull -> row.copy(props = row.props - propId)
         else -> row.copy(props = row.props + (propId to value))
     }

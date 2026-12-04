@@ -44,4 +44,18 @@
     <string name="docs_db_open_row">打开行</string>
     <string name="docs_db_open_link">打开链接</string>
     <string name="docs_db_select_row">请从列表中选择一行</string>
+    <!-- M229 (docs/WIKI.md §34.21): statuses, rollups, unique IDs and files on the phone. -->
+    <string name="docs_db_status_todo">未开始</string>
+    <string name="docs_db_status_doing">进行中</string>
+    <string name="docs_db_status_done">已完成</string>
+    <string name="docs_db_op_group_is">分组为</string>
+    <string name="docs_db_op_group_is_not">分组不是</string>
+    <string name="docs_db_rollup_partial">未计入你无法读取的页面</string>
+    <string name="docs_db_file">文件</string>
+    <string name="docs_db_open_file">打开 %1$s</string>
+    <string name="docs_db_no_files">没有文件</string>
+    <string name="docs_db_remove_file">移除 %1$s</string>
+    <string name="docs_db_uploading">正在上传…</string>
+    <string name="docs_db_add_file">添加文件</string>
+    <string name="docs_db_files_readers">能查看此行的人也能查看这些文件。</string>
 </resources>

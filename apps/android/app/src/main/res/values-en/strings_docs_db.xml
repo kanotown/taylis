@@ -45,4 +45,18 @@
     <string name="docs_db_open_row">Open row</string>
     <string name="docs_db_open_link">Open link</string>
     <string name="docs_db_select_row">Choose a row from the list</string>
+    <!-- M229 (docs/WIKI.md §34.21): statuses, rollups, unique IDs and files on the phone. -->
+    <string name="docs_db_status_todo">To-do</string>
+    <string name="docs_db_status_doing">In progress</string>
+    <string name="docs_db_status_done">Complete</string>
+    <string name="docs_db_op_group_is">Group is</string>
+    <string name="docs_db_op_group_is_not">Group is not</string>
+    <string name="docs_db_rollup_partial">Pages you cannot read are not counted</string>
+    <string name="docs_db_file">File</string>
+    <string name="docs_db_open_file">Open %1$s</string>
+    <string name="docs_db_no_files">No files</string>
+    <string name="docs_db_remove_file">Remove %1$s</string>
+    <string name="docs_db_uploading">Uploading…</string>
+    <string name="docs_db_add_file">Add a file</string>
+    <string name="docs_db_files_readers">Anyone who can read the row can read these files.</string>
 </resources>

@@ -45,4 +45,18 @@
     <string name="docs_db_open_row">行を開く</string>
     <string name="docs_db_open_link">リンクを開く</string>
     <string name="docs_db_select_row">一覧から行を選んでください</string>
+    <!-- M229 (docs/WIKI.md §34.21): statuses, rollups, unique IDs and files on the phone. -->
+    <string name="docs_db_status_todo">未着手</string>
+    <string name="docs_db_status_doing">進行中</string>
+    <string name="docs_db_status_done">完了</string>
+    <string name="docs_db_op_group_is">グループが</string>
+    <string name="docs_db_op_group_is_not">グループが次以外</string>
+    <string name="docs_db_rollup_partial">読めないページは数えていません</string>
+    <string name="docs_db_file">ファイル</string>
+    <string name="docs_db_open_file">%1$s を開く</string>
+    <string name="docs_db_no_files">ファイルはありません</string>
+    <string name="docs_db_remove_file">%1$s を外す</string>
+    <string name="docs_db_uploading">アップロード中…</string>
+    <string name="docs_db_add_file">ファイルを追加</string>
+    <string name="docs_db_files_readers">行を読める人は、ここのファイルも読めます。</string>
 </resources>

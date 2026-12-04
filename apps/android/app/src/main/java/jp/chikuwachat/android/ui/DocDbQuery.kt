@@ -80,6 +80,7 @@ import jp.chikuwachat.android.sync.DbCondGroup
 import jp.chikuwachat.android.sync.DbDraft
 import jp.chikuwachat.android.sync.WikiDb
 import jp.chikuwachat.android.sync.WikiDbQuery
+import jp.chikuwachat.android.sync.WikiDbTypes
 import jp.chikuwachat.android.sync.WikiDbViews
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -123,6 +124,8 @@ fun dbOpWord(op: String): String = L10n.str(
         "after" -> R.string.docs_db_op_after
         "on_or_before" -> R.string.docs_db_op_on_or_before
         "on_or_after" -> R.string.docs_db_op_on_or_after
+        "group_is" -> R.string.docs_db_op_group_is
+        "group_is_not" -> R.string.docs_db_op_group_is_not
         else -> R.string.docs_db_op_between
     },
 )
@@ -405,7 +408,7 @@ private fun ConditionEditor(
                 MenuButton(prop?.let { DbUi.propName(it) } ?: cond.propId, props, { DbUi.propName(it) }) { picked ->
                     if (picked.id != cond.propId) onChange(WikiDbQuery.newCondition(picked))
                 }
-                if (prop != null) MenuButton(dbOpWord(cond.op), WikiDbQuery.ops(prop.type), ::dbOpWord) { op -> onChange(WikiDbQuery.withOp(cond, prop, op)) }
+                if (prop != null) MenuButton(dbOpWord(cond.op), WikiDbQuery.ops(prop), ::dbOpWord) { op -> onChange(WikiDbQuery.withOp(cond, prop, op)) }
             }
             IconButton(onClick = onRemove) { Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.docs_db_remove_condition)) }
         }
@@ -415,7 +418,14 @@ private fun ConditionEditor(
 
 @Composable
 private fun ValueEditor(controller: AppController, session: DatabaseSession, cond: DbCond, prop: DbProperty, onChange: (DbCond) -> Unit) {
-    when (WikiDbQuery.family(prop.type)) {
+    // M229: a status's 「グループが」 takes one of its three groups.
+    if (cond.op in WikiDbTypes.GROUP_OPS) {
+        MenuButton(dbStatusGroupWord(WikiDb.string(cond.value) ?: "todo"), WikiDbTypes.STATUS_GROUPS, ::dbStatusGroupWord) { group ->
+            onChange(cond.copy(value = JsonPrimitive(group)))
+        }
+        return
+    }
+    when (WikiDbQuery.family(prop)) {
         "text" -> LazyTextField(WikiDb.string(cond.value).orEmpty(), KeyboardType.Text) { text -> onChange(cond.copy(value = JsonPrimitive(text))) }
         "number" -> LazyTextField(WikiDb.number(cond.value)?.let { WikiDb.formatNumber(it, null, L10n.locale) }.orEmpty(), KeyboardType.Decimal) { text ->
             onChange(cond.copy(value = WikiDb.parseNumber(text)?.let(::JsonPrimitive)))

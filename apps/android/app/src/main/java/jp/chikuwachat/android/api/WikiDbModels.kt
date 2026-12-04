@@ -9,8 +9,9 @@ import kotlinx.serialization.json.JsonElement
  * JsonElement (its shape depends on the property's type); plain @Serializable data only (R8: no reflection).
  */
 
+/** An option of a select; M229 (WIKI.md §34.16.3): a status's option has its `group` (todo | doing | done). */
 @Serializable
-data class DbOption(val id: String, val name: String = "", val color: String = "gray")
+data class DbOption(val id: String, val name: String = "", val color: String = "gray", val group: String? = null)
 
 /** Where a relation points. A database I cannot read has no id or title (its rows are 「アクセスできないページ」). */
 @Serializable
@@ -32,6 +33,31 @@ data class DbProperty(
     /** number | integer | percent | yen (number only). */
     val numberFormat: String? = null,
     val relation: DbRelation? = null,
+    /** M229 (WIKI.md §34.16.3): a select whose options are in the three groups (未着手・進行中・完了). */
+    val status: Boolean = false,
+    /** M229: a unique ID's prefix (「EQ-12」) and next number. */
+    val uniqueId: DbUniqueId? = null,
+    /** M229: a rollup's settings and what it reads as. */
+    val rollup: DbRollup? = null,
+)
+
+/** M229: a unique ID's settings (an empty prefix reads 「12」). */
+@Serializable
+data class DbUniqueId(val prefix: String = "", val next: Long? = null)
+
+/**
+ * M229: a rollup's settings. `result` is what its value reads as: number | percent (0…1) | date | days | list;
+ * `targetType` and `numberFormat` (of a sum, an average … of numbers) only when I can read the related database and the
+ * settings still fit (else null, and the cells are empty).
+ */
+@Serializable
+data class DbRollup(
+    val relationPropId: String = "",
+    val targetPropId: String = "",
+    val fn: String = "",
+    val result: String = "number",
+    val targetType: String? = null,
+    val numberFormat: String? = null,
 )
 
 @Serializable
@@ -70,6 +96,8 @@ data class DbGroupBy(
     val dateUnit: String? = null,
     val hidden: List<String> = emptyList(),
     val hideEmpty: Boolean = false,
+    /** M229: a status grouped by its groups (the keys are todo | doing | done | ""). */
+    val statusGroup: Boolean = false,
 )
 
 /** A saved view (the server applies its sort, filter and groups; the phone only shows the result, M148). */
@@ -137,6 +165,11 @@ data class DbRow(
     val updatedBy: String = "",
     /** M147: a gallery card's picture (only asked with `covers: true`). */
     val cover: DbRowCover? = null,
+    /**
+     * M229 (WIKI.md §34.16.3): what the server works out for me, by property id — a files cell's files (an array of
+     * `FileRef`) or a rollup's `{value, partial}`; none: empty. Read through [jp.chikuwachat.android.sync.WikiDbTypes].
+     */
+    val computed: Map<String, JsonElement> = emptyMap(),
 )
 
 /** M147: the first image of a row's body (attached to the row): `/attachments/{id}/thumbnail` when `thumbnail`, else …/content. */

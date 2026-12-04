@@ -107,6 +107,7 @@ import jp.chikuwachat.android.sync.RelationChip
 import jp.chikuwachat.android.sync.RelationChips
 import jp.chikuwachat.android.sync.RowSession
 import jp.chikuwachat.android.sync.WikiDb
+import jp.chikuwachat.android.sync.WikiDbTypes
 import jp.chikuwachat.android.sync.WikiHub
 import jp.chikuwachat.android.sync.WikiTemplates
 import kotlinx.coroutines.CancellationException
@@ -142,6 +143,7 @@ object DbUi {
         datePattern = L10n.str(R.string.docs_db_date_pattern),
         todayWord = L10n.str(R.string.docs_tpl_today),
         meWord = L10n.str(R.string.docs_tpl_me),
+        days = { n -> L10n.plural(R.plurals.docs_db_calc_days, n, n) },
     )
 
     fun propName(prop: DbProperty): String = WikiDb.propName(prop, L10n.str(R.string.docs_db_title_prop))
@@ -156,7 +158,7 @@ object DbUi {
     fun groupWords(): DbGroupWords = DbGroupWords(
         none = L10n.str(R.string.docs_db_no_value_group), checked = L10n.str(R.string.docs_db_checked),
         unchecked = L10n.str(R.string.docs_db_unchecked), weekOf = { L10n.str(R.string.docs_db_week_of, it) },
-        monthPattern = L10n.str(R.string.docs_db_month_pattern),
+        monthPattern = L10n.str(R.string.docs_db_month_pattern), statusGroup = ::dbStatusGroupWord,
     )
 
     /** An option's colour as a chip's background (the server's names, Desktop's palette). */
@@ -374,7 +376,9 @@ fun LazyListScope.databaseItems(
             val label = WikiDbViews.groupLabel(groupProp, section.key, unit, ctx, words)
             val folded = session.isCollapsed(section.key)
             item(key = "sec-${section.key}") {
-                GroupHeader(label, WikiDbViews.groupColor(groupProp, section.key), section.count, folded) { session.toggleSection(section.key) }
+                GroupHeader(label, WikiDbViews.groupColor(groupProp, section.key), section.count, folded, WikiDbViews.groupMark(groupProp, section.key)) {
+                    session.toggleSection(section.key)
+                }
             }
             if (folded) return@forEach
             if (section.rows.isEmpty() && section.count == 0) {
@@ -407,7 +411,7 @@ private fun MutedLine(text: String) {
 
 /** M148: a group's header: its name (an option as its chip), how many rows, folds on a tap (this device only). */
 @Composable
-private fun GroupHeader(label: String, color: String?, count: Int, folded: Boolean, onToggle: () -> Unit) {
+private fun GroupHeader(label: String, color: String?, count: Int, folded: Boolean, mark: String? = null, onToggle: () -> Unit) {
     val action = stringResource(if (folded) R.string.docs_db_expand_group else R.string.docs_db_collapse_group, label)
     val countText = pluralStringResource(R.plurals.docs_db_count, count, count)
     Row(
@@ -422,10 +426,17 @@ private fun GroupHeader(label: String, color: String?, count: Int, folded: Boole
         )
         Spacer(Modifier.width(4.dp))
         if (color != null) {
-            Text(
-                label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).background(DbUi.optionColor(color), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
-            )
+            // M229: a status's group (or option) with its group's mark.
+            Row(
+                Modifier.weight(1f, fill = false).background(DbUi.optionColor(color), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (mark != null) {
+                    DbStatusMark(mark)
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         } else {
             Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         }
@@ -703,6 +714,7 @@ fun RowPropertiesSection(controller: AppController, session: RowSession, version
             "person" -> PersonDialog(controller, prop, WikiDb.strings(WikiDb.cellValue(prop, row)), onDismiss = close, onSave = set)
             "date" -> DateDialog(prop, WikiDb.asDate(WikiDb.cellValue(prop, row)), onDismiss = close, onSave = set)
             "relation" -> RelationDialog(controller, session, prop, row, detail.refs, onDismiss = close, onSave = set)
+            "files" -> DbFilesDialog(controller, session, prop, onDismiss = close)
             else -> close()
         }
     }
@@ -754,6 +766,10 @@ private fun PropertyLine(
                         }
                     }
                 }
+                // M229 (WIKI.md §34.16.3)
+                "unique_id" -> WikiDb.cellText(prop, row, ctx).let { text -> if (text.isEmpty()) EmptyValue(false) else DbUniqueIdText(text) }
+                "files" -> WikiDbTypes.filesOf(prop, row).let { files -> if (files.isEmpty()) EmptyValue(canEdit) else DbFileChips(controller, files) }
+                "rollup" -> WikiDbTypes.rollupOf(prop, row)?.let { DbRollupValueView(prop, it) } ?: EmptyValue(false)
                 "url" -> {
                     val url = WikiDb.string(value)
                     if (url == null) EmptyValue(canEdit)
@@ -790,10 +806,18 @@ private fun EmptyValue(canEdit: Boolean) {
 
 @Composable
 private fun OptionChip(option: DbOption) {
-    Text(
-        option.name, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-        modifier = Modifier.background(DbUi.optionColor(option.color), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
-    )
+    // M229: a status's option shows its group's mark (an empty ring, a half, a full one: 未着手・進行中・完了).
+    Row(
+        Modifier.background(DbUi.optionColor(option.color), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp)
+            .semantics(mergeDescendants = true) { option.group?.let { contentDescription = "${option.name}, ${dbStatusGroupWord(it)}" } },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        option.group?.let {
+            DbStatusMark(it)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(option.name, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
 }
 
 /** A linked row: its title; a tap opens it. */
@@ -879,19 +903,33 @@ private fun SelectDialog(prop: DbProperty, current: String?, onDismiss: () -> Un
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (prop.options.isEmpty()) MutedSmall(stringResource(R.string.docs_db_no_options))
-                prop.options.forEach { option ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onSave(WikiDb.encodeSelect(option.id)) }.heightIn(min = 44.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = option.id == current, onClick = { onSave(WikiDb.encodeSelect(option.id)) })
-                        OptionChip(option)
+                if (WikiDbTypes.isStatus(prop)) {
+                    // M229: a status's options under their groups (未着手・進行中・完了).
+                    WikiDbTypes.sections(prop).forEach { (group, options) ->
+                        Row(Modifier.padding(top = 8.dp, bottom = 2.dp).semantics { heading() }, verticalAlignment = Alignment.CenterVertically) {
+                            DbStatusMark(group)
+                            Spacer(Modifier.width(6.dp))
+                            Text(dbStatusGroupWord(group), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        options.forEach { SelectChoice(it, current, onSave) }
                     }
-                }
+                } else prop.options.forEach { SelectChoice(it, current, onSave) }
             }
         },
         confirmButton = confirm, dismissButton = dismiss,
     )
+}
+
+/** One option of a select's editor (a tap saves it). */
+@Composable
+private fun SelectChoice(option: DbOption, current: String?, onSave: (JsonElement) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onSave(WikiDb.encodeSelect(option.id)) }.heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = option.id == current, onClick = { onSave(WikiDb.encodeSelect(option.id)) })
+        OptionChip(option)
+    }
 }
 
 @Composable

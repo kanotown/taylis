@@ -89,6 +89,8 @@ object WikiDbQuery {
         "person" to listOf("contains", "not_contains", "is_empty", "is_not_empty"),
         "checkbox" to listOf("equals"),
         "relation" to listOf("contains", "not_contains", "is_empty", "is_not_empty"),
+        // M229.
+        "files" to listOf("is_empty", "is_not_empty"),
     )
 
     /** The family of operators a type has (the server's `_family`). */
@@ -96,16 +98,37 @@ object WikiDbQuery {
         "title", "text", "url" -> "text"
         "date", "created_time", "updated_time" -> "date"
         "person", "created_by", "updated_by" -> "person"
+        // M229: a unique ID filters as a number.
+        "unique_id" -> "number"
         else -> type
     }
 
+    /** M229 (WIKI.md §34.16.1): a property's family — a rollup's by what it reads as (a date, its texts, else a number). */
+    fun family(prop: DbProperty): String =
+        if (prop.type != "rollup") family(prop.type)
+        else when (prop.rollup?.result ?: "number") {
+            "date" -> "date"
+            "list" -> "text"
+            else -> "number"
+        }
+
     fun ops(type: String): List<String> = OPS[family(type)].orEmpty()
 
-    /** The properties a filter can take (those the server knows operators for), in the schema's order. */
-    fun filterable(props: List<DbProperty>): List<DbProperty> = props.filter { ops(it.type).isNotEmpty() }
+    /** The operators of a property (M229: a rollup's by what it reads as, a status's also 「グループが」「グループが次以外」). */
+    fun ops(prop: DbProperty): List<String> {
+        val base = OPS[family(prop)].orEmpty()
+        return if (WikiDbTypes.isStatus(prop)) base + listOf("group_is", "group_is_not") else base
+    }
 
-    /** The properties a sort can take: everything but a relation and a multi-select (the desktop's list). */
-    fun sortable(props: List<DbProperty>): List<DbProperty> = props.filter { it.type != "relation" && it.type != "multi_select" }
+    /** The properties a filter can take (those the server knows operators for), in the schema's order. */
+    fun filterable(props: List<DbProperty>): List<DbProperty> = props.filter { ops(it).isNotEmpty() }
+
+    /**
+     * The properties a sort can take: everything but a relation, a multi-select (the desktop's list) and files (M229: the
+     * server refuses them).
+     */
+    fun sortable(props: List<DbProperty>): List<DbProperty> =
+        props.filter { it.type != "relation" && it.type != "multi_select" && it.type != "files" }
 
     fun needsValue(op: String): Boolean = op != "is_empty" && op != "is_not_empty"
 
@@ -122,8 +145,9 @@ object WikiDbQuery {
 
     /** A new condition on a property: its first operator with a first value (a date is 「今日」, a person 「自分」). */
     fun newCondition(prop: DbProperty): DbCond {
-        val op = ops(prop.type).first()
-        val value: JsonElement? = when (family(prop.type)) {
+        val op = ops(prop).first()
+        if (!needsValue(op)) return DbCond(prop.id, op, null)
+        val value: JsonElement? = when (family(prop)) {
             "checkbox" -> JsonPrimitive(true)
             "date" -> relative("today")
             "select", "multi_select" -> prop.options.firstOrNull()?.id?.let(::JsonPrimitive)
@@ -136,7 +160,10 @@ object WikiDbQuery {
     /** The condition with another operator: the value's kind follows (a period is today … today, an empty test has none). */
     fun withOp(cond: DbCond, prop: DbProperty?, op: String): DbCond {
         if (!needsValue(op)) return cond.copy(op = op, value = null)
-        val date = prop != null && family(prop.type) == "date"
+        // M229: to or from a status's 「グループが」 the value changes kind (a group, or an option).
+        if (op in WikiDbTypes.GROUP_OPS) return cond.copy(op = op, value = cond.value?.takeIf { cond.op in WikiDbTypes.GROUP_OPS } ?: JsonPrimitive("todo"))
+        if (cond.op in WikiDbTypes.GROUP_OPS && prop != null) return cond.copy(op = op, value = newCondition(prop).value)
+        val date = prop != null && family(prop) == "date"
         if (date && op == "between") {
             val now = cond.value?.takeIf { cond.op != "between" && dateReady(it) } ?: relative("today")
             return cond.copy(op = op, value = buildJsonObject { put("start", now); put("end", now) })
@@ -265,7 +292,11 @@ object WikiDbQuery {
             "percent_empty", "percent_not_empty", "percent_checked" -> numberOf(value)?.let {
                 NumberFormat.getPercentInstance(locale).apply { maximumFractionDigits = 1 }.format(it)
             } ?: "—"
-            "sum", "average", "median", "min", "max", "range" -> numberOf(value)?.let { calcNumber(it, aggregate.fn, prop.numberFormat, locale) } ?: "—"
+            "sum", "average", "median", "min", "max", "range" -> numberOf(value)?.let {
+                // M229: a rollup's numbers in its own format (a sum of yen, a percentage).
+                val format = if (prop.type == "rollup") (if (prop.rollup?.result == "percent") "percent" else prop.rollup?.numberFormat) else prop.numberFormat
+                calcNumber(it, aggregate.fn, format, locale)
+            } ?: "—"
             "earliest", "latest" -> (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { text ->
                 WikiDb.formatDate(DbDateValue(text, null, text.length > 10), zone, locale, datePattern)
             } ?: "—"
