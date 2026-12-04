@@ -4144,7 +4144,7 @@ Notion の今の振る舞いで設計に効くもの（2026-12-03 に developers
 | M226 | コメント（サーバ・Desktop / Web。**実装済み 2026-12-04、§34.11**） | `wiki_comments`、位置の付け替え、API、イベント、活動とプッシュ | パネル・「コメント」・印 | — | なし | あり | サーバ 4〜5 日 + Desktop 5〜6 日 | M155、U1 |
 | M227 | コメント（スマホ・同期。**iOS 実装済み 2026-12-04、§34.17**。**Android 実装済み 2026-12-04、§34.18**。**サーバ（Notion のコメントの同期）実装済み 2026-12-04、§34.20**） | Notion のコメントの同期 | — | シート・ブロックの 💬・返信・解決 | なし | なし | 各 OS 3〜4 日 + サーバ 2 日 | M226、U9 |
 | M228 | フォローと「更新」・相手のカーソル | `wiki_follows`、`page_update`、`caret` の中継 | フォロー、カーソル、共同編集中の保存の間隔 | 活動の項目、フォロー | なし | あり | サーバ 3 日 + Desktop 2 日 + 各 OS 1.5 日 | M226、M157、U8 |
-| M229 | ロールアップ・一意の ID・ファイル・ステータス（**実装済み 2026-12-04、サーバ・Desktop / Web、§34.16**。スマホは後） | 型・計算・番号・同期 | プロパティの編集とマス | マスを出す | なし | なし | サーバ 5 日 + Desktop 4 日 + 各 OS 1.5 日 | M221 |
+| M229 | ロールアップ・一意の ID・ファイル・ステータス（**実装済み 2026-12-04、サーバ・Desktop / Web、§34.16**。**iOS・Android 実装済み 2026-12-04、§34.21**） | 型・計算・番号・同期 | プロパティの編集とマス | マスを出す | なし | なし | サーバ 5 日 + Desktop 4 日 + 各 OS 1.5 日 | M221 |
 | M230 | 文字の色（背景 9 色） | 検索の式、同期 | 印と 9 色、貼り付け | 描画 | **あり** | 索引の式 | Desktop 2 日 + 各 OS 1 日 + サーバ 1 日 | M156、U3 |
 | M231 | タイムライン | `range`（今の形） | SVG の帯・ドラッグ・矢印 | 予定の一覧 | なし | なし | サーバ 1 日 + Desktop 5〜7 日 + 各 OS 1 日 | M221 |
 | M232 | 数式 | `formula.py`、計算、同期 | 式の編集 | 値を出す | なし | なし | サーバ 6〜8 日 + Desktop 3 日 | M229、U2 |
@@ -5303,7 +5303,7 @@ M221 までの 10 の問い合わせは同じ時に約 18〜32 ms（§34.9.6・�
 
 #### 34.16.9 残り
 
-- スマホのマス（M229 のスマホ、各 OS 1.5 日）：§34.16.3 の形で。古いスマホでのグループでまとめたボードの見出し。
+- スマホのマス（M229 のスマホ、各 OS 1.5 日）：§34.16.3 の形で。古いスマホでのグループでまとめたボードの見出し。→ **§34.21 で実装**（2026-12-04）。
 - 数式（M232、U2）。ロールアップの先に数式・ロールアップ・関係は置けない（Notion の同期ではそれらは値のまま）。
 - 行ごとの権限ができたときの `partial` の実際の判定（今はデータベースの権限）。
 - ファイルのマスの PDF のサムネイル・動画の再生（M223 のファイルのカードと合わせる）。
@@ -5470,3 +5470,96 @@ android2 の返信がその場でシートに出て（カードに点）端末�
 Notion で確かめる（NOTION_SYNC.md §4.8 の M227：ページの id がブロックのコメントを返すか、コメントでページの `last_edited_time` が
 変わるか（変わらないなら、本文の変わらないページに後から付いたコメントは次の編集まで来ない）、インラインのコメントの `parent`、
 `display_name`、`property_id`、解決と解決を戻したとき）。コメントの添付を移すこと（コメントにファイルを持たせる仕組みが無い）。
+
+### 34.21 M229 のスマホ（ロールアップ・一意の ID・ファイル・ステータス：iOS・Android、2026-12-04）
+
+§34.16.3 の形のとおり。**サーバ・API・束の変更なし**、移行・方言なし。プロパティの作成・設定（ステータスのグループ、ロールアップの
+関係・先・計算、ID の接頭辞）はパソコンのまま（§34.1 G・§13.2 Q11）。文言は Desktop と同じ（未着手・進行中・完了、「グループが」
+「グループが次以外」、「読めないページは数えていません」、「ファイルを追加」、「n 日」）。両 OS で規則と見え方を合わせた。
+
+| 型 | カード（表・リスト・ボード・ギャラリー） | 行のページ | 編集 |
+| --- | --- | --- | --- |
+| ステータス | 選択肢のチップにグループの印（点線の輪＝未着手・半分＝進行中・満ちた輪＝完了） | 同じチップ | 選択肢をグループの見出し（印と「未着手 / 進行中 / 完了」）の下に並べて選ぶ。グループの無い選択肢（古いクライアント）は未着手の下（サーバと同じ） |
+| 一意の ID | 「EQ-12」（接頭辞が空なら「12」） | 薄い色・等幅の数字 | 読むだけ |
+| ファイル | ファイル名を「, 」で（iOS は 📎 の印付き） | ファイルのチップ（画像はサムネイル、ほかは種類のアイコンと名前）。押すと M223 のファイルと同じ開き方（iOS は写真のビューア・動画・文書の PDF・Quick Look / 共有、Android は `openAttachmentById`） | **編集以上**：行を押すと「ファイル」のシート / ダイアログ（ファイルと大きさ、× で外す、iOS は「写真を追加」「ファイルを追加」、Android は「ファイルを追加」（ドキュメントの選択）。上限の大きさは先に確かめる）。足すのは `POST /attachments` の後に今の id の後ろへ足して `PATCH …/props`、外すのは配列から抜く（空は `null`）。消えたファイルの id は書き戻さない（Desktop の `FilesEditor` と同じ）。外したファイルは答えを待たずに消える |
+| ロールアップ | `result` で：数（`number_format` があればその書式、無ければ小数 4 桁まで）・割合（%）・日付（時刻は端末の時間帯）・日数・元の値（「, 」）。`partial` なら末尾に 🔒 | 数は等幅、元の値はチップ、`partial` は鍵のアイコン（「読めないページは数えていません」） | 読むだけ。`computed` に無ければ「空」（関係先を読めない） |
+
+- **ボード**：`group_by.status_group` のボードは列の見出しが「未着手・進行中・完了・なし」（グループの色と印のチップ。古い版は「なし」が
+  3 つだった）。カードの「◯◯へ移動」は、今の選択肢がそのグループにあればそのまま、無ければグループの最初の選択肢（選択肢の無い
+  グループはグループの鍵を送り、サーバに任せる）。選択肢ごとのボード（`status_group` なし）は今までどおり、選択肢のチップに印が付く。
+- **絞り込み**（M225 のシート）：ステータスに「グループが」「グループが次以外」（値は 3 つのグループから選ぶ。演算子を行き来すると値が
+  グループ ↔ 最初の選択肢に変わる）、一意の ID は数の演算子と欄、ロールアップは読み方で（数・割合・日数は数、日付は相対の日付も、
+  元の値は文字）、ファイルは「空 / 空でない」だけ。並べ替えにファイルは出さない（サーバの 400）。送る形は M221 のまま。
+- **集計**（表の下の読むだけの行）：ロールアップの数はロールアップの書式（`result == percent` なら %、ほかは先の `number_format`）。
+- **ギャラリーの絵**：`cover: "files"` のビューも今までどおり `covers: true` を送り、サーバが保存した `cover_prop_id` の最初の画像を返す
+  （スマホの変更なし。テストで確かめた）。
+- **オフライン**：最後に開いたデータベースの写し（`WikiDbKept` / `WikiDbSnapshot`）は `computed` も持つので、ファイル名・ロールアップの
+  値もそのまま読める。
+
+#### 34.21.1 iOS
+
+- モデル（`Api/WikiDbModels.swift`）：`DbOption.group`、`DbProperty.status`・`uniqueId`（`DbUniqueIdInfo`）・`rollup`（`DbRollupInfo`）・
+  `kind`・`isStatus`、`DbGroupBy.statusGroup`、`DbRow.computed`（`DbComputed`：`.files([DbFileRef])` / `.rollup(DbRollupValue)` /
+  `.other`）。読めない形は `try?` で外す（そのプロパティは今までどおり空の読むだけ）。`snake` の変換で `content_type` などは
+  `contentType` に読む（`JSONValue` に入れると入れ子の鍵が変わるので型で読む）。
+- 規則（`WikiDb`）：`statusGroups`・`statusGroupName`（鍵付きの文言 `db.status.*`。「完了」のボタンの英語 "Done" と分けた）・
+  `statusGroupColor`・`statusGroupOf`・`groupFirstOption`・`statusSections`・`uniqueIdText`・`rollupOf`・`filesOf`・`rollupList`・
+  `rollupText`・`daysText`（キー「%lld 日間」、日本語の値は「%lld 日」）・`fileIds`・`filesValue`。`text`・`card`（📎 の `symbol`）・`groupName`・`groupOption`・
+  `boardValue`・`applying`（ファイルを外すと `computed` からもすぐ外す）を広げた。`DbQueryRules`：`family(prop)`・`ops(prop)`・
+  `groupOps`、`newCondition`・`withOp`・`sortable`・`aggregateText`。
+- 画面：`UI/WikiDbCells.swift`（新しい。`DbStatusMark`・`DbUniqueIdText`・`DbRollupValueView`・`DbFileChip`・`DbFileChips`・
+  `WikiFilesEditor`）、`UI/WikiDatabaseViews.swift`（`DbOptionChip` の印、カードの 📎、行のページの値と記号（Σ・指紋・クリップ・点線の
+  輪）、閲覧の人もファイルのチップは押せる、ステータスの選び方、`.pageFileViewer`）、`UI/WikiDbQueryViews.swift`（「グループが」の値、
+  プロパティごとの演算子）。
+- 文言（`Localizable.xcstrings`、足しただけ）：`db.status.todo / doing / done`、「%lld 日間」（日本語の値は「%lld 日」、英語は複数形、中国語は「n 天」）、「ロールアップ」「グループが」
+  「グループが次以外」「読めないページは数えていません」「ファイルはありません」「アップロード中…」「行を読める人は、ここのファイルも
+  読めます。」。ほかは既存のキー（「ステータス」「ファイル」「写真を追加」「ファイルを追加」「%@ を外す」「完了」「開く」）。
+- 直したこと：表の集計の `date_range` の「n 日」が英語で "Day n"（月の日の「%lld 日」のキーを借りていた）になっていた → 「%lld 日間」。
+
+#### 34.21.2 Android
+
+- モデル（`api/WikiDbModels.kt`）：`DbOption.group`、`DbProperty.status`・`uniqueId`（`DbUniqueId`）・`rollup`（`DbRollup`）、
+  `DbGroupBy.statusGroup`、`DbRow.computed`（`Map<String, JsonElement>`。鍵は名前の変換を受けないので `content_type` のまま読む）。
+- 規則：`sync/WikiDbTypes.kt`（新しい。`DbFileRef`・`DbRollupValue`、ステータスのグループ・印・最初の選択肢・`sections`・`isGroupKey`・
+  `moveOption`、`uniqueIdText`、`filesOf`・`fileIds`・`filesValue`・`applyFiles`、`rollupOf`・`rollupList`・`rollupText`）。
+  `WikiDb`（`EDITABLE` に files、`cellText`、`applyLocal`、`DbCellContext.days`）、`WikiDbViews`（`groupLabel`・`groupColor`・
+  `groupMark`・`moveSet`、`DbGroupWords.statusGroup`）、`WikiDbQuery`（`family(prop)`・`ops(prop)`、ファイルの演算子、`sortable`、
+  `newCondition`・`withOp`、集計の書式）。
+- 画面：`ui/DocDbCells.kt`（新しい。`DbStatusMark`（Canvas で点線の輪・半分・満ちた輪）・`DbRollupValueView`・`DbFileChip`（サムネイルは
+  セッションで取って縮めて描く）・`DbFileChips`・`DbFilesDialog`・`DbUniqueIdText`）、`ui/DocDatabase.kt`（`OptionChip` の印、グループの
+  見出しの印、行のページの値、セレクトのダイアログのグループの見出し、ファイルのダイアログ）、`ui/DocDbQuery.kt`（「グループが」の値、
+  プロパティごとの演算子）。
+- 文言（`strings_docs_db.xml`、ja / en / zh-Hans）：`docs_db_status_*`、`docs_db_op_group_is(_not)`、`docs_db_rollup_partial`、
+  `docs_db_file`・`docs_db_open_file`・`docs_db_no_files`・`docs_db_remove_file`・`docs_db_uploading`・`docs_db_add_file`・
+  `docs_db_files_readers`。
+
+#### 34.21.3 設計からの違い・決めたこと
+
+- **ファイルの追加と外すをスマホでも**（§34.16.3 の「安ければ」）：既存の添付のアップロード（iOS の `uploadAttachment(fileAt:)` / 写真の
+  JPEG 化、Android の `uploadAttachment(uri)`）とマスの書き込み（同じ op id でやり直し）をそのまま使えたため。開くのは M223 の口。
+- **ロールアップの 🔒 はカードでは文字の末尾**（行のページはアイコン）：カードの行は文字だけなので。数は言わない（§34.16.1）。
+- **ステータスの見出しの名前は Desktop の文言**（To-do / In progress / Complete、未开始 / 进行中 / 已完成）。iOS は「完了」のボタンと
+  キーを分けるために鍵付きにした。
+- **Android のカードは文字のまま**（ステータスの印・ファイルのチップは行のページと見出しだけ）：今までのカードが文字の行のため。
+- 端末でのファイルの PDF のサムネイル・動画のポスターはチップに出さない（種類のアイコン。押せば M223 のビューア）。
+- **iOS の日数のキーは「%lld 日間」で、日本語の値を「%lld 日」にした**：カタログの「%lld 日」は月の日（英語 "Day n"）のキーで、
+  鍵付きの文言（`db.days`）は `LocalizationTests` の書式の確かめ（キーの引数と訳の引数が同じ）に合わないため。表示は Desktop と同じ「n 日」。
+
+#### 34.21.4 テスト
+
+- XCTest `WikiDbTypesTests`（18、5 つのクラス）：型ごとの API の形（ステータスの `status` と選択肢の `group`、`unique_id`、ファイル、
+  ロールアップの `rollup` と `computed` の `{value, partial}` / `FileRef[]`、読めない形を外す）とオフラインの写しの往復、ギャラリーの
+  `cover: "files"` が絵を頼む、「EQ-12」と接頭辞なし、ロールアップの読み方（円・小数 4 桁・%・日付と時刻の時間帯・日数・元の値と 🔒・
+  空）、ファイルのマスの文字・カードの 📎・サムネイルの道、型の名前と記号、ステータスのグループの名前とチップ・選択肢のグループ分け・
+  カードの移動の値、偽のサーバでグループでまとめたボード（3 つの列と「なし」の名前、移動で `{"st": "o4"}`、読み直して「完了」に）、
+  演算子（ID・ロールアップの読み方・ファイル・ステータスの「グループが」）と絞り込める / 並べ替えられるプロパティ、新しい条件と
+  演算子を変えたときの値、問い合わせの JSON（M221 の形、値の無い条件は送らない）、保存したビューの「グループが」の読み戻し、
+  ロールアップの集計の書式、日数とグループの名前の 3 か国語、ファイルの id の足し引き・消えた id を落とす・外すとすぐ消える、行のページの書き込み（偽のサーバ）。
+  `DbQueryRulesTests`・`WikiDbCardTests`・`WikiDbModelTests` もそのまま通る。XCTest 全体 1,828（スキップ 6。自分で作って消したシミュレータで、署名あり。`CODE_SIGNING_ALLOWED=NO` ではキーチェーン・App Group のテストが落ちる）。
+- JUnit `WikiDbTypesTest`（12）：iOS と同じ範囲（形とオフラインの写し、ID、ロールアップ、ファイルのマスと書き込み（`RowSession`）、
+  ステータスのグループの名前・色・印・移動の値、グループでまとめたボードの移動（`DatabaseSession`）、演算子・新しい条件・値、
+  絞り込みの JSON、集計の書式、`computed` が他のマスの変更で残る）。JUnit 全体 1,806（スキップ 1）、lint と assembleDebug も通る。
+- エミュレータ・実機での確認はしていない（下の「残り」）。
+
+**残り**：使い捨てのサーバにつないだ実機・エミュレータでの確認（ファイルの追加は単体テストまで）。ロールアップの先・関係先の
+プロパティの設定はパソコン。数式（M232）。
