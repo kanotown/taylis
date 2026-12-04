@@ -43,7 +43,9 @@ the Docs cannot hold is counted by a short code in `Rendered.dropped` (the run's
 NOTION_SYNC.md §4.9): text colours (``text_color:<colour>``), background colours that are not the
 one highlight (``background:<colour>``: another colour, or one on text that cannot be ``==…==``),
 underline, block colours (``block_color:<colour>`` / ``block_background:<colour>``), columns,
-synced blocks, embeds by host (``embed:<host>``), files kept elsewhere (``external_file:<kind>``),
+synced blocks, embeds by host (``embed:<host>``; M223: not an allowed provider's URL on its line,
+which the Docs now show as its click-to-load embed, app/core/embeds.py), files kept elsewhere
+(``external_file:<kind>``),
 date and template mentions, the blocks left out (``block:<type>``), containers nested past what
 the Docs hold, a table of contents in a list, links to pages the sync does not have.
 """
@@ -57,6 +59,7 @@ from typing import Any, Protocol
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from app.core.embeds import embed_for
 from app.modules.importer.notion_export import MAX_CONTAINER_DEPTH, label_text
 
 NOTION_PAGE_URL = re.compile(
@@ -460,8 +463,10 @@ class _Renderer:
         label = label_text(caption or name or url)
         if url.startswith(("http://", "https://")):
             if block.type in LINE_FILE_TYPES and bare_url(url):
-                # M220: a video kept elsewhere (YouTube, …) is its URL line, like an embed.
-                self.out.dropped[f"embed:{host_of(url)}"] += 1
+                # M220: a video kept elsewhere (YouTube, …) is its URL line, like an embed (M223:
+                # an allowed provider's plays in the Docs: not dropped).
+                if embed_for(url) is None:
+                    self.out.dropped[f"embed:{host_of(url)}"] += 1
                 return [url, *(["", caption] if caption and caption != url else [])]
             self.out.dropped[f"external_file:{block.type}"] += 1
             return [f"[{label or url}]({url})"]
@@ -477,8 +482,9 @@ class _Renderer:
         linked = self._page_url(url, caption or url)
         if linked is not None:
             return [linked]
-        if block.type == "embed":
-            # M220: the Docs do not embed (M223 plays the allowed providers): counted by host.
+        if block.type == "embed" and not (bare_url(url) and embed_for(url)):
+            # M220: counted by host; M223: an allowed provider's URL on its line is its embed in
+            # the Docs (click to load), so not dropped.
             self.out.dropped[f"embed:{host_of(url)}"] += 1
         if bare_url(url):
             # M156: a bookmark is its URL alone on its line (a card in the Docs), its caption

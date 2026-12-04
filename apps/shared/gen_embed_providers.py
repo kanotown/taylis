@@ -14,7 +14,10 @@ the same cases:
 - apps/ios/ChikuwaChat/UI/EmbedProvidersData.swift
 - apps/android/app/src/main/java/jp/chikuwachat/android/ui/EmbedProvidersData.kt
 
-The server needs no table: its tests (tests/test_embed_providers.py) read the JSON for the CSP.
+and a plain copy of the JSON for the server (server/app/core/embed_providers.json: its image does not
+contain apps/), which app/core/embeds.py reads so that the Notion sync's report no longer counts an
+allowed embed as dropped. The server's tests (tests/test_embed_providers.py) check the copy, the
+cases and the CSPs.
 """
 
 import json
@@ -263,12 +266,17 @@ def kotlin() -> str:
     return "\n".join(lines)
 
 
+def server_copy() -> str:
+    return json.dumps({"_comment": HEADER, **{k: v for k, v in DATA.items() if k != "_comment"}}, ensure_ascii=False, indent=1) + "\n"
+
+
 def main() -> None:
     check()
+    (ROOT / "server/app/core/embed_providers.json").write_text(server_copy())
     (ROOT / "apps/desktop/src/ui/embedProvidersData.ts").write_text(ts())
     (ROOT / "apps/ios/ChikuwaChat/UI/EmbedProvidersData.swift").write_text(swift())
     (ROOT / "apps/android/app/src/main/java/jp/chikuwachat/android/ui/EmbedProvidersData.kt").write_text(kotlin())
-    print(f"checked {len(DATA['cases'])} cases; wrote {len(DATA['providers'])} providers to 3 platforms")
+    print(f"checked {len(DATA['cases'])} cases; wrote {len(DATA['providers'])} providers to 3 platforms and the server")
 
 
 if __name__ == "__main__":

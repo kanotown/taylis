@@ -1,0 +1,522 @@
+{
+ "_comment": "Generated from apps/shared/embed-providers.json by apps/shared/gen_embed_providers.py; do not edit by hand.",
+ "referrer_policy": "strict-origin-when-cross-origin",
+ "sandbox": "allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox",
+ "allow": "autoplay; encrypted-media; fullscreen; picture-in-picture",
+ "keep_value": "^[A-Za-z0-9._~:%-]{1,200}$",
+ "time": "^(?:([0-9]{1,5})h)?(?:([0-9]{1,5})m)?(?:([0-9]{1,7})s?)?$",
+ "frame_src": [
+  "https://www.youtube-nocookie.com",
+  "https://player.vimeo.com",
+  "https://www.google.com",
+  "https://docs.google.com",
+  "https://embed.figma.com"
+ ],
+ "providers": [
+  {
+   "id": "youtube",
+   "name": {
+    "ja": "YouTube",
+    "en": "YouTube",
+    "zh-Hans": "YouTube"
+   },
+   "icon": "video",
+   "aspect": [
+    16,
+    9
+   ],
+   "origins": [
+    "https://www.youtube-nocookie.com"
+   ],
+   "needs_referrer": true,
+   "start": [
+    "t",
+    "start"
+   ],
+   "rules": [
+    {
+     "pattern": "^https?://(?:www\\.|m\\.)?youtube\\.com/watch/?\\?(?:[^#]*&)?v=([A-Za-z0-9_-]{11})(?:[&#].*)?$",
+     "embed": "https://www.youtube-nocookie.com/embed/{1}?autoplay=1"
+    },
+    {
+     "pattern": "^https?://youtu\\.be/([A-Za-z0-9_-]{11})/?(?:[?#].*)?$",
+     "embed": "https://www.youtube-nocookie.com/embed/{1}?autoplay=1"
+    },
+    {
+     "pattern": "^https?://(?:www\\.|m\\.)?youtube\\.com/(?:shorts|live|embed)/([A-Za-z0-9_-]{11})/?(?:[?#].*)?$",
+     "embed": "https://www.youtube-nocookie.com/embed/{1}?autoplay=1"
+    },
+    {
+     "pattern": "^https?://(?:www\\.)?youtube-nocookie\\.com/embed/([A-Za-z0-9_-]{11})/?(?:[?#].*)?$",
+     "embed": "https://www.youtube-nocookie.com/embed/{1}?autoplay=1"
+    },
+    {
+     "pattern": "^https?://(?:www\\.|m\\.)?youtube\\.com/playlist/?\\?(?:[^#]*&)?list=([A-Za-z0-9_-]{10,64})(?:[&#].*)?$",
+     "embed": "https://www.youtube-nocookie.com/embed/videoseries?list={1}&autoplay=1"
+    }
+   ]
+  },
+  {
+   "id": "vimeo",
+   "name": {
+    "ja": "Vimeo",
+    "en": "Vimeo",
+    "zh-Hans": "Vimeo"
+   },
+   "icon": "video",
+   "aspect": [
+    16,
+    9
+   ],
+   "origins": [
+    "https://player.vimeo.com"
+   ],
+   "rules": [
+    {
+     "pattern": "^https?://(?:www\\.)?vimeo\\.com/([0-9]{1,12})/([0-9a-f]{6,20})/?(?:[?#].*)?$",
+     "embed": "https://player.vimeo.com/video/{1}?h={2}&dnt=1&autoplay=1"
+    },
+    {
+     "pattern": "^https?://(?:www\\.)?vimeo\\.com/(?:channels/[A-Za-z0-9_-]{1,64}/|groups/[A-Za-z0-9_-]{1,64}/videos/|showcase/[0-9]{1,12}/video/)?([0-9]{1,12})/?(?:[?#].*)?$",
+     "embed": "https://player.vimeo.com/video/{1}?dnt=1&autoplay=1"
+    },
+    {
+     "pattern": "^https?://player\\.vimeo\\.com/video/([0-9]{1,12})/?(?:[?#].*)?$",
+     "embed": "https://player.vimeo.com/video/{1}?dnt=1&autoplay=1",
+     "keep": [
+      "h"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "google_maps",
+   "name": {
+    "ja": "Google マップ",
+    "en": "Google Maps",
+    "zh-Hans": "Google 地图"
+   },
+   "icon": "map",
+   "aspect": [
+    4,
+    3
+   ],
+   "origins": [
+    "https://www.google.com"
+   ],
+   "rules": [
+    {
+     "pattern": "^https?://(?:www\\.)?google\\.com/maps/embed/?\\?pb=([A-Za-z0-9!._~%*:-]{1,4000})$",
+     "embed": "https://www.google.com/maps/embed?pb={1}"
+    },
+    {
+     "pattern": "^https?://(?:www\\.)?google\\.(?:com|co\\.jp)/maps/(?:place|search)/([^/?#@&]{1,500})(?:[/?#].*)?$",
+     "embed": "https://www.google.com/maps?q={1}&output=embed"
+    },
+    {
+     "pattern": "^https?://(?:www\\.)?google\\.(?:com|co\\.jp)/maps/@(-?[0-9]{1,3}(?:\\.[0-9]{1,12})?),(-?[0-9]{1,3}(?:\\.[0-9]{1,12})?),([0-9]{1,2})(?:\\.[0-9]{1,6})?z(?:[/?#].*)?$",
+     "embed": "https://www.google.com/maps?q={1},{2}&z={3}&output=embed"
+    },
+    {
+     "pattern": "^https?://(?:(?:www\\.)?google\\.(?:com|co\\.jp)/maps|maps\\.google\\.(?:com|co\\.jp)(?:/maps)?)/?\\?(?:[^#]*&)?q=([^&#]{1,500})(?:[&#].*)?$",
+     "embed": "https://www.google.com/maps?q={1}&output=embed"
+    }
+   ]
+  },
+  {
+   "id": "google_docs",
+   "name": {
+    "ja": "Google ドキュメント",
+    "en": "Google Docs",
+    "zh-Hans": "Google 文档"
+   },
+   "icon": "document",
+   "aspect": [
+    4,
+    3
+   ],
+   "origins": [
+    "https://docs.google.com"
+   ],
+   "rules": [
+    {
+     "pattern": "^https?://docs\\.google\\.com/document/(?:u/[0-9]{1,2}/)?d/e/([A-Za-z0-9_-]{20,200})/pub/?(?:[?#].*)?$",
+     "embed": "https://docs.google.com/document/d/e/{1}/pub?embedded=true"
+    },
+    {
+     "pattern": "^https?://docs\\.google\\.com/document/(?:u/[0-9]{1,2}/)?d/([A-Za-z0-9_-]{20,200})(?:/[^?#]*)?(?:[?#].*)?$",
+     "embed": "https://docs.google.com/document/d/{1}/preview"
+    }
+   ]
+  },
+  {
+   "id": "google_slides",
+   "name": {
+    "ja": "Google スライド",
+    "en": "Google Slides",
+    "zh-Hans": "Google 幻灯片"
+   },
+   "icon": "slides",
+   "aspect": [
+    16,
+    9
+   ],
+   "origins": [
+    "https://docs.google.com"
+   ],
+   "rules": [
+    {
+     "pattern": "^https?://docs\\.google\\.com/presentation/(?:u/[0-9]{1,2}/)?d/e/([A-Za-z0-9_-]{20,200})/(?:pub|embed)/?(?:[?#].*)?$",
+     "embed": "https://docs.google.com/presentation/d/e/{1}/embed"
+    },
+    {
+     "pattern": "^https?://docs\\.google\\.com/presentation/(?:u/[0-9]{1,2}/)?d/([A-Za-z0-9_-]{20,200})(?:/[^?#]*)?(?:[?#].*)?$",
+     "embed": "https://docs.google.com/presentation/d/{1}/preview"
+    }
+   ]
+  },
+  {
+   "id": "google_sheets",
+   "name": {
+    "ja": "Google スプレッドシート",
+    "en": "Google Sheets",
+    "zh-Hans": "Google 表格"
+   },
+   "icon": "sheet",
+   "aspect": [
+    4,
+    3
+   ],
+   "origins": [
+    "https://docs.google.com"
+   ],
+   "rules": [
+    {
+     "pattern": "^https?://docs\\.google\\.com/spreadsheets/(?:u/[0-9]{1,2}/)?d/e/([A-Za-z0-9_-]{20,200})/pubhtml/?(?:[?#].*)?$",
+     "embed": "https://docs.google.com/spreadsheets/d/e/{1}/pubhtml?widget=true&headers=false"
+    },
+    {
+     "pattern": "^https?://docs\\.google\\.com/spreadsheets/(?:u/[0-9]{1,2}/)?d/([A-Za-z0-9_-]{20,200})(?:/[^?#]*)?(?:[?#].*)?$",
+     "embed": "https://docs.google.com/spreadsheets/d/{1}/preview"
+    }
+   ]
+  },
+  {
+   "id": "figma",
+   "name": {
+    "ja": "Figma",
+    "en": "Figma",
+    "zh-Hans": "Figma"
+   },
+   "icon": "design",
+   "aspect": [
+    16,
+    9
+   ],
+   "origins": [
+    "https://embed.figma.com"
+   ],
+   "rules": [
+    {
+     "pattern": "^https?://(?:www\\.)?figma\\.com/(design|board|proto|slides|deck)/([A-Za-z0-9]{15,64})(?:/[^?#]*)?(?:[?#].*)?$",
+     "embed": "https://embed.figma.com/{1}/{2}?embed-host=taylis",
+     "keep": [
+      "node-id",
+      "starting-point-node-id"
+     ]
+    },
+    {
+     "pattern": "^https?://(?:www\\.)?figma\\.com/file/([A-Za-z0-9]{15,64})(?:/[^?#]*)?(?:[?#].*)?$",
+     "embed": "https://embed.figma.com/design/{1}?embed-host=taylis",
+     "keep": [
+      "node-id"
+     ]
+    }
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "name": "a YouTube video",
+   "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1"
+  },
+  {
+   "name": "the v= anywhere in the query, a time in minutes and seconds",
+   "url": "https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ&t=1m30s",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&start=90"
+  },
+  {
+   "name": "a short link with a share id and a time in seconds",
+   "url": "https://youtu.be/dQw4w9WgXcQ?si=Ab_cD-ef&t=90",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&start=90"
+  },
+  {
+   "name": "a time in hours, minutes and seconds",
+   "url": "https://youtu.be/dQw4w9WgXcQ?t=1h2m3s",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&start=3723"
+  },
+  {
+   "name": "`90s`",
+   "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90s",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&start=90"
+  },
+  {
+   "name": "a time of 0",
+   "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=0",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1"
+  },
+  {
+   "name": "a time that is not one; the next good one counts",
+   "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=abc&start=45",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&start=45"
+  },
+  {
+   "name": "Shorts; http and upper case in the host",
+   "url": "http://WWW.YouTube.com/shorts/dQw4w9WgXcQ",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1"
+  },
+  {
+   "name": "a live",
+   "url": "https://www.youtube.com/live/dQw4w9WgXcQ?si=x1",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1"
+  },
+  {
+   "name": "an embed link with its start",
+   "url": "https://www.youtube.com/embed/dQw4w9WgXcQ?start=30",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&start=30"
+  },
+  {
+   "name": "already youtube-nocookie",
+   "url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1"
+  },
+  {
+   "name": "a playlist",
+   "url": "https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG",
+   "provider": "youtube",
+   "embed": "https://www.youtube-nocookie.com/embed/videoseries?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG&autoplay=1"
+  },
+  {
+   "name": "not a video: a channel",
+   "url": "https://www.youtube.com/@kanolab",
+   "provider": null,
+   "embed": null
+  },
+  {
+   "name": "an id too short",
+   "url": "https://www.youtube.com/watch?v=dQw4w9WgXc",
+   "provider": null,
+   "embed": null
+  },
+  {
+   "name": "YouTube's path on another site",
+   "url": "https://example.com/youtube.com/watch?v=dQw4w9WgXcQ",
+   "provider": null,
+   "embed": null
+  },
+  {
+   "name": "a look-alike host",
+   "url": "https://youtube.com.example.com/watch?v=dQw4w9WgXcQ",
+   "provider": null,
+   "embed": null
+  },
+  {
+   "name": "a Vimeo video",
+   "url": "https://vimeo.com/76979871",
+   "provider": "vimeo",
+   "embed": "https://player.vimeo.com/video/76979871?dnt=1&autoplay=1"
+  },
+  {
+   "name": "an unlisted Vimeo video (its hash)",
+   "url": "https://vimeo.com/76979871/8a7b6c5d4e",
+   "provider": "vimeo",
+   "embed": "https://player.vimeo.com/video/76979871?h=8a7b6c5d4e&dnt=1&autoplay=1"
+  },
+  {
+   "name": "a Vimeo video in a channel",
+   "url": "https://vimeo.com/channels/staffpicks/76979871",
+   "provider": "vimeo",
+   "embed": "https://player.vimeo.com/video/76979871?dnt=1&autoplay=1"
+  },
+  {
+   "name": "Vimeo's player link keeps its hash",
+   "url": "https://player.vimeo.com/video/76979871?h=8a7b6c5d4e&badge=0",
+   "provider": "vimeo",
+   "embed": "https://player.vimeo.com/video/76979871?dnt=1&autoplay=1&h=8a7b6c5d4e"
+  },
+  {
+   "name": "not a Vimeo video: a channel's page",
+   "url": "https://vimeo.com/channels/staffpicks",
+   "provider": null,
+   "embed": null
+  },
+  {
+   "name": "a place on Google Maps",
+   "url": "https://www.google.com/maps/place/Tokyo+Station/@35.6812362,139.7671248,17z/data=!3m1!4b1",
+   "provider": "google_maps",
+   "embed": "https://www.google.com/maps?q=Tokyo+Station&output=embed"
+  },
+  {
+   "name": "a place in Japanese on google.co.jp",
+   "url": "https://www.google.co.jp/maps/place/%E6%9D%B1%E4%BA%AC%E9%A7%85/@35.68,139.76,17z",
+   "provider": "google_maps",
+   "embed": "https://www.google.com/maps?q=%E6%9D%B1%E4%BA%AC%E9%A7%85&output=embed"
+  },
+  {
+   "name": "a search",
+   "url": "https://www.google.com/maps/search/ramen+near+Kyoto/@35.0,135.7,12z",
+   "provider": "google_maps",
+   "embed": "https://www.google.com/maps?q=ramen+near+Kyoto&output=embed"
+  },
+  {
+   "name": "a point and its zoom (the zoom's fraction dropped)",
+   "url": "https://www.google.com/maps/@35.6812362,139.7671248,15.5z?entry=ttu",
+   "provider": "google_maps",
+   "embed": "https://www.google.com/maps?q=35.6812362,139.7671248&z=15&output=embed"
+  },
+  {
+   "name": "a query",
+   "url": "https://maps.google.com/?q=Kyoto+University",
+   "provider": "google_maps",
+   "embed": "https://www.google.com/maps?q=Kyoto+University&output=embed"
+  },
+  {
+   "name": "a query among other parameters",
+   "url": "https://www.google.com/maps?hl=ja&q=35.0,135.7",
+   "provider": "google_maps",
+   "embed": "https://www.google.com/maps?q=35.0,135.7&output=embed"
+  },
+  {
+   "name": "Google Maps' own embed link",
+   "url": "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3240.8!2d139.76!3d35.68!2m3!1f0!2f0!3f0",
+   "provider": "google_maps",
+   "embed": "https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3240.8!2d139.76!3d35.68!2m3!1f0!2f0!3f0"
+  },
+  {
+   "name": "not embeddable: a short link (its place is known only by asking Google)",
+   "url": "https://maps.app.goo.gl/AbCdEfGh12345",
+   "provider": null,
+   "embed": null
+  },
+  {
+   "name": "directions",
+   "url": "https://www.google.com/maps/dir/Kyoto/Osaka",
+   "provider": null,
+   "embed": null
+  },
+  {
+   "name": "a web search",
+   "url": "https://www.google.com/search?q=maps",
+   "provider": null,
+   "embed": null
+  },
+  {
+   "name": "a Google document",
+   "url": "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/edit?usp=sharing",
+   "provider": "google_docs",
+   "embed": "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/preview"
+  },
+  {
+   "name": "a document of a second account",
+   "url": "https://docs.google.com/document/u/1/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/edit",
+   "provider": "google_docs",
+   "embed": "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/preview"
+  },
+  {
+   "name": "a published document",
+   "url": "https://docs.google.com/document/d/e/2PACX-1vTAbCdEfGhIjKlMnOpQrStUvWxYz0123456789/pub",
+   "provider": "google_docs",
+   "embed": "https://docs.google.com/document/d/e/2PACX-1vTAbCdEfGhIjKlMnOpQrStUvWxYz0123456789/pub?embedded=true"
+  },
+  {
+   "name": "a presentation",
+   "url": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/edit#slide=id.p",
+   "provider": "google_slides",
+   "embed": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/preview"
+  },
+  {
+   "name": "a published presentation",
+   "url": "https://docs.google.com/presentation/d/e/2PACX-1vTAbCdEfGhIjKlMnOpQrStUvWxYz0123456789/pub?start=false&loop=false",
+   "provider": "google_slides",
+   "embed": "https://docs.google.com/presentation/d/e/2PACX-1vTAbCdEfGhIjKlMnOpQrStUvWxYz0123456789/embed"
+  },
+  {
+   "name": "a spreadsheet",
+   "url": "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/edit#gid=0",
+   "provider": "google_sheets",
+   "embed": "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/preview"
+  },
+  {
+   "name": "a published spreadsheet",
+   "url": "https://docs.google.com/spreadsheets/d/e/2PACX-1vTAbCdEfGhIjKlMnOpQrStUvWxYz0123456789/pubhtml",
+   "provider": "google_sheets",
+   "embed": "https://docs.google.com/spreadsheets/d/e/2PACX-1vTAbCdEfGhIjKlMnOpQrStUvWxYz0123456789/pubhtml?widget=true&headers=false"
+  },
+  {
+   "name": "not in the list: a form",
+   "url": "https://docs.google.com/forms/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/viewform",
+   "provider": null,
+   "embed": null
+  },
+  {
+   "name": "a file of Google Drive",
+   "url": "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-ab/view",
+   "provider": null,
+   "embed": null
+  },
+  {
+   "name": "a Figma design and its node",
+   "url": "https://www.figma.com/design/AbCdEfGhIjKlMnOpQrStUv/Lab-UI?node-id=1-2&t=xYz12-0",
+   "provider": "figma",
+   "embed": "https://embed.figma.com/design/AbCdEfGhIjKlMnOpQrStUv?embed-host=taylis&node-id=1-2"
+  },
+  {
+   "name": "a prototype with its starting point",
+   "url": "https://www.figma.com/proto/AbCdEfGhIjKlMnOpQrStUv/Flow?node-id=3-4&starting-point-node-id=3%3A4&scaling=scale-down",
+   "provider": "figma",
+   "embed": "https://embed.figma.com/proto/AbCdEfGhIjKlMnOpQrStUv?embed-host=taylis&node-id=3-4&starting-point-node-id=3%3A4"
+  },
+  {
+   "name": "a FigJam board without a node",
+   "url": "https://figma.com/board/AbCdEfGhIjKlMnOpQrStUv/Ideas",
+   "provider": "figma",
+   "embed": "https://embed.figma.com/board/AbCdEfGhIjKlMnOpQrStUv?embed-host=taylis"
+  },
+  {
+   "name": "an older file link",
+   "url": "https://www.figma.com/file/AbCdEfGhIjKlMnOpQrStUv/Old?node-id=0%3A1",
+   "provider": "figma",
+   "embed": "https://embed.figma.com/design/AbCdEfGhIjKlMnOpQrStUv?embed-host=taylis&node-id=0%3A1"
+  },
+  {
+   "name": "a node id that is not one is left out",
+   "url": "https://www.figma.com/design/AbCdEfGhIjKlMnOpQrStUv/x?node-id=1\"2",
+   "provider": "figma",
+   "embed": "https://embed.figma.com/design/AbCdEfGhIjKlMnOpQrStUv?embed-host=taylis"
+  },
+  {
+   "name": "not a Figma file: the community",
+   "url": "https://www.figma.com/community/file/1234567890123456789",
+   "provider": null,
+   "embed": null
+  },
+  {
+   "name": "any other site",
+   "url": "https://example.com/paper",
+   "provider": null,
+   "embed": null
+  }
+ ]
+}
