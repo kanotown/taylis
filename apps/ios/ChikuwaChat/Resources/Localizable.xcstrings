@@ -108,6 +108,22 @@
         }
       }
     },
+    " が「%@」にコメントしました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " commented on “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " 评论了“%@”"
+          }
+        }
+      }
+    },
     " が「%@」を共有しました" : {
       "localizations" : {
         "en" : {
@@ -200,6 +216,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已从 %@ 退出登录。请重新登录。"
+          }
+        }
+      }
+    },
+    "%@ が「%@」にコメントしました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ commented on “%2$@”"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ が「%2$@」にコメントしました"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 评论了“%2$@”"
+          }
+        }
+      }
+    },
+    "%@ が解決 · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolved by %1$@ · %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ が解決 · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已解决 · %2$@"
           }
         }
       }
@@ -1038,6 +1098,28 @@
         }
       }
     },
+    "comments.reopen" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reopen"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再開"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新打开"
+          }
+        }
+      }
+    },
     "https で接続" : {
       "localizations" : {
         "en" : {
@@ -1382,6 +1464,38 @@
         }
       }
     },
+    "このコメントは削除されました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This comment was deleted."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此评论已被删除。"
+          }
+        }
+      }
+    },
+    "このコメントを削除しますか？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this comment?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除此评论？"
+          }
+        }
+      }
+    },
     "このサーバでは、この Apple ID でログインできなくなります（どの端末からも）。" : {
       "localizations" : {
         "en" : {
@@ -1490,6 +1604,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此数据库未保存在此设备上。"
+          }
+        }
+      }
+    },
+    "このブロック" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This block"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此块"
+          }
+        }
+      }
+    },
+    "このブロックにコメント" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment on this block"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "评论此块"
           }
         }
       }
@@ -2006,6 +2152,22 @@
         }
       }
     },
+    "オフラインのため、コメントを読めません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comments can’t be read offline."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离线时无法读取评论。"
+          }
+        }
+      }
+    },
     "オフライン表示" : {
       "localizations" : {
         "en" : {
@@ -2034,6 +2196,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在线（自动）"
+          }
+        }
+      }
+    },
+    "コメント %lld 件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld comments"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 条评论"
+          }
+        }
+      }
+    },
+    "コメントの操作" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "评论操作"
+          }
+        }
+      }
+    },
+    "コメントを入力…（@ でメンション）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write a comment… (@ to mention)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入评论…（用 @ 提及）"
+          }
+        }
+      }
+    },
+    "コメントを読めませんでした" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load the comments."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载评论。"
+          }
+        }
+      }
+    },
+    "コメント（未解決 %lld 件）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comments (%lld open)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "评论（%lld 条未解决）"
           }
         }
       }
@@ -2694,6 +2936,22 @@
         }
       }
     },
+    "ブロックを長押しして「このブロックにコメント」を選ぶと、そのブロックにコメントできます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch and hold a block and choose “Comment on this block” to comment on it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "长按一个块并选择“评论此块”，即可对其评论。"
+          }
+        }
+      }
+    },
     "プレビューを削除" : {
       "localizations" : {
         "en" : {
@@ -2786,6 +3044,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "以与桌面版 / 网页版相同的所见即所得形式编辑页面。关闭后用 Markdown 编辑（编辑时也可用“所见即所得 | Markdown”切换）。此设置仅对本设备有效。"
+          }
+        }
+      }
+    },
+    "ページ全体" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whole page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整个页面"
+          }
+        }
+      }
+    },
+    "ページ全体にコメント…（@ でメンション）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment on the whole page… (@ to mention)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "评论整个页面…（用 @ 提及）"
           }
         }
       }
@@ -3778,6 +4068,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "设备（%@）"
+          }
+        }
+      }
+    },
+    "元の文は変わりました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The original text has changed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原文已更改"
           }
         }
       }
@@ -5276,6 +5582,38 @@
         }
       }
     },
+    "未解決 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未解决 %lld"
+          }
+        }
+      }
+    },
+    "未解決のコメントはありません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No open comments"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有未解决的评论"
+          }
+        }
+      }
+    },
     "未読 %lld" : {
       "localizations" : {
         "en" : {
@@ -5324,6 +5662,38 @@
         }
       }
     },
+    "未読のコメント" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread comment"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未读评论"
+          }
+        }
+      }
+    },
+    "未読のコメントがあります" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread comments"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有未读评论"
+          }
+        }
+      }
+    },
     "未読はありません" : {
       "localizations" : {
         "en" : {
@@ -5368,6 +5738,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "确认身份"
+          }
+        }
+      }
+    },
+    "本文の位置へ" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in the page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳到正文位置"
           }
         }
       }
@@ -6124,6 +6510,54 @@
         }
       }
     },
+    "解決" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolve"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解决"
+          }
+        }
+      }
+    },
+    "解決済み %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolved %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已解决 %lld"
+          }
+        }
+      }
+    },
+    "解決済みのコメントはありません" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No resolved comments"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有已解决的评论"
+          }
+        }
+      }
+    },
     "解除するまで" : {
       "localizations" : {
         "en" : {
@@ -6520,6 +6954,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有逾期的借用"
+          }
+        }
+      }
+    },
+    "返信…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reply…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回复…"
           }
         }
       }
