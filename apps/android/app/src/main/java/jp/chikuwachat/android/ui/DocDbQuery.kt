@@ -175,7 +175,9 @@ fun dbCalcShort(fn: String): String = L10n.str(
 /** 🔍, 絞り込み, 並べ替え and (a draft) 元に戻す / ビューを保存, under the view chips. */
 @Composable
 fun DbQueryBar(controller: AppController, session: DatabaseSession, database: DatabaseOut) {
-    val draft = session.shownDraft
+    // The session's fields are not Compose state: its version is (the same arguments would skip this otherwise).
+    val sessionVersion by session.version.collectAsState()
+    val draft = remember(sessionVersion) { session.shownDraft }
     var searching by rememberSaveable(session.databaseId, session.view?.id) { mutableStateOf(session.search.isNotEmpty()) }
     var filtering by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
@@ -247,8 +249,11 @@ private fun DbSearchField(session: DatabaseSession, onClose: () -> Unit) {
 /** A table's saved calculations under the count (read only): 「得点：合計 112.8」. */
 @Composable
 fun DbAggregatesLine(controller: AppController, session: DatabaseSession, database: DatabaseOut) {
-    if (WikiDbViews.kind(session.view) != WikiDbViews.TABLE) return
-    val shown = WikiDbQuery.shownAggregates(database.properties, session.aggregates)
+    // The session's fields are not Compose state: its version is (the same arguments would skip this otherwise).
+    val sessionVersion by session.version.collectAsState()
+    val shown = remember(sessionVersion, database) {
+        if (WikiDbViews.kind(session.view) != WikiDbViews.TABLE) emptyList() else WikiDbQuery.shownAggregates(database.properties, session.aggregates)
+    }
     if (shown.isEmpty()) return
     val zone = ZoneId.systemDefault()
     val pattern = stringResource(R.string.docs_db_date_pattern)
