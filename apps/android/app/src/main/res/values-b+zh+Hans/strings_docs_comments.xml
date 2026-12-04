@@ -3,13 +3,14 @@
 <resources>
     <string name="docs_comments_title">评论</string>
     <string name="docs_comments_add">评论</string>
+    <string name="docs_comments_on_block">评论此块</string>
     <string name="docs_comments_button">评论（%1$d 条未解决）</string>
     <string name="docs_comments_unread">有未读评论</string>
     <string name="docs_comments_open">未解决</string>
     <string name="docs_comments_resolved">已解决</string>
     <string name="docs_comments_close">关闭评论</string>
     <string name="docs_comments_empty">没有未解决的评论</string>
-    <string name="docs_comments_empty_hint">长按某个块并选择“评论”，即可对该块评论。</string>
+    <string name="docs_comments_empty_hint">长按一个块并选择“评论此块”，即可对其评论。</string>
     <string name="docs_comments_empty_resolved">没有已解决的评论</string>
     <string name="docs_comments_page_placeholder">评论整个页面…（用 @ 提及）</string>
     <string name="docs_comments_placeholder">输入评论…（用 @ 提及）</string>

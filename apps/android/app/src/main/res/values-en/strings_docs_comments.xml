@@ -3,13 +3,14 @@
 <resources>
     <string name="docs_comments_title">Comments</string>
     <string name="docs_comments_add">Comment</string>
+    <string name="docs_comments_on_block">Comment on this block</string>
     <string name="docs_comments_button">Comments (%1$d open)</string>
     <string name="docs_comments_unread">Unread comments</string>
     <string name="docs_comments_open">Open</string>
     <string name="docs_comments_resolved">Resolved</string>
     <string name="docs_comments_close">Close comments</string>
     <string name="docs_comments_empty">No open comments</string>
-    <string name="docs_comments_empty_hint">Long-press a block and choose Comment to comment on it.</string>
+    <string name="docs_comments_empty_hint">Touch and hold a block and choose “Comment on this block” to comment on it.</string>
     <string name="docs_comments_empty_resolved">No resolved comments</string>
     <string name="docs_comments_page_placeholder">Comment on the whole page… (@ to mention)</string>
     <string name="docs_comments_placeholder">Write a comment… (@ to mention)</string>

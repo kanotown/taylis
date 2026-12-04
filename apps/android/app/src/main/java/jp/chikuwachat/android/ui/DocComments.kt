@@ -315,7 +315,7 @@ private fun CommentUnitBox(host: CommentUnitHost, unit: CommentUnit, quote: () -
     val threads = host.badges[unit.from].orEmpty()
     var menu by remember { mutableStateOf(false) }
     var pressAt by remember { mutableStateOf(IntOffset.Zero) }
-    val addLabel = stringResource(R.string.docs_comments_add)
+    val addLabel = stringResource(R.string.docs_comments_on_block)
     val showLabel = stringResource(R.string.docs_comments_show, threads.size)
     val active = host.active != null && host.active in threads
     Box {

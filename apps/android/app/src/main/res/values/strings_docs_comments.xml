@@ -3,13 +3,14 @@
 <resources>
     <string name="docs_comments_title">コメント</string>
     <string name="docs_comments_add">コメント</string>
+    <string name="docs_comments_on_block">このブロックにコメント</string>
     <string name="docs_comments_button">コメント（未解決 %1$d 件）</string>
     <string name="docs_comments_unread">未読のコメントがあります</string>
     <string name="docs_comments_open">未解決</string>
     <string name="docs_comments_resolved">解決済み</string>
     <string name="docs_comments_close">コメントを閉じる</string>
     <string name="docs_comments_empty">未解決のコメントはありません</string>
-    <string name="docs_comments_empty_hint">ブロックを長押しして「コメント」を選ぶと、そのブロックにコメントできます</string>
+    <string name="docs_comments_empty_hint">ブロックを長押しして「このブロックにコメント」を選ぶと、そのブロックにコメントできます</string>
     <string name="docs_comments_empty_resolved">解決済みのコメントはありません</string>
     <string name="docs_comments_page_placeholder">ページ全体にコメント…（@ でメンション）</string>
     <string name="docs_comments_placeholder">コメントを入力…（@ でメンション）</string>
