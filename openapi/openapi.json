@@ -22454,6 +22454,11 @@
             "title": "Private",
             "type": "boolean"
           },
+          "public_link": {
+            "default": false,
+            "title": "Public Link",
+            "type": "boolean"
+          },
           "small_text": {
             "default": false,
             "title": "Small Text",
@@ -28706,6 +28711,70 @@
         "title": "SharedChildrenOut",
         "type": "object"
       },
+      "SharedFileOut": {
+        "description": "A picture or a file of the page. `url` is signed and works WIKI_SHARE_FILE_URL_SECONDS\n(an hour): a picture's display size (no metadata) when the server has one, else the file;\n`download_url` the file as an attachment.",
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "content_type",
+          "size_bytes",
+          "width",
+          "height",
+          "url",
+          "download_url"
+        ],
+        "title": "SharedFileOut",
+        "type": "object"
+      },
       "SharedItemOut": {
         "description": "An item as the public side shows it: never who made or changed it, nor its location.",
         "properties": {
@@ -28855,6 +28924,271 @@
           "modified_at"
         ],
         "title": "SharedItemOut",
+        "type": "object"
+      },
+      "SharedPageOut": {
+        "description": "GET /shares/{token}/wiki/pages/{id}: one page the link shows, read only. The body is the\npage's current head with what the link does not show taken out on the server: an embedded\ndatabase's line goes, a link or an embed of a page the link does not show is its label as\ntext. Comments, who made or changed it, its place in the workspace and its sharing are never\nsent.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "breadcrumbs": {
+            "items": {
+              "$ref": "#/components/schemas/SharedPageRef"
+            },
+            "title": "Breadcrumbs",
+            "type": "array"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/SharedPageRef"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "cover_attachment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Attachment Id"
+          },
+          "cover_offset": {
+            "title": "Cover Offset",
+            "type": "integer"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SharedFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "font": {
+            "enum": [
+              "default",
+              "serif",
+              "mono"
+            ],
+            "title": "Font",
+            "type": "string"
+          },
+          "full_width": {
+            "title": "Full Width",
+            "type": "boolean"
+          },
+          "groups": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Groups",
+            "type": "object"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/SharedPageRef"
+            },
+            "title": "Pages",
+            "type": "array"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "small_text": {
+            "title": "Small Text",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "users": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Users",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "parent_id",
+          "title",
+          "icon",
+          "body",
+          "updated_at",
+          "cover_attachment_id",
+          "cover_offset",
+          "full_width",
+          "small_text",
+          "font",
+          "breadcrumbs",
+          "children",
+          "pages",
+          "files",
+          "users",
+          "groups",
+          "expires_at"
+        ],
+        "title": "SharedPageOut",
+        "type": "object"
+      },
+      "SharedPageRef": {
+        "description": "A page the link shows (a crumb, a subpage, a page linked from the body).",
+        "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "icon"
+        ],
+        "title": "SharedPageRef",
+        "type": "object"
+      },
+      "SharedWikiInfoOut": {
+        "description": "GET /shares/{token}/wiki. A password link tells nothing about the page (not even its id)\nuntil it is unlocked.",
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "password_required": {
+            "title": "Password Required",
+            "type": "boolean"
+          },
+          "root_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Root Id"
+          },
+          "subtree": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtree"
+          },
+          "unlocked": {
+            "title": "Unlocked",
+            "type": "boolean"
+          },
+          "workspace_name": {
+            "title": "Workspace Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password_required",
+          "unlocked",
+          "expires_at",
+          "workspace_name",
+          "root_id",
+          "subtree"
+        ],
+        "title": "SharedWikiInfoOut",
+        "type": "object"
+      },
+      "SharedWikiUnlockIn": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "SharedWikiUnlockIn",
         "type": "object"
       },
       "SidebarDefaultOut": {
@@ -32790,6 +33124,458 @@
           "change_seq"
         ],
         "title": "WikiBootstrap",
+        "type": "object"
+      },
+      "WikiLinkPolicyOut": {
+        "description": "What 「リンクで公開」 may offer: the workspace's switch, whether the reader may make a link\nfor this page (full access, not a guest; a page, not a database, a row or a template), the\nlongest expiry in days (null: links without one are allowed), the default, and whether a\npassword is required.",
+        "properties": {
+          "can_share": {
+            "title": "Can Share",
+            "type": "boolean"
+          },
+          "default_days": {
+            "title": "Default Days",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "max_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Days"
+          },
+          "password_required": {
+            "title": "Password Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "can_share",
+          "max_days",
+          "default_days",
+          "password_required"
+        ],
+        "title": "WikiLinkPolicyOut",
+        "type": "object"
+      },
+      "WikiPageLinksOut": {
+        "description": "GET /wiki/pages/{id}/links: the page's links that are not revoked (all of them: everyone\nwith full access manages them) and the dialog's policy.",
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/WikiShareLinkOut"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/WikiLinkPolicyOut"
+          }
+        },
+        "required": [
+          "links",
+          "policy"
+        ],
+        "title": "WikiPageLinksOut",
+        "type": "object"
+      },
+      "WikiShareEventListOut": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/WikiShareEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "WikiShareEventListOut",
+        "type": "object"
+      },
+      "WikiShareEventOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip"
+          },
+          "kind": {
+            "enum": [
+              "open",
+              "password_failed",
+              "refused"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          },
+          "page_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Title"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "page_id",
+          "page_title",
+          "ip",
+          "user_agent",
+          "created_at"
+        ],
+        "title": "WikiShareEventOut",
+        "type": "object"
+      },
+      "WikiShareLinkCreate": {
+        "additionalProperties": false,
+        "description": "POST /wiki/pages/{id}/links. `expires_at` left out: WIKI_SHARE_DEFAULT_DAYS (30, U5) from\nnow; null: no expiry (only when the workspace allows it, wiki_link_max_days null).",
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 4,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "subtree": {
+            "default": false,
+            "title": "Subtree",
+            "type": "boolean"
+          }
+        },
+        "title": "WikiShareLinkCreate",
+        "type": "object"
+      },
+      "WikiShareLinkCreatedOut": {
+        "description": "The only time the link's address is shown. `url` is absolute when the server knows its\naddress (PUBLIC_BASE_URL), else the same as `path` (the client puts its server's origin in\nfront).",
+        "properties": {
+          "link": {
+            "$ref": "#/components/schemas/WikiShareLinkOut"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "url",
+          "path"
+        ],
+        "title": "WikiShareLinkCreatedOut",
+        "type": "object"
+      },
+      "WikiShareLinkListOut": {
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/WikiShareLinkOut"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "links"
+        ],
+        "title": "WikiShareLinkListOut",
+        "type": "object"
+      },
+      "WikiShareLinkOut": {
+        "description": "A link as the page's full-access people and the administrators see it (never its\naddress: only its SHA-256 is kept).",
+        "properties": {
+          "can_revoke": {
+            "title": "Can Revoke",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "title": "Created By",
+            "type": "string"
+          },
+          "created_by_name": {
+            "title": "Created By Name",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "has_password": {
+            "title": "Has Password",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "page_title": {
+            "title": "Page Title",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "expired",
+              "revoked",
+              "paused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subtree": {
+            "title": "Subtree",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "page_id",
+          "page_title",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "expires_at",
+          "has_password",
+          "subtree",
+          "note",
+          "last_used_at",
+          "state",
+          "can_revoke"
+        ],
+        "title": "WikiShareLinkOut",
+        "type": "object"
+      },
+      "WikiShareSettingsOut": {
+        "description": "The workspace's switches for the links (workspace_settings.wiki_*).",
+        "properties": {
+          "default_days": {
+            "title": "Default Days",
+            "type": "integer"
+          },
+          "link_max_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Max Days"
+          },
+          "link_password_required": {
+            "title": "Link Password Required",
+            "type": "boolean"
+          },
+          "links_enabled": {
+            "title": "Links Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "links_enabled",
+          "link_max_days",
+          "link_password_required",
+          "default_days"
+        ],
+        "title": "WikiShareSettingsOut",
+        "type": "object"
+      },
+      "WikiShareSettingsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "link_max_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Max Days"
+          },
+          "link_password_required": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Password Required"
+          },
+          "links_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Links Enabled"
+          }
+        },
+        "title": "WikiShareSettingsPatch",
         "type": "object"
       },
       "WorkflowCreate": {
@@ -38069,6 +38855,187 @@
         "summary": "Update Webhook",
         "tags": [
           "webhooks"
+        ]
+      }
+    },
+    "/api/v1/admin/wiki/link-settings": {
+      "get": {
+        "operationId": "get_page_link_settings_api_v1_admin_wiki_link_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiShareSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Page Link Settings",
+        "tags": [
+          "wiki"
+        ]
+      },
+      "patch": {
+        "description": "The workspace's switch for the links, the longest expiry (null: none required) and whether\na password is required; audited as workspace.settings_updated.",
+        "operationId": "patch_page_link_settings_api_v1_admin_wiki_link_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WikiShareSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiShareSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Patch Page Link Settings",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/admin/wiki/links": {
+      "get": {
+        "description": "Administrators (docs.admin): every link that is not revoked (titles, never bodies).",
+        "operationId": "admin_page_links_api_v1_admin_wiki_links_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiShareLinkListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Page Links",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/admin/wiki/links/{link_id}": {
+      "delete": {
+        "description": "Administrators: audited as wiki.link_revoked with by_admin.",
+        "operationId": "admin_revoke_page_link_api_v1_admin_wiki_links__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Admin Revoke Page Link",
+        "tags": [
+          "wiki"
         ]
       }
     },
@@ -54782,6 +55749,326 @@
         ]
       }
     },
+    "/api/v1/shares/{token}/wiki": {
+      "get": {
+        "description": "A page link: 404 share_link_not_found (unknown), 410 share_link_unavailable (revoked,\nexpired or stopped); a password link tells nothing more until unlocked.",
+        "operationId": "shared_wiki_info_api_v1_shares__token__wiki_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedWikiInfoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Shared Wiki Info",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/v1/shares/{token}/wiki/files/{attachment_id}": {
+      "get": {
+        "description": "A picture or file of the page, by the signed address in the page's answer (403\nshare_file_expired once it is old: read the page again).",
+        "operationId": "shared_wiki_file_api_v1_shares__token__wiki_files__attachment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attachment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exp",
+            "required": true,
+            "schema": {
+              "title": "Exp",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sig",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "title": "Sig",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dl",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dl",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Shared Wiki File",
+        "tags": [
+          "shares"
+        ]
+      },
+      "head": {
+        "description": "A picture or file of the page, by the signed address in the page's answer (403\nshare_file_expired once it is old: read the page again).",
+        "operationId": "shared_wiki_file_api_v1_shares__token__wiki_files__attachment_id__head",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attachment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attachment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exp",
+            "required": true,
+            "schema": {
+              "title": "Exp",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sig",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "title": "Sig",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dl",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dl",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Shared Wiki File",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/v1/shares/{token}/wiki/pages/{page_id}": {
+      "get": {
+        "description": "A page the link shows, read only (404 page_not_found for any other).",
+        "operationId": "shared_wiki_page_api_v1_shares__token__wiki_pages__page_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedPageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Shared Wiki Page",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/v1/shares/{token}/wiki/unlock": {
+      "post": {
+        "description": "The password: 204 with the unlock cookie (12 hours), 401 share_password_invalid, 429 after\n10 tries in 10 minutes for the link or 20 a minute from one address.",
+        "operationId": "shared_wiki_unlock_api_v1_shares__token__wiki_unlock_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedWikiUnlockIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Shared Wiki Unlock",
+        "tags": [
+          "shares"
+        ]
+      }
+    },
     "/api/v1/shares/{token}/zip": {
       "get": {
         "description": "The shared folder (or a folder under it) as one ZIP: one download. AL1: `size=display`\nholds the display-size images (and videos as they are); a link that does not hand out\noriginals answers 403 share_originals_disabled without it.",
@@ -58205,6 +59492,126 @@
         ]
       }
     },
+    "/api/v1/wiki/links/{link_id}": {
+      "delete": {
+        "description": "For good: its creator, anyone with full access to the page, an administrator.",
+        "operationId": "revoke_page_link_api_v1_wiki_links__link_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Page Link",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/wiki/links/{link_id}/events": {
+      "get": {
+        "description": "How the link was used, newest first (kept 180 days).",
+        "operationId": "page_link_events_api_v1_wiki_links__link_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Link Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 30,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiShareEventListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Page Link Events",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
     "/api/v1/wiki/pages": {
       "post": {
         "description": "A new page: under a page I can edit, or (not guests) at the top level with `access`.\nFrom a built-in template (`template_key`) or a page template I can read (`template_page_id`,\n404 template_not_found): the placeholders are put in with `tz`, the files copied.\n`is_template`: a page template (top level, not guests).",
@@ -58421,7 +59828,7 @@
         ]
       },
       "get": {
-        "description": "The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the\nversion and my level (M228: and whether I follow it). M224: reading it is a visit of mine\n(my 「最近」, GET /wiki/recent; written at most once every 10 minutes, 304 too).",
+        "description": "The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the\nversion and my level (M228: and whether I follow it; M236: `-p` when a public link shows\nit). M224: reading it is a visit of mine (my 「最近」, GET /wiki/recent; written at most once\nevery 10 minutes, 304 too).",
         "operationId": "get_page_api_v1_wiki_pages__page_id__get",
         "parameters": [
           {
@@ -59501,6 +60908,112 @@
           }
         ],
         "summary": "Wiki Page Info",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/wiki/pages/{page_id}/links": {
+      "get": {
+        "description": "The page's links that are not revoked and what the dialog may offer (full access: 403\npage_manage_restricted below it).",
+        "operationId": "page_links_api_v1_wiki_pages__page_id__links_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiPageLinksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Page Links",
+        "tags": [
+          "wiki"
+        ]
+      },
+      "post": {
+        "description": "「リンクで公開」: a read-only link to the page (and, with `subtree`, the pages below it that\nI have full access to). Its address is in this answer only. Full access, not a guest: 404\npage_not_found, 403 page_manage_restricted / guest_restricted / wiki_links_disabled, 409\nwiki_link_not_page (a database, a row or a template), 422 share_link_expiry_too_long /\nshare_link_password_required.",
+        "operationId": "create_page_link_api_v1_wiki_pages__page_id__links_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WikiShareLinkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiShareLinkCreatedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Page Link",
         "tags": [
           "wiki"
         ]

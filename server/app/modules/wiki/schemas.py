@@ -126,6 +126,10 @@ class PageOut(PageContent):
     children: list[PageItem]
     # M228 (WIKI.md §34.3-9): I follow the page (its updates are activity items of mine).
     following: bool = False
+    # M236 (WIKI.md §34.25): a public link 「リンクで公開」 that is not revoked or expired shows
+    # the page (its own, or a page above it with its subpages): the page bar's 🌐, for everyone
+    # who reads it. Its ETag ends in `-p` then.
+    public_link: bool = False
 
 
 class TreeOut(BaseModel):

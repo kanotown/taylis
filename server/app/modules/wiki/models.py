@@ -7,17 +7,21 @@ from typing import Any
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
+    Identity,
+    Index,
     Integer,
+    LargeBinary,
     SmallInteger,
     String,
     Text,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, INET, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -383,3 +387,61 @@ class WikiCommentRead(Base):
         ForeignKey("wiki_pages.id", ondelete="CASCADE"), primary_key=True
     )
     read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WikiShareLink(Base):
+    """M236 (WIKI.md §34.3-17, §34.25, migration 0149): 「リンクで公開」 — one page (with `subtree`,
+    the pages below it that its creator has full access to) for anyone holding the token, read
+    only. Only the token's SHA-256 is kept (the token is shown once, when the link is made); the
+    password is Argon2id. Whether it works is decided on every request
+    (app.modules.wiki.shares.link_state)."""
+
+    __tablename__ = "wiki_share_links"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    page_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("wiki_pages.id", ondelete="CASCADE"))
+    created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    password_hash: Mapped[str | None] = mapped_column(Text)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    subtree: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+    note: Mapped[str | None] = mapped_column(String(80))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("wiki_share_links_page_idx", "page_id", postgresql_where=text("revoked_at IS NULL")),
+        Index("wiki_share_links_created_by_idx", "created_by"),
+    )
+
+
+class WikiShareEvent(Base):
+    """M236: how the public side used a link (open: a page read; password_failed; refused: a rate
+    limit), kept WIKI_SHARE_EVENTS_DAYS (180)."""
+
+    __tablename__ = "wiki_share_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    link_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("wiki_share_links.id", ondelete="CASCADE")
+    )
+    page_id: Mapped[uuid.UUID | None] = mapped_column()
+    kind: Mapped[str] = mapped_column(String(16))
+    ip: Mapped[str | None] = mapped_column(INET)
+    user_agent: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('open', 'password_failed', 'refused')", name="kind_values"),
+        Index("wiki_share_events_link_idx", "link_id", "created_at"),
+        Index("wiki_share_events_created_idx", "created_at"),
+    )

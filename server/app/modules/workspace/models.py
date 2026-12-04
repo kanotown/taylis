@@ -75,6 +75,18 @@ class WorkspaceSettings(Base):
     drive_link_password_required: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # M236 (docs/WIKI.md §34.25): Docs pages' public links 「リンクで公開」, the same three as the
+    # drive's: off stops every link (none is removed), the longest expiry in days (NULL: links
+    # without an expiry are allowed), whether a password is required.
+    wiki_links_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
+    wiki_link_max_days: Mapped[int | None] = mapped_column(
+        Integer, default=90, server_default=text("90")
+    )
+    wiki_link_password_required: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     # CF1 (docs/CHANNEL_FILES.md §9): files posted in public and private channels go into the
     # channel's drive (a channel's own channels.files_to_drive overrides it).
     channel_files_to_drive: Mapped[bool] = mapped_column(

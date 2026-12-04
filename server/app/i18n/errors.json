@@ -2111,6 +2111,21 @@
    "en": "Wrong password.",
    "zh-Hans": "密码错误。"
   },
+  "wiki_links_disabled": {
+   "ja": "ページの公開リンクは管理者が止めています",
+   "en": "Public links of pages are turned off by an admin.",
+   "zh-Hans": "管理员已关闭页面的公开链接。"
+  },
+  "wiki_link_not_page": {
+   "ja": "リンクで公開できるのはページだけです（データベース・行・テンプレートは公開できません）",
+   "en": "Only a page can be published by a link (not a database, a row or a template).",
+   "zh-Hans": "只有页面可以通过链接公开（数据库、行和模板不能公开）。"
+  },
+  "share_file_expired": {
+   "ja": "このファイルのアドレスの期限が切れました。ページを開き直してください",
+   "en": "This file's address has expired. Open the page again.",
+   "zh-Hans": "此文件的地址已过期。请重新打开页面。"
+  },
   "range_not_satisfiable": {
    "ja": "要求した範囲がファイルの外です。ダウンロードをやり直してください",
    "en": "The requested range is outside the file. Start the download again.",

@@ -134,10 +134,13 @@ from app.modules.totp.router import router as totp_router
 from app.modules.users.router import router as users_router
 from app.modules.webhooks.router import router as webhooks_router
 from app.modules.wiki import events as wiki_events
+from app.modules.wiki import public as wiki_public
 from app.modules.wiki import service as wiki
 from app.modules.wiki.comment_router import router as wiki_comment_router
 from app.modules.wiki.db_router import router as wiki_db_router
 from app.modules.wiki.router import router as wiki_router
+from app.modules.wiki.share_router import public_router as wiki_public_router
+from app.modules.wiki.share_router import router as wiki_share_router
 from app.modules.workflows.router import router as workflows_router
 from app.modules.workspace import service as workspace
 from app.modules.workspace.router import router as workspace_router
@@ -210,7 +213,10 @@ async def _purge_loop(app: FastAPI, stop: asyncio.Event) -> None:
                 # M120 (docs/WIKI.md §3.2, §7.2): wiki versions thinned, the trash purged after 30
                 # days, files no version refers to let go, old tombstones of the change feed.
                 pruned, purged_pages, released = await wiki.housekeeping(
-                    session, now=utcnow(), trash_days=settings.canvas_trash_retention_days
+                    session,
+                    now=utcnow(),
+                    trash_days=settings.canvas_trash_retention_days,
+                    share_events_days=settings.wiki_share_events_days,
                 )
             if pruned or purged_pages or released:
                 log.info(
@@ -751,6 +757,8 @@ def build_api_router() -> APIRouter:
     api.include_router(wiki_router)
     api.include_router(wiki_db_router)
     api.include_router(wiki_comment_router)
+    api.include_router(wiki_share_router)
+    api.include_router(wiki_public_router)
     api.include_router(notion_sync_router)
     api.include_router(calendar_router)
     api.include_router(tasks_router)
@@ -940,6 +948,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "drive_part": RateLimiter(settings.drive_part_rate_limit_per_user),
         # M163 (docs/DRIVE.md §9.4): the share links' public side and new links.
         **drive_public.limiters(settings),
+        # M236 (docs/WIKI.md §34.25): Docs pages' public links: their pictures and files per
+        # address, new links per person (the rest of their public side shares the drive's).
+        **wiki_public.limiters(settings),
         # M195-1 (docs/MCP.md §6): tool calls per token, and bad tokens per client address.
         # M197 (docs/AI.md §16.4): 確かめる of the services' keys, per administrator per minute.
         "provider_key_check": RateLimiter(6),

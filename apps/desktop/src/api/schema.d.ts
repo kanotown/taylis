@@ -1438,6 +1438,68 @@ export interface paths {
         patch: operations["update_webhook_api_v1_admin_webhooks__webhook_id__patch"];
         trace?: never;
     };
+    "/api/v1/admin/wiki/link-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Page Link Settings */
+        get: operations["get_page_link_settings_api_v1_admin_wiki_link_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Page Link Settings
+         * @description The workspace's switch for the links, the longest expiry (null: none required) and whether
+         *     a password is required; audited as workspace.settings_updated.
+         */
+        patch: operations["patch_page_link_settings_api_v1_admin_wiki_link_settings_patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/wiki/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Page Links
+         * @description Administrators (docs.admin): every link that is not revoked (titles, never bodies).
+         */
+        get: operations["admin_page_links_api_v1_admin_wiki_links_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/wiki/links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Admin Revoke Page Link
+         * @description Administrators: audited as wiki.link_revoked with by_admin.
+         */
+        delete: operations["admin_revoke_page_link_api_v1_admin_wiki_links__link_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/wiki/notion-sync": {
         parameters: {
             query?: never;
@@ -6662,6 +6724,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shares/{token}/wiki": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared Wiki Info
+         * @description A page link: 404 share_link_not_found (unknown), 410 share_link_unavailable (revoked,
+         *     expired or stopped); a password link tells nothing more until unlocked.
+         */
+        get: operations["shared_wiki_info_api_v1_shares__token__wiki_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/{token}/wiki/files/{attachment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared Wiki File
+         * @description A picture or file of the page, by the signed address in the page's answer (403
+         *     share_file_expired once it is old: read the page again).
+         */
+        get: operations["shared_wiki_file_api_v1_shares__token__wiki_files__attachment_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        /**
+         * Shared Wiki File
+         * @description A picture or file of the page, by the signed address in the page's answer (403
+         *     share_file_expired once it is old: read the page again).
+         */
+        head: operations["shared_wiki_file_api_v1_shares__token__wiki_files__attachment_id__head"];
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/{token}/wiki/pages/{page_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shared Wiki Page
+         * @description A page the link shows, read only (404 page_not_found for any other).
+         */
+        get: operations["shared_wiki_page_api_v1_shares__token__wiki_pages__page_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/{token}/wiki/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Shared Wiki Unlock
+         * @description The password: 204 with the unlock cookie (12 hours), 401 share_password_invalid, 429 after
+         *     10 tries in 10 minutes for the link or 20 a minute from one address.
+         */
+        post: operations["shared_wiki_unlock_api_v1_shares__token__wiki_unlock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shares/{token}/zip": {
         parameters: {
             query?: never;
@@ -7804,6 +7954,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wiki/links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke Page Link
+         * @description For good: its creator, anyone with full access to the page, an administrator.
+         */
+        delete: operations["revoke_page_link_api_v1_wiki_links__link_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/links/{link_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page Link Events
+         * @description How the link was used, newest first (kept 180 days).
+         */
+        get: operations["page_link_events_api_v1_wiki_links__link_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wiki/pages": {
         parameters: {
             query?: never;
@@ -7877,8 +8067,9 @@ export interface paths {
         /**
          * Get Page
          * @description The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the
-         *     version and my level (M228: and whether I follow it). M224: reading it is a visit of mine
-         *     (my 「最近」, GET /wiki/recent; written at most once every 10 minutes, 304 too).
+         *     version and my level (M228: and whether I follow it; M236: `-p` when a public link shows
+         *     it). M224: reading it is a visit of mine (my 「最近」, GET /wiki/recent; written at most once
+         *     every 10 minutes, 304 too).
          */
         get: operations["get_page_api_v1_wiki_pages__page_id__get"];
         put?: never;
@@ -8168,6 +8359,35 @@ export interface paths {
         get: operations["wiki_page_info_api_v1_wiki_pages__page_id__info_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/{page_id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page Links
+         * @description The page's links that are not revoked and what the dialog may offer (full access: 403
+         *     page_manage_restricted below it).
+         */
+        get: operations["page_links_api_v1_wiki_pages__page_id__links_get"];
+        put?: never;
+        /**
+         * Create Page Link
+         * @description 「リンクで公開」: a read-only link to the page (and, with `subtree`, the pages below it that
+         *     I have full access to). Its address is in this answer only. Full access, not a guest: 404
+         *     page_not_found, 403 page_manage_restricted / guest_restricted / wiki_links_disabled, 409
+         *     wiki_link_not_page (a database, a row or a template), 422 share_link_expiry_too_long /
+         *     share_link_password_required.
+         */
+        post: operations["create_page_link_api_v1_wiki_pages__page_id__links_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17160,6 +17380,11 @@ export interface components {
             /** Private */
             private: boolean;
             /**
+             * Public Link
+             * @default false
+             */
+            public_link: boolean;
+            /**
              * Small Text
              * @default false
              */
@@ -19489,6 +19714,33 @@ export interface components {
             path: components["schemas"]["DriveCrumb"][];
         };
         /**
+         * SharedFileOut
+         * @description A picture or a file of the page. `url` is signed and works WIKI_SHARE_FILE_URL_SECONDS
+         *     (an hour): a picture's display size (no metadata) when the server has one, else the file;
+         *     `download_url` the file as an attachment.
+         */
+        SharedFileOut: {
+            /** Content Type */
+            content_type: string;
+            /** Download Url */
+            download_url: string;
+            /** Filename */
+            filename: string;
+            /** Height */
+            height: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Url */
+            url: string;
+            /** Width */
+            width: number | null;
+        };
+        /**
          * SharedItemOut
          * @description An item as the public side shows it: never who made or changed it, nor its location.
          */
@@ -19542,6 +19794,104 @@ export interface components {
             taken_at?: string | null;
             /** Width */
             width?: number | null;
+        };
+        /**
+         * SharedPageOut
+         * @description GET /shares/{token}/wiki/pages/{id}: one page the link shows, read only. The body is the
+         *     page's current head with what the link does not show taken out on the server: an embedded
+         *     database's line goes, a link or an embed of a page the link does not show is its label as
+         *     text. Comments, who made or changed it, its place in the workspace and its sharing are never
+         *     sent.
+         */
+        SharedPageOut: {
+            /** Body */
+            body: string;
+            /** Breadcrumbs */
+            breadcrumbs: components["schemas"]["SharedPageRef"][];
+            /** Children */
+            children: components["schemas"]["SharedPageRef"][];
+            /** Cover Attachment Id */
+            cover_attachment_id: string | null;
+            /** Cover Offset */
+            cover_offset: number;
+            /** Expires At */
+            expires_at: string | null;
+            /** Files */
+            files: components["schemas"]["SharedFileOut"][];
+            /**
+             * Font
+             * @enum {string}
+             */
+            font: "default" | "serif" | "mono";
+            /** Full Width */
+            full_width: boolean;
+            /** Groups */
+            groups: {
+                [key: string]: string;
+            };
+            /** Icon */
+            icon: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Pages */
+            pages: components["schemas"]["SharedPageRef"][];
+            /** Parent Id */
+            parent_id: string | null;
+            /** Small Text */
+            small_text: boolean;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Users */
+            users: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * SharedPageRef
+         * @description A page the link shows (a crumb, a subpage, a page linked from the body).
+         */
+        SharedPageRef: {
+            /** Icon */
+            icon: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * SharedWikiInfoOut
+         * @description GET /shares/{token}/wiki. A password link tells nothing about the page (not even its id)
+         *     until it is unlocked.
+         */
+        SharedWikiInfoOut: {
+            /** Expires At */
+            expires_at: string | null;
+            /** Password Required */
+            password_required: boolean;
+            /** Root Id */
+            root_id: string | null;
+            /** Subtree */
+            subtree: boolean | null;
+            /** Unlocked */
+            unlocked: boolean;
+            /** Workspace Name */
+            workspace_name: string;
+        };
+        /** SharedWikiUnlockIn */
+        SharedWikiUnlockIn: {
+            /** Password */
+            password: string;
         };
         /**
          * SidebarDefaultOut
@@ -20927,6 +21277,174 @@ export interface components {
         WikiBootstrap: {
             /** Change Seq */
             change_seq: number;
+        };
+        /**
+         * WikiLinkPolicyOut
+         * @description What 「リンクで公開」 may offer: the workspace's switch, whether the reader may make a link
+         *     for this page (full access, not a guest; a page, not a database, a row or a template), the
+         *     longest expiry in days (null: links without one are allowed), the default, and whether a
+         *     password is required.
+         */
+        WikiLinkPolicyOut: {
+            /** Can Share */
+            can_share: boolean;
+            /** Default Days */
+            default_days: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Max Days */
+            max_days: number | null;
+            /** Password Required */
+            password_required: boolean;
+        };
+        /**
+         * WikiPageLinksOut
+         * @description GET /wiki/pages/{id}/links: the page's links that are not revoked (all of them: everyone
+         *     with full access manages them) and the dialog's policy.
+         */
+        WikiPageLinksOut: {
+            /** Links */
+            links: components["schemas"]["WikiShareLinkOut"][];
+            policy: components["schemas"]["WikiLinkPolicyOut"];
+        };
+        /** WikiShareEventListOut */
+        WikiShareEventListOut: {
+            /** Events */
+            events: components["schemas"]["WikiShareEventOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /** WikiShareEventOut */
+        WikiShareEventOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Ip */
+            ip: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "open" | "password_failed" | "refused";
+            /** Page Id */
+            page_id: string | null;
+            /** Page Title */
+            page_title: string | null;
+            /** User Agent */
+            user_agent: string | null;
+        };
+        /**
+         * WikiShareLinkCreate
+         * @description POST /wiki/pages/{id}/links. `expires_at` left out: WIKI_SHARE_DEFAULT_DAYS (30, U5) from
+         *     now; null: no expiry (only when the workspace allows it, wiki_link_max_days null).
+         */
+        WikiShareLinkCreate: {
+            /** Expires At */
+            expires_at?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Password */
+            password?: string | null;
+            /**
+             * Subtree
+             * @default false
+             */
+            subtree: boolean;
+        };
+        /**
+         * WikiShareLinkCreatedOut
+         * @description The only time the link's address is shown. `url` is absolute when the server knows its
+         *     address (PUBLIC_BASE_URL), else the same as `path` (the client puts its server's origin in
+         *     front).
+         */
+        WikiShareLinkCreatedOut: {
+            link: components["schemas"]["WikiShareLinkOut"];
+            /** Path */
+            path: string;
+            /** Url */
+            url: string;
+        };
+        /** WikiShareLinkListOut */
+        WikiShareLinkListOut: {
+            /** Links */
+            links: components["schemas"]["WikiShareLinkOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
+         * WikiShareLinkOut
+         * @description A link as the page's full-access people and the administrators see it (never its
+         *     address: only its SHA-256 is kept).
+         */
+        WikiShareLinkOut: {
+            /** Can Revoke */
+            can_revoke: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /** Created By Name */
+            created_by_name: string;
+            /** Expires At */
+            expires_at: string | null;
+            /** Has Password */
+            has_password: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Note */
+            note: string | null;
+            /**
+             * Page Id
+             * Format: uuid
+             */
+            page_id: string;
+            /** Page Title */
+            page_title: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "expired" | "revoked" | "paused";
+            /** Subtree */
+            subtree: boolean;
+        };
+        /**
+         * WikiShareSettingsOut
+         * @description The workspace's switches for the links (workspace_settings.wiki_*).
+         */
+        WikiShareSettingsOut: {
+            /** Default Days */
+            default_days: number;
+            /** Link Max Days */
+            link_max_days: number | null;
+            /** Link Password Required */
+            link_password_required: boolean;
+            /** Links Enabled */
+            links_enabled: boolean;
+        };
+        /** WikiShareSettingsPatch */
+        WikiShareSettingsPatch: {
+            /** Link Max Days */
+            link_max_days?: number | null;
+            /** Link Password Required */
+            link_password_required?: boolean | null;
+            /** Links Enabled */
+            links_enabled?: boolean | null;
         };
         /** WorkflowCreate */
         WorkflowCreate: {
@@ -23950,6 +24468,120 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WebhookOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_page_link_settings_api_v1_admin_wiki_link_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiShareSettingsOut"];
+                };
+            };
+        };
+    };
+    patch_page_link_settings_api_v1_admin_wiki_link_settings_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WikiShareSettingsPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiShareSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_page_links_api_v1_admin_wiki_links_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiShareLinkListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_revoke_page_link_api_v1_admin_wiki_links__link_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -33900,6 +34532,176 @@ export interface operations {
             };
         };
     };
+    shared_wiki_info_api_v1_shares__token__wiki_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedWikiInfoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shared_wiki_file_api_v1_shares__token__wiki_files__attachment_id__get: {
+        parameters: {
+            query: {
+                page: string;
+                exp: number;
+                sig: string;
+                dl?: boolean;
+            };
+            header?: never;
+            path: {
+                token: string;
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shared_wiki_file_api_v1_shares__token__wiki_files__attachment_id__head: {
+        parameters: {
+            query: {
+                page: string;
+                exp: number;
+                sig: string;
+                dl?: boolean;
+            };
+            header?: never;
+            path: {
+                token: string;
+                attachment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shared_wiki_page_api_v1_shares__token__wiki_pages__page_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedPageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shared_wiki_unlock_api_v1_shares__token__wiki_unlock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedWikiUnlockIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     share_zip_api_v1_shares__token__zip_get: {
         parameters: {
             query?: {
@@ -35986,6 +36788,69 @@ export interface operations {
             };
         };
     };
+    revoke_page_link_api_v1_wiki_links__link_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    page_link_events_api_v1_wiki_links__link_id__events_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiShareEventListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_page_api_v1_wiki_pages_post: {
         parameters: {
             query?: never;
@@ -36763,6 +37628,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageInfoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    page_links_api_v1_wiki_pages__page_id__links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiPageLinksOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_page_link_api_v1_wiki_pages__page_id__links_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WikiShareLinkCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiShareLinkCreatedOut"];
                 };
             };
             /** @description Validation Error */

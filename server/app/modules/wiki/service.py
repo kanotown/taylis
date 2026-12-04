@@ -45,7 +45,7 @@ from app.modules.groups.models import UserGroup, UserGroupMember
 from app.modules.reminders import page_anchors as reminder_anchors
 from app.modules.users import service as users
 from app.modules.users.models import User
-from app.modules.wiki import access, comment_anchors, events, follows, ordering, visits
+from app.modules.wiki import access, comment_anchors, events, follows, ordering, shares, visits
 from app.modules.wiki import dbschema as ds
 from app.modules.wiki import repository as repo
 from app.modules.wiki.access import LEVELS, Effective, Entry
@@ -310,6 +310,7 @@ async def _page_out(db: AsyncSession, actor: User, page: WikiPage, rank: int) ->
         breadcrumbs=await _crumbs(db, actor, page),
         children=await _children(db, actor, page.id),
         following=await follows.is_following(db, actor.id, page.id),
+        public_link=await shares.is_public(db, page),
     )
 
 
@@ -2036,9 +2037,10 @@ async def admin_purge(db: AsyncSession, actor: User, page_id: uuid.UUID) -> None
 
 async def remove_user_grants_in_tx(db: AsyncSession, user_id: uuid.UUID) -> int:
     """An anonymised user's own entries go (WIKI.md §4.5); the subtrees are computed again. M224:
-    their visits (their 「最近」) go too; M228: their follows."""
+    their visits (their 「最近」) go too; M228: their follows; M236: their public links end."""
     await visits.forget_user_in_tx(db, user_id)
     await follows.forget_user_in_tx(db, user_id)
+    await shares.revoke_created_by_in_tx(db, user_id)
     rows = await db.execute(
         select(WikiGrant.page_id).where(
             WikiGrant.principal_type == "user", WikiGrant.principal_id == user_id
@@ -2213,7 +2215,9 @@ async def release_unreferenced_files(db: AsyncSession, *, now: datetime) -> int:
     return released
 
 
-async def housekeeping(db: AsyncSession, *, now: datetime, trash_days: int) -> tuple[int, int, int]:
+async def housekeeping(
+    db: AsyncSession, *, now: datetime, trash_days: int, share_events_days: int = 180
+) -> tuple[int, int, int]:
     """(versions pruned, pages purged, files released), each step committed on its own."""
     pruned = await prune_revisions(db, now=now)
     purged = await purge_trash(db, now=now, trash_days=trash_days)
@@ -2221,6 +2225,8 @@ async def housekeeping(db: AsyncSession, *, now: datetime, trash_days: int) -> t
     await repo.purge_props_legacy(db, now - timedelta(days=TOMBSTONE_DAYS))
     await visits.prune(db, now=now)  # M224: visits past 90 days (WIKI.md §34.3-6)
     await follows.prune(db, now=now)  # M228: update items past 90 days
+    # M236: the public links' events past WIKI_SHARE_EVENTS_DAYS (WIKI.md §34.25).
+    await shares.prune_events(db, days=share_events_days, now=now)
     await db.commit()
     released = await release_unreferenced_files(db, now=now)
     return pruned, purged, released

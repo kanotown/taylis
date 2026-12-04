@@ -200,11 +200,13 @@ async def get_page(
     if_none_match: str | None = Header(default=None),
 ) -> PageOut | Response:
     """The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the
-    version and my level (M228: and whether I follow it). M224: reading it is a visit of mine
-    (my 「最近」, GET /wiki/recent; written at most once every 10 minutes, 304 too)."""
+    version and my level (M228: and whether I follow it; M236: `-p` when a public link shows
+    it). M224: reading it is a visit of mine (my 「最近」, GET /wiki/recent; written at most once
+    every 10 minutes, 304 too)."""
     page = await service.get_page(db, user, page_id)
     await _record_visit(db, user, page_id)
-    etag = f'"v{page.version}-{page.my_level}{"-f" if page.following else ""}"'
+    follow = "-f" if page.following else ""
+    etag = f'"v{page.version}-{page.my_level}{follow}{"-p" if page.public_link else ""}"'
     if _matches(if_none_match, etag):
         return Response(status_code=304, headers={"ETag": etag})
     response.headers["ETag"] = etag

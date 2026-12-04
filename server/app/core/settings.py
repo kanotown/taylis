@@ -437,6 +437,18 @@ class Settings(BaseSettings):
     drive_share_password_attempts_per_link: int = 10
     drive_share_password_rate_limit_per_ip: int = 20
     drive_link_create_rate_limit_per_user: int = 30
+    # M236 (docs/WIKI.md §34.25): Docs pages' public links. A new link's expiry when none is chosen
+    # (U5: 30 days; the longest is the workspace's setting), how long an unlocked password stays
+    # unlocked in one browser, how long the public side's events are kept, how long a picture's or
+    # a file's signed address works, the public files' rate per IP per minute and new links per
+    # person per minute. The other limits of the public side (every request, unknown or stopped
+    # links, passwords) are the drive's: one budget per address for both kinds of link.
+    wiki_share_default_days: int = 30
+    wiki_share_unlock_hours: int = 12
+    wiki_share_events_days: int = 180
+    wiki_share_file_url_seconds: int = 3600
+    wiki_share_file_rate_limit_per_ip: int = 600
+    wiki_link_create_rate_limit_per_user: int = 30
     # CF1 (docs/CHANNEL_FILES.md §3.3): the zone (an IANA name) of the month folders
     # 「投稿のファイル > 2026-10」 that files posted in a channel go to.
     channel_files_tz: str = "Asia/Tokyo"
