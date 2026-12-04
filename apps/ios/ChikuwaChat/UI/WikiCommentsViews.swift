@@ -600,15 +600,17 @@ struct CommentComposer: View {
                     .padding(.vertical, 7)
                     .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
                     .accessibilityIdentifier("wiki-comment-field")
-                if let onCancel {
-                    Button("キャンセル", action: onCancel).font(.footnote).disabled(sending)
-                }
                 Button { Task { await submit() } } label: {
                     Image(systemName: "arrow.up.circle.fill").font(.title2)
                 }
                 .disabled(!ready)
                 .accessibilityLabel(Text(verbatim: submitLabel ?? tr("送信")))
                 .accessibilityIdentifier("wiki-comment-send")
+            }
+            // Under the box, so its placeholder keeps the row's width.
+            if let onCancel {
+                Button("キャンセル", action: onCancel).font(.footnote).disabled(sending)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .onAppear {
