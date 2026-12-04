@@ -75,7 +75,8 @@ describe("who is on a page (wikiPresence.ts)", () => {
     // One edits: editing at once; the other stopping editing goes back to viewing at once.
     expect(sender.hold("p", "b", "editing", 20)?.state).toBe("editing");
     expect(sender.due(1000)).toEqual([]);
-    expect(sender.due(20 + WIKI_PRESENCE_REFRESH_MS)).toEqual([{ type: "wiki_presence", page_id: "p", state: "editing" }]);
+    // M228: an editing frame says where my caret is (null: not said yet).
+    expect(sender.due(20 + WIKI_PRESENCE_REFRESH_MS)).toEqual([{ type: "wiki_presence", page_id: "p", state: "editing", caret: null }]);
     expect(sender.hold("p", "b", null, 30_000)?.state).toBe("viewing");
     expect(sender.hold("p", "a", null, 30_001)).toEqual({ type: "wiki_presence", page_id: "p", state: "left" });
     expect(sender.holding).toBe(false);

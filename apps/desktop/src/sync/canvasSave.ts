@@ -147,6 +147,7 @@ export class CanvasSaver<D extends SavedDoc = CanvasOut> {
   private running: Promise<void> = Promise.resolve();
   private readonly listeners = new Set<() => void>();
   private readonly opts: Required<Omit<CanvasSaverOptions, "persist">> & Pick<CanvasSaverOptions, "persist">;
+  private readonly defaultDebounceMs: number;
 
   constructor(
     readonly id: string,
@@ -162,6 +163,7 @@ export class CanvasSaver<D extends SavedDoc = CanvasOut> {
       newId: options.newId ?? (() => crypto.randomUUID()),
       persist: options.persist,
     };
+    this.defaultDebounceMs = this.opts.debounceMs;
     if (restored) {
       this.baseRevId = restored.baseRevId;
       this.synced = restored.synced;
@@ -169,6 +171,11 @@ export class CanvasSaver<D extends SavedDoc = CanvasOut> {
       this.version = restored.version;
       this.inFlight = restored.inFlight;
     }
+  }
+
+  /** M228 (WIKI.md §34.19): the pause before a save — shorter while someone else edits the same page; null: as made. */
+  setDebounce(ms: number | null): void {
+    this.opts.debounceMs = ms ?? this.defaultDebounceMs;
   }
 
   get dirty(): boolean {

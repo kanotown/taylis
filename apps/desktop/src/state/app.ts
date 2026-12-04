@@ -3101,6 +3101,8 @@ export class AppController {
   openPageRequest: { pageId: string } | null = null;
   /** M226: the comment thread the page opened by a notification or an activity item shows (its panel takes it). */
   openCommentRequest: { pageId: string; threadId: string } | null = null;
+  /** M228: the page's history to open on a version and its changes since another (an activity item's 「変更を見る」). */
+  openHistoryRequest: { pageId: string; revId: string; sinceRevId: string | null } | null = null;
 
   requestOpenPage(pageId: string, threadId: string | null = null): void {
     this.openPageRequest = { pageId: pageId.toLowerCase() };

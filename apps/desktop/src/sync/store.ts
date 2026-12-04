@@ -1394,8 +1394,8 @@ export class Store {
   }
 
   /** M157: a `wiki_presence` frame from someone else (shown for 45 s unless refreshed; `left` ends it). */
-  noteWikiPresence(pageId: string, userId: string, state: WikiPresenceState | "left", now: number = Date.now()): void {
-    if (this.pagePeople.note(pageId, userId, state, now)) this.emit();
+  noteWikiPresence(pageId: string, userId: string, state: WikiPresenceState | "left", now: number = Date.now(), caret: CanvasCaret | null = null): void {
+    if (this.pagePeople.note(pageId, userId, state, now, caret)) this.emit();
   }
 
   /** M157: who is on the page now (editors first); pure (called during render), expired entries are skipped. */

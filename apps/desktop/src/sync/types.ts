@@ -162,6 +162,8 @@ export interface WikiPresenceFrame {
   page_id: string;
   user_id: string;
   state: "viewing" | "editing" | "left";
+  /** M228 (WIKI.md §34.19): an editor's caret (absent from older servers). */
+  caret?: CanvasCaret | null;
 }
 
 export type ServerFrame =

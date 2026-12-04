@@ -468,7 +468,8 @@ export type WikiLevel = "view" | "edit" | "full";
 export type WikiPrincipalType = "workspace" | "group" | "user";
 export type PageItem = components["schemas"]["PageItem"];
 export type PageMeta = components["schemas"]["PageMeta"];
-export type PageOut = components["schemas"]["PageOut"];
+/** M228: `following` is absent from a server before it (read as not following). */
+export type PageOut = Omit<components["schemas"]["PageOut"], "following"> & { following?: boolean };
 export type PageContent = components["schemas"]["PageContent"];
 export type PageCreate = components["schemas"]["PageCreate"];
 export type PageUpdate = components["schemas"]["PageUpdate"];
@@ -618,7 +619,23 @@ export interface WikiCommented {
   comment_id: string;
   title: string;
   by_user_id: string;
-  reason: "mention" | "thread";
+  /** M228: `follow` — a new comment on a page I follow. */
+  reason: "mention" | "thread" | "follow";
+}
+// M228 (WIKI.md §34.19): following pages and their updates (activity page_update, never a push).
+export type WikiFollowOut = components["schemas"]["FollowOut"];
+/** wiki.follow.updated (to me only): I follow a page now, or no longer (another device, or I made it / commented). */
+export interface WikiFollowUpdated {
+  page_id: string;
+  following: boolean;
+}
+/** wiki.edited (to me, while I can read the page): someone else saved a page I follow — an activity item page_update
+ * was made or gained a person. Never a notification: the activity's list and badge only. */
+export interface WikiEdited {
+  page_id: string;
+  item_id: string;
+  title: string;
+  by_user_id: string;
 }
 /** POST /users/me/test-notification (PUSH_NOTIFICATIONS.md §15): what happened on each device of mine. */
 export type TestNotificationOut = components["schemas"]["TestNotificationOut"];

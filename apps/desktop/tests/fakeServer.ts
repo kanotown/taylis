@@ -1079,6 +1079,11 @@ export class FakeServer {
     return row;
   }
 
+  /** An event for one user outside any channel (M228: wiki.edited, wiki.follow.updated). */
+  emitUserEvent(userId: string, event: string, data: Record<string, unknown>): void {
+    this.emit(new Set([userId]), { type: "event", id: ++this.eventId, event, ts: now(), channel_id: null, seq: null, data });
+  }
+
   emitReminder(userId: string, row: ReminderOut): void {
     const open = row.status === "pending" || row.status === "fired";
     this.reminders.set(userId, (this.reminders.get(userId) ?? []).filter((r) => r.id !== row.id).concat(open ? [row] : []));

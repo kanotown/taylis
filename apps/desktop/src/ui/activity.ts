@@ -23,7 +23,7 @@ export function isShownActivity(item: ActivityItem): boolean {
   if (item.kind === "canvas_mention") return !!item.canvas;
   if (item.kind === "reservation") return !!item.reservation; // M112
   if (item.kind === "lending") return !!item.lending; // M170
-  if (item.kind === "page_mention" || item.kind === "page_shared" || item.kind === "page_comment") return !!item.page; // M121, M226: only while I can read it
+  if (item.kind === "page_mention" || item.kind === "page_shared" || item.kind === "page_comment" || item.kind === "page_update") return !!item.page; // M121, M226, M228: only while I can read it
   return !!item.message;
 }
 
@@ -107,6 +107,11 @@ export function activityHeadline(item: Pick<ActivityItem, "kind" | "actor_ids" |
   if (item.kind === "page_shared") return { who: name, what: t("activity.pageShared", { title: item.page?.title || t("docs.untitled") }) };
   // M226 (WIKI.md §34.11): a comment on a page mentions me or answers a thread I wrote in.
   if (item.kind === "page_comment") return { who: name, what: t("activity.pageCommented", { title: item.page?.title || t("docs.untitled") }) };
+  // M228 (WIKI.md §34.19): a page I follow saved by others (who saved, the newest first), one item per page and day.
+  if (item.kind === "page_update") {
+    const editors = Math.max(0, item.actor_ids.length - 1);
+    return { who: editors > 0 ? t("activity.andOthers", { name, count: editors }) : name, what: t("activity.pageUpdated", { title: item.page?.title || t("docs.untitled") }) };
+  }
   if (item.kind === "thread_reply") return { who: name, what: t("activity.repliedInThread") };
   const others = Math.max(0, item.actor_ids.length - 1);
   return others > 0 ? { who: t("activity.andOthers", { name, count: others }), what: t("activity.reactedMany") } : { who: name, what: t("activity.reacted") };
@@ -129,6 +134,13 @@ function lendingRoleLabel(role: string | undefined): string {
     default:
       return t("lending.role.borrower");
   }
+}
+
+/** M228: a page_update item's lines (「+12 −3 行」), or "" when it says none. */
+export function pageUpdateLines(page: Pick<NonNullable<ActivityItem["page"]>, "lines_added" | "lines_removed"> | null | undefined): string {
+  const added = page?.lines_added ?? 0;
+  const removed = page?.lines_removed ?? 0;
+  return added || removed ? t("activity.pageUpdatedLines", { added, removed }) : "";
 }
 
 /** M112 / M170: an activity item that is a to-do and is done (a reservation operator's, a teacher's permission check). */

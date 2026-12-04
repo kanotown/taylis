@@ -308,6 +308,8 @@ export class SyncEngine {
   /** M157: the Docs pages this device shows (`wiki_presence`, WIKI.md §33), refreshed every 20 s. */
   private readonly pagePresence = new WikiPresenceSender();
   private pagePresenceTimer: ReturnType<typeof setInterval> | null = null;
+  /** M228: a moved caret held back, per page (sent when the time is up). */
+  private readonly pageCaretTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private ws: WsLike | null = null;
   /** Bumped by every connection attempt, stop and sign-out: the work of an older attempt is dropped (§5.3). */
   private connection = 0;
@@ -721,7 +723,7 @@ export class SyncEngine {
     } else if (frame.type === "wiki_presence") {
       // M157: volatile 「このページを見ている人」 (WIKI.md §33), dropped after 45 s without a refresh.
       if (frame.user_id !== this.deps.store.me?.id) {
-        this.deps.store.noteWikiPresence(frame.page_id, frame.user_id, frame.state, this.deps.now ? Date.parse(this.deps.now()) : Date.now());
+        this.deps.store.noteWikiPresence(frame.page_id, frame.user_id, frame.state, this.deps.now ? Date.parse(this.deps.now()) : Date.now(), frame.caret ?? null);
       }
     }
   }
@@ -743,6 +745,35 @@ export class SyncEngine {
     if (out && this.ws && this.status === "online") this.sendPagePresence(this.ws, out);
   }
 
+  /**
+   * M228 (WIKI.md §34.19): where my caret is on a page I edit (stored terms; null when the editor lost the focus). A
+   * caret that only moved goes at most every 250 ms; one held back goes when the time is up (the last always goes).
+   */
+  setPageCaret(pageId: string, caret: CanvasCaret | null): void {
+    this.pagePresence.setCaret(pageId, caret);
+    this.flushPageCaret(pageId);
+  }
+
+  private flushPageCaret(pageId: string): void {
+    const ws = this.ws;
+    if (!ws || this.status !== "online") return;
+    const now = Date.now();
+    const out = this.pagePresence.next(pageId, now);
+    if (out) {
+      this.sendPagePresence(ws, out);
+      return;
+    }
+    const wait = this.pagePresence.caretWait(pageId, now);
+    if (wait === null || this.pageCaretTimers.has(pageId)) return;
+    this.pageCaretTimers.set(
+      pageId,
+      setTimeout(() => {
+        this.pageCaretTimers.delete(pageId);
+        this.flushPageCaret(pageId);
+      }, wait),
+    );
+  }
+
   private sendPagePresence(ws: WsLike, out: WikiPresenceOut): void {
     try {
       ws.send(JSON.stringify(out));
@@ -752,6 +783,8 @@ export class SyncEngine {
   }
 
   private stopPagePresenceTimer(): void {
+    for (const timer of this.pageCaretTimers.values()) clearTimeout(timer);
+    this.pageCaretTimers.clear();
     if (this.pagePresenceTimer) clearInterval(this.pagePresenceTimer);
     this.pagePresenceTimer = null;
   }
@@ -1125,7 +1158,13 @@ export class SyncEngine {
       case "wiki.rows.changed":
       case "wiki.favorites.updated":
       case "wiki.comments.changed":
+      case "wiki.follow.updated":
         this.wiki.applyEvent(frame.event, frame.data);
+        return;
+      case "wiki.edited":
+        // M228 (WIKI.md §34.19): someone else saved a page I follow — an activity item page_update (new, or one more
+        // person in it). The list and the badge only: never a banner or a notification (U8).
+        this.scheduleActivityRefresh();
         return;
       case "drive.changed":
       case "drive.upload.updated":

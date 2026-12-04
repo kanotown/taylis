@@ -6,7 +6,7 @@ import type { AttendanceAdminSettingsOut, AttendanceBoardOut, AttendanceDelivery
 import type { ActivityFilter, ActivityListOut, ActivitySummaryOut, AckPendingOut, AckRemindOut, AdminUserCreate, AdminUserCreated, AdminUserOut, AdminUserUpdate, AttachmentOut, AuthMethodsOut, BookmarkListOut, BookmarkStateOut, BootstrapOut, LegacyCallOut, CalendarEventCreate, CalendarEventOut, CalendarEventUpdate, CalendarFeedCreated, CalendarFeedOut, CalendarFeedScope, CalendarOccurrenceUpdate, CanvasCreate, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasSaveIn, CanvasSaveOut, CanvasSearchOut, CanvasTemplateCreate, CanvasTemplateOut, CanvasTemplateUpdate, CanvasUpdate, ChannelLinkOut, ChannelOut, ChannelReadStateOut, ChannelUpdate, CustomEmojiOut, CustomEmojiUpdate, DeltaOut, DmCloseStateOut, DmPinStateOut, EmojiPackImportOut, EmojiPackOut, TextEmojiCreate, DraftOut, FavoriteStateOut, FeedBotOut, FeedBotUpdate, FeedCreate, FeedOut, FeedUpdate, FileListOut, GroupCreate, GroupOut, GroupUpdate, HistoryOut, InviteAccept, InviteCreate, InviteCreated, InviteOut, InvitePreviewOut, InviteRecover, ReauthOut, ReauthRequest, SignInMethodsOut, SignInReminderOut, SsoClaim, TicketInfoOut, LabProfileOut, LabProfilePut, LinkPreviewOut, MemberOut, MemberRole, MentionListOut, MessageOut, MessagePreviewsOut, MessageRevisionOut, MyLabProfileUpdate, NotificationLevel, NotificationPreferenceOut, OccurrenceScope, PollAnswersIn, PollCreate, PoolCreate, PoolOut, PoolUpdate, ReadAllScope, ReadStateOut, RecurringPostCreate, RecurringPostOut, RecurringPostUpdate, RecurringRunOut, ReminderCreate, ReminderOut, RolloverApply, RolloverOut, RolloverPreviewOut, ScheduledCreate, ScheduledOut, SearchOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarDefaultOut, SidebarSort, SidebarSectionOut, TemplateCreate, TemplateOut, SubtaskUpdate, TaskColumnCreate, TaskColumnOut, TaskColumnUpdate, TaskCreate, TaskMove, TaskOut, TaskUpdate, TemplateUpdate, TemporaryPasswordOut, ThreadFilter, ThreadListOut, ThreadState, ThreadsReadAllOut, TimesFeedOut, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UnreadSummaryOut, UserMe, UserPublic, UserUpdate, WebhookCreate, WebhookCreated, WebhookOut, WebhookUpdate, AdminWorkspaceSettingsOut, WorkspaceSettingsUpdate, DefaultChannelsApplyOut, WorkflowCreate, WorkflowOut, WorkflowSubmit, WorkflowTemplateOut, WorkflowUpdate, AdminPageOut, PageCreate, PageItem, PageMeta, PageMove, PageOut, PageRef, PageRevisionMeta, PageRevisionOut, PageRevisionPage, PageSaveIn, PageSaveOut, PageSearchOut, PageUpdate, WikiAccessOut, WikiAccessUpdate, WikiChangesOut, WikiMoveOut, WikiTreeOut, DatabaseOut, DbSchemaChange, DbViewIn, DbRowQuery, DbCsvExport, DbRowQueryOut, DbRowCreate, DbRowWithRefs, DbRowMove, DbRowDetail, DbRowRef, WikiTemplatesOut, PageDuplicate, PageDuplicateOut, PageTemplateApply } from "./types";
 import type { AiAgentCreate, AiAgentOut, AiAgentUpdate, AiAskCreate, AiAskTargetOut, AiProviderOut, AiRunOut, AiStatusOut, AiSummaryCreate, AiSummaryTargetOut, AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskUpdate, AiUsageOut, AiVenueOut, KeyProvider, ProviderKeyOut, ProviderKeysOut } from "./ai";
 import type { NotionSyncIn, NotionSyncItemOut, NotionSyncOut, NotionSyncRunOut } from "./types";
-import type { PageActivityPage, PageInfoOut, WikiCommentCreate, WikiCommentsOut, WikiCommentThread, WikiFavoritesOut, WikiRecentOut } from "./types";
+import type { PageActivityPage, PageInfoOut, WikiCommentCreate, WikiCommentsOut, WikiCommentThread, WikiFavoritesOut, WikiFollowOut, WikiRecentOut } from "./types";
 import type { McpOAuthRedirectOut, McpOAuthRequestOut, McpScope, McpStatusOut, McpTokenCreate, McpTokenCreated, McpTokenOut } from "./types";
 import type { SendOptions } from "../sync/types";
 import type { PresenceUpdate, TestNotificationOut } from "./types";
@@ -22,7 +22,7 @@ import type { DriveItemLinksOut, DriveShareEventListOut,DriveShareLinkCreate, Dr
  * M76 (CANVAS.md §20): the activity kinds this client shows beyond M39's (the server sends canvas_mention items, and
  * counts them in the badge, only to clients that name them; an older server ignores the parameter).
  */
-export const ACTIVITY_INCLUDE = ["canvas_mention", "reservation", "page_mention", "page_shared", "lending", "page_comment"] as const;
+export const ACTIVITY_INCLUDE = ["canvas_mention", "reservation", "page_mention", "page_shared", "lending", "page_comment", "page_update"] as const;
 /** M112: ACTIVITY_INCLUDE as repeated query parameters (`include=canvas_mention&include=reservation`). */
 const includeQuery = (name: string): string => ACTIVITY_INCLUDE.map((kind) => `${name}=${kind}`).join("&");
 
@@ -895,6 +895,11 @@ export class ApiClient {
 
   unfavoriteWikiPage(pageId: string): Promise<WikiFavoritesOut> {
     return this.request("DELETE", `/api/v1/wiki/pages/${pageId}/favorite`);
+  }
+
+  /** M228 (WIKI.md §34.19): 「フォロー」 / 「フォローをやめる」 (someone else's saves become activity items of mine). */
+  followWikiPage(pageId: string, follow: boolean): Promise<WikiFollowOut> {
+    return this.request(follow ? "PUT" : "DELETE", `/api/v1/wiki/pages/${pageId}/follow`);
   }
 
   /** M224 (WIKI.md §34.3-6): the pages I opened lately, the newest first (only the live ones I can read now). */

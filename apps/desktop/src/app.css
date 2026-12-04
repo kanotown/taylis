@@ -618,3 +618,8 @@ mark.hl, .page-editor mark.pe-highlight { background: var(--mark); color: inheri
 .page-editor .pe-comment.pe-comment-block { border-bottom: 0; border-radius: 4px; background-color: color-mix(in srgb, var(--mark) 35%, transparent); }
 [data-comment-block] { background-color: color-mix(in srgb, var(--mark) 45%, transparent); border-radius: 4px; }
 [data-comment-block="active"] { background-color: var(--mark); }
+
+/* M228 (WIKI.md §34.19): the other editors' carets in the 見たまま editor (widget decorations: never in the document) — a
+   2 px caret in the person's colour (remoteCarets.ts caretColor, as a canvas's) with their name above it. */
+.page-editor .pe-remote-caret { position: relative; display: inline-block; width: 0; height: 1.2em; margin: 0 -1px; border-left: 2px solid var(--caret-color); vertical-align: text-bottom; pointer-events: none; user-select: none; }
+.page-editor .pe-remote-caret-name { position: absolute; bottom: 100%; left: -2px; margin-bottom: 1px; padding: 0 4px; border-radius: 3px; background-color: var(--caret-color); color: #fff; font-family: var(--font-sans, system-ui), sans-serif; font-size: 10px; font-weight: 500; font-style: normal; line-height: 1.4; white-space: nowrap; }

@@ -60,7 +60,14 @@ const KIND_LABELS: Record<string, string> = {
   get props() { return t("canvasHistory.kind.props"); }, // M121: a database row's properties (M123)
 };
 
-type View = "previous" | "current" | "body";
+/** M228: "since" — the version chosen against the one an activity item's changes started from. */
+type View = "previous" | "current" | "body" | "since";
+
+/** M228 (WIKI.md §34.19): open on a version (an activity item page_update's newest) and its changes since `sinceRevId`. */
+export interface HistoryFocus {
+  revId: string;
+  sinceRevId: string | null;
+}
 
 export function CanvasHistoryDialog({ controller, canvas, rights, onClose }: {
   controller: AppController;
@@ -82,18 +89,22 @@ export function CanvasHistoryDialog({ controller, canvas, rights, onClose }: {
 }
 
 /** The history screen of a canvas or a Docs page. */
-export function DocHistoryDialog({ controller, source, rights, onClose }: {
+export function DocHistoryDialog({ controller, source, rights, onClose, focus = null }: {
   controller: AppController;
   source: HistorySource;
   rights: { edit: boolean; erase: boolean };
   onClose: () => void;
+  /** M228: the version to open on and where its changes start (an activity item's 「変更を見る」). */
+  focus?: HistoryFocus | null;
 }) {
   const compact = useCompact();
   const [items, setItems] = useState<HistoryRevision[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [view, setView] = useState<View>("previous");
+  const [selectedId, setSelectedId] = useState<string | null>(focus?.revId ?? null);
+  const [view, setView] = useState<View>(focus?.sinceRevId ? "since" : "previous");
   const [bodies, setBodies] = useState<Record<string, string>>({});
+  /** M228: versions that could not be read (thinned out or erased since): nothing to compare with. */
+  const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
   const [confirm, setConfirm] = useState<{ kind: "restore" | "erase"; revision: HistoryRevision } | null>(null);
   const [labelling, setLabelling] = useState<HistoryRevision | null>(null);
   const [busy, setBusy] = useState(false);
@@ -105,6 +116,8 @@ export function DocHistoryDialog({ controller, source, rights, onClose }: {
     setItems((current) => (more && current ? [...current, ...page.items] : page.items));
     setCursor(page.next_cursor);
     if (!more && !compact) setSelectedId((id) => id ?? page.items[0]?.id ?? null);
+    // M228: a focused version not among the newest listed: the newest instead.
+    if (!more && focus) setSelectedId((id) => (id && page.items.some((r) => r.id === id) ? id : (page.items[0]?.id ?? id)));
   };
   // Read again when the canvas gets a new version (a restore here, someone's save meanwhile).
   useEffect(() => {
@@ -117,12 +130,13 @@ export function DocHistoryDialog({ controller, source, rights, onClose }: {
   const selected = index >= 0 ? list[index]! : null;
   // "The version before": the next older one listed (its parent for the oldest loaded one; none for the first).
   const previousId = selected ? (list[index + 1]?.id ?? (selected.kind === "create" ? null : selected.parent_rev_id)) : null;
-  const otherId = view === "current" ? headId : view === "previous" ? previousId : null;
+  const otherId = view === "current" ? headId : view === "previous" ? previousId : view === "since" ? (focus?.sinceRevId ?? null) : null;
 
   const body = async (revisionId: string): Promise<void> => {
     if (bodies[revisionId] !== undefined) return;
     const revision = await source.get(revisionId);
     if (revision) setBodies((current) => ({ ...current, [revisionId]: revision.body }));
+    else setMissing((current) => new Set([...current, revisionId]));
   };
   useEffect(() => {
     if (!selected || selected.kind === "erased") return;
@@ -136,8 +150,8 @@ export function DocHistoryDialog({ controller, source, rights, onClose }: {
   const otherBody = otherId ? bodies[otherId] : view === "previous" ? "" : undefined;
   const rows = useMemo<DiffRow[] | null>(() => {
     if (view === "body" || selectedBody === undefined || otherBody === undefined) return null;
-    // Previous → this version; this version → the current one.
-    const [from, to] = view === "previous" ? [otherBody, selectedBody] : [selectedBody, otherBody];
+    // Previous (M228: or where the item's changes start) → this version; this version → the current one.
+    const [from, to] = view === "previous" || view === "since" ? [otherBody, selectedBody] : [selectedBody, otherBody];
     return diffRows(diffLines(names(from), names(to)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, selectedBody, otherBody]);
@@ -201,7 +215,7 @@ export function DocHistoryDialog({ controller, source, rights, onClose }: {
                     <Button size="sm" variant="ghost" onClick={() => setSelectedId(null)} aria-label={t("canvasHistory.backToList")}><ArrowLeft size={15} /></Button>
                   )}
                   <div role="tablist" aria-label={t("canvas.mode")} className="flex rounded-lg bg-panel-2 p-0.5 text-xs font-medium">
-                    {([["previous", t("canvasHistory.vsPrevious")], ["current", t("canvasHistory.vsCurrent")], ["body", t("canvasHistory.body")]] as Array<[View, string]>).map(([value, label]) => (
+                    {([...(focus?.sinceRevId ? [["since", t("canvasHistory.vsSince")]] : []), ["previous", t("canvasHistory.vsPrevious")], ["current", t("canvasHistory.vsCurrent")], ["body", t("canvasHistory.body")]] as Array<[View, string]>).map(([value, label]) => (
                       <button key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={cn("rounded-md px-2.5 py-1 transition-colors", view === value ? "bg-canvas text-ink shadow-sm" : "text-muted hover:text-ink")}>
                         {label}
                       </button>
@@ -226,7 +240,7 @@ export function DocHistoryDialog({ controller, source, rights, onClose }: {
                   ) : view === "body" ? (
                     selectedBody === undefined ? <Loader2 size={16} className="animate-spin text-muted" /> : <CanvasBody body={selectedBody} controller={controller} onToggleTask={null} />
                   ) : rows === null ? (
-                    otherId && list.find((r) => r.id === otherId)?.kind === "erased" ? <p className="text-sm text-muted">{t("canvasHistory.otherErased")}</p> : <Loader2 size={16} className="animate-spin text-muted" />
+                    otherId && (list.find((r) => r.id === otherId)?.kind === "erased" || missing.has(otherId)) ? <p className="text-sm text-muted">{t("canvasHistory.otherErased")}</p> : <Loader2 size={16} className="animate-spin text-muted" />
                   ) : (
                     <DiffView rows={rows} />
                   )}

@@ -4,6 +4,7 @@
  */
 import type { ApiClient } from "../api/client";
 import type { PageCreate, PageDuplicate, PageDuplicateOut, PageItem, PageMove, PageOut, PageRef, PageUpdate, WikiAccessOut, WikiAccessUpdate, WikiMoveOut } from "../api/types";
+import { t } from "../i18n";
 import type { AppController } from "../state/app";
 import type { MoveTarget } from "../sync/wikiTree";
 
@@ -158,6 +159,15 @@ export async function setFavorite(controller: AppController, pageId: string, on:
   const list = await wikiCall(controller, (api) => (on ? api.favoriteWikiPage(pageId) : api.unfavoriteWikiPage(pageId)));
   if (list) hub(controller)?.setFavorites(list);
   return !!list;
+}
+
+/** M228 (WIKI.md §34.19): 「フォロー」 / 「フォローをやめる」 — the page's toggle, and an activity item's. */
+export async function setFollowing(controller: AppController, pageId: string, on: boolean): Promise<boolean> {
+  const answer = await wikiCall(controller, (api) => api.followWikiPage(pageId, on));
+  if (!answer) return false;
+  hub(controller)?.noteFollowing(pageId, answer.following);
+  controller.setNotice(answer.following ? t("docs.follow.followed") : t("docs.follow.unfollowed"));
+  return true;
 }
 
 /** M157: a starred page dragged before / after another of mine. */

@@ -18,7 +18,7 @@
  * ⌘⇧M) starts a thread on those words, 「コメントを追加」 over the title one on the whole page. The open threads' words are
  * marked (CSS highlights in the reading view, decorations in the 見たまま editor; never in the body; none in Markdown).
  */
-import { ChevronRight, CloudOff, Copy, CopyPlus, Download, FilePlus2, History, ImagePlus, Info, LayoutTemplate, Link2, ListTree, Loader2, Lock, LockOpen, MoreHorizontal, MoveRight, Share2, SmilePlus, Star, Table2, Trash2 } from "lucide-react";
+import { Bell, BellOff, ChevronRight, CloudOff, Copy, CopyPlus, Download, FilePlus2, History, ImagePlus, Info, LayoutTemplate, Link2, ListTree, Loader2, Lock, LockOpen, MoreHorizontal, MoveRight, Share2, SmilePlus, Star, Table2, Trash2 } from "lucide-react";
 import { lazy, type MutableRefObject, type ReactNode, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { describeError } from "../api/errors";
@@ -28,14 +28,14 @@ import type { PageSaver } from "../sync/wiki";
 import { isPlainEnter } from "./ime";
 import { CanvasBody, jumpToHeading } from "./CanvasBody";
 import { CanvasEditor } from "./CanvasEditor";
-import { DocHistoryDialog, type HistorySource } from "./CanvasHistory";
+import { DocHistoryDialog, type HistoryFocus, type HistorySource } from "./CanvasHistory";
 import { ConflictDialog, ExpiredDialog, SaveState } from "./CanvasPane";
 import { stripTaskMarkers } from "./canvasMarkers";
 import { outline, toggleTaskLine } from "./canvasText";
 import { useCompact } from "./compact";
 import { pageRights } from "./docsAccess";
 import { DatabaseView } from "./DatabaseView";
-import { applyTemplate, createChildRef, createPage, firstViewId, lookupDatabases, lookupPages, pageTitle, setFavorite, trashPage, updatePage, wikiCall } from "./docsActions";
+import { applyTemplate, createChildRef, createPage, firstViewId, lookupDatabases, lookupPages, pageTitle, setFavorite, setFollowing, trashPage, updatePage, wikiCall } from "./docsActions";
 import { DuplicateDialog, type DuplicateMode, TemplateBanner, TemplateGallery } from "./DocsTemplates";
 import { PageInfoDialog } from "./DocsPageInfo";
 import { RowProperties } from "./RowProperties";
@@ -46,7 +46,10 @@ import { sinceLabel } from "./format";
 import { PageIcon } from "./PageIcon";
 import { CoverPicker, PageCover } from "./PageCover";
 import type { PageEditorHandle } from "./PageEditor";
-import { PagePeople, usePagePresence } from "./PagePresence";
+import { PagePeople, usePageEditors, usePagePresence } from "./PagePresence";
+import { caretColor } from "./remoteCarets";
+import { CO_EDITING_SAVE_MS } from "../sync/wikiPresence";
+import type { CanvasCaret } from "../sync/types";
 import { AddPageComment, clickedThread, type CommentDraft, CommentsButton, CommentsPanel, SelectionCommentButton, usePageComments, useReadingMarks, useReadingSelection } from "./PageComments";
 import { commentMarks, type NewAnchor } from "./commentAnchors";
 import { desktopPageEditorEnv } from "./pageEditorDesktopEnv";
@@ -154,7 +157,36 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   useEffect(() => {
     if (hub.favorites === null) void hub.loadFavorites();
   }, [hub]);
+  // M228 (WIKI.md §34.19): whether I follow the page (⋯ 「フォロー」 / 「フォローをやめる」).
+  const following = hub.isFollowing(pageId);
+  // M228: the other editors here — their carets in the 見たまま editor, mine to them; while one of them edits, my edits
+  // are saved after 0.8 s instead of 2 s (their words reach me sooner too).
+  const otherEditors = usePageEditors(controller, pageId);
+  const coEditing = editing && otherEditors.length > 0;
+  useEffect(() => {
+    if (!coEditing) return;
+    saver.setDebounce(CO_EDITING_SAVE_MS);
+    return () => saver.setDebounce(null);
+  }, [coEditing, saver]);
+  const editorCarets = useMemo(() => {
+    const engine = controller.engine;
+    return {
+      marks: otherEditors.filter((p) => p.caret).map((p) => ({ userId: p.userId, name: controller.store.users.get(p.userId)?.display_name ?? t("common.member"), color: caretColor(p.userId), caret: p.caret! })),
+      onCaret: (caret: CanvasCaret | null) => {
+        if (engine && typeof engine.setPageCaret === "function") engine.setPageCaret(pageId, caret);
+      },
+    };
+  }, [otherEditors, controller, pageId]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // M228: an activity item's 「変更を見る」 opens the history on its newest version against where its changes started.
+  const [historyFocus, setHistoryFocus] = useState<HistoryFocus | null>(null);
+  const historyRequest = controller.openHistoryRequest;
+  useEffect(() => {
+    if (!historyRequest || historyRequest.pageId !== pageId.toLowerCase()) return;
+    controller.openHistoryRequest = null;
+    setHistoryFocus({ revId: historyRequest.revId, sinceRevId: historyRequest.sinceRevId });
+    setHistoryOpen(true);
+  }, [historyRequest, controller, pageId]);
   // M224 (WIKI.md §34.3-6): ⋯ 「ページの情報」.
   const [infoOpen, setInfoOpen] = useState(false);
   const [conflictOpen, setConflictOpen] = useState(true);
@@ -481,6 +513,11 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
               {saver.status !== "gone" && (
                 <MenuItem onSelect={() => void setFavorite(controller, pageId, !starred)}><Star size={14} /> {starred ? t("docs.favorite.remove") : t("docs.favorite.add")}</MenuItem>
               )}
+              {loaded && saver.status !== "gone" && (
+                <MenuItem onSelect={() => void setFollowing(controller, pageId, !following)} title={following ? undefined : t("docs.follow.hint")} data-follow-toggle={following ? "on" : "off"}>
+                  {following ? <BellOff size={14} /> : <Bell size={14} />} {following ? t("docs.follow.unfollow") : t("docs.follow.follow")}
+                </MenuItem>
+              )}
               <MenuItem onSelect={() => setHistoryOpen(true)}><History size={14} /> {t("canvas.historyMenu")}</MenuItem>
               {loaded && saver.status !== "gone" && <MenuItem onSelect={() => setInfoOpen(true)} data-page-info-open=""><Info size={14} /> {t("docs.info.menu")}</MenuItem>}
               <MenuItem onSelect={() => void exportMarkdown()}><Download size={14} /> {t("docs.exportMarkdown")}</MenuItem>
@@ -553,7 +590,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
               </div>
             )}>
               {/* M155: the formatting row takes the byline's place, so the body starts where the reading view's does. */}
-              <LazyPageEditor key={pageId} env={editorEnv} saver={saver} links={docLinks} initialLine={caretLine} handle={pageEditor} onTitle={focusTitle} comments={editorComments} className="mt-[3px]" />
+              <LazyPageEditor key={pageId} env={editorEnv} saver={saver} links={docLinks} initialLine={caretLine} handle={pageEditor} onTitle={focusTitle} comments={editorComments} carets={editorCarets} className="mt-[3px]" />
             </Suspense>
           </article>
         </div>
@@ -659,7 +696,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
         />
       )}
       {infoOpen && <PageInfoDialog controller={controller} pageId={pageId} title={title} body={text} onClose={() => setInfoOpen(false)} />}
-      {historyOpen && history && <DocHistoryDialog controller={controller} source={history} rights={{ edit: rights.edit, erase: rights.manage }} onClose={() => setHistoryOpen(false)} />}
+      {historyOpen && history && <DocHistoryDialog controller={controller} source={history} rights={{ edit: rights.edit, erase: rights.manage }} focus={historyFocus} onClose={() => (setHistoryOpen(false), setHistoryFocus(null))} />}
       {conflictOpen && saver.status === "conflict" && saver.conflict && (
         <ConflictDialog controller={controller} saver={saver} tickOnly={!rights.edit} conflicts={saver.conflict.details.conflicts ?? []} timedOut={saver.conflict.details.timed_out ?? false} onClose={() => setConflictOpen(false)} />
       )}

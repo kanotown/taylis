@@ -1,10 +1,10 @@
-import { AtSign, Bell, CheckCheck, MessagesSquare, SmilePlus } from "lucide-react";
+import { AtSign, Bell, BellOff, CheckCheck, FileDiff, MessagesSquare, MoreHorizontal, SmilePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import type { ActivityFilter, ActivityItem, MessageOut } from "../api/types";
 import type { AppController } from "../state/app";
 import type { MessageState, ThreadEntry } from "../sync/types";
-import { ACTIVITY_FILTER_LABELS, ACTIVITY_FILTERS, activityEmptyText, activityHeadline, activityHeadlineText, activityKey, appendActivityPage, isActivityUnread, isDoneActivity, isShownActivity, newestActivityAt, type ReadPositions } from "./activity";
+import { ACTIVITY_FILTER_LABELS, ACTIVITY_FILTERS, activityEmptyText, activityHeadline, activityHeadlineText, activityKey, appendActivityPage, isActivityUnread, isDoneActivity, isShownActivity, newestActivityAt, pageUpdateLines, type ReadPositions } from "./activity";
 import { Avatar } from "./Avatar";
 import { CustomEmojiImage, customEmojiName } from "./customEmoji";
 import { fullTimestamp } from "./format";
@@ -13,7 +13,8 @@ import { plainText } from "./markdown";
 import { mentionsToNames } from "./mentions";
 import { MentionsView } from "./MentionsView";
 import { dmTimeLabel } from "./mobileTabs";
-import { Button, cn } from "./primitives";
+import { setFollowing } from "./docsActions";
+import { Button, cn, Menu, MenuContent, MenuItem, MenuTrigger } from "./primitives";
 import { ThreadsView } from "./ThreadsView";
 import { EmojiText } from "./UserPopover";
 import { DenyDialog } from "./Lending";
@@ -195,7 +196,11 @@ function ActivityFeed({ controller, active, onOpen }: { controller: AppControlle
           <ul className="mx-auto max-w-3xl" aria-label={t("activity.listLabel", { filter: ACTIVITY_FILTER_LABELS[filter] })}>
             {items.map((item) => (
               <li key={activityKey(item)} data-row-key={activityKey(item)}>
-                <ActivityRow controller={controller} item={item} unread={unreadOf(item)} onOpen={() => open(item)} />
+                {item.kind === "page_update" && item.page ? (
+                  <PageUpdateRow controller={controller} item={item} unread={unreadOf(item)} onOpen={() => open(item)} />
+                ) : (
+                  <ActivityRow controller={controller} item={item} unread={unreadOf(item)} onOpen={() => open(item)} />
+                )}
               </li>
             ))}
             {list.cursor && (
@@ -222,11 +227,40 @@ function activityExcerpt(item: ActivityItem, controller: AppController): string 
   if (item.lending) return item.lending.text; // M170 (the line starts with its own emoji)
   // An erased canvas revision blanks the excerpt (`activity.updated`, review v0.1.22 #3), even in a list already loaded.
   if (item.canvas) return controller.store.erasedActivityItems.has(item.canvas.item_id) ? "" : item.canvas.excerpt;
+  if (item.kind === "page_update") return pageUpdateLines(item.page); // M228: 「+12 −3 行」
   if (item.page) return controller.store.erasedActivityItems.has(item.page.item_id) ? "" : item.page.excerpt; // M121
   const message = item.message;
   if (!message) return "";
   const store = controller.store;
   return message.deleted ? t("activity.deletedMessage") : plainText(mentionsToNames(message.body, store.users, store.groups), 200) || message.attachments.map((a) => a.filename).join(", ");
+}
+
+/**
+ * M228 (WIKI.md §34.19): a page I follow, saved by others — the row opens the page; its ⋯ shows the changes since the
+ * item began (the page's history on its newest version) or stops following the page.
+ */
+function PageUpdateRow({ controller, item, unread, onOpen }: { controller: AppController; item: ActivityItem; unread: boolean; onOpen: () => void }) {
+  const page = item.page!;
+  const showChanges = () => {
+    controller.openHistoryRequest = { pageId: page.page_id.toLowerCase(), revId: page.rev_id ?? "", sinceRevId: page.from_rev_id ?? null };
+    onOpen();
+  };
+  return (
+    <div className="group relative" data-page-update={page.page_id}>
+      <ActivityRow controller={controller} item={item} unread={unread} onOpen={onOpen} />
+      <Menu>
+        <MenuTrigger asChild>
+          <button type="button" aria-label={t("activity.pageUpdateMenu")} className="absolute bottom-2 right-3 inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted opacity-70 transition-colors hover:bg-ink/6 hover:text-ink group-hover:opacity-100 focus-visible:opacity-100" data-page-update-menu="">
+            <MoreHorizontal size={15} />
+          </button>
+        </MenuTrigger>
+        <MenuContent align="end">
+          {page.rev_id && <MenuItem onSelect={showChanges}><FileDiff size={14} /> {t("activity.viewChanges")}</MenuItem>}
+          <MenuItem onSelect={() => void setFollowing(controller, page.page_id, false)}><BellOff size={14} /> {t("docs.follow.unfollow")}</MenuItem>
+        </MenuContent>
+      </Menu>
+    </div>
+  );
 }
 
 /**

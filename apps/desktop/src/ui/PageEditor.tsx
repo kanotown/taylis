@@ -36,6 +36,10 @@
  * M226 (WIKI.md §34.11): page comments (`comments`, Desktop / Web only): the open threads' words marked as decorations
  * (ui/pageEditorComments.ts: never in the document, so never in the body), a click on one opens its thread; 「コメント」
  * on the floating toolbar and ⌘⇧M hand the selection (or the caret's block) to the page as a new thread's anchor.
+ *
+ * M228 (WIKI.md §34.19): the other editors' carets (`carets`, Desktop / Web only) — thin carets with their names, drawn
+ * as widget decorations (ui/pageEditorCarets.ts: never in the document); mine goes to them while this editor has the
+ * focus, at most every 300 ms (null when it loses it).
  */
 import { Editor, type JSONContent } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
@@ -68,6 +72,8 @@ import { editorMarkdown, type ImageAttrs, markdownSlice, pageExtensions, type Pa
 import { BlockSelection, clearedSelection, extendTo, pasteAfterBlocks } from "./pageEditorSelection";
 import type { CommentMark, NewAnchor } from "./commentAnchors";
 import { commentsKey, commentsPlugin, type LeafText, selectionAnchor, setCommentMarks } from "./pageEditorComments";
+import { caretsKey, caretsPlugin, type PageCaretMark, setRemoteCarets, storedCaretAt } from "./pageEditorCarets";
+import type { CanvasCaret } from "../sync/types";
 import { containerDepthAt, kindOf, mathSelectable, SelectionToolbar, setKind, slashIcon, stepMenuFocus, toolbarState, type ToolbarPlace, turnBlocks, TurnIntoList, type TurnKey, turnOptions, turnRange, wrapMath } from "./pageEditorToolbar";
 import { pageHtmlFromPaste } from "./pagePaste";
 import { cn, modKey } from "./primitives";
@@ -87,6 +93,16 @@ export interface PageEditorComments {
   /** A click on a mark. */
   onOpen(threadId: string): void;
 }
+
+/** M228: the other editors' carets on the page, and where mine is (absent: none, as in the phones' bundle). */
+export interface PageEditorCarets {
+  marks: readonly PageCaretMark[];
+  /** My caret (stored terms) while the editor has the focus; null when it lost it. */
+  onCaret(caret: CanvasCaret | null): void;
+}
+
+/** M228: a moved caret is said at most this often (the last position always). */
+export const CARET_SEND_MS = 300;
 
 /** What the page asks of the editor (switching to Markdown: the text written now, the caret's line; Enter in the title). */
 export interface PageEditorHandle {
@@ -125,7 +141,7 @@ interface TurnMenu {
 const SLASH_AT = /(?:^|\s)\/([^\s/]{0,20})$/u;
 const LINK_AT = /(!?)\[\[([^[\]\n]{0,80})$/;
 
-export default function PageEditor({ env, saver, links, initialLine = null, handle, onTitle, comments, className }: {
+export default function PageEditor({ env, saver, links, initialLine = null, handle, onTitle, comments, carets, className }: {
   env: PageEditorEnv;
   saver: PageEditorSink;
   links: DocEditorLinks;
@@ -136,6 +152,8 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   onTitle?: () => void;
   /** M226: the page's comments (marks, 「コメント」); absent: none. */
   comments?: PageEditorComments;
+  /** M228: the other editors' carets, and mine to them; absent: none. */
+  carets?: PageEditorCarets;
   className?: string;
 }) {
   const hostElement = useRef<HTMLDivElement>(null);
@@ -206,8 +224,20 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   /** The editor (M156: what `[[toc]]` reads its headings from). */
   const currentEditor = useRef(() => editorRef.current).current;
   // The page around the nodes (portals, dialogs); read through a ref so the editor is built once.
-  const live = useRef({ env, links, onTitle, comments });
-  live.current = { env, links, onTitle, comments };
+  const live = useRef({ env, links, onTitle, comments, carets });
+  live.current = { env, links, onTitle, comments, carets };
+  // M228: my caret to the others, once CARET_SEND_MS is up after it moved (a burst of keys makes one frame).
+  const caretTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sayCaret = useRef(() => {});
+  sayCaret.current = () => {
+    if (caretTimer.current || !live.current.carets) return;
+    caretTimer.current = setTimeout(() => {
+      caretTimer.current = null;
+      const editor = editorRef.current;
+      if (!editor || editor.isDestroyed || !editor.view.hasFocus()) return;
+      live.current.carets?.onCaret(storedCaretAt(editor.state.doc, sources, editor.state.selection.head));
+    }, CARET_SEND_MS);
+  };
   const host = useMemo<PageEditorHost>(() => ({
     portals,
     sources,
@@ -333,6 +363,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
           },
           focus: () => {
             if (editorRef.current) findBubble(editorRef.current);
+            sayCaret.current(); // M228: back on the others' screens
             return false;
           },
           blur: (view, event) => {
@@ -343,6 +374,10 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
             if (!(to instanceof Element) || !to.closest("[data-selection-toolbar], [data-pe-popover]")) setBubble(null);
             commitRef.current();
             void saver.flush();
+            // M228: my caret goes from the others' screens with the focus (the editor stays open: still 「編集中」).
+            if (caretTimer.current) clearTimeout(caretTimer.current);
+            caretTimer.current = null;
+            live.current.carets?.onCaret(null);
             return false;
           },
         },
@@ -355,8 +390,9 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       },
       onTransaction: ({ editor: current, transaction }) => {
         // M226: new comment marks change nothing the menus, the toolbar or the handle look at (and must not bring back
-        // a toolbar the focus left behind).
-        if (transaction.getMeta(commentsKey) !== undefined) return;
+        // a toolbar the focus left behind). M228: nor do the others' carets.
+        if (transaction.getMeta(commentsKey) !== undefined || transaction.getMeta(caretsKey) !== undefined) return;
+        if ((transaction.selectionSet || transaction.docChanged) && current.view.hasFocus()) sayCaret.current();
         findMenu(current);
         findBubble(current);
         live.current.env.onSelection?.(current);
@@ -375,6 +411,8 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     editorRef.current = editor;
     // M226: comment marks (decorations only; empty until the page gives some).
     editor.registerPlugin(commentsPlugin((threadId) => live.current.comments?.onOpen(threadId)));
+    // M228: the other editors' carets (decorations only; empty until the page gives some).
+    editor.registerPlugin(caretsPlugin());
     if (initialLine !== null && initialLine > 0) placeCaretAtLine(editor, sources, initialLine);
     // M153a: a phone's keyboard comes when native asks (`focus`), not with the page.
     if (env.autoFocus !== false) editor.commands.focus(initialLine !== null && initialLine > 0 ? undefined : "start");
@@ -450,6 +488,19 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     const editor = editorRef.current;
     if (editor) setCommentMarks(editor, sources, commentMarks ?? [], activeThread, leafText);
   }, [commentMarks, activeThread, sources, leafText]);
+
+  // M228: the others' carets follow their frames; typing and merges map them in between.
+  const caretMarks = carets?.marks;
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (editor && !editor.isDestroyed) setRemoteCarets(editor.view, sources, caretMarks ?? []);
+  }, [caretMarks, sources]);
+  useEffect(
+    () => () => {
+      if (caretTimer.current) clearTimeout(caretTimer.current);
+    },
+    [],
+  );
 
   // The loop replaced the body (a merge, someone else's version, a tick elsewhere): only the blocks it changed.
   useEffect(() => {

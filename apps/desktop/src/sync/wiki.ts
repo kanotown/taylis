@@ -12,9 +12,11 @@
  *   back is one I cannot read (「アクセスできないページ」).
  * - M224 (WIKI.md §34.3-6) 「最近」: `GET /wiki/recent` as last read, with the pages opened here since (a screen holding a
  *   page): the server writes a visit at most once every 10 minutes, so a page opened again goes to the top here at once.
+ * - M228 (WIKI.md §34.19): whether I follow a page — from its reads (`following`), my 「フォロー」 and
+ *   `wiki.follow.updated`; the page's If-None-Match says it too (`-f`), so a change missed meanwhile comes back with a 200.
  */
 import { ApiError, isRetryable } from "../api/errors";
-import type { PageContent, PageItem, PageMeta, PageOut, PageRef, PageSaveIn, PageSaveOut, RecentPage, WikiChangesOut, WikiChanged, WikiCommented, WikiCommentsChanged, WikiFavoritesOut, WikiMentioned, WikiPageUpdated, WikiRecentOut, WikiRowsChanged, WikiShared, WikiTemplatesOut, WikiTreeOut } from "../api/types";
+import type { PageContent, PageItem, PageMeta, PageOut, PageRef, PageSaveIn, PageSaveOut, RecentPage, WikiChangesOut, WikiChanged, WikiCommented, WikiCommentsChanged, WikiFavoritesOut, WikiFollowUpdated, WikiMentioned, WikiPageUpdated, WikiRecentOut, WikiRowsChanged, WikiShared, WikiTemplatesOut, WikiTreeOut } from "../api/types";
 import { CanvasSaver, type CanvasSaverOptions } from "./canvasSave";
 import type { Store } from "./store";
 import { applyChanges, buildTree, type WikiTree } from "./wikiTree";
@@ -91,6 +93,8 @@ export class WikiHub {
   /** M224: pages a screen opened here this session — when, and the page as last known (a row is not in the tree). */
   private readonly visitedHere = new Map<string, { at: string; page: PageItem | null }>();
   private lastVisit = 0;
+  /** M228: whether I follow a page, as last said here (absent: the kept copy's, else not). */
+  private readonly followingById = new Map<string, boolean>();
 
   constructor(
     private readonly deps: {
@@ -297,6 +301,22 @@ export class WikiHub {
     this.dropTemplate(pageId);
     this.persistTree();
     this.changed();
+  }
+
+  // --- following (M228) ---------------------------------------------------------------------------
+
+  /** Whether I follow the page (someone else's saves become activity items of mine), as last said. */
+  isFollowing(pageId: string): boolean {
+    return this.followingById.get(pageId) ?? this.deps.store.cachedPage(pageId)?.following ?? false;
+  }
+
+  /** The follow as said now (a read, my 「フォロー」's answer, wiki.follow.updated); the kept copy follows. */
+  noteFollowing(pageId: string, following: boolean): void {
+    const known = this.isFollowing(pageId);
+    this.followingById.set(pageId, following);
+    const cached = this.deps.store.cachedPage(pageId);
+    if (cached && cached.following !== following) this.deps.store.setCachedPage(pageId, { ...cached, following });
+    if (known !== following) this.changed();
   }
 
   // --- favorites (M157) ---------------------------------------------------------------------------
@@ -523,6 +543,11 @@ export class WikiHub {
       this.scheduleFavorites(0);
       return;
     }
+    if (event === "wiki.follow.updated") {
+      const { page_id: pageId, following } = data as WikiFollowUpdated;
+      this.noteFollowing(pageId, following);
+      return;
+    }
     if (event === "wiki.changed") {
       this.scheduleTemplates();
       this.scheduleFavorites();
@@ -676,7 +701,8 @@ export class WikiHub {
           getCanvas: async (id, knownVersion) => {
             const level = this.pagesById.get(id)?.my_level ?? store.cachedPage(id)?.my_level;
             try {
-              const page = await api.wikiPage(id, knownVersion !== null && level ? `"v${knownVersion}-${level}"` : null);
+              // M228: the server's ETag says whether I follow it too (`-f`).
+              const page = await api.wikiPage(id, knownVersion !== null && level ? `"v${knownVersion}-${level}${this.isFollowing(id) ? "-f" : ""}"` : null);
               if (page) this.noteRead(page);
               return page;
             } catch (err) {
@@ -700,6 +726,7 @@ export class WikiHub {
   }
 
   private noteRead(page: PageOut): void {
+    if (typeof page.following === "boolean") this.followingById.set(page.id, page.following); // M228
     const visited = this.visitedHere.get(page.id);
     if (visited) visited.page = itemOf(page);
     const index = this.readOrder.indexOf(page.id);

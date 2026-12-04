@@ -53,6 +53,8 @@ export class FakeWiki implements WikiApi {
   calls: string[] = [];
   /** The next save answers 409 page_conflict. */
   conflictNext = false;
+  /** M228: the pages I follow (the page's `following`, and `-f` in its ETag). */
+  following = new Set<string>();
 
   add(page: PageItem, body = ""): PageItem {
     this.pages.set(page.id, page);
@@ -76,13 +78,13 @@ export class FakeWiki implements WikiApi {
   private out(id: string): PageOut {
     const page = this.pages.get(id);
     if (!page) throw new ApiError(404, "page_not_found", "Page not found");
-    return { ...page, body: this.bodies.get(id) ?? "", breadcrumbs: [], children: [] };
+    return { ...page, body: this.bodies.get(id) ?? "", breadcrumbs: [], children: [], following: this.following.has(id) };
   }
 
   async wikiPage(pageId: string, etag: string | null): Promise<PageOut | null> {
     this.calls.push(`get ${pageId.slice(-3)} ${etag ?? "-"}`);
     const page = this.out(pageId);
-    if (etag === `"v${page.version}-${page.my_level}"`) return null;
+    if (etag === `"v${page.version}-${page.my_level}${page.following ? "-f" : ""}"`) return null;
     return page;
   }
 

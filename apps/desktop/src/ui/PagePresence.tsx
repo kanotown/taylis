@@ -2,13 +2,14 @@
  * M157 (WIKI.md §33): who else is on this Docs page — their pictures in the page's bar (three, then 「+N」), an editor's
  * with a small pencil, and each one's name and 「閲覧中 / 編集中」 in the tooltip. This device says it is on the page
  * (`viewing`, or `editing` while its editor is open) through the engine; the server tells only those who can read the
- * page. Volatile: an entry goes 45 s after its last refresh (re-checked every second). No cursors (WIKI.md §22.10).
+ * page. Volatile: an entry goes 45 s after its last refresh (re-checked every second). M228 (WIKI.md §34.19): the other
+ * editors' carets (`usePageEditors`), drawn by the 見たまま editor — where they are, never live co-editing (§22.10).
  */
 import { Pencil } from "lucide-react";
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 
 import type { AppController } from "../state/app";
-import type { WikiPresenceState } from "../sync/wikiPresence";
+import type { PagePerson, WikiPresenceState } from "../sync/wikiPresence";
 import { Avatar } from "./Avatar";
 import { t } from "../i18n";
 
@@ -22,6 +23,29 @@ export function usePagePresence(controller: AppController, pageId: string, state
     engine.setPagePresence(pageId, holder, state);
     return () => engine.setPagePresence(pageId, holder, null);
   }, [engine, pageId, holder, state]);
+}
+
+/**
+ * M228: the others editing this page now, with their carets. The screen draws again only when one of them comes, goes or
+ * moves (a signature of the store), and when the soonest entry would expire.
+ */
+export function usePageEditors(controller: AppController, pageId: string): readonly PagePerson[] {
+  const store = controller.store;
+  const [now, setNow] = useState(() => Date.now());
+  const editorsAt = (at: number) => store.pagePresence(pageId, at).filter((p) => p.state === "editing" && p.userId !== store.me?.id);
+  const signature = useSyncExternalStore(
+    (listener) => store.subscribe(listener),
+    () => editorsAt(now).map((p) => `${p.userId}:${p.caret ? `${p.caret.line}.${p.caret.column}` : "-"}`).join(" "),
+  );
+  useEffect(() => {
+    if (!signature) return;
+    const next = store.pagePeople.nextExpiry(pageId, Date.now());
+    if (next === null) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [signature, now, store, pageId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => editorsAt(now), [signature]);
 }
 
 export function PagePeople({ controller, pageId }: { controller: AppController; pageId: string }) {
