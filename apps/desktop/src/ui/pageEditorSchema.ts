@@ -90,8 +90,8 @@ export interface PageEditorHost {
   imageBlock(attrs: ImageAttrs, getPos: () => number | undefined): ReactNode;
   /** M156: the table of contents of the document being edited. */
   toc(): ReactNode;
-  /** M222: an embed's view (`#view=<id>`; null: none, the database's first view), written with the next save. */
-  setEmbedView(getPos: () => number | undefined, viewId: string | null): void;
+  /** M222: an embed's view (`#view=<id>`; null: none, the database's first view), written with the next save (left out: an embed keeps its view). */
+  setEmbedView?(getPos: () => number | undefined, viewId: string | null): void;
   /** M156: a code block's text copied (its 「コピー」 button). */
   copyText(text: string): void;
   /** `@name` of a mention (its Markdown: `<@id>`, `<@group:id>`, `<!channel>`). */
@@ -524,7 +524,7 @@ export const PageEmbed = Node.create<{ host: PageEditorHost }>({
   renderText: ({ node }) => `![${node.attrs.label}](page:${node.attrs.pageId}${node.attrs.viewId ? `#view=${node.attrs.viewId}` : ""})`,
   addNodeView() {
     const host = this.options.host;
-    return portalView(host, "div", "pe-atom pe-embed", (node, getPos) => host.render.embed(node.attrs.pageId, node.attrs.viewId, (viewId) => host.setEmbedView(getPos, viewId)));
+    return portalView(host, "div", "pe-atom pe-embed", (node, getPos) => host.render.embed(node.attrs.pageId, node.attrs.viewId, host.setEmbedView ? (viewId) => host.setEmbedView?.(getPos, viewId) : undefined));
   },
 });
 
