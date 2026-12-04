@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -261,6 +262,9 @@ class CommentUnitHost(
 /** A top-level block of the reader with its lines, and the units' host ([CanvasBlockView]'s `comments`). */
 class BlockComments(val span: BlockSpan, val host: CommentUnitHost)
 
+/** How much of the screen the sheet takes (the Desktop's panel is the window's height). */
+private const val SHEET_HEIGHT = 0.92f
+
 /** The quotes' tint (as the Desktop's amber), and an open thread's unit in the page. */
 private val QUOTE_TINT = Color(0xFFFBBF24).copy(alpha = 0.18f)
 
@@ -456,7 +460,8 @@ fun CommentsSheet(
     val title = stringResource(R.string.docs_comments_title)
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().semantics { paneTitle = title }) {
+        // A height of its own from the start: what comes later (the threads read, a draft) never leaves it half open.
+        Column(Modifier.fillMaxWidth().fillMaxHeight(SHEET_HEIGHT).navigationBarsPadding().imePadding().semantics { paneTitle = title }) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.width(12.dp))
@@ -475,7 +480,7 @@ fun CommentsSheet(
             }
             HorizontalDivider()
             LazyColumn(
-                Modifier.weight(1f, fill = false).fillMaxWidth(), state = listState,
+                Modifier.weight(1f).fillMaxWidth(), state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (draft != null) item(key = "draft") {
