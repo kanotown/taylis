@@ -5868,6 +5868,8 @@ OpenAPI と Desktop の型を作り直した。依存は増やしていない（
   どおり）、`WikiDbViewTests` の名前の無いビュー。
 - JUnit `WikiDbTest` に 3（ビューの鍵と古いサーバ・`timelineProps`・窓・帯、予定の一覧と期間の文字、`DatabaseSession` の問い合わせと
   新しい行と送る JSON）、`WikiDbViewsTest` の名前と種類。
+- 全体（M228・M234 の後に積み直して）：pytest 2,449（M229 の性能のテスト 1 つが全体の実行の負荷で落ち、単独では通る）、ruff・
+  ruff format・mypy、vitest 4,438・tsc・vite build、XCTest 1,838（スキップ 6）、JUnit 1,818（スキップ 1）・lint・assembleDebug。
 - ブラウザ：使い捨てのページ（偽の API の `DatabaseView`、コミットしていない）を Vite（1431）とヘッドレス Chrome で、週・日・月の
   段つき（ダーク）・狭い画面の予定の一覧を見た（帯のラベルに帯自身の日付が重なっていたのを外し、狭い画面の期間を短くした）。
   使い捨てのサーバ・シミュレータ・エミュレータの画面では見ていない。
