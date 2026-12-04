@@ -22,6 +22,8 @@ struct MobileEditorView: View {
     /// M153b: a compact height (landscape): the lower row with the Markdown switch in it.
     var compact = false
     var onSwitchToMarkdown: (() -> Void)? = nil
+    /// M227 (docs/WIKI.md §34.17): 「このブロックにコメント」 on the caret's block (nil: not offered).
+    var onComment: (() -> Void)? = nil
     let onOpenPage: (String) -> Void
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
@@ -46,7 +48,7 @@ struct MobileEditorView: View {
                 .accessibilityElement(children: .combine)
             }
             Divider()
-            MobileEditorToolbar(session: session, compact: compact, onSwitchToMarkdown: onSwitchToMarkdown) { showPhotoPicker = true }
+            MobileEditorToolbar(session: session, compact: compact, onSwitchToMarkdown: onSwitchToMarkdown, onComment: onComment) { showPhotoPicker = true }
         }
         .onAppear {
             session.onOpenPage = onOpenPage
@@ -156,6 +158,8 @@ struct MobileEditorToolbar: View {
     /// Landscape: a lower row, with the switch to Markdown at its end.
     var compact = false
     var onSwitchToMarkdown: (() -> Void)? = nil
+    /// M227: 「このブロックにコメント」 (the caret's block), at the end of the formatting.
+    var onComment: (() -> Void)? = nil
     let onPickImage: () -> Void
 
     private var side: CGFloat { compact ? 34 : 38 }
@@ -196,6 +200,11 @@ struct MobileEditorToolbar: View {
                     tool("minus", tr("区切り線"), .divider)
                     tool("increase.indent", tr("インデント"), .indent)
                     tool("decrease.indent", tr("インデント解除"), .outdent)
+                    if let onComment {
+                        Button(action: onComment) { icon("text.bubble") }
+                            .accessibilityLabel("このブロックにコメント")
+                            .accessibilityIdentifier("editor-tool-comment")
+                    }
                 }
                 .padding(.horizontal, 4)
             }

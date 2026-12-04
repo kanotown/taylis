@@ -722,9 +722,16 @@ struct WikiPageDocument: View {
     @State private var findMatches: [WikiPageText.Match] = []
     @State private var findIndex = 0
     @FocusState private var findFocused: Bool
+    /// M227 (WIKI.md §34.17): the comments sheet, a new thread on a block waiting to be written, the thread to show,
+    /// and the block the reader scrolls back to (「本文の位置へ」).
+    @State private var commentsOpen = false
+    @State private var commentDraft: CommentDraft?
+    @State private var commentFocus: String?
+    @State private var commentJump: Int?
     @Environment(\.dismiss) private var dismiss
 
     private var item: WikiPageItem? { hub.item(pageId) }
+    private var comments: WikiCommentsHub { hub.comments }
     private var editorMode: MobileEditorMode { MobileEditorMode(rawValue: editorModeRaw) ?? .wysiwyg }
     private var wysiwygOffered: Bool { wysiwygEnabled && MobileEditorBundle.isAvailable }
     private var wysiwygActive: Bool { wysiwygOffered && editorMode == .wysiwyg && editorSession != nil }
@@ -785,6 +792,10 @@ struct WikiPageDocument: View {
                     .disabled(leaving)
                     .accessibilityIdentifier("wiki-edit-toggle")
                 }
+                if comments.available, status != .gone, status != .loading, item != nil {
+                    let data = comments.comments(pageId)
+                    PageCommentsButton(open: data?.openCount ?? 0, unread: (data?.unreadCount ?? 0) > 0) { openComments(focus: nil) }
+                }
                 if status != .gone && item != nil { favoriteButton }
                 if status != .gone { menu(rights: rights) }
             }
@@ -810,6 +821,23 @@ struct WikiPageDocument: View {
             KeyboardBehavior.dismiss()
         }
         .onAppear { warmUpEditor() }
+        // M227: the page's comments read while it shows (and again on wiki.comments.changed, a reconnect).
+        .onAppear { comments.watch(pageId) }
+        .onDisappear { comments.unwatch(pageId) }
+        // M227: a thread asked for from a push, an activity row or the in-app notice opens here.
+        .onChange(of: comments.request, initial: true) { _, _ in
+            if let thread = comments.take(for: pageId) { openComments(focus: thread) }
+        }
+        .sheet(isPresented: $commentsOpen, onDismiss: {
+            commentDraft = nil
+            commentFocus = nil
+        }) {
+            PageCommentsSheet(controller: controller, hub: comments, pageId: pageId,
+                              rights: CommentRights.of(level: hub.level(of: pageId), me: controller.store.me?.id),
+                              draft: $commentDraft, focus: commentFocus,
+                              onJump: mode == .view ? { thread in jumpToComment(thread) } : nil,
+                              onOpenPage: onOpenPage)
+        }
         .onChange(of: wysiwygEnabled) { _, _ in warmUpEditor() }
         .onDisappear { editorSession = nil }
         .sheet(item: $section) { target in
@@ -950,7 +978,8 @@ struct WikiPageDocument: View {
         }
         if wysiwygActive, let session = editorSession {
             MobileEditorView(controller: controller, saver: saver, session: session, caretLine: switchLine, focusOnAppear: focusOnOpen,
-                             compact: landscape, onSwitchToMarkdown: { switchEditor(to: .markdown) }, onOpenPage: onOpenPage)
+                             compact: landscape, onSwitchToMarkdown: { switchEditor(to: .markdown) },
+                             onComment: comments.available ? { commentFromEditor(session) } : nil, onOpenPage: onOpenPage)
         } else {
             CanvasEditor(controller: controller, saver: saver, isPage: true, initialLine: wysiwygOffered ? switchLine : nil,
                          onCaretLine: wysiwygOffered ? { markdownCaret = $0 } : nil)
@@ -1181,6 +1210,68 @@ struct WikiPageDocument: View {
         return nil
     }
 
+    // MARK: comments (M227, WIKI.md §34.17)
+
+    /// The page's blocks as the reader draws them, with the words a reader sees (mentions by their names).
+    private func commentBlocks() -> [CommentBlocks.Block] {
+        let store = controller.store
+        return CommentBlocks.blocks(saver.text, user: { store.users[$0]?.displayName ?? (store.me?.id == $0 ? store.me?.displayName : nil) },
+                                    group: { store.groups[$0]?.name })
+    }
+
+    /// The reader's long press and 💬 (none while the server or this page has no comments).
+    private var canvasComments: CanvasComments? {
+        guard comments.available, saver.status != .gone, saver.status != .loading else { return nil }
+        let threads = comments.comments(pageId)?.threads ?? []
+        let marks = threads.contains(where: \.marked) ? CommentBlocks.marks(threads, blocks: commentBlocks()) : [:]
+        return CanvasComments(marks: marks, comment: { line in commentOnBlock(line) }, open: { id in openComments(focus: id) })
+    }
+
+    /// The sheet, at a thread (nil: the list as it is).
+    private func openComments(focus: String?) {
+        commentDraft = nil
+        commentFocus = focus
+        commentsOpen = true
+    }
+
+    /// 「このブロックにコメント」 in the reader: what was typed here is saved first (the lines are then of a version).
+    private func commentOnBlock(_ line: Int) {
+        Task {
+            if rights.edit, saver.unsaved { await saver.flush() }
+            startThread(line: line)
+        }
+    }
+
+    /// The 見たまま editor's 「コメント」: its body (and the caret's block) taken and saved, then a thread on that block.
+    private func commentFromEditor(_ session: MobileEditorSession) {
+        Task {
+            let line = await session.commit()
+            await saver.flush()
+            KeyboardBehavior.dismiss()
+            if let line { startThread(line: line) } else { openComments(focus: nil) }
+        }
+    }
+
+    /// A new thread on the block that holds `line` (§34.3-8: its lines and first 60 characters), on the version the
+    /// body shown is (nil when it has typing not saved yet: the server takes the head).
+    private func startThread(line: Int) {
+        guard let block = CommentBlocks.block(at: line, in: commentBlocks()) else {
+            openComments(focus: nil)
+            return
+        }
+        let revId = saver.canvas.flatMap { $0.body == saver.text ? $0.headRevId : nil }
+        commentFocus = nil
+        commentDraft = CommentDraft(anchor: CommentBlocks.anchor(for: block, revId: revId))
+        commentsOpen = true
+    }
+
+    /// 「本文の位置へ」: the sheet goes and the reader shows the block with the thread's 💬.
+    private func jumpToComment(_ thread: CommentThread) {
+        guard let anchor = thread.anchor, let line = CommentBlocks.markBlock(line: anchor.lineStart, in: commentBlocks()) else { return }
+        commentsOpen = false
+        commentJump = line
+    }
+
     // MARK: reading
 
     private func reader(rights: WikiRights, status: CanvasSaveStatus) -> some View {
@@ -1256,6 +1347,16 @@ struct WikiPageDocument: View {
                          ? CanvasFind(query: findQuery, current: findMatches.indices.contains(findIndex) ? findMatches[findIndex].top : nil) : nil)
             .environment(\.canvasToggles, toggles)
             .environment(\.canvasJump, { line in toggles.jump(to: line, body: saver.text, proxy: proxy) })
+            .environment(\.canvasComments, canvasComments)
+            // M227: 「本文の位置へ」 — the sheet goes down, then the thread's block comes into sight.
+            .onChange(of: commentJump) { _, line in
+                guard let line else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 450_000_000)
+                    withAnimation { proxy.scrollTo(CanvasBodyView.commentAnchor(line), anchor: .center) }
+                    commentJump = nil
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if headings.count >= 3 {
                     Menu {

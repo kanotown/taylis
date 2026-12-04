@@ -234,14 +234,36 @@ struct CanvasBlocksView: View {
     var nested = false
     @Environment(\.canvasJump) private var jump
     @Environment(\.canvasFind) private var find
+    /// M227 (WIKI.md §34.17): a page's comments, block by block (the long press, the 💬 beside a block); nil elsewhere.
+    @Environment(\.canvasComments) private var comments
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
-                block(entry.block, line: entry.line)
-                    .modifier(CanvasFindMark(line: entry.line, find: nested ? nil : find))
+                if comments != nil, case .paragraph(let rows) = entry.block, !CommentBlocks.paragraphRuns(rows, start: entry.line).isEmpty {
+                    commentedParagraph(rows, line: entry.line)
+                        .modifier(CanvasFindMark(line: entry.line, find: nested ? nil : find))
+                } else {
+                    block(entry.block, line: entry.line)
+                        .modifier(CanvasCommentMark(line: entry.line, comments: comments))
+                        .modifier(CanvasFindMark(line: entry.line, find: nested ? nil : find))
+                }
             }
         }
+    }
+
+    /// M227: a paragraph of a page whose comments are on — drawn as MessageBodyView draws it (its runs between blank lines
+    /// a gap apart, the gaps at its ends), each run with its own long press and 💬 (a run is a block to comment on).
+    private func commentedParagraph(_ rows: [[BodyToken]], line: Int) -> some View {
+        let layout = BodyTokenizer.paragraphLayout(rows)
+        return VStack(alignment: .leading, spacing: MessageBodyView.paragraphGap) {
+            ForEach(CommentBlocks.paragraphRuns(rows, start: line), id: \.start) { run in
+                message([.paragraph(run.rows)])
+                    .modifier(CanvasCommentMark(line: run.start, comments: comments))
+            }
+        }
+        .padding(.top, layout.gapBefore ? MessageBodyView.paragraphGap - MessageBodyView.blockSpacing : 0)
+        .padding(.bottom, layout.gapAfter ? MessageBodyView.paragraphGap - MessageBodyView.blockSpacing : 0)
     }
 
     private func inner(_ blocks: [BodyLinedBlock]) -> CanvasBlocksView {
