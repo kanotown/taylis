@@ -263,6 +263,8 @@ final class WikiRulesTests: XCTestCase {
 
 @MainActor
 final class FakeWikiApi: WikiApi {
+    /// M227: the comments' server (WikiCommentsTests); nil answers 404 as a server before M226.
+    var comments: FakeCommentsServer?
     var tree: [WikiPageItem] = []
     var cursor = 0
     var etag = "\"t1\""

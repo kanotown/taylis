@@ -572,6 +572,13 @@ final class FakeServer {
                                 "channel_id": .null, "seq": .null, "data": .object(["read_at": .string(readAt)])]))
     }
 
+    /// Any event without a channel to one person (M227: wiki.commented, wiki.comments.changed).
+    func emitUserEvent(_ userId: String, _ event: String, _ data: JSONValue) {
+        eventId += 1
+        emit([userId], .object(["type": .string("event"), "id": .number(Double(eventId)), "event": .string(event), "ts": .string(now()),
+                                "channel_id": .null, "seq": .null, "data": data]))
+    }
+
     /// Review v0.1.22 #3 (CANVAS.md §20.8): activity.updated to one person (an erased canvas version blanked these items).
     func emitActivityUpdated(_ userId: String, itemIds: [String]) {
         eventId += 1
