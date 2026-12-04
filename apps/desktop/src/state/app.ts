@@ -3553,6 +3553,15 @@ export class AppController {
     return pending;
   }
 
+  /**
+   * M223: a page file's metadata asked again (its preview being made: no event says when it is ready). The answer
+   * replaces the session's copy.
+   */
+  refreshAttachmentMeta(attachmentId: string): Promise<AttachmentOut | null> {
+    this.attachmentMetas.delete(attachmentId);
+    return this.attachmentMeta(attachmentId);
+  }
+
   /** An image pasted or dropped into a canvas: uploaded as pending; the save that names it binds it (§4.10). */
   async uploadCanvasImage(file: File): Promise<AttachmentOut | null> {
     if (!this.api) return null;

@@ -4,6 +4,8 @@
  * /link-previews, asked for once it comes near the screen, LinkPreviewCard); the URL itself shows while there is no card
  * (loading, a page without a preview, a refusal). A link to this server's message is its message card; one to a canvas,
  * a page, a file of the drive and the like is drawn as the body draws that link (their own cards and chips).
+ * M223 (WIKI.md §34.3-5): another site's URL of an allow-listed provider (ui/embeds.ts) is its click-to-load embed
+ * (EmbedCard.tsx) instead of the card.
  */
 import { ExternalLink } from "lucide-react";
 import { useCallback, useSyncExternalStore } from "react";
@@ -13,6 +15,8 @@ import type { AppController } from "../state/app";
 import { hostOf, LinkPreviewCard } from "./LinkPreviewCard";
 import { inline } from "./MessageBody";
 import { MessageLinkCard } from "./MessageLinkCard";
+import { EmbedCard } from "./EmbedCard";
+import { embedFor } from "./embeds";
 import { parsePermalink } from "./permalink";
 
 export function BookmarkCard({ controller, url }: { controller: AppController; url: string }) {
@@ -34,6 +38,8 @@ export function BookmarkCard({ controller, url }: { controller: AppController; u
       </div>
     );
   }
+  const embed = embedFor(url);
+  if (embed) return <EmbedCard controller={controller} url={url} match={embed} />;
   return <ExternalBookmark controller={controller} url={url} />;
 }
 

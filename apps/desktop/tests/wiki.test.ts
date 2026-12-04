@@ -265,7 +265,7 @@ describe("the editor's `[[` and `/` (docEditor.ts)", () => {
     expect(slashQuery("a\n/mi", 5)).toEqual({ start: 2, query: "mi" });
     expect(slashQuery("a /mi", 5)).toBeNull();
     expect(slashQuery("/a b", 4)).toBeNull();
-    expect(slashItems("").length).toBe(23); // M156: toggle headings 1–3 and the table of contents
+    expect(slashItems("").length).toBe(27); // M156: toggle headings 1–3 and the table of contents; M223: file, video, PDF, embed
     expect(slashItems("table").map((i) => i.key)).toEqual(["table", "toc"]);
     expect(slashItems("見出し").map((i) => i.key)).toEqual(["h1", "h2", "h3", "h4", "toggleH1", "toggleH2", "toggleH3"]);
     expect(slashItems("子").map((i) => i.key)).toEqual(["childPage"]);

@@ -50,6 +50,12 @@ export interface PageEditorEnv {
   uploadImage(file: File): Promise<{ id: string } | null>;
   /** Phones: the picture is chosen and uploaded natively (an insertImage follows); the file input is not used. */
   pickImage?(): void;
+  /**
+   * M223: any file picked (`/` 「ファイル」「動画」「PDF」) or dropped / pasted that is not a picture: uploaded, its
+   * attachment returned (null: refused, the error shown); it goes in as a file block. Absent (the phones' bundle: no
+   * token there, and the bridge has no file picker): those items are not offered and such files are refused as before.
+   */
+  uploadFile?(file: File): Promise<{ id: string; filename: string } | null>;
   /** Where the formatting row goes: above the body (Desktop) or fixed at the bottom, above the keyboard (phones). */
   toolbar: "top" | "bottom";
   readOnly(): boolean;

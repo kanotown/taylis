@@ -3,9 +3,13 @@
  * (ui/pageEditorEnv.tsx) over the native bridge (apps/shared/mobile-editor/src/bridge.ts). The app's directory (people,
  * pages, custom emoji) is what native provided; images load from native's URL scheme; links, pictures and errors go
  * to native. Nothing here talks to the server.
+ *
+ * M223 (WIKI.md §34.13): an allowed provider's bookmark is a placeholder that hands its URL to native (the in-app
+ * browser: no frame in the WebView, whose CSP has no frame-src), a file block a card that hands native
+ * `attachment:<id>` (native opens the file as its reader does).
  */
 import type { Editor } from "@tiptap/core";
-import { ExternalLink, FileText, ImageOff, Search, Table2 } from "lucide-react";
+import { ExternalLink, File, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, ImageOff, Play, Search, Table2 } from "lucide-react";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 
 import type { Bridge, BridgeEmoji, BridgePage, BridgePerson, EditorCommand, EditorSelectionState } from "../../../shared/mobile-editor/src/bridge";
@@ -13,6 +17,8 @@ import type { GroupOut, PageRef, UserPublic } from "../api/types";
 import { t } from "../i18n";
 import { customEmojiBoxStyle, TextEmojiPill } from "../ui/customEmoji";
 import { EMOJI, type EmojiEntry, replaceShortcodes, searchEmoji } from "../ui/emoji";
+import { embedIcon } from "../ui/embedIcon";
+import { type EmbedMatch, embedFor, providerName } from "../ui/embeds";
 import type { PageEditorEnv, PageEditorPeople, PageEditorSink } from "../ui/pageEditorEnv";
 import type { ImageLayout } from "../ui/pageEditorSchema";
 import { kindOf, turnRange } from "../ui/pageEditorToolbar";
@@ -329,12 +335,18 @@ export function bridgePageEditorEnv(bridge: Bridge, directory: BridgeDirectory, 
       image: (attachmentId, alt, layout) => <ImageView directory={directory} attachmentId={attachmentId} alt={alt} layout={layout} onOpen={open} />,
       embed: (pageId) => <EmbedPlaceholder directory={directory} pageId={pageId} onOpen={open} />,
       // M156: a bookmark is its link on a phone (native has the link cards; the bundle fetches nothing itself).
-      bookmark: (url) => (
-        <button type="button" data-bookmark={url} className="my-1.5 flex w-full items-center gap-2 rounded-lg border border-line px-3 py-2 text-left text-sm" onClick={() => open(url)}>
-          <ExternalLink size={14} className="shrink-0 text-muted" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-accent">{url}</span>
-        </button>
-      ),
+      // M223: an allowed provider's is a placeholder (native opens it in the in-app browser; nothing loads here).
+      bookmark: (url) => {
+        const embed = embedFor(url);
+        if (embed) return <EmbedLink url={url} match={embed} onOpen={open} />;
+        return (
+          <button type="button" data-bookmark={url} className="my-1.5 flex w-full items-center gap-2 rounded-lg border border-line px-3 py-2 text-left text-sm" onClick={() => open(url)}>
+            <ExternalLink size={14} className="shrink-0 text-muted" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate text-accent">{url}</span>
+          </button>
+        );
+      },
+      file: (attachmentId, name) => <FileLink attachmentId={attachmentId} name={name} onOpen={open} />,
       calloutIcon: (icon) => (icon ? <span aria-hidden="true"><CalloutIcon directory={directory} icon={icon} /></span> : <span className="text-muted" aria-hidden="true">＋</span>),
       pageIcon: (icon, size) => <PageIconView directory={directory} icon={icon} size={size} />,
       emojiPicker: (onPick) => <SimpleEmojiPicker directory={directory} onPick={onPick} />,
@@ -446,6 +458,47 @@ function EmbedPlaceholder({ directory, pageId, onOpen }: { directory: BridgeDire
       <Table2 size={16} className="shrink-0 text-muted" aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate">{page?.title || t("docs.untitled")}</span>
       <span className="shrink-0 text-xs text-muted">{t("docs.wysiwyg.embedInApp")}</span>
+    </button>
+  );
+}
+
+/** M223: an allowed provider's embed on a phone — its kind, name and URL; 「▶ 開く」 hands the URL to native. */
+function EmbedLink({ url, match, onOpen }: { url: string; match: EmbedMatch; onOpen: (url: string) => void }) {
+  return (
+    <button type="button" data-bookmark={url} data-embed={match.provider.id} className="my-1.5 flex w-full items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2.5 text-left text-sm" onClick={() => onOpen(url)}>
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-line bg-canvas text-muted">{embedIcon(match.provider.icon, 18)}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{providerName(match.provider)}</span>
+        <span className="block truncate text-xs text-muted">{url}</span>
+      </span>
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line px-2.5 py-1 text-xs">
+        <Play size={11} fill="currentColor" aria-hidden="true" />
+        {t("docs.embed.open")}
+      </span>
+    </button>
+  );
+}
+
+/** M223: the picture of a file by its name's extension (the bundle has no metadata: native has the file). */
+function fileIconFor(name: string, size: number): ReactNode {
+  const ext = /\.([A-Za-z0-9]{1,8})$/.exec(name)?.[1]?.toLowerCase() ?? "";
+  const props = { size, "aria-hidden": true as const };
+  if (/^(mp4|mov|m4v|webm|avi|mkv)$/.test(ext)) return <FileVideo {...props} />;
+  if (/^(mp3|m4a|wav|aac|ogg|opus|flac|aiff?)$/.test(ext)) return <FileAudio {...props} />;
+  if (/^(png|jpe?g|gif|webp|heic|heif|svg)$/.test(ext)) return <FileImage {...props} />;
+  if (/^(zip|7z|tar|gz|tgz|rar)$/.test(ext)) return <FileArchive {...props} />;
+  if (/^(xlsx?|csv|ods|numbers)$/.test(ext)) return <FileSpreadsheet {...props} />;
+  if (/^(pdf|docx?|odt|rtf|txt|md|pptx?|odp)$/.test(ext)) return <FileText {...props} />;
+  return <File {...props} />;
+}
+
+/** M223: a file block on a phone — its name; a tap hands `attachment:<id>` to native, which opens the file. */
+function FileLink({ attachmentId, name, onOpen }: { attachmentId: string; name: string; onOpen: (url: string) => void }) {
+  return (
+    <button type="button" data-file-block={attachmentId} className="my-1.5 flex w-full items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2.5 text-left text-sm" onClick={() => onOpen(`attachment:${attachmentId}`)}>
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-line bg-canvas text-muted">{fileIconFor(name, 18)}</span>
+      <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+      <span className="shrink-0 text-xs text-muted">{t("docs.embed.open")}</span>
     </button>
   );
 }

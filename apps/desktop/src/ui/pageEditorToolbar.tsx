@@ -13,7 +13,7 @@
 import type { ChainedCommands, Editor } from "@tiptap/core";
 import { Fragment, type Node as PMNode } from "@tiptap/pm/model";
 import { type EditorState, NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
-import { Bold, Check, ChevronDown, ChevronRight, Code, Copy, Database, FilePlus, Heading1, Heading2, Heading3, Heading4, Highlighter, Image as ImageIcon, Italic, LayoutGrid, Lightbulb, Link as LinkIcon, List, ListChecks, ListOrdered, MessageSquarePlus, Minus, Sigma, SquareCode, Strikethrough, Table as TableIcon, TableOfContents, TextQuote, Type } from "lucide-react";
+import { Bold, Check, ChevronDown, ChevronRight, Clapperboard, Code, Copy, Database, File as FileIcon, FilePlus, FileText, Heading1, Heading2, Heading3, Heading4, Highlighter, Image as ImageIcon, Italic, LayoutGrid, Lightbulb, Link as LinkIcon, List, ListChecks, ListOrdered, MessageSquarePlus, Minus, MonitorPlay, Sigma, SquareCode, Strikethrough, Table as TableIcon, TableOfContents, TextQuote, Type } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
 import type { SlashKey } from "./docEditor";
@@ -101,6 +101,15 @@ export function slashIcon(key: SlashKey | TurnKey, size = 15): ReactNode {
       return <Database size={size} />;
     case "embedDatabase":
       return <LayoutGrid size={size} />;
+    // M223
+    case "file":
+      return <FileIcon size={size} />;
+    case "video":
+      return <Clapperboard size={size} />;
+    case "pdf":
+      return <FileText size={size} />;
+    case "embed":
+      return <MonitorPlay size={size} />;
   }
 }
 

@@ -26,7 +26,7 @@ function host(): PageEditorHost {
   return {
     portals: new PortalRegistry(),
     sources: new SourceMap(),
-    render: { pageLink: () => null, emoji: () => null, image: () => null, embed: () => null, bookmark: () => null, math: () => null, inlineMath: () => null, calloutIcon: () => null },
+    render: { pageLink: () => null, emoji: () => null, image: () => null, embed: () => null, bookmark: () => null, file: () => null, math: () => null, inlineMath: () => null, calloutIcon: () => null },
     imageBlock: () => null,
     toc: () => null,
     copyText: () => {},

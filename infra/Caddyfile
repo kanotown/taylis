@@ -152,7 +152,10 @@
 	# which reads the path itself. Hashed assets are immutable; index.html must be revalidated.
 	handle {
 		root * /srv/web
-		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' blob:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		# M223 (docs/WIKI.md §34.13, SECURITY.md §6): frame-src is the outside embeds' origins only
+		# (apps/shared/embed-providers.json `frame_src`; server/tests/test_embed_providers.py checks it). A provider's
+		# frame is put in only when the reader presses 「▶ 読み込む」, sandboxed.
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' blob:; connect-src 'self'; font-src 'self' data:; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.google.com https://docs.google.com https://embed.figma.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		header Referrer-Policy no-referrer
 		header X-Frame-Options DENY
 		@assets path /assets/*

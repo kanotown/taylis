@@ -34,7 +34,7 @@ import { calloutTone, type ImageAlign, listMarker } from "./markdown";
 import { stepBlocks } from "./pageEditorBlocks";
 import { BlockSelectionKeys } from "./pageEditorSelection";
 import { stepCell, tableShape, verticalCell } from "./pageEditorTable";
-import { imageFragmentText, listRun, pageToDoc, type RichNode, serializePage, type SourceView } from "./pageMarkdown";
+import { fileLine, imageFragmentText, listRun, pageToDoc, type RichNode, serializePage, type SourceView } from "./pageMarkdown";
 import { InlineCode, OnlyBold, OnlyItalic, OnlyLink, OnlyStrike } from "./RichEditor";
 
 /** What the React side keeps of the editor's DOM: an element and what to draw into it (createPortal). */
@@ -79,8 +79,10 @@ export interface PageEditorHost {
     image(attachmentId: string, alt: string, layout?: ImageLayout): ReactNode;
     /** M222: `setView` (an editable page) points the embed at another view (`#view=`; null: the database's first). */
     embed(pageId: string, viewId: string | null, setView?: (viewId: string | null) => void): ReactNode;
-    /** M156: a bookmark's card (a URL alone in its paragraph). */
+    /** M156: a bookmark's card (a URL alone in its paragraph); M223: an allowed provider's click-to-load embed. */
     bookmark(url: string): ReactNode;
+    /** M223: a file block (`[name](attachment:<id>)` on its line), drawn by its type. */
+    file(attachmentId: string, name: string): ReactNode;
     math(tex: string): ReactNode;
     /** M151: inline math (KaTeX; TeX it cannot read shows as text in the error colour). */
     inlineMath(tex: string): ReactNode;
@@ -491,7 +493,26 @@ export const Bookmark = Node.create<{ host: PageEditorHost }>({
   renderText: ({ node }) => node.attrs.url,
   addNodeView() {
     const host = this.options.host;
-    return portalView(host, "div", "pe-atom pe-bookmark", (node) => host.render.bookmark(node.attrs.url), false);
+    // M223: the embed's 「▶ 読み込む」 and links take their own events (`data-pe-own`); a click elsewhere selects it.
+    return portalView(host, "div", "pe-atom pe-bookmark", (node) => host.render.bookmark(node.attrs.url), "marked");
+  },
+});
+
+/** M223 (WIKI.md §34.13): a file of the page on a line of its own, `[name](attachment:<id>)`, drawn by its type. */
+export const PageFile = Node.create<{ host: PageEditorHost }>({
+  name: "file",
+  group: "block",
+  atom: true,
+  selectable: true,
+  addOptions: () => ({ host: null as unknown as PageEditorHost }),
+  addAttributes: () => ({ attachmentId: { default: "" }, name: { default: "" }, ...sourceAttrs() }),
+  parseHTML: () => [{ tag: "div[data-page-file]", getAttrs: (el) => ({ attachmentId: el.getAttribute("data-page-file") ?? "", name: el.getAttribute("data-name") ?? "" }) }],
+  renderHTML: ({ node }) => ["div", { "data-page-file": node.attrs.attachmentId, "data-name": node.attrs.name }, node.attrs.name],
+  renderText: ({ node }) => fileLine(node.attrs),
+  addNodeView() {
+    const host = this.options.host;
+    // The players and buttons in it take their own events (`data-pe-own`); a click elsewhere selects the block.
+    return portalView(host, "div", "pe-atom pe-file", (node) => host.render.file(node.attrs.attachmentId, node.attrs.name), "marked");
   },
 });
 
@@ -1212,6 +1233,7 @@ export function pageExtensions(host: PageEditorHost) {
     PageImage.configure({ host }),
     PageEmbed.configure({ host }),
     Bookmark.configure({ host }),
+    PageFile.configure({ host }),
     TableOfContents.configure({ host }),
     PageTable,
     TableRow,

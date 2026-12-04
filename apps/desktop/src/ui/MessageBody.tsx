@@ -111,6 +111,9 @@ export function BlockView({ block, users, options }: { block: Block; users: Map<
       return <p className="m-0">{inline([{ kind: "link", url: block.url }], users, options)}</p>;
     case "toc":
       return null;
+    // M223: only parsed with `canvas: true` (ui/CanvasBody.tsx draws the file by its type); its link (a chip) here.
+    case "file":
+      return <p className="m-0">{inline([{ kind: "link", url: `attachment:${block.attachmentId}`, label: block.name }], users, options)}</p>;
     case "paragraph": {
       // Blank lines at a paragraph's ends separate it from the block before / after (a heading, a list …): a gap
       // there, the same in the timeline and the composer's preview. A trailing blank line drew nothing before (a <br>

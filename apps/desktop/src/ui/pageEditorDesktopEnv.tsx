@@ -8,6 +8,7 @@ import { ApiError } from "../api/errors";
 import type { AppController } from "../state/app";
 import { BookmarkCard } from "./BookmarkCard";
 import { DatabaseEmbed } from "./CanvasBody";
+import { CanvasFile } from "./CanvasFile";
 import { CanvasImage } from "./CanvasImage";
 import { CustomEmojiImage } from "./customEmoji";
 import { replaceShortcodes } from "./emoji";
@@ -36,6 +37,7 @@ export function desktopPageEditorEnv(controller: AppController, pageId: string |
       },
       image: (attachmentId, alt, layout) => <CanvasImage controller={controller} attachmentId={attachmentId} alt={alt} width={layout?.width ?? null} align={layout?.align ?? null} caption={layout?.caption ?? true} />,
       bookmark: (url) => <BookmarkCard controller={controller} url={url} />,
+      file: (attachmentId, name) => <CanvasFile controller={controller} attachmentId={attachmentId} name={name} />,
       embed: (databaseId, viewId, setView) => <DatabaseEmbed controller={controller} pageId={databaseId} viewId={viewId} hostPageId={pageId} onView={setView} />,
       calloutIcon: (icon) => (icon ? <span aria-hidden="true">{inline([{ kind: "text", text: icon }], store.users, { customEmoji: store.customEmoji, controller })}</span> : <span className="text-muted" aria-hidden="true">＋</span>),
       pageIcon: (icon, size) => <PageIcon controller={controller} icon={icon} size={size} />,
@@ -47,6 +49,11 @@ export function desktopPageEditorEnv(controller: AppController, pageId: string |
     uploadImage: async (file) => {
       const uploaded = await controller.uploadCanvasImage(file);
       return uploaded ? { id: uploaded.id } : null;
+    },
+    // M223: the same upload (pending until the save that names it binds it to the page, §4.10), any type.
+    uploadFile: async (file) => {
+      const uploaded = await controller.uploadCanvasImage(file);
+      return uploaded ? { id: uploaded.id, filename: uploaded.filename } : null;
     },
     toolbar: "top",
     readOnly: () => false,

@@ -18,7 +18,7 @@
  * a `rawMarkdown` block: its text, edited in place as Markdown.
  */
 import { stripTaskMarkers, TASK_MARKER } from "./canvasMarkers";
-import { type Block, type BlockLines, CALLOUT_TONES, calloutParts, CONTAINER_CLOSE, CONTAINER_OPEN, containerLines, LIST_LEVELS, loneUrl, otherFragmentPieces, parseBlocksWithLines, splitTableRow, TASK_LINE, TOC_LINE, toggleParts, type Token } from "./markdown";
+import { type Block, type BlockLines, CALLOUT_TONES, calloutParts, CONTAINER_CLOSE, CONTAINER_OPEN, containerLines, FILE_LINE, LIST_LEVELS, loneUrl, otherFragmentPieces, parseBlocksWithLines, splitTableRow, TASK_LINE, TOC_LINE, toggleParts, type Token } from "./markdown";
 import { inlineNodes, type InlineAtoms, type RichNode, serializeLine } from "./richMarkdown";
 
 export type { RichNode } from "./richMarkdown";
@@ -159,6 +159,9 @@ function blockNodes(c: ReadContext, block: Block, range: BlockLines): RichNode[]
       return [{ type: "horizontalRule", attrs: whole() }];
     case "bookmark":
       return [{ type: "bookmark", attrs: { url: block.url, ...whole() } }];
+    // M223: a file of the page on a line of its own (drawn by its type).
+    case "file":
+      return [{ type: "file", attrs: { attachmentId: block.attachmentId, name: block.name, ...whole() } }];
     case "toc":
       return [{ type: "toc", attrs: whole() }];
     case "callout":
@@ -183,8 +186,8 @@ function roundTrips(nodes: RichNode[], atoms: InlineAtoms): boolean {
   return sameShape(again, nodes);
 }
 
-/** The block atoms (a line of their own, written from their attributes; M156: bookmarks and the table of contents). */
-const ATOMS = new Set(["image", "embed", "horizontalRule", "bookmark", "toc"]);
+/** The block atoms (a line of their own, written from their attributes; M156: bookmarks and the table of contents; M223: files). */
+const ATOMS = new Set(["image", "embed", "horizontalRule", "bookmark", "toc", "file"]);
 
 /**
  * Characters the inline writer may escape or read as a sign (a line that only looks like a block at its start reads
@@ -341,6 +344,7 @@ function shownText(node: RichNode): string {
   if (typeof attrs.tex === "string") return `$${attrs.tex}$`;
   if (node.type === "image" || node.type === "embed") return JSON.stringify([attrs.attachmentId ?? attrs.pageId, attrs.alt ?? attrs.label, attrs.viewId ?? null, attrs.width ?? null, attrs.align ?? null, attrs.extra || null]);
   if (node.type === "bookmark") return String(attrs.url ?? "");
+  if (node.type === "file") return JSON.stringify([attrs.attachmentId, attrs.name]);
   return (node.content ?? []).map(shownText).join("");
 }
 
@@ -486,6 +490,8 @@ function canonicalBlock<N>(node: N, view: SourceView<N>): string {
       return "---";
     case "bookmark":
       return String(attrs.url ?? "");
+    case "file":
+      return fileLine(attrs);
     case "toc":
       return "[[toc]]";
     case "callout":
@@ -524,6 +530,12 @@ function tableText<N>(node: N, view: SourceView<N>): string {
 
 const cleanLabel = (label: string) => label.replace(/[[\]\n]/g, (c) => (c === "[" ? "［" : c === "]" ? "］" : " "));
 
+/** M223: a file block's line, `[name](attachment:<id>)` (a name that would be empty is 「file」: the line needs one). */
+export function fileLine(attrs: Record<string, unknown>): string {
+  const name = cleanLabel(String(attrs.name ?? "")).replace(/\r/g, " ");
+  return `[${name.trim() ? name : "file"}](attachment:${String(attrs.attachmentId ?? "")})`;
+}
+
 /**
  * M156: an image's fragment as written anew: `#w=60&align=center` (the pieces the editor does not know after them, as
  * they were), "" when there is nothing to say.
@@ -540,7 +552,7 @@ export function imageFragmentText(attrs: Record<string, unknown>): string {
 
 /** A paragraph line the renderer would read as a block (or a container's line) starts with a zero-width space. */
 function blockSafe(line: string): string {
-  return HEADING.test(line) || QUOTE.test(line) || BULLET.test(line) || NUMBERED.test(line) || FENCE.test(line) || MATH_START.test(line) || RULE_LINE.test(line) || IMAGE_OR_EMBED.test(line) || CONTAINER_OPEN.test(line) || CONTAINER_CLOSE.test(line) || TOC_LINE.test(line) ? ZWSP + line : line;
+  return HEADING.test(line) || QUOTE.test(line) || BULLET.test(line) || NUMBERED.test(line) || FENCE.test(line) || MATH_START.test(line) || RULE_LINE.test(line) || IMAGE_OR_EMBED.test(line) || FILE_LINE.test(line) || CONTAINER_OPEN.test(line) || CONTAINER_CLOSE.test(line) || TOC_LINE.test(line) ? ZWSP + line : line;
 }
 
 function containerText<N>(node: N, view: SourceView<N>): string {

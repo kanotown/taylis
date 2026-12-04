@@ -15,7 +15,7 @@ import { type ClipboardEvent, type CSSProperties, type KeyboardEvent, type Mutab
 import { ApiError } from "../api/errors";
 import type { PageRef } from "../api/types";
 import type { CanvasSaver, SavedDoc } from "../sync/canvasSave";
-import { applySlash, insertEmbed, insertLinkAt, insertPageLink, isEmbedQuery, pageLinkQuery, type SlashKey, slashItems, slashQuery } from "./docEditor";
+import { applySlash, insertEmbed, insertLinkAt, insertPageLink, isEmbedQuery, pageLinkQuery, type SlashKey, slashItems, slashQuery, WYSIWYG_ONLY_SLASH } from "./docEditor";
 import { isImeKeyEvent } from "./ime";
 import { PageIcon } from "./PageIcon";
 import type { AppController } from "../state/app";
@@ -384,7 +384,7 @@ export function CanvasEditor({ controller, saver, className, style, autoFocus = 
     return () => clearTimeout(timer);
   }, [linkListKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const pageCandidates: PageRef[] = linkQ && dismissed !== linkListKey && linkResults?.key === linkListKey ? linkResults.pages : [];
-  const slashCandidates = slashQ && dismissed !== slashListKey ? slashItems(slashQ.query) : [];
+  const slashCandidates = slashQ && dismissed !== slashListKey ? slashItems(slashQ.query).filter((item) => !WYSIWYG_ONLY_SLASH.has(item.key)) : [];
   const query = linkQ || slashQ ? null : mentionQuery(text, caret);
   const listKey = query ? `${query.start}:${query.query}` : linkQ ? linkListKey : slashListKey;
   // MOBILE_UI.md §23: a channel canvas's members for the @ list, read when it first opens.

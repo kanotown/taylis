@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { attachmentRefs, insertImageLine, insertRule, outline, preserveCaret, setHeading, toggleTaskLine, toggleTasks } from "../src/ui/canvasText";
 import { continueStructure } from "../src/ui/composerEdit";
+import { embedFor } from "../src/ui/embeds";
 import { type Block, CALLOUT_TONES, calloutTone, parseBlocks, parseBlocksWithLines, type Token } from "../src/ui/markdown";
 
 interface Fixture {
@@ -18,6 +19,7 @@ interface Fixture {
   page_links: { cases: Array<{ name: string; body: string; canvas?: boolean; links: Array<{ url: string; label: string }> }> };
   containers: { tones: Record<string, string[]>; cases: Array<{ name: string; body: string; canvas?: boolean; blocks: unknown[] }> };
   m156: { tones: string[]; cases: Array<{ name: string; body: string; canvas?: boolean; blocks: unknown[] }>; outline: Array<{ name: string; body: string; entries: unknown[] }> };
+  m223: { cases: Array<{ name: string; body: string; canvas?: boolean; blocks: unknown[] }> };
 }
 
 const fixture = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "shared", "canvas_markdown.json"), "utf8")) as Fixture;
@@ -46,8 +48,13 @@ function describeBlock(block: Block): unknown {
       return { kind: "callout", icon: block.icon, tone: block.tone, blocks: block.blocks.map(describeBlock) };
     case "toggle":
       return { kind: "toggle", title: text(block.title), ...(block.heading !== null ? { heading: block.heading } : {}), blocks: block.blocks.map(describeBlock) };
-    case "bookmark":
-      return { kind: "bookmark", url: block.url, line: block.line };
+    case "bookmark": {
+      // M223: an allowed provider's bookmark names it (apps/shared/embed-providers.json).
+      const embed = embedFor(block.url);
+      return { kind: "bookmark", url: block.url, line: block.line, ...(embed ? { embed: embed.provider.id } : {}) };
+    }
+    case "file":
+      return { kind: "file", name: block.name, attachment_id: block.attachmentId, line: block.line };
     case "toc":
       return { kind: "toc", line: block.line };
     case "embed":
@@ -120,6 +127,20 @@ describe("M156 (apps/shared/canvas_markdown.json m156)", () => {
   it("a bookmark is one block for the scroll sync, the paragraph around it split", () => {
     const { lines } = parseBlocksWithLines("前\n\nhttps://example.com\n\n後", { canvas: true });
     expect(lines).toEqual([{ from: 0, to: 2 }, { from: 2, to: 3 }, { from: 3, to: 5 }]);
+  });
+});
+
+// M223 (WIKI.md §34.13): file blocks and which bookmarks embed.
+describe("M223 (apps/shared/canvas_markdown.json m223)", () => {
+  it.each(fixture.m223.cases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
+    expect(parseBlocks(c.body, { canvas: c.canvas ?? true }).map(describeBlock)).toEqual(c.blocks);
+  });
+
+  it("a file line is one block for the scroll sync, and counts as the page's file", () => {
+    const id = "0190a2b4-0000-7000-8000-00000000f001";
+    const { lines } = parseBlocksWithLines(`前\n[a.pdf](attachment:${id})\n後`, { canvas: true });
+    expect(lines).toEqual([{ from: 0, to: 1 }, { from: 1, to: 2 }, { from: 2, to: 3 }]);
+    expect([...attachmentRefs(`[a.pdf](attachment:${id})`)]).toEqual([id]);
   });
 });
 

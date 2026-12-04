@@ -42,7 +42,7 @@ export function fakeHost(): PageEditorHost {
   return {
     portals: new PortalRegistry(),
     sources: new SourceMap(),
-    render: { pageLink: () => null, emoji: () => null, image: () => null, embed: () => null, bookmark: () => null, math: () => null, inlineMath: () => null, calloutIcon: () => null },
+    render: { pageLink: () => null, emoji: () => null, image: () => null, embed: () => null, bookmark: () => null, file: () => null, math: () => null, inlineMath: () => null, calloutIcon: () => null },
     imageBlock: () => null,
     toc: () => null,
     setEmbedView: () => {},
@@ -1061,7 +1061,7 @@ describe("M155: the floating toolbar, ⌘/ and 「変換」, the `/` sections, E
     const all = slashSections("", []);
     expect(all.map((section) => section.group)).toEqual(["basic", "list", "media", "embed", "advanced"]);
     expect(all[0]!.items.map((item) => item.key)).toEqual(["h1", "h2", "h3", "h4", "quote", "callout", "toggle", "toggleH1", "toggleH2", "toggleH3", "divider"]);
-    expect(all.flatMap((section) => section.items)).toHaveLength(23);
+    expect(all.flatMap((section) => section.items)).toHaveLength(27); // M223: 「ファイル」「動画」「PDF」「埋め込み」
     const keys = (query: string, recents: ReturnType<typeof readSlashRecents> = []) => slashSections(query, recents).flatMap((section) => section.items.map((item) => item.key));
     expect(slashSections("todo", []).map((section) => [section.group, section.items.map((item) => item.key)])).toEqual([["list", ["tasks"]]]);
     expect(keys("img")).toEqual(["image"]);

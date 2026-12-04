@@ -8,12 +8,15 @@
  * function (a task inside ticks its own line of the body).
  * M156 (WIKI.md §32): a callout's own colour, toggle headings, images at their width and alignment, bookmarks (a URL
  * alone in its paragraph: ui/BookmarkCard.tsx), `[[toc]]`, code blocks with 「折り返す」 and 「コピー」, highlights.
+ * M223 (WIKI.md §34.13): file blocks (a line that is only `[name](attachment:<id>)`: ui/CanvasFile.tsx) and an allowed
+ * provider's bookmark as its click-to-load embed (BookmarkCard → EmbedCard).
  */
 import { ChevronRight, FileLock2, ListTodo } from "lucide-react";
 import { type ReactNode, useSyncExternalStore } from "react";
 
 import type { AppController } from "../state/app";
 import { BookmarkCard } from "./BookmarkCard";
+import { CanvasFile } from "./CanvasFile";
 import { CanvasImage } from "./CanvasImage";
 import { anchorLineOf } from "./canvasScrollSync";
 import { outline, type OutlineEntry } from "./canvasText";
@@ -54,9 +57,12 @@ export function CanvasBody({ body, controller, onToggleTask, onMakeTask = null, 
     seen.set(id, n);
     return `img:${id}:${n}`;
   };
-  /** A block's key among its siblings: images by their picture, embeds by what they show (their rows stay loaded). */
+  /**
+   * A block's key among its siblings: images by their picture, embeds by what they show (their rows stay loaded); M223:
+   * files and bookmarks too (a video playing or a provider's frame stays while the text above it changes).
+   */
   const keyOf = (block: Block, index: number): string | number =>
-    block.kind === "image" ? imageKey(block.attachmentId) : block.kind === "embed" ? imageKey(`embed:${block.pageId}:${block.viewId ?? ""}`) : index;
+    block.kind === "image" ? imageKey(block.attachmentId) : block.kind === "file" ? imageKey(`file:${block.attachmentId}`) : block.kind === "bookmark" ? imageKey(`bookmark:${block.url}`) : block.kind === "embed" ? imageKey(`embed:${block.pageId}:${block.viewId ?? ""}`) : index;
   const children = (inner: Block[]) => inner.map((child, i) => <div key={keyOf(child, i)} className="contents">{renderBlock(child, i)}</div>);
   /** M156: the page's headings, worked out once a `[[toc]]` needs them. */
   let toc: OutlineEntry[] | undefined;
@@ -101,6 +107,7 @@ export function CanvasBody({ body, controller, onToggleTask, onMakeTask = null, 
     }
     // M156 (WIKI.md §32): a URL alone in its paragraph is a card; `[[toc]]` the page's headings; code with its tools.
     if (block.kind === "bookmark") return <BookmarkCard controller={controller} url={block.url} />;
+    if (block.kind === "file") return <CanvasFile controller={controller} attachmentId={block.attachmentId} name={block.name} />;
     if (block.kind === "toc") return <TableOfContents entries={toc ??= outline(body)} />;
     if (block.kind === "codeblock") return <CodeBlockView text={block.text} lang={block.lang} onCopy={(text) => void controller.copyToClipboard(text, t("app.textCopied"))} />;
     if (block.kind === "heading" && block.line !== undefined) {

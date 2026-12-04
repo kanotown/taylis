@@ -420,6 +420,28 @@ describe("what native provides", () => {
     const labels = within(screen.getByRole("listbox", { name: "ブロックを追加" })).getAllByRole("option").map((row) => row.textContent ?? "");
     expect(labels.some((l) => l.includes("画像"))).toBe(true);
     expect(labels.some((l) => l.includes("子ページを作る") || l.includes("データベースを作って埋め込む") || l.includes("データベースを埋め込む"))).toBe(false);
+    // M223: no upload from the bundle (no token, no file picker in the bridge); an outside embed's URL is only text.
+    expect(labels.some((l) => l.startsWith("ファイル") || l.startsWith("動画") || l.startsWith("PDF"))).toBe(false);
+    expect(labels.some((l) => l.startsWith("埋め込みYouTube"))).toBe(true);
+  });
+
+  it("M223: an allowed provider's embed is a placeholder that hands its URL to native (no frame); a file block hands attachment:<id>", () => {
+    const p = page();
+    const file = "0190a2b4-0000-7000-8000-00000000f001";
+    p.receive({ type: "load", body: `[論文.pdf](attachment:${file})\n\nhttps://youtu.be/dQw4w9WgXcQ?t=90\n\nhttps://example.com/` });
+    const body = screen.getByRole("textbox", { name: "ページの本文" });
+    expect(body.querySelector("iframe")).toBeNull();
+    const embed = body.querySelector("[data-embed='youtube']") as HTMLElement;
+    expect(embed.textContent).toContain("YouTube");
+    expect(embed.textContent).toContain("開く");
+    fireEvent.click(embed);
+    expect(p.last("openLink")).toEqual({ type: "openLink", url: "https://youtu.be/dQw4w9WgXcQ?t=90" });
+    expect(body.querySelector("[data-bookmark='https://example.com/']")?.hasAttribute("data-embed")).toBe(false);
+    const card = body.querySelector(`[data-file-block='${file}']`) as HTMLElement;
+    expect(card.textContent).toContain("論文.pdf");
+    fireEvent.click(card);
+    expect(p.last("openLink")).toEqual({ type: "openLink", url: `attachment:${file}` });
+    expect(p.requestBody().body).toBe(`[論文.pdf](attachment:${file})\n\nhttps://youtu.be/dQw4w9WgXcQ?t=90\n\nhttps://example.com/`);
   });
 });
 

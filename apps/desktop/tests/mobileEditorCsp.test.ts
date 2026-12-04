@@ -23,6 +23,8 @@ describe("the page editor bundle's CSP", () => {
 
   it("talks to no one, and loads nothing by default", () => {
     expect(directive("default-src")).toEqual(["'none'"]);
+    // M223: no frame either (an outside embed is a placeholder that native opens in the in-app browser).
+    expect(directive("frame-src")).toEqual([]);
     expect(directive("connect-src")).toEqual(["'none'"]);
     expect(directive("base-uri")).toEqual(["'none'"]);
     expect(directive("form-action")).toEqual(["'none'"]);

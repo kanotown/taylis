@@ -65,6 +65,9 @@ const PIECES = [
   // M156: colours, toggle headings, image fragments, bookmarks, the table of contents, highlights.
   "::: callout 💡 tone=blue", "::: callout tone=teal", "::: toggle ## 見出し", "::: toggle #### 四", "![図](attachment:0190a2b4-0000-7000-8000-0000000000aa#w=50&align=center)",
   "![](attachment:0190a2b4-0000-7000-8000-0000000000aa#w=5&x=1)", "https://example.com/paper", "  https://example.com/b\t", "[[toc]]", "[[toc]] です", "==重要== と a == b", "\\==x==", "a=b",
+  // M223: file lines (alone, with spaces after, with text after, in a list) and an allowed provider's URL.
+  "[a.pdf](attachment:0190a2b4-0000-7000-8000-0000000000ee)", "[動画 1.mp4](attachment:0190a2b4-0000-7000-8000-0000000000ef) \t", "[a.pdf](attachment:0190a2b4-0000-7000-8000-0000000000ee) です",
+  "- [a.pdf](attachment:0190a2b4-0000-7000-8000-0000000000ee)", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "| [a|b](attachment:0190a2b4-0000-7000-8000-0000000000ee) |",
 ];
 
 function fuzzBody(next: () => number): string {

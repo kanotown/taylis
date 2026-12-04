@@ -183,7 +183,7 @@ describe("the / menu (M149)", () => {
   it("offers callout, toggle and embed", () => {
     expect(slashItems("コール").map((i) => i.key)).toContain("callout");
     expect(slashItems("toggle").map((i) => i.key)).toEqual(["toggle", "toggleH1", "toggleH2", "toggleH3"]);
-    expect(slashItems("embed").map((i) => i.key)).toEqual(["embedDatabase"]);
+    expect(slashItems("embed").map((i) => i.key)).toEqual(["embedDatabase", "embed"]); // M223: the outside embed too
   });
 
   it("a callout and a toggle with the caret inside; the close stays on a line of its own", () => {

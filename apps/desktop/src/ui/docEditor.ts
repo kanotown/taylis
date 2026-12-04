@@ -47,7 +47,7 @@ export function slashQuery(text: string, caret: number): { start: number; query:
   return match ? { start: lineStart, query: match[1] ?? "" } : null;
 }
 
-export type SlashKey = "h1" | "h2" | "h3" | "h4" | "bullets" | "numbered" | "tasks" | "quote" | "callout" | "toggle" | "toggleH1" | "toggleH2" | "toggleH3" | "toc" | "table" | "code" | "math" | "divider" | "image" | "pageLink" | "childPage" | "database" | "embedDatabase";
+export type SlashKey = "h1" | "h2" | "h3" | "h4" | "bullets" | "numbered" | "tasks" | "quote" | "callout" | "toggle" | "toggleH1" | "toggleH2" | "toggleH3" | "toc" | "table" | "code" | "math" | "divider" | "image" | "pageLink" | "childPage" | "database" | "embedDatabase" | "file" | "video" | "pdf" | "embed";
 
 /** M155 (WIKI.md §30.2): the sections of the page editor's `/` menu (the Markdown editor's list stays flat). */
 export type SlashGroup = "basic" | "list" | "media" | "embed" | "advanced";
@@ -83,10 +83,15 @@ export const SLASH_ITEMS: readonly SlashItem[] = [
   { key: "math", label: "docs.slash.math", hint: "docs.slash.hint.math", group: "advanced", words: ["math", "equation", "formula", "tex", "latex", "suushiki", "数式"] },
   { key: "divider", label: "docs.slash.divider", hint: "docs.slash.hint.divider", group: "basic", words: ["divider", "rule", "hr", "line", "separator", "kugiri", "区切り"] },
   { key: "image", label: "docs.slash.image", hint: "docs.slash.hint.image", group: "media", words: ["image", "img", "picture", "photo", "gazou", "画像"] },
+  // M223 (WIKI.md §34.13): files of the page (a card, a player, a PDF's first page) and an outside provider's embed.
+  { key: "file", label: "docs.slash.file", hint: "docs.slash.hint.file", group: "media", words: ["file", "attachment", "upload", "fairu", "tenpu", "ファイル", "添付"] },
+  { key: "video", label: "docs.slash.video", hint: "docs.slash.hint.video", group: "media", words: ["video", "movie", "mp4", "douga", "動画", "ビデオ"] },
+  { key: "pdf", label: "docs.slash.pdf", hint: "docs.slash.hint.pdf", group: "media", words: ["pdf", "document", "paper", "ronbun", "論文", "資料"] },
   { key: "pageLink", label: "docs.slash.pageLink", hint: "docs.slash.hint.pageLink", group: "embed", words: ["link", "page", "rinku", "リンク", "ページ"] },
   { key: "childPage", label: "docs.slash.childPage", hint: "docs.slash.hint.childPage", group: "embed", words: ["page", "child", "subpage", "new", "pe-ji", "子ページ", "ページ"] },
   { key: "database", label: "docs.slash.database", hint: "docs.slash.hint.database", group: "embed", words: ["database", "db", "calendar", "board", "de-tabe-su", "データベース", "カレンダー"] },
   { key: "embedDatabase", label: "docs.slash.embedDatabase", hint: "docs.slash.hint.embedDatabase", group: "embed", words: ["embed", "database", "db", "view", "linked", "umekomi", "埋め込み", "データベース"] },
+  { key: "embed", label: "docs.slash.embed", hint: "docs.slash.hint.embed", group: "embed", words: ["embed", "youtube", "vimeo", "maps", "map", "google", "docs", "slides", "sheets", "figma", "umekomi", "埋め込み", "地図", "スライド"] },
 ];
 
 /** The sections of the page editor's `/` menu, in order, with their headings. */
@@ -185,7 +190,13 @@ export function slashItems(query: string): SlashItem[] {
 }
 
 /** What a chosen item does: a text edit, or something the editor runs once `/query` is gone. */
-export type SlashResult = { kind: "edit"; state: EditState } | { kind: "table" | "image" | "childPage" | "database"; state: EditState };
+export type SlashResult = { kind: "edit"; state: EditState } | { kind: "table" | "image" | "childPage" | "database" | "file" | "video" | "pdf" | "embed"; state: EditState };
+
+/**
+ * M223: the items only the 見たまま editor serves (an upload as a file block, the embed's URL box); the Markdown editor
+ * leaves them out (there a file is its `[name](attachment:<id>)` line, an embed its URL alone in its paragraph).
+ */
+export const WYSIWYG_ONLY_SLASH: ReadonlySet<SlashKey> = new Set(["file", "video", "pdf", "embed"]);
 
 /** The `/query` (from `start` to the caret) taken out, then the item applied at that line. */
 export function applySlash(state: EditState, start: number, key: SlashKey): SlashResult {
@@ -243,6 +254,10 @@ export function applySlash(state: EditState, start: number, key: SlashKey): Slas
     case "image":
     case "childPage":
     case "database":
+    case "file":
+    case "video":
+    case "pdf":
+    case "embed":
       return { kind: key, state: { text, start: at, end: at } };
   }
 }

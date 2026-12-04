@@ -54,6 +54,7 @@ import { CanvasTableDialog } from "./CanvasTableDialog";
 import { attachmentRefs, MAX_CANVAS_IMAGES } from "./canvasText";
 import { readSlashRecents, rememberSlashKey, type SlashKey, slashSections } from "./docEditor";
 import { emojiByShortcode } from "./emoji";
+import { embedFor, providerName } from "./embeds";
 import { CALLOUT_TONES, type CalloutTone, loneUrl } from "./markdown";
 import { loadKatex, mathFits, MathView } from "./MathView";
 import { encodeMentions, type MentionCandidate, mentionCandidates, mentionQuery, mentionsToNames } from "./mentions";
@@ -156,6 +157,10 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   const [mathEdit, setMathEdit] = useState<{ pos: number; tex: string; rect: DOMRect } | null>(null);
   // M156: the choice under a URL just pasted as a bookmark (「ブックマーク」 / 「リンク」); gone with the next change.
   const [pasteChoice, setPasteChoice] = useState<{ pos: number; url: string; rect: DOMRect } | null>(null);
+  // M223: the `/` 「埋め込み」 URL box (at the caret), and what the file picker is for (its `accept`).
+  const [embedAsk, setEmbedAsk] = useState<DOMRect | null>(null);
+  const [fileAccept, setFileAccept] = useState("");
+  const filePicker = useRef<HTMLInputElement>(null);
   // M155: the toolbar over a text selection (gone while the pointer selects, during a composition, after Esc until the
   // selection changes), the 「変換」 list, the `/` menu's recents.
   const [bubble, setBubble] = useState<{ place: ToolbarPlace; marks: { bold: boolean; italic: boolean; strike: boolean; highlight: boolean; code: boolean }; mathEnabled: boolean } | null>(null);
@@ -212,6 +217,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       image: (attachmentId, alt, layout) => live.current.env.render.image(attachmentId, alt, layout),
       embed: (pageId, viewId, setView) => live.current.env.render.embed(pageId, viewId, live.current.env.readOnly() ? undefined : setView),
       bookmark: (url) => live.current.env.render.bookmark(url),
+      file: (attachmentId, name) => live.current.env.render.file(attachmentId, name),
       inlineMath: (tex) => <InlineMathView tex={tex} />,
       math: (tex) => (tex.trim() ? <MathView tex={tex.trim()} display /> : <span className="text-xs text-muted">{t("docs.wysiwyg.mathEmpty")}</span>),
       calloutIcon: (icon) => live.current.env.render.calloutIcon(icon),
@@ -294,14 +300,14 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
           // M156: a URL alone on an empty line is a bookmark (with 「ブックマーク / リンク」 under it).
           if (files.length === 0 && pasteUrl(event.clipboardData?.getData("text/plain") ?? "")) return true;
           if (files.length === 0) return false;
-          void insertImages(files);
+          void insertDropped(files);
           return true;
         },
         handleDrop: (_view, event) => {
           const files = Array.from(event.dataTransfer?.files ?? []);
           if (files.length === 0) return false;
           event.preventDefault();
-          void insertImages(files);
+          void insertDropped(files);
           return true;
         },
         // Text pasted is read as page Markdown (blocks, marks, links); the editor's own copies keep their HTML.
@@ -791,7 +797,42 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     if (key === "childPage") return !!links.createChild;
     if (key === "database") return !!links.createDatabase;
     if (key === "embedDatabase") return !!links.lookupDatabases;
+    // M223: uploads as file blocks where the app around the editor can upload (not the phones' bundle).
+    if (key === "file" || key === "video" || key === "pdf") return !!live.current.env.uploadFile;
     return true;
+  }
+
+  /** M223: the file picker for 「ファイル」 (any type), 「動画」 or 「PDF」. */
+  function openFilePicker(key: "file" | "video" | "pdf") {
+    if (isPickBusy(filePicker.current)) {
+      env.showError(t("canvasEditor.stillReading"));
+      return;
+    }
+    const accept = key === "video" ? "video/*" : key === "pdf" ? "application/pdf,.pdf" : "";
+    setFileAccept(accept);
+    const input = filePicker.current;
+    if (!input) return;
+    input.accept = accept; // now, before the click (the state's render comes after it)
+    input.click();
+  }
+
+  /** M223: the 「埋め込み」 URL box at the caret. */
+  function openEmbedBox() {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const coords = editor.view.coordsAtPos(editor.state.selection.from);
+    setEmbedAsk(new DOMRect(coords.left, coords.top, 1, coords.bottom - coords.top));
+  }
+
+  /** M223: the URL given to 「埋め込み」 as its block (a bookmark: an allowed provider's draws as its embed). */
+  function insertEmbedUrl(text: string) {
+    const url = loneUrl(text.trim());
+    setEmbedAsk(null);
+    if (!url) {
+      editorRef.current?.commands.focus();
+      return;
+    }
+    putBlock({ type: "bookmark", attrs: { url } });
   }
 
   /** The image picker: native's on a phone (the image comes back through the handle), else the file input. */
@@ -846,6 +887,17 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
         chain.run();
         openImagePicker();
         return;
+      // M223: a file block from an upload; an outside provider's URL.
+      case "file":
+      case "video":
+      case "pdf":
+        chain.run();
+        openFilePicker(key);
+        return;
+      case "embed":
+        chain.run();
+        openEmbedBox();
+        return;
       case "childPage":
       case "database": {
         chain.run();
@@ -864,6 +916,53 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   }
 
   // --- images, tables, icons, links ------------------------------------------------------------------------------------------
+
+  /**
+   * M223: files pasted or dropped — the pictures as images, the others as file blocks where the app can upload them
+   * (before, anything but a picture was refused).
+   */
+  async function insertDropped(list: readonly File[]) {
+    const others = list.filter((file) => !file.type.startsWith("image/"));
+    if (others.length === 0 || !env.uploadFile) return insertImages(list);
+    const pictures = list.filter((file) => file.type.startsWith("image/"));
+    if (pictures.length > 0) await insertImages(pictures);
+    await insertFiles(withUploadNames(others));
+  }
+
+  /** M223: files uploaded one by one, each a file block `[name](attachment:<id>)` at the caret. */
+  async function insertFiles(list: readonly File[], picked?: { release: () => void }) {
+    const release = picked?.release ?? (() => {});
+    const upload = env.uploadFile;
+    if (!upload || list.length === 0) {
+      release();
+      return;
+    }
+    if (attachmentRefs(saver.text).size + list.length > MAX_CANVAS_IMAGES) {
+      release();
+      env.showError(env.imageLimitError());
+      return;
+    }
+    const refusal = refusePicked(list, { maxFiles: MAX_CANVAS_IMAGES, maxBytes: ATTACHMENT_MAX_BYTES });
+    if (refusal) {
+      release();
+      env.showError(refusal);
+      return;
+    }
+    setUploading((n) => n + list.length);
+    const insert = async (file: File) => {
+      const uploaded = await upload(file);
+      setUploading((n) => n - 1);
+      if (uploaded) putBlock({ type: "file", attrs: { attachmentId: uploaded.id, name: uploaded.filename || file.name } });
+    };
+    if (!picked) {
+      for (const file of list) await insert(file);
+      return;
+    }
+    await forEachPicked(list, insert, release, (error) => {
+      setUploading((n) => n - 1);
+      env.showError(error);
+    });
+  }
 
   async function insertImages(list: readonly File[], picked?: { release: () => void }) {
     const release = picked?.release ?? (() => {});
@@ -1281,6 +1380,20 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
           void insertImages(picked.files, picked);
         }}
       />
+      {/* M223: 「ファイル」「動画」「PDF」 (`accept` set before each click). */}
+      <input
+        ref={filePicker}
+        type="file"
+        accept={fileAccept || undefined}
+        multiple
+        hidden
+        aria-label={t("docs.slash.file")}
+        data-file-picker=""
+        onChange={(event) => {
+          const picked = takePicked(event.target);
+          void insertFiles(picked.files, picked);
+        }}
+      />
       {menuAt && (
         <ul
           ref={menuList}
@@ -1392,6 +1505,11 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
         </FloatingBox>
       )}
       {mathEdit && <MathBox key={mathEdit.pos} rect={mathEdit.rect} tex={mathEdit.tex} onClose={closeMath} />}
+      {embedAsk && (
+        <FloatingBox rect={embedAsk} onClose={() => { setEmbedAsk(null); editorRef.current?.commands.focus(); }} width={380}>
+          <EmbedBox onSubmit={insertEmbedUrl} />
+        </FloatingBox>
+      )}
       {linkEdit && (
         <FloatingBox rect={linkEdit.rect} onClose={() => { setLinkEdit(null); editorRef.current?.commands.focus(); }} width={340}>
           <LinkBox env={env} href={linkEdit.href} lookup={links.lookup} onUrl={applyLink} onPage={applyPageLink} />
@@ -1458,6 +1576,37 @@ function LinkBox({ env, href, lookup, onUrl, onPage }: { env: PageEditorEnv; hre
           ))}
         </ul>
       )}
+    </form>
+  );
+}
+
+/**
+ * M223: 「埋め込み」's box — a URL; under it what it will be (an allowed provider's embed, or a link card), and the
+ * providers. Enter puts the URL in as its block (the bookmark: the reader draws the embed).
+ */
+function EmbedBox({ onSubmit }: { onSubmit: (url: string) => void }) {
+  const [text, setText] = useState("");
+  const url = loneUrl(text.trim());
+  const match = url ? embedFor(url) : null;
+  return (
+    <form className="flex flex-col gap-1.5 p-1" data-embed-box="" onSubmit={(event) => {
+      event.preventDefault();
+      onSubmit(text);
+    }}>
+      <div className="flex gap-1.5">
+        <input
+          autoFocus
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          placeholder="https://"
+          aria-label={t("docs.embed.prompt")}
+          className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-2 py-1 text-sm outline-none focus:border-accent"
+        />
+        <button type="submit" disabled={!url} className="rounded-md bg-accent px-2.5 py-1 text-sm font-medium text-white disabled:opacity-50">{t("docs.embed.insert")}</button>
+      </div>
+      <div className="px-0.5 text-xs text-muted" role="status" data-embed-verdict={match ? match.provider.id : url ? "card" : ""}>
+        {match ? t("docs.embed.willEmbed", { provider: providerName(match.provider) }) : url ? t("docs.embed.notEmbeddable") : t("docs.embed.providers")}
+      </div>
     </form>
   );
 }

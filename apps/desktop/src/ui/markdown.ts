@@ -13,7 +13,7 @@
  * spaces nest), images of the canvas ("![alt](attachment:<uuid>)" on a line of its own; other image URLs stay text) and
  * rules ("---" between blank lines). Messages keep showing all of these as text. apps/shared/canvas_markdown.json holds
  * the cases the three clients share. M80: the hidden task markers (` <!--task:<id>-->`, canvasMarkers.ts) are left out
- * in the canvas dialect.
+ * in the canvas dialect. M223: a line that is only `[name](attachment:<uuid>)` is a file block (`m223`).
  */
 import { stripTaskMarkers } from "./canvasMarkers";
 import { t } from "../i18n";
@@ -57,8 +57,13 @@ export type Block =
    */
   | { kind: "image"; alt: string; attachmentId: string; line: number; width: number | null; align: ImageAlign | null; fragment: string }
   | { kind: "hr" }
-  /** M156: a URL alone in its paragraph, drawn as a link card. */
+  /** M156: a URL alone in its paragraph, drawn as a link card (M223: an allowed provider's, a click-to-load embed). */
   | { kind: "bookmark"; url: string; line: number }
+  /**
+   * M223 (canvas_markdown.json `m223`): a line that is only `[name](attachment:<id>)`, a file of the page drawn by its
+   * type (a card, a player, a document's first page). `name` is the label as written.
+   */
+  | { kind: "file"; name: string; attachmentId: string; line: number }
   /** M156: `[[toc]]` on a line of its own: the page's outline. */
   | { kind: "toc"; line: number }
   /**
@@ -195,6 +200,8 @@ export const TASK_LINE = /^([ \t]*)[-*] \[([ xX])\](?: (.*))?$/;
 const IMAGE_LINE = /^!\[([^\]\n]*)\]\(attachment:([0-9a-f-]{36})(?:#([^)\s]*))?\)\s*$/i;
 const RULE_LINE = /^-{3,}\s*$/;
 const EMBED_LINE = /^!\[([^\]\n]*)\]\(page:([0-9a-fA-F-]{36})(?:#view=([A-Za-z0-9_-]{1,40}))?\)\s*$/;
+/** M223: a link to a file of the page alone on its line (the inline link's label and id; spaces and tabs after it). */
+export const FILE_LINE = /^\[([^[\]\n]+)\]\(attachment:([0-9a-fA-F-]{36})\)[ \t]*$/;
 
 /** M15g: a column's alignment from its separator cell (":--" left, ":-:" center, "--:" right). */
 export type TableAlign = "left" | "center" | "right" | null;
@@ -506,6 +513,7 @@ function readBlocks(lines: readonly string[], begin: number, depth: number, canv
   const blank = (index: number) => index < 0 || index >= lines.length || (lines[index] ?? "").trim() === "";
   const isTask = (index: number) => canvas && TASK_LINE.test(lines[index] ?? "");
   const isImage = (index: number) => canvas && IMAGE_LINE.test(lines[index] ?? "");
+  const isFile = (index: number) => canvas && FILE_LINE.test(lines[index] ?? "");
   const isRule = (index: number) => canvas && RULE_LINE.test(lines[index] ?? "") && blank(index - 1) && blank(index + 1);
   const FENCE = /^```([A-Za-z0-9_+#.-]{0,20})\s*$/;
   // A fence opens a code block only when a closing ``` line follows; otherwise it is ordinary text.
@@ -606,6 +614,12 @@ function readBlocks(lines: readonly string[], begin: number, depth: number, canv
       push({ kind: "image", alt: m[1] ?? "", attachmentId: (m[2] ?? "").toLowerCase(), line: start, ...imageFragment(fragment), fragment });
       continue;
     }
+    if (isFile(i)) {
+      const m = FILE_LINE.exec(line)!;
+      i++;
+      push({ kind: "file", name: m[1] ?? "", attachmentId: (m[2] ?? "").toLowerCase(), line: start });
+      continue;
+    }
     if (isRule(i)) {
       i++;
       push({ kind: "hr" });
@@ -653,7 +667,7 @@ function readBlocks(lines: readonly string[], begin: number, depth: number, canv
     // Paragraph: consecutive ordinary lines (blank lines stay as empty lines inside it).
     while (i < lines.length) {
       const current = lines[i] ?? "";
-      if (i > start && (opensFence(i) || opensTable(i) || HEADING.test(current) || QUOTE.test(current) || BULLET.test(current) || NUMBERED.test(current) || isImage(i) || isEmbed(i) || isToc(i) || opensContainer(i) || isRule(i) || mathBlockAt(lines, i))) break;
+      if (i > start && (opensFence(i) || opensTable(i) || HEADING.test(current) || QUOTE.test(current) || BULLET.test(current) || NUMBERED.test(current) || isImage(i) || isFile(i) || isEmbed(i) || isToc(i) || opensContainer(i) || isRule(i) || mathBlockAt(lines, i))) break;
       i++;
     }
     // M156: a URL alone in its paragraph (blank lines or the paragraph's ends around it) is a bookmark: the paragraph is
