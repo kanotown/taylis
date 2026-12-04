@@ -133,7 +133,7 @@ Desktop の型（`schema.d.ts`）も作り直した。
 | 画像・ファイル・PDF・動画・音声（Notion に置いたもの） | 添付（`![説明](attachment:…)`、画像でなければ `[名前](attachment:…)`）。外のリンクの画像・ファイルはリンク（M220 から数える）。外のリンクの動画（YouTube など）は M220 から埋め込みと同じ URL だけの行 |
 | ブックマーク・リンクのプレビュー | M156 から URL だけの行（ドキュメントではカード。説明があれば空行の後の段落に。M220 から説明が URL と同じなら書かない）。URL が 1 行の素の URL として読めない形（末尾の `.` など）なら `[説明か URL](URL)`、Notion のページなら `page:` |
 | 埋め込み | M220 からブックマークと同じ URL だけの行（カード。再生は M223）。読めない形なら `[説明か URL](URL)`、Notion のページなら `page:`。提供元（ホスト）ごとに数える |
-| 子ページ・子データベース・ページへのリンク | `[題名](page:…)`。同期していないものは題名の文字（報告のつながらないリンク）。**インラインのデータベース**（データベースの `is_inline`）は M220 から埋め込みの行 `![題名](page:…)`（WIKI.md §26.1、最初のビュー。リストの項目・引用の中は前のとおりリンクの行） |
+| 子ページ・子データベース・ページへのリンク | `[題名](page:…)`。同期していないものは題名の文字（報告のつながらないリンク）。**インラインのデータベース**（データベースの `is_inline`）は M220 から埋め込みの行 `![題名](page:…)`（WIKI.md §26.1、最初のビュー。リストの項目・引用の中は前のとおりリンクの行）。**リンクされたデータベース**（ほかのデータベースのビューを見せる `child_database`）は M222 から、そのページだけのビューの埋め込み `![題名](page:<元のデータベース>#view=<ビュー>)`（§4.10） |
 | 同期ブロック・列 | 中身の写し（元を読めなければ複製の自分の子）・縦に並べる（M220 から数える） |
 | 目次 | M156 から `[[toc]]`（リストの項目・引用の中は書かずに「目次（リストの中）」と数える） |
 | パンくず・ボタン・テンプレート・会議メモ・AI ブロック・API が読めないもの | 書かない（数える） |
@@ -248,6 +248,11 @@ M220 から、値だけになるプロパティ（数式・ロールアップ・
 - データソースが 2 つ以上のデータベースが無いか（あれば報告に出る）。
 - M220（§4.9）：アイコン・カバー（Notion のギャラリーのカバーの URL の形、カスタム絵文字の名前）、インラインのデータベースの
   `is_inline`、`GET /v1/views` と `GET /v1/comments` の答え、日付のメンションの `plain_text` と時間帯、報告の `dropped` の数。
+- M222（§4.10）：`GET /v1/views?data_source_id=` がほかのページのリンクされたビューも返すか、リンクされたビューの
+  `parent.database_id` がページの `child_database` ブロックの id か（`GET /v1/blocks/<id>` の親でページが分かるか）、
+  `configuration.properties[].property_id`・`filter.property`・`sorts[].property` が id か名前か（両方で引く）、`group_by` の形
+  （ステータス・日付）、ギャラリーの `cover`、ビューの変更でデータベースの `last_edited_time` が変わるか（変わるなら毎回読まなくて
+  よい）、研究室の規模での要求の数。
 
 ### 4.9 M220：取りこぼしを減らし、落としたものを数える（2026-12-04）
 
@@ -295,14 +300,15 @@ WIKI.md §34.3-1・§34.5 の M220（利用者の決定：§34.6 はすべて推
 | `icon:<image\|custom_emoji\|…>`・`cover:<external\|not_image\|…>` | 入れなかったアイコン・カバー |
 | `property:<型>:<入れた形>` | 値だけ・同期しないプロパティ（`formula`・`rollup`・`status`・`unique_id`・`files`・同期していない先への `relation`・`button` など）。入れた形は `text`・`number`・`checkbox`・`date`・`select`・`body`（行の本文の末尾）・`none`。`pages` はデータベースの数 |
 | `formula_fn:<名前>`・`rollup_fn:<関数>` | 数式が使う関数（`formula.expression` の `名前(`、文字列の中は除く。`prop` は数えない）・ロールアップの関数（U2 で M232 の範囲を決める） |
-| `views`・`views_unreadable` | データベースのビューの数（M222 で移す）・Notion が一覧を返さなかった注記 |
+| `views_unreadable` | Notion がビューの一覧を返さなかった注記（M220 の `views`（ビューの数）は M222 でやめた。移せなかったものは `view:…`・`view_filter:…` など、§4.10・WIKI.md §34.12.2） |
 | `comments`・`comments_unreadable`・`comments_failed` | 未解決のコメント（M227 で移す）・インテグレーションに Read comments が無い（403）注記・ほかの誤りの注記 |
 | `file:<理由>` | 取れなかったファイル（理由は項目の `reason` と同じ。`too_large` など） |
 
 - **保存**：`notion_sync_runs` に列を足さず、`items`（JSON）の最後に `{"kind": "_dropped", "dropped": [...]}` を 1 つ持つ
   （`notion_sync_service.pack_items` / `unpack_items`）。API と画面は項目には出さない。N14 の上書きは項目だけを書き換える。
   M220 より前の回は `dropped: []`。
-- **要求の数**：変わったデータベースごとに `GET /v1/views?database_id=`（ページ送り）、読んだページ・行ごとに
+- **要求の数**：変わったデータベースごとに `GET /v1/views?database_id=`（ページ送り。M222 から毎回すべてのデータベースの
+  `GET /v1/views?data_source_id=` とビューごとの `GET /v1/views/{id}`、§4.10）、読んだページ・行ごとに
   `GET /v1/comments?block_id=<ページ>`（ページの id で返るものだけ。ブロックに付いたコメントも入るかは本物で確かめる）。
   研究室の規模（約 430 のページ・行）の最初の回で約 450 回、3 回/秒で約 2.5 分増える。コメントは 403（能力が無い）か、ほかの誤り
   （404 を除く）で 1 回だけ注記してやめる。ビューも同じ。401 は回を `notion_unauthorized` で終える（前と同じ）。N14 の上書きは
@@ -330,3 +336,70 @@ WIKI.md §34.3-1・§34.5 の M220（利用者の決定：§34.6 はすべて推
 2. M220 を入れたサーバで同期する（M220 より前に同期していれば、次の回はすべてを読み直すので数分長くかかる）。
 3. 最初の回の「取り込めなかったもの」で、文字の色・背景の色の数（U3：多ければ M230）、列を使うページの数（U4：10 以上なら
    M235）、数式の関数（U2：M232 の一覧）を見る。ビューとコメントの数は M222・M227 の見込み。
+
+### 4.10 M222：ビューを移す（2026-12-04）
+
+WIKI.md §34.3-3・§34.12（ページだけのビューの API・画面・古い端末）。移行なし。毎回、データベースごとに
+`GET /v1/views?data_source_id=<最初のデータソース>`（ほかのページのリンクされたビューも返る）とビューごとの `GET /v1/views/{id}` を
+読み（ビューの変更はデータベースの `last_edited_time` を変えないことがあるため、毎回）、`importer/notion_views.py` で Taylis の
+ビューにする。上書き・作り直さない・研究室のビューに触らない規則と報告の符号は WIKI.md §34.12.2。
+
+**ビュー**（Notion → Taylis）：
+
+| Notion | Taylis |
+| --- | --- |
+| `type`：table・board・list・gallery・calendar | 同じ種類 |
+| timeline | 表（`view:timeline`。M231 でタイムライン） |
+| form・chart・map・dashboard・知らない種類 | 作らない（`view:<種類>`。チャートは M237、フォームはワークフロー） |
+| ビューの id | `n` + Notion の id の SHA-1 の先頭 20 桁（回をまたいで同じ） |
+| `name` | 名前（60 字まで。絞り込みを外したら後ろに「（絞り込みを外した）」） |
+| `configuration.properties[]`（`property_id`・`visible`・`width`） | `columns`（並び・`hidden`。幅は 60〜1000 px に収める、0 と無しは自動。題名は隠さない。一覧に無い Notion のプロパティは隠す。Taylis にしかないプロパティは後ろに出る） |
+| `sorts[]`（`property` か `timestamp`、`ascending` / `descending`） | `sort`（5 つまで。関係・同期しないプロパティは外す：`view_sort:relation` / `property` / `too_many`。`timestamp` は作成日時・更新日時の列） |
+| `filter` | `filter`（下の表） |
+| `configuration.group_by`（`property_id`・`group_by`・`hide_empty_groups`） | `group_by`（`hide_empty`。日付は日・週・月、年と `relative` は外す。ステータスの `group`（未着手 / 進行中 / 完了）は外す（M229）。ボードはセレクト（ステータス）・人・チェックだけ。外したら `view_group:<理由>`） |
+| `configuration.sub_group_by`（ボード） | 外す（`view_option:sub_group_by`） |
+| calendar の `date_property_id` | `date_prop_id`（日付・作成日時・更新日時の列。無ければ表にして `view:calendar_without_date`） |
+| gallery の `cover`（`page_cover`・`page_content`・`property`・null）・`cover_size` | `cover`（`page_cover`・`body`・`none`（`property` は `view_option:cover_property`））・`card_size`（small・medium・large） |
+| table の `wrap_cells`・`frozen_column_index`・`subtasks`、ボードのカバー、プロパティの `date_format` など | 持たない（数えない） |
+| リンクされたビュー（`parent.database_id` が同期したデータベースと違う） | 置いたページ（`GET /v1/blocks/<リンクされたデータベース>` から親をたどる）のページだけのビュー（`host_page_id`）。最初のビューだけ（ほかは `view_linked:extra`）、ページが同期していなければ `view_linked:unplaced` |
+
+プロパティは `property_id` / `property` を Notion の id（URL エンコードのままでも戻したものでも）で引き、無ければ名前で引く。
+
+**絞り込み**（Notion → M221 の形、WIKI.md §34.9.1）：
+
+| Notion | M221 |
+| --- | --- |
+| 条件 1 つ | `{"combinator": "and", "conditions": [条件], "groups": []}` |
+| `and` / `or` の中の条件 | `combinator`・平らな `conditions` |
+| `and` / `or` の中の `and` / `or`（2 段目） | `groups`（1 段） |
+| 3 段目の入れ子 | 移せない（`nested`） |
+| `rich_text`・`title`・`url`・`email`・`phone_number`、数式の `string`：`equals`・`does_not_equal`・`contains`・`does_not_contain`・`starts_with` | `equals`・`not_equals`・`contains`・`not_contains`・`starts_with`（`ends_with` は移せない） |
+| `number`（数式・ロールアップの `number`）：`equals`・`does_not_equal`・`greater_than`・`greater_than_or_equal_to`・`less_than`・`less_than_or_equal_to` | `equals`・`not_equals`・`gt`・`gte`・`lt`・`lte` |
+| `checkbox`：`equals` / `does_not_equal` | `equals`（`does_not_equal` は逆の値） |
+| `select`・`status`：`equals` / `does_not_equal`（名前。1 つだけの配列も） | `equals` / `not_equals` と選択肢の id（無い名前・`group_equals` などは移せない） |
+| `multi_select`：`contains` / `does_not_contain` | `contains` / `not_contains` と選択肢の id |
+| `people`・`created_by`・`last_edited_by`：`contains` / `does_not_contain`（人の id・`"me"`） | 人（メールで合う Taylis の人・`"me"`。合わない人は移せない） |
+| `relation`：`contains` / `does_not_contain`（ページの id） | 同期した行の id（同期していない行は移せない） |
+| `date`（数式・ロールアップの `date`、作成日時・更新日時の列）、`timestamp` の絞り込み（その列） | 日付の条件（`timestamp` に当たる列が無ければ移せない） |
+| 日付の値 `YYYY-MM-DD`・時刻つき | その日（時刻は研究室の時間帯の日） |
+| `today`・`tomorrow`・`yesterday` | `{"relative": "today" \| "tomorrow" \| "yesterday"}` |
+| `past_week: {}` / `next_week: {}` | `equals` `{"relative": "past_days", "n": 7}` / `next_days` 7 |
+| `past_month`・`past_year` / `next_month`・`next_year` | `past_days` 30・365 / `next_days` 30・365（近似。`view_approx:<語>`） |
+| `this_week: {}` | `equals` `{"relative": "this_week"}`（月曜始まり） |
+| `one_week_ago` を `on_or_after` / `before` で | `{"relative": "past_days", "n": 7}`（範囲の最初の日がちょうど 1 週間前） |
+| `one_week_from_now` を `on_or_before` / `after` で | `{"relative": "next_days", "n": 7}` |
+| `one_month_ago` / `one_month_from_now` を同じ演算子で | `past_days` / `next_days` 30（近似） |
+| `one_week_ago` などをほかの演算子（`equals`・`after` …）で | 移せない |
+| `is_empty` / `is_not_empty` | 同じ（チェックには無い） |
+| ロールアップの `any` / `every` / `none`、`files`、`verification`、`unique_id`、ボタン・場所など同期しないプロパティ | 移せない |
+| 条件が 20 を超える・グループが 10 を超える | 移せない（`too_many`） |
+
+移せない条件が 1 つでもあれば、そのビューの絞り込みを**全部**外し（一部だけ当てると見える行が Notion と変わる）、名前に印を付けて
+`view_filter:<理由>`（`op:ends_with`・`option`・`person`・`row`・`property`・`nested`・`relative:equals:one_week_ago` など）と報告する。
+
+**要求の数**：1 回あたり「同期するデータベースの数 + ビューの数 + リンクされたデータベースの数（置いたページを探す
+`GET /v1/blocks`）」回ほど増える。研究室の規模（データベース 20、ビュー 60 ほど）で約 80 回、3 回/秒で 30 秒ほど。N14 の上書きを
+データベースにしたときは、そのデータベースのビューだけを読む。
+
+**テスト**：`tests/test_notion_views.py`（10）・`tests/test_notion_sync_views.py`（2）・`test_notion_blocks.py`（+1）。偽の Notion に
+`add_view`（`linked_from` でリンクされたビュー）、`GET /v1/views?data_source_id=`・`GET /v1/views/{id}`（WIKI.md §34.12.6）。

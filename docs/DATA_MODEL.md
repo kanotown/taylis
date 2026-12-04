@@ -1560,7 +1560,12 @@ CREATE TABLE wiki_databases (
   schema jsonb NOT NULL,          -- {"properties": [{"id","name","type","options":[{"id","name","color"}],"number_format","relation":{"database_id","pair_id","primary"}}]}
   views jsonb NOT NULL,           -- [{"id","name","type": table | calendar | board | list | gallery,"columns","sort","filter","date_prop_id",
                                   --   M147: "group_by": {"prop_id","date_unit","hidden":[group key],"hide_empty"} | null,"cover": body | none,"card_size",
-                                  --   M221: "calcs": {prop_id: fn}}]  (docs/WIKI.md §34.9。移行なし。無いビューは {})
+                                  --   M221: "calcs": {prop_id: fn},
+                                  --   M222: "host_page_id": uuid (ページだけのビュー。データベースのビューには鍵が無い),
+                                  --   API に出さない鍵: "saved_at" (ページだけのビューを最後に保存した時刻。片付け),
+                                  --   "source_hash" (Notion の同期が書いた設定の指紋)}]  (docs/WIKI.md §34.9・§34.12。移行なし)
+                                  -- M222: ページだけのビューは GET …/databases/{id} の views に出さない (?view= で 1 つ)。
+                                  --   データベースのビュー 20 とは別に 100。ページを完全に消すと JSON から外す
                                   -- "filter": {"combinator": and | or,"conditions":[{"prop_id","op","value"}],
                                   --   M221: "groups":[{"combinator","conditions":[…]}]}  (1 段だけ、条件は合わせて 20 まで。無いものは [])
                                   -- M221: 日付の条件の "value" は "YYYY-MM-DD" か {"relative": today | … | past_days | next_days,"n"?}
@@ -3025,6 +3030,10 @@ M212（docs/NOTION_SYNC.md N3・N6）：Notion の zip の取り込み（M125）
 （ページ・データベース・行は 32 桁の Notion の id、`kind = 'page'`）。同期はページ・行・データベースの `last_edited_time` を
 `source_version` に覚え、変わったものだけ読み直す。取り込みが書いた行（`source_version` が NULL）は次の同期で読み直す。
 同期が取ってきたファイルは `kind = 'file'`、`source_id` は「ページの id:f:ブロックと保存先のハッシュ」（64 文字まで）。
+M222（WIKI.md §34.12）：同期が作ったビューは `kind = 'view'`（`source_id` は Notion のビューの 32 桁、`target_id` はデータベースの
+ページ、`source_version` は Taylis のビューの id。Taylis で消したビューを作り直さないため）、リンクされたデータベースは
+`kind = 'linked'`（`source_id` はページの `child_database` の 32 桁、`target_id` は元のデータベース、`source_version` は
+ページだけのビューの id か空）。
 
 移行 (`app.cli import-mattermost`、infra/README.md「Mattermost からの移行」) で作った行ごとに 1 行。もう一度
 実行すると、ここにある移行元の行は飛ばす (後から増えた投稿だけを足す)。外部キーは張らない (移行元ごとに
