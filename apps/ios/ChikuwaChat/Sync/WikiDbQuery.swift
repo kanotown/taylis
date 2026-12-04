@@ -117,19 +117,42 @@ enum DbQueryRules {
 
     // MARK: operators
 
-    /// The operator family of a property type (the server's).
+    /// The operator family of a property type (the server's). M229: a unique ID filters as a number.
     static func family(_ type: String) -> String {
         switch type {
         case "title", "text", "url": "text"
         case "date", "created_time", "updated_time": "date"
         case "person", "created_by", "updated_by": "person"
+        case "unique_id": "number"
         default: type
         }
     }
 
-    /// The operators a property takes, in the menu's order (none for a type the phone does not know).
-    static func ops(_ type: String) -> [String] {
-        switch family(type) {
+    /// M229 (WIKI.md §34.16.1): a property's family — a rollup's by what it reads as (a date, its texts as one text, else
+    /// a number), the others by their type.
+    static func family(_ prop: DbProperty) -> String {
+        guard prop.type == "rollup" else { return family(prop.type) }
+        switch prop.rollup?.result ?? "number" {
+        case "date": return "date"
+        case "list": return "text"
+        default: return "number"
+        }
+    }
+
+    /// The status operators 「グループが」「グループが次以外」 (M229; their value is todo | doing | done).
+    static let groupOps: Set<String> = ["group_is", "group_is_not"]
+
+    /// The operators of a property, in the menu's order (M229: a rollup's by what it reads as, a status's also its groups').
+    static func ops(_ prop: DbProperty) -> [String] {
+        let base = familyOps(family(prop))
+        return prop.isStatus ? base + ["group_is", "group_is_not"] : base
+    }
+
+    /// The operators a property type takes, in the menu's order (none for a type the phone does not know).
+    static func ops(_ type: String) -> [String] { familyOps(family(type)) }
+
+    private static func familyOps(_ family: String) -> [String] {
+        switch family {
         case "text": ["contains", "not_contains", "equals", "not_equals", "starts_with", "is_empty", "is_not_empty"]
         case "number": ["equals", "not_equals", "gt", "gte", "lt", "lte", "is_empty", "is_not_empty"]
         case "select": ["equals", "not_equals", "is_empty", "is_not_empty"]
@@ -138,16 +161,17 @@ enum DbQueryRules {
         case "person": ["contains", "not_contains", "is_empty", "is_not_empty"]
         case "checkbox": ["equals"]
         case "relation": ["contains", "not_contains", "is_empty", "is_not_empty"]
+        case "files": ["is_empty", "is_not_empty"]
         default: []
         }
     }
 
     /// The properties a condition may be on (a type the phone does not know has no operators).
-    static func filterable(_ database: WikiDatabase) -> [DbProperty] { database.properties.filter { !ops($0.type).isEmpty } }
+    static func filterable(_ database: WikiDatabase) -> [DbProperty] { database.properties.filter { !ops($0).isEmpty } }
 
-    /// The properties a sort may be on (not a relation, as the desktop).
+    /// The properties a sort may be on (not a relation nor files, as the desktop and the server).
     static func sortable(_ database: WikiDatabase) -> [DbProperty] {
-        database.properties.filter { $0.type != "relation" && !ops($0.type).isEmpty }
+        database.properties.filter { $0.type != "relation" && $0.type != "files" && !ops($0).isEmpty }
     }
 
     static func needsValue(_ op: String) -> Bool { op != "is_empty" && op != "is_not_empty" }
@@ -170,6 +194,8 @@ enum DbQueryRules {
         case "on_or_before": tr("以前")
         case "on_or_after": tr("以降")
         case "between": tr("期間")
+        case "group_is": tr("グループが")
+        case "group_is_not": tr("グループが次以外")
         default: op
         }
     }
@@ -233,9 +259,10 @@ enum DbQueryRules {
     /// A new condition on a property: its first operator with a value of the right kind (a date 「今日」, a person
     /// 「自分」, a select its first option, a checkbox on).
     static func newCondition(_ prop: DbProperty) -> DbFilterCondition {
-        let op = ops(prop.type).first ?? "equals"
+        let op = ops(prop).first ?? "equals"
         let value: JSONValue?
-        switch family(prop.type) {
+        guard needsValue(op) else { return DbFilterCondition(propId: prop.id, op: op, value: nil) }
+        switch family(prop) {
         case "checkbox": value = .bool(true)
         case "number": value = .number(0)
         case "date": value = today
@@ -255,7 +282,18 @@ enum DbQueryRules {
             next.value = nil
             return next
         }
-        if family(prop.type) == "date" {
+        // M229: to or from a status's 「グループが」 the value changes kind (a group, or an option).
+        if groupOps.contains(op) != groupOps.contains(condition.op) || condition.value == nil {
+            if groupOps.contains(op) {
+                next.value = .string("todo")
+                return next
+            }
+            if groupOps.contains(condition.op) {
+                next.value = newCondition(prop).value
+                return next
+            }
+        }
+        if family(prop) == "date" {
             if (op == "between") != (condition.op == "between") || condition.value == nil {
                 next.value = op == "between" ? .object(["start": today, "end": today]) : today
             }
@@ -358,13 +396,15 @@ enum DbQueryRules {
             return share.formatted(.percent.precision(.fractionLength(0...1)).locale(locale))
         case "sum", "average", "median", "min", "max", "range":
             guard let n = number() else { return "—" }
-            return WikiDb.formatNumber(n, format: prop.numberFormat, locale: locale)
+            // M229: a rollup's numbers in its own format (a sum of yen, a percentage).
+            let format = prop.type == "rollup" ? (prop.rollup?.result == "percent" ? "percent" : prop.rollup?.numberFormat) : prop.numberFormat
+            return WikiDb.formatNumber(n, format: format, locale: locale)
         case "earliest", "latest":
             guard let text = value.stringValue else { return "—" }
             return WikiDb.formatDate(DbDateValue(start: text, time: text.count > 10), zone: zone, locale: locale)
         case "date_range":
             guard let n = number() else { return "—" }
-            return tr("\(Int(n)) 日")
+            return WikiDb.daysText(Int(n))
         default:
             guard let n = number() else { return "—" }
             return Int(n).formatted(.number.locale(locale))

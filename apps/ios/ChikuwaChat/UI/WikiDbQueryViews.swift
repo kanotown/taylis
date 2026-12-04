@@ -264,7 +264,7 @@ struct WikiDbQuerySheet: View {
                     Picker("条件の種類", selection: Binding(get: { condition.wrappedValue.op }, set: { op in
                         condition.wrappedValue = DbQueryRules.withOp(prop, condition.wrappedValue, op: op)
                     })) {
-                        ForEach(DbQueryRules.ops(prop.type), id: \.self) { Text(verbatim: DbQueryRules.opLabel($0)).tag($0) }
+                        ForEach(DbQueryRules.ops(prop), id: \.self) { Text(verbatim: DbQueryRules.opLabel($0)).tag($0) }
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
@@ -334,7 +334,19 @@ private struct DbFilterValueEditor: View {
     @Binding var titles: [String: String]
 
     var body: some View {
-        switch DbQueryRules.family(prop.type) {
+        // M229: a status's 「グループが」 takes one of its three groups; a rollup and a unique ID take their kind's value.
+        if DbQueryRules.groupOps.contains(condition.op) {
+            Picker("値", selection: Binding(get: { condition.value?.stringValue ?? "todo" }, set: { condition.value = .string($0) })) {
+                ForEach(WikiDb.statusGroups, id: \.self) { Text(verbatim: WikiDb.statusGroupName($0)).tag($0) }
+            }
+        } else {
+            valueEditor
+        }
+    }
+
+    @ViewBuilder
+    private var valueEditor: some View {
+        switch DbQueryRules.family(prop) {
         case "number":
             DbNumberField(value: $condition.value)
         case "checkbox":

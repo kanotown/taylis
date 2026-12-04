@@ -9,6 +9,8 @@ struct DbOption: Codable, Equatable, Identifiable {
     let id: String
     var name: String
     var color: String = "gray"
+    /// M229 (WIKI.md §34.16.3): a status's option's group (todo | doing | done); nil for a plain select's.
+    var group: String?
 }
 
 /// Where a relation points. A database I cannot read has no id or title (its rows are 「アクセスできないページ」, §5.7).
@@ -30,14 +32,24 @@ struct DbProperty: Codable, Equatable, Identifiable {
     var options: [DbOption] = []
     var numberFormat: String?
     var relation: DbRelationInfo?
+    /// M229 (WIKI.md §34.16.3): a select whose options are in the three groups (未着手・進行中・完了).
+    var status = false
+    /// M229: a unique ID's prefix and next number.
+    var uniqueId: DbUniqueIdInfo?
+    /// M229: a rollup's settings and what it reads as.
+    var rollup: DbRollupInfo?
 
-    init(id: String, name: String, type: String, options: [DbOption] = [], numberFormat: String? = nil, relation: DbRelationInfo? = nil) {
+    init(id: String, name: String, type: String, options: [DbOption] = [], numberFormat: String? = nil, relation: DbRelationInfo? = nil,
+         status: Bool = false, uniqueId: DbUniqueIdInfo? = nil, rollup: DbRollupInfo? = nil) {
         self.id = id
         self.name = name
         self.type = type
         self.options = options
         self.numberFormat = numberFormat
         self.relation = relation
+        self.status = status
+        self.uniqueId = uniqueId
+        self.rollup = rollup
     }
 
     init(from decoder: Decoder) throws {
@@ -48,13 +60,156 @@ struct DbProperty: Codable, Equatable, Identifiable {
         options = try c.decodeIfPresent([DbOption].self, forKey: .options) ?? []
         numberFormat = try c.decodeIfPresent(String.self, forKey: .numberFormat)
         relation = try c.decodeIfPresent(DbRelationInfo.self, forKey: .relation)
+        // M229: a shape this version cannot read is left out (the cells then show empty, as before).
+        status = (try? c.decodeIfPresent(Bool.self, forKey: .status)) ?? false
+        uniqueId = (try? c.decodeIfPresent(DbUniqueIdInfo.self, forKey: .uniqueId)) ?? nil
+        rollup = (try? c.decodeIfPresent(DbRollupInfo.self, forKey: .rollup)) ?? nil
     }
 
     /// The name as shown: an unnamed title is 「名前」, another unnamed property its type's word.
     var displayName: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { return trimmed }
-        return type == "title" ? tr("名前") : WikiDb.typeName(type)
+        return type == "title" ? tr("名前") : WikiDb.typeName(kind)
+    }
+
+    /// M229: the type as the desktop's menu names it — "status" for a select with `status`.
+    var kind: String { isStatus ? "status" : type }
+    var isStatus: Bool { type == "select" && status }
+}
+
+/// M229: a unique ID's settings (`PropertyOut.unique_id`): 「EQ-12」 (an empty prefix: 「12」).
+struct DbUniqueIdInfo: Codable, Equatable {
+    var prefix: String = ""
+    var next: Int?
+
+    init(prefix: String = "", next: Int? = nil) {
+        self.prefix = prefix
+        self.next = next
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        prefix = (try? c.decodeIfPresent(String.self, forKey: .prefix)) ?? ""
+        next = (try? c.decodeIfPresent(Int.self, forKey: .next)) ?? nil
+    }
+}
+
+/// M229: a rollup's settings (`PropertyOut.rollup`). `result` is what its value reads as: number | percent (0…1) | date |
+/// days | list; `targetType` and `numberFormat` (of a sum, an average … of numbers) only when I can read the related
+/// database and the settings still fit (else nil, and the cells are empty).
+struct DbRollupInfo: Codable, Equatable {
+    var relationPropId: String = ""
+    var targetPropId: String = ""
+    var fn: String = ""
+    var result: String = "number"
+    var targetType: String?
+    var numberFormat: String?
+
+    init(relationPropId: String = "", targetPropId: String = "", fn: String = "", result: String = "number", targetType: String? = nil,
+         numberFormat: String? = nil) {
+        self.relationPropId = relationPropId
+        self.targetPropId = targetPropId
+        self.fn = fn
+        self.result = result
+        self.targetType = targetType
+        self.numberFormat = numberFormat
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        relationPropId = (try? c.decodeIfPresent(String.self, forKey: .relationPropId)) ?? ""
+        targetPropId = (try? c.decodeIfPresent(String.self, forKey: .targetPropId)) ?? ""
+        fn = (try? c.decodeIfPresent(String.self, forKey: .fn)) ?? ""
+        result = (try? c.decodeIfPresent(String.self, forKey: .result)) ?? "number"
+        targetType = (try? c.decodeIfPresent(String.self, forKey: .targetType)) ?? nil
+        numberFormat = (try? c.decodeIfPresent(String.self, forKey: .numberFormat)) ?? nil
+    }
+}
+
+/// M229: a file of a files cell (`FileRef` in `RowOut.computed`): only files still there, in the cell's order.
+struct DbFileRef: Codable, Equatable, Identifiable {
+    let id: String
+    var filename: String = ""
+    var contentType: String = ""
+    var sizeBytes: Int64 = 0
+    var width: Int?
+    var height: Int?
+    var hasThumbnail = false
+
+    init(id: String, filename: String = "", contentType: String = "", sizeBytes: Int64 = 0, width: Int? = nil, height: Int? = nil,
+         hasThumbnail: Bool = false) {
+        self.id = id
+        self.filename = filename
+        self.contentType = contentType
+        self.sizeBytes = sizeBytes
+        self.width = width
+        self.height = height
+        self.hasThumbnail = hasThumbnail
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        filename = (try? c.decodeIfPresent(String.self, forKey: .filename)) ?? ""
+        contentType = (try? c.decodeIfPresent(String.self, forKey: .contentType)) ?? ""
+        sizeBytes = (try? c.decodeIfPresent(Int64.self, forKey: .sizeBytes)) ?? 0
+        width = (try? c.decodeIfPresent(Int.self, forKey: .width)) ?? nil
+        height = (try? c.decodeIfPresent(Int.self, forKey: .height)) ?? nil
+        hasThumbnail = (try? c.decodeIfPresent(Bool.self, forKey: .hasThumbnail)) ?? false
+    }
+
+    var isImage: Bool { contentType.lowercased().hasPrefix("image/") }
+
+    /// A chip's small picture: the server's thumbnail of an image that has one (nil: the file's symbol).
+    var thumbnailPath: String? { isImage && hasThumbnail ? "/api/v1/attachments/\(id)/thumbnail" : nil }
+}
+
+/// M229: a rollup cell as the server worked it out for me (`RollupValue`): `value` a number, a date as stored, or the
+/// related values as texts (nil: nothing); `partial` when some links go to rows I may not read (not counted, how many is
+/// never said).
+struct DbRollupValue: Codable, Equatable {
+    var value: JSONValue?
+    var partial = false
+
+    init(value: JSONValue?, partial: Bool = false) {
+        self.value = value == .null ? nil : value
+        self.partial = partial
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let raw = try c.decodeIfPresent(JSONValue.self, forKey: .value)
+        value = raw == .null ? nil : raw
+        partial = (try? c.decodeIfPresent(Bool.self, forKey: .partial)) ?? false
+    }
+}
+
+/// M229: one entry of `RowOut.computed` — a files cell's files (an array) or a rollup's value (an object).
+enum DbComputed: Codable, Equatable {
+    case files([DbFileRef])
+    case rollup(DbRollupValue)
+    /// A shape this version does not know (no cell shows it).
+    case other
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let files = try? c.decode([DbFileRef].self) {
+            self = .files(files)
+        } else if let rolled = try? c.decode(DbRollupValue.self) {
+            self = .rollup(rolled)
+        } else {
+            self = .other
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .files(let files): try c.encode(files)
+        case .rollup(let rolled): try c.encode(rolled)
+        case .other: try c.encodeNil()
+        }
     }
 }
 
@@ -85,12 +240,15 @@ struct DbGroupBy: Codable, Equatable {
     var dateUnit: String?
     var hidden: [String] = []
     var hideEmpty: Bool = false
+    /// M229: a status grouped by its groups (the keys are todo | doing | done | "").
+    var statusGroup: Bool = false
 
-    init(propId: String, dateUnit: String? = nil, hidden: [String] = [], hideEmpty: Bool = false) {
+    init(propId: String, dateUnit: String? = nil, hidden: [String] = [], hideEmpty: Bool = false, statusGroup: Bool = false) {
         self.propId = propId
         self.dateUnit = dateUnit
         self.hidden = hidden
         self.hideEmpty = hideEmpty
+        self.statusGroup = statusGroup
     }
 
     init(from decoder: Decoder) throws {
@@ -99,6 +257,7 @@ struct DbGroupBy: Codable, Equatable {
         dateUnit = try c.decodeIfPresent(String.self, forKey: .dateUnit)
         hidden = try c.decodeIfPresent([String].self, forKey: .hidden) ?? []
         hideEmpty = try c.decodeIfPresent(Bool.self, forKey: .hideEmpty) ?? false
+        statusGroup = (try? c.decodeIfPresent(Bool.self, forKey: .statusGroup)) ?? false
     }
 }
 
@@ -314,10 +473,12 @@ struct DbRow: Codable, Equatable, Identifiable {
     var updatedBy: String = ""
     /// M147: the gallery's picture (only when the query asked for `covers`).
     var cover: DbRowCover?
+    /// M229 (WIKI.md §34.16.3): what the server works out for me — a files cell's files, a rollup's value (none: empty).
+    var computed: [String: DbComputed] = [:]
 
     init(id: String, databaseId: String, title: String, icon: String? = nil, version: Int = 1, props: [String: JSONValue] = [:],
          relations: [String: [String]] = [:], hiddenRelations: [String] = [], createdAt: String = "", createdBy: String = "",
-         updatedAt: String = "", updatedBy: String = "", cover: DbRowCover? = nil) {
+         updatedAt: String = "", updatedBy: String = "", cover: DbRowCover? = nil, computed: [String: DbComputed] = [:]) {
         self.id = id
         self.databaseId = databaseId
         self.title = title
@@ -331,6 +492,7 @@ struct DbRow: Codable, Equatable, Identifiable {
         self.updatedAt = updatedAt
         self.updatedBy = updatedBy
         self.cover = cover
+        self.computed = computed
     }
 
     init(from decoder: Decoder) throws {
@@ -350,6 +512,7 @@ struct DbRow: Codable, Equatable, Identifiable {
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
         updatedBy = try c.decodeIfPresent(String.self, forKey: .updatedBy) ?? ""
         cover = try c.decodeIfPresent(DbRowCover.self, forKey: .cover)
+        computed = (try? c.decodeIfPresent([String: DbComputed].self, forKey: .computed)) ?? [:]
     }
 
     var displayTitle: String {
@@ -514,14 +677,16 @@ struct DbRights: Equatable {
 
     static func of(_ level: WikiLevel?) -> DbRights { DbRights(editCells: (level ?? .view) >= .edit) }
 
-    /// A property a person sets (the created / updated ones are the server's, unknown types are read only).
+    /// A property a person sets (the created / updated ones, a rollup and a unique ID are the server's, unknown types are
+    /// read only). M229: files too (added and removed on the row's page).
     static func isEditable(_ prop: DbProperty) -> Bool { WikiDb.editableTypes.contains(prop.type) }
 }
 
 /// The rules of the database screens, without SwiftUI (the tests' subject).
 enum WikiDb {
     static let titleId = "title"
-    static let editableTypes: Set<String> = ["title", "text", "number", "select", "multi_select", "date", "person", "checkbox", "url", "relation"]
+    static let editableTypes: Set<String> = ["title", "text", "number", "select", "multi_select", "date", "person", "checkbox", "url", "relation",
+                                             "files"]
     static let dateTypes: Set<String> = ["date", "created_time", "updated_time"]
     static let personTypes: Set<String> = ["person", "created_by", "updated_by"]
     /// How many properties a card shows under its title (§5.5).
@@ -543,6 +708,11 @@ enum WikiDb {
         case "updated_time": tr("最終更新日時")
         case "created_by": tr("作成者")
         case "updated_by": tr("最終更新者")
+        // M229
+        case "status": tr("ステータス")
+        case "rollup": tr("ロールアップ")
+        case "unique_id": "ID"
+        case "files": tr("ファイル")
         default: type
         }
     }
@@ -656,6 +826,19 @@ enum WikiDb {
     /// A cell as plain text (a card's line, the agenda, VoiceOver).
     static func text(_ prop: DbProperty, _ row: DbRow, refs: [String: DbRowRef], names: Names, zone: TimeZone = .current,
                      locale: Locale = .current) -> String {
+        // M229: the server's values for me (a rollup with 🔒 when some links are not counted), a file cell's names.
+        switch prop.type {
+        case "rollup":
+            guard let rolled = rollupOf(prop, row) else { return "" }
+            let text = rollupText(prop, rolled, locale: locale, zone: zone)
+            return rolled.partial && !text.isEmpty ? text + " 🔒" : text
+        case "files":
+            return filesOf(prop, row).map(\.filename).joined(separator: ", ")
+        case "unique_id":
+            return uniqueIdText(prop, row.props[prop.id])
+        default:
+            break
+        }
         guard let value = value(prop, row) else {
             return prop.type == "relation" && row.hiddenRelations.contains(prop.id) ? tr("アクセスできないページ") : ""
         }
@@ -704,6 +887,8 @@ enum WikiDb {
         let prop: DbProperty
         let text: String
         var options: [DbOption] = []
+        /// M229: a files cell's names come with a 📎.
+        var symbol: String?
         var id: String { prop.id }
     }
 
@@ -714,7 +899,7 @@ enum WikiDb {
             let text = text(prop, row, refs: refs, names: names, zone: zone, locale: locale)
             guard !text.isEmpty else { return nil }
             let options = prop.type == "select" || prop.type == "multi_select" ? options(prop, row) : []
-            return CardField(prop: prop, text: text, options: options)
+            return CardField(prop: prop, text: text, options: options, symbol: prop.type == "files" ? "paperclip" : nil)
         }
     }
 
@@ -736,6 +921,8 @@ enum WikiDb {
     static func groupName(_ prop: DbProperty, key: String, unit: String?, names: Names, locale: Locale = .current) -> String {
         if prop.type == "checkbox" { return key == "true" ? tr("オン") : tr("オフ") }
         if key == noneGroup { return tr("なし") }
+        // M229: a status grouped by its groups (`group_by.status_group`): 未着手・進行中・完了.
+        if prop.isStatus && isStatusGroup(key) && !prop.options.contains(where: { $0.id == key }) { return statusGroupName(key) }
         switch prop.type {
         case "select", "multi_select":
             return prop.options.first { $0.id == key }?.name ?? tr("なし")
@@ -751,7 +938,10 @@ enum WikiDb {
     /// The option a select / multi-select group shows as its chip (nil: 「なし」, or an option deleted since).
     static func groupOption(_ prop: DbProperty, key: String) -> DbOption? {
         guard prop.type == "select" || prop.type == "multi_select", key != noneGroup else { return nil }
-        return prop.options.first { $0.id == key }
+        if let option = prop.options.first(where: { $0.id == key }) { return option }
+        // M229: a status's group as a chip of its colour and mark.
+        if prop.isStatus && isStatusGroup(key) { return DbOption(id: key, name: statusGroupName(key), color: statusGroupColor(key), group: key) }
+        return nil
     }
 
     /// One section of a grouped view: its group and its rows (a row with several values is in each of its groups).
@@ -782,6 +972,12 @@ enum WikiDb {
     static func boardValue(_ prop: DbProperty, _ row: DbRow, from: String, to: String) -> JSONValue {
         if prop.type == "checkbox" { return .bool(to == "true") }
         if to == noneGroup { return .null }
+        // M229: a column of a status's groups — the card keeps its option when it is in that group already, else takes
+        // the group's first (the group's key when it has none: the server picks, §34.16.1).
+        if prop.isStatus && isStatusGroup(to) && !prop.options.contains(where: { $0.id == to }) {
+            if let current = row.props[prop.id]?.stringValue, statusGroupOf(prop, current) == to { return .string(current) }
+            return .string(groupFirstOption(prop, to) ?? to)
+        }
         if prop.type == "person" {
             var people = strings(row.props[prop.id]).filter { $0 != from }
             if !people.contains(to) { people.append(to) }
@@ -1012,11 +1208,148 @@ enum WikiDb {
             next.title = value.stringValue ?? ""
         } else if type == "relation" {
             next.relations[propId] = strings(value)
+        } else if type == "files" {
+            // M229: the files taken off go at once (the server's answer names the ones added).
+            let kept = Set(strings(value))
+            if case .files(let files)? = row.computed[propId] { next.computed[propId] = .files(files.filter { kept.contains($0.id) }) }
+            next.props[propId] = value == .null ? nil : value
         } else if value == .null || value == .bool(false) {
             next.props[propId] = nil
         } else {
             next.props[propId] = value
         }
         return next
+    }
+
+    // MARK: M229 (WIKI.md §34.16): statuses, unique IDs, files, rollups
+
+    /// A status's three groups, in order.
+    static let statusGroups = ["todo", "doing", "done"]
+
+    static func isStatusGroup(_ key: String) -> Bool { statusGroups.contains(key) }
+
+    /// 未着手・進行中・完了 (the desktop's words).
+    static func statusGroupName(_ group: String) -> String {
+        switch group {
+        case "todo": tr(LocalizedStringResource("db.status.todo", defaultValue: "未着手"))  // i18n-ignore: keyed (db.status.todo)
+        case "doing": tr(LocalizedStringResource("db.status.doing", defaultValue: "進行中"))  // i18n-ignore: keyed (db.status.doing)
+        case "done": tr(LocalizedStringResource("db.status.done", defaultValue: "完了"))  // i18n-ignore: keyed (db.status.done)
+        default: group
+        }
+    }
+
+    /// A group's chip colour (gray, blue, green: the desktop's).
+    static func statusGroupColor(_ group: String) -> String {
+        switch group {
+        case "doing": "blue"
+        case "done": "green"
+        default: "gray"
+        }
+    }
+
+    /// The group of a status's option (nil: not a status's, or gone).
+    static func statusGroupOf(_ prop: DbProperty, _ optionId: String) -> String? {
+        prop.options.first { $0.id == optionId }?.group
+    }
+
+    /// The first option of a status's group (what a card moved into the group takes).
+    static func groupFirstOption(_ prop: DbProperty, _ group: String) -> String? {
+        prop.options.first { $0.group == group }?.id
+    }
+
+    /// A status's options under their groups, in the groups' order (a group without options is left out; an option
+    /// without a group, from an older client, goes under 未着手 as the server files it).
+    static func statusSections(_ prop: DbProperty) -> [(group: String, options: [DbOption])] {
+        statusGroups.compactMap { group in
+            let options = prop.options.filter { ($0.group ?? "todo") == group }
+            return options.isEmpty ? nil : (group, options)
+        }
+    }
+
+    /// A unique ID as it reads: 「EQ-12」, 「12」 without a prefix ("" when the cell has no number).
+    static func uniqueIdText(_ prop: DbProperty, _ value: JSONValue?) -> String {
+        guard let n = number(value), n.isFinite else { return "" }
+        let digits = String(Int64(n.rounded(.towardZero)))
+        let prefix = prop.uniqueId?.prefix ?? ""
+        return prefix.isEmpty ? digits : prefix + "-" + digits
+    }
+
+    /// A rollup cell as the server worked it out for me (nil: none — e.g. a related database I cannot read).
+    static func rollupOf(_ prop: DbProperty, _ row: DbRow) -> DbRollupValue? {
+        if case .rollup(let rolled)? = row.computed[prop.id] { return rolled }
+        return nil
+    }
+
+    /// A files cell's files that are still there, in its order.
+    static func filesOf(_ prop: DbProperty, _ row: DbRow) -> [DbFileRef] {
+        if case .files(let files)? = row.computed[prop.id] { return files }
+        return []
+    }
+
+    /// 「3 日」 / "3 days": a number of days (a rollup's date range, a calculation's).
+    static func daysText(_ n: Int) -> String {
+        tr(LocalizedStringResource("db.days", defaultValue: "\(n) 日"))  // i18n-ignore: keyed (db.days)
+    }
+
+    /// A rollup's related values as texts (a list's chips; nil: it is not a list).
+    static func rollupList(_ rolled: DbRollupValue) -> [String]? {
+        guard case .array(let items)? = rolled.value else { return nil }
+        return items.compactMap { item in
+            switch item {
+            case .string(let text): return text
+            case .number(let n): return formatNumber(n, format: nil)
+            case .bool(let on): return on ? "✓" : ""
+            default: return nil
+            }
+        }
+    }
+
+    /// A rollup's value as text (the desktop's `rollupText`): a count or a number in the read property's format, a
+    /// percentage, a date, days, or the values joined; "" when there is nothing. The 🔒 of `partial` is the caller's.
+    static func rollupText(_ prop: DbProperty, _ rolled: DbRollupValue, locale: Locale = .current, zone: TimeZone = .current) -> String {
+        guard let value = rolled.value else { return "" }
+        if let list = rollupList(rolled) { return list.joined(separator: ", ") }
+        switch prop.rollup?.result {
+        case "percent":
+            guard let n = number(value) else { return "" }
+            return n.formatted(.percent.precision(.fractionLength(0...1)).locale(locale))
+        case "date":
+            guard let text = value.stringValue, !text.isEmpty else { return "" }
+            return formatDate(DbDateValue(start: text, time: text.count > 10), zone: zone, locale: locale)
+        case "days":
+            guard let n = number(value) else { return "" }
+            return daysText(Int(n.rounded()))
+        default:
+            guard let n = number(value) else { return value.stringValue ?? "" }
+            if let format = prop.rollup?.numberFormat { return formatNumber(n, format: format, locale: locale) }
+            let formatter = NumberFormatter()
+            formatter.locale = locale
+            formatter.numberStyle = .decimal
+            formatter.maximumFractionDigits = 4
+            formatter.usesGroupingSeparator = false
+            return formatter.string(from: NSNumber(value: n)) ?? String(n)
+        }
+    }
+
+    /// A rollup reads as a number (right-aligned, tabular figures) unless it is a date or a list.
+    static func rollupIsNumeric(_ prop: DbProperty) -> Bool {
+        let result = prop.rollup?.result ?? "number"
+        return result != "date" && result != "list"
+    }
+
+    /// The ids a files cell names that are still there (what a change writes back: a file gone since is dropped, as the
+    /// desktop's editor).
+    static func fileIds(_ prop: DbProperty, _ row: DbRow) -> [String] {
+        let present = Set(filesOf(prop, row).map(\.id))
+        let named = strings(row.props[prop.id]).filter { present.contains($0) }
+        // A cell the server answered without `props` (an older copy): the files it shows.
+        return named.isEmpty ? filesOf(prop, row).map(\.id) : named
+    }
+
+    /// A files cell with `added` uploads after its files (one id once); none clears it (null).
+    static func filesValue(_ current: [String], adding added: [String] = [], removing removed: String? = nil) -> JSONValue {
+        var ids = current.filter { $0 != removed }
+        for id in added where !ids.contains(id) { ids.append(id) }
+        return encodeIds(ids)
     }
 }

@@ -45,12 +45,17 @@ struct DbOptionChip: View {
     let option: DbOption
 
     var body: some View {
-        Text(verbatim: option.name)
-            .font(.caption)
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(option.tint.opacity(0.22), in: Capsule())
+        // M229: a status's option shows its group's mark (an empty ring, a half, a full one: 未着手・進行中・完了).
+        HStack(spacing: 3) {
+            if let group = option.group { DbStatusMark(group: group) }
+            Text(verbatim: option.name).lineLimit(1)
+        }
+        .font(.caption)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(option.tint.opacity(0.22), in: Capsule())
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(option.group.map { Text(verbatim: WikiDb.statusGroupName($0)) } ?? Text(verbatim: ""))
     }
 }
 
@@ -578,6 +583,10 @@ struct WikiDbCard: View {
                         .frame(width: 88, alignment: .leading)
                     if !field.options.isEmpty {
                         HStack(spacing: 4) { ForEach(field.options) { DbOptionChip(option: $0) } }
+                    } else if let symbol = field.symbol {
+                        Label { Text(verbatim: field.text).lineLimit(2) } icon: { Image(systemName: symbol).foregroundStyle(.secondary) }
+                            .font(.subheadline)
+                            .labelStyle(.titleAndIcon)
                     } else {
                         Text(verbatim: field.text).font(.subheadline).lineLimit(2)
                     }
@@ -747,6 +756,8 @@ struct WikiRowPropertiesView: View {
     let onOpenPage: (String) -> Void
     @State private var model: WikiRowModel?
     @State private var editing: DbEditTarget?
+    /// M229: a files cell's file tapped (opened as the page's file blocks are).
+    @State private var openedFile: PageFileTarget?
 
     var body: some View {
         Group {
@@ -770,9 +781,18 @@ struct WikiRowPropertiesView: View {
         .onChange(of: hub.reconnects) { _, _ in Task { await model?.load() } }
         .sheet(item: $editing) { target in
             if let model {
-                WikiCellEditor(controller: controller, model: model, prop: target.prop, isTemplate: hub.item(rowId)?.isTemplate == true)
+                if target.prop.type == "files" {
+                    WikiFilesEditor(controller: controller, model: model, prop: target.prop)
+                } else {
+                    WikiCellEditor(controller: controller, model: model, prop: target.prop, isTemplate: hub.item(rowId)?.isTemplate == true)
+                }
             }
         }
+        .pageFileViewer($openedFile, controller: controller)
+    }
+
+    private func open(_ file: DbFileRef) {
+        Task { if let target = await PageFileTarget.open(file.id, controller: controller) { openedFile = target } }
     }
 
     private func names(_ id: String) -> String {
@@ -808,7 +828,7 @@ struct WikiRowPropertiesView: View {
     private func propertyRow(_ model: WikiRowModel, prop: DbProperty, row: DbRow, refs: [String: DbRowRef], rights: DbRights) -> some View {
         // M157 (WIKI.md §33.4): a locked row keeps its values (the server refuses them); its database's lock does not.
         let editable = rights.editCells && DbRights.isEditable(prop) && hub.item(rowId)?.locked != true
-        let name = Label(prop.displayName, systemImage: Self.symbol(prop.type))
+        let name = Label(prop.displayName, systemImage: Self.symbol(prop.kind))
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .lineLimit(1)
@@ -839,7 +859,7 @@ struct WikiRowPropertiesView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(!editable && prop.type != "url" && prop.type != "relation")
+            .disabled(!editable && prop.type != "url" && prop.type != "relation" && prop.type != "files")
             .accessibilityLabel(Text(verbatim: prop.displayName + tr("、") + WikiDb.text(prop, row, refs: refs, names: names)))
             .accessibilityHint(editable ? tr("値を編集") : "")
         }
@@ -864,6 +884,14 @@ struct WikiRowPropertiesView: View {
             if let url = URL(string: text), !text.isEmpty, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                 Link(destination: url) { Text(verbatim: text).lineLimit(1) }
             } else if text.isEmpty { empty } else { Text(verbatim: text) }
+        // M229 (WIKI.md §34.16.3)
+        case "unique_id":
+            if text.isEmpty { empty } else { DbUniqueIdText(text: text) }
+        case "files":
+            let files = WikiDb.filesOf(prop, row)
+            if files.isEmpty { empty } else { DbFileChips(files: files, controller: controller, onOpen: open) }
+        case "rollup":
+            if let rolled = WikiDb.rollupOf(prop, row) { DbRollupValueView(prop: prop, rolled: rolled) } else { empty }
         default:
             if text.isEmpty { empty } else { Text(verbatim: text).font(.subheadline).fixedSize(horizontal: false, vertical: true) }
         }
@@ -889,6 +917,11 @@ struct WikiRowPropertiesView: View {
         case "url": "link"
         case "relation": "arrow.up.right"
         case "created_time", "updated_time": "clock"
+        // M229 (the desktop's Σ, fingerprint, clip and dotted ring)
+        case "rollup": "sum"
+        case "unique_id": "touchid"
+        case "files": "paperclip"
+        case "status": "circle.dashed"
         default: "textformat"
         }
     }
@@ -1010,19 +1043,34 @@ struct WikiCellEditor: View {
         }
     }
 
+    @ViewBuilder
     private var selectEditor: some View {
         Section {
             Button { write(WikiDb.encodeSelect(nil)) } label: {
                 HStack { Text("なし").foregroundStyle(.secondary); Spacer(); if chosen.isEmpty { Image(systemName: "checkmark") } }
             }
-            ForEach(prop.options) { option in
-                Button { write(WikiDb.encodeSelect(option.id)) } label: {
-                    HStack { DbOptionChip(option: option); Spacer(); if chosen.contains(option.id) { Image(systemName: "checkmark") } }
-                }
-                .foregroundStyle(.primary)
-            }
+            if !prop.isStatus { optionButtons(prop.options) }
         } footer: {
             if prop.options.isEmpty { Text("選択肢がありません（パソコンでフルアクセスの人が作れます）") }
+        }
+        // M229: a status's options under their groups (未着手・進行中・完了).
+        if prop.isStatus {
+            ForEach(WikiDb.statusSections(prop), id: \.group) { section in
+                Section {
+                    optionButtons(section.options)
+                } header: {
+                    Label { Text(verbatim: WikiDb.statusGroupName(section.group)) } icon: { DbStatusMark(group: section.group) }
+                }
+            }
+        }
+    }
+
+    private func optionButtons(_ options: [DbOption]) -> some View {
+        ForEach(options) { option in
+            Button { write(WikiDb.encodeSelect(option.id)) } label: {
+                HStack { DbOptionChip(option: option); Spacer(); if chosen.contains(option.id) { Image(systemName: "checkmark") } }
+            }
+            .foregroundStyle(.primary)
         }
     }
 
