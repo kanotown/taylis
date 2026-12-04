@@ -73,6 +73,8 @@ class Resolver:
     def __init__(self) -> None:
         self.schema = _schema()
         self.zone = TOKYO
+        # M231: "Authors" (`rel`) points at ROW_ID: here, the database itself (a timeline's arrows).
+        self.database_id: str | None = ROW_ID
         self.all = [
             nv.Prop(_NOTION[p["id"]][0], p["name"], _NOTION[p["id"]][1], p)
             for p in self.schema["properties"]
@@ -250,9 +252,15 @@ def test_each_kind_of_view() -> None:
     no_cover = _map(kind="gallery", configuration={"cover": None})
     assert no_cover.doc is not None and no_cover.doc["cover"] == "none"
 
+    # M231: a timeline is a timeline (a table before), its scale the nearest of the four.
     timeline = _map(kind="timeline", configuration={"date_property_id": "whn"})
-    assert timeline.doc is not None and timeline.doc["type"] == "table"
-    assert timeline.dropped == ["view:timeline"]  # a table until M231
+    assert timeline.doc is not None and timeline.dropped == []
+    assert (timeline.doc["type"], timeline.doc["date_prop_id"]) == ("timeline", "when")
+    assert (timeline.doc["end_prop_id"], timeline.doc["zoom"], timeline.doc["arrows_by"]) == (
+        None,
+        "month",
+        None,
+    )
     for kind in ("form", "chart", "map", "dashboard", "whiteboard"):
         mapped = _map(kind=kind)
         assert mapped.doc is None and mapped.dropped == [f"view:{kind}"]
@@ -270,6 +278,10 @@ def test_each_kind_of_view() -> None:
         "calcs",
         "host_page_id",
         "cover_prop_id",  # M229
+        # M231: the model's defaults (ds.view_doc keeps them for a timeline only).
+        "end_prop_id",
+        "zoom",
+        "arrows_by",
     }
 
 
@@ -607,3 +619,79 @@ def test_what_counts_as_an_imports_default_view() -> None:
     )
     assert not nv.is_default(ds.view_doc("f", {"calcs": {"x": "sum"}}))
     assert not nv.is_default({**ds.view_doc("g", {}), "source_hash": "abc"})
+
+
+def test_a_timeline() -> None:
+    """M231 (WIKI.md §34.3-12): a timeline's start and end dates, its scale (Notion's eight as the
+    Docs' four), its arrows (a relation of the database to itself), lanes, bars' properties and
+    what it cannot keep."""
+    full = _map(
+        kind="timeline",
+        configuration={
+            "type": "timeline",
+            "date_property_id": "whn",
+            "end_date_property_id": "crt",
+            "preference": {"zoom_level": "week", "center_timestamp": 1764547200000},
+            "arrows_by": {"property_id": "aut"},
+            "group_by": {"type": "select", "property_id": "%3AStg", "sort": {"type": "manual"}},
+            "properties": [{"property_id": "nte", "visible": True}],
+            "show_table": False,
+        },
+    )
+    assert full.doc is not None and full.dropped == []
+    doc = full.doc
+    assert (doc["type"], doc["date_prop_id"], doc["end_prop_id"]) == ("timeline", "when", "made")
+    assert (doc["zoom"], doc["arrows_by"]) == ("week", "rel")
+    assert doc["group_by"]["prop_id"] == "stage"
+    assert doc["columns"][0] == {"prop_id": "note", "width": None, "hidden": False}
+    # Scales the Docs do not have go to the nearest and are reported.
+    for level, zoom, dropped in (
+        ("hours", "day", ["view_option:zoom_hours"]),
+        ("day", "day", []),
+        ("bi_week", "week", ["view_option:zoom_bi_week"]),
+        ("month", "month", []),
+        ("quarter", "quarter", []),
+        ("year", "quarter", ["view_option:zoom_year"]),
+        ("5_years", "quarter", ["view_option:zoom_5_years"]),
+    ):
+        mapped = _map(
+            kind="timeline",
+            configuration={"date_property_id": "whn", "preference": {"zoom_level": level}},
+        )
+        assert mapped.doc is not None and mapped.doc["zoom"] == zoom, level
+        assert mapped.dropped == dropped, level
+    # An end that is not another date, arrows by something that is not a relation, a table
+    # beside it and colours: reported, the timeline stays.
+    odd = _map(
+        kind="timeline",
+        configuration={
+            "date_property_id": "whn",
+            "end_date_property_id": "whn",
+            "arrows_by": {"property_id": "scr"},
+            "show_table": True,
+            "color_by": True,
+        },
+    )
+    assert odd.doc is not None and odd.doc["type"] == "timeline"
+    assert (odd.doc["end_prop_id"], odd.doc["arrows_by"]) == (None, None)
+    assert odd.dropped == [
+        "view_option:end_date",
+        "view_option:arrows",
+        "view_option:show_table",
+        "view_option:color_by",
+    ]
+    # Arrows by a relation to another database: none.
+    elsewhere = Resolver()
+    elsewhere.database_id = "22222222-2222-4222-8222-222222222222"
+    config = {"date_property_id": "whn", "arrows_by": {"property_id": "aut"}}
+    away = nv.map_view(_view(kind="timeline", configuration=config), elsewhere)
+    assert away.doc is not None and away.doc["arrows_by"] is None
+    assert away.dropped == ["view_option:arrows"]
+    # No start date: a table (as a calendar without one).
+    for bare in ({}, {"date_property_id": "nte"}):
+        none = _map(kind="timeline", configuration=bare)
+        assert none.doc is not None and none.doc["type"] == "table"
+        assert none.dropped == ["view:timeline_without_date"]
+    # What is stored (ds.view_doc) keeps the timeline's keys.
+    stored = ds.view_doc(nv.view_id("x"), doc)
+    assert (stored["end_prop_id"], stored["zoom"], stored["arrows_by"]) == ("made", "week", "rel")

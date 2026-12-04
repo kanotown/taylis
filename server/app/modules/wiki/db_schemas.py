@@ -58,7 +58,10 @@ OptionColor = Literal["gray", "brown", "orange", "yellow", "green", "blue", "pur
 NumberFormat = Literal["number", "integer", "percent", "yen"]
 # M147 (WIKI.md §22.4): board, list and gallery. A phone that does not know a type shows the view
 # as its card list (the table's), so the shown properties stay in `columns` for every type.
-ViewType = Literal["table", "calendar", "board", "list", "gallery"]
+# M231 (WIKI.md §34.3-12): timeline (bars over days, weeks, months or quarters).
+ViewType = Literal["table", "calendar", "board", "list", "gallery", "timeline"]
+# M231: how much a timeline shows across (a column per day, a week, a month or a quarter).
+TimelineZoom = Literal["day", "week", "month", "quarter"]
 # How a date groups rows (M147): by its day, its week (from Monday) or its month.
 DateUnit = Literal["day", "week", "month"]
 # A gallery card's picture: the first image of the row's body, none, (M157, WIKI.md §33) the
@@ -365,7 +368,14 @@ class ViewIn(BaseModel):
     """PUT /wiki/databases/{id}/views/{view_id}: a saved view (shared by everyone who reads the
     database). M147: board, list and gallery; group_by for every type but the calendar. The
     properties a card, a list line or a phone's card shows are the visible `columns` (title
-    first wherever it is)."""
+    first wherever it is).
+
+    M231 (WIKI.md §34.3-12), timeline: a bar per row from `date_prop_id`'s start to its end, or
+    (with `end_prop_id`) to that second date's end (its start when it has no end); `zoom`; the
+    visible `columns` show on the bars; `group_by` makes lanes; `arrows_by`, a relation of the
+    database to itself, draws an arrow from each row it names to this row (its 「先行」:
+    Notion's 「ブロック元」). The three keys are stored for a timeline only (another type's view
+    reads them as their defaults)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -376,8 +386,17 @@ class ViewIn(BaseModel):
     columns: list[ViewColumn] = Field(default_factory=list, max_length=80)
     sort: list[SortKey] = Field(default_factory=list, max_length=5)
     filter: FilterGroup | None = None
-    # calendar: the date property that places rows on days.
+    # calendar: the date property that places rows on days. M231, timeline: the bars' start (and
+    # end, unless `end_prop_id`).
     date_prop_id: Id | None = None
+    # M231, timeline: a second date property where the bars end (Notion's 「開始日と終了日を別に
+    # する」); null: `date_prop_id`'s end.
+    end_prop_id: Id | None = None
+    # M231, timeline: the scale across.
+    zoom: TimelineZoom = "month"
+    # M231, timeline: a relation of the database to itself whose rows each row follows (an arrow
+    # from each of them to it); null: no arrows.
+    arrows_by: Id | None = None
     # M147: groups (a board's columns; a table's, list's or gallery's sections). A board needs one
     # (one whose property was deleted shows none until another is chosen).
     group_by: GroupBy | None = None
@@ -673,13 +692,20 @@ class RowRef(BaseModel):
 
 
 class DateRange(BaseModel):
-    """The calendar's window: rows whose date (or date range) on `prop_id` touches [start, end]."""
+    """The calendar's window: rows whose date (or date range) on `prop_id` touches [start, end].
+
+    M231 (WIKI.md §34.3-12), the timeline's window: with `end_prop_id`, a row runs from
+    `prop_id`'s start to `end_prop_id`'s end (its start when it has no end; `prop_id`'s own end
+    when that date is empty, or one before the start). `undated`: also the rows with no date on
+    `prop_id` (the timeline's 「日付なし」), in the view's order among the others."""
 
     model_config = ConfigDict(extra="forbid")
 
     prop_id: Id
     start: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     end: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    end_prop_id: Id | None = None
+    undated: bool = False
 
     @model_validator(mode="after")
     def _order(self) -> "DateRange":

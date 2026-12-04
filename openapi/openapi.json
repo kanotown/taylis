@@ -10905,12 +10905,24 @@
       },
       "DateRange": {
         "additionalProperties": false,
-        "description": "The calendar's window: rows whose date (or date range) on `prop_id` touches [start, end].",
+        "description": "The calendar's window: rows whose date (or date range) on `prop_id` touches [start, end].\n\nM231 (WIKI.md §34.3-12), the timeline's window: with `end_prop_id`, a row runs from\n`prop_id`'s start to `end_prop_id`'s end (its start when it has no end; `prop_id`'s own end\nwhen that date is empty, or one before the start). `undated`: also the rows with no date on\n`prop_id` (the timeline's 「日付なし」), in the view's order among the others.",
         "properties": {
           "end": {
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "title": "End",
             "type": "string"
+          },
+          "end_prop_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Prop Id"
           },
           "prop_id": {
             "pattern": "^[a-z0-9_]{1,24}$",
@@ -10921,6 +10933,11 @@
             "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
             "title": "Start",
             "type": "string"
+          },
+          "undated": {
+            "default": false,
+            "title": "Undated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -32069,8 +32086,20 @@
       },
       "ViewIn": {
         "additionalProperties": false,
-        "description": "PUT /wiki/databases/{id}/views/{view_id}: a saved view (shared by everyone who reads the\ndatabase). M147: board, list and gallery; group_by for every type but the calendar. The\nproperties a card, a list line or a phone's card shows are the visible `columns` (title\nfirst wherever it is).",
+        "description": "PUT /wiki/databases/{id}/views/{view_id}: a saved view (shared by everyone who reads the\ndatabase). M147: board, list and gallery; group_by for every type but the calendar. The\nproperties a card, a list line or a phone's card shows are the visible `columns` (title\nfirst wherever it is).\n\nM231 (WIKI.md §34.3-12), timeline: a bar per row from `date_prop_id`'s start to its end, or\n(with `end_prop_id`) to that second date's end (its start when it has no end); `zoom`; the\nvisible `columns` show on the bars; `group_by` makes lanes; `arrows_by`, a relation of the\ndatabase to itself, draws an arrow from each row it names to this row (its 「先行」:\nNotion's 「ブロック元」). The three keys are stored for a timeline only (another type's view\nreads them as their defaults).",
         "properties": {
+          "arrows_by": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrows By"
+          },
           "calcs": {
             "maxProperties": 60,
             "patternProperties": {
@@ -32154,6 +32183,18 @@
               }
             ],
             "title": "Date Prop Id"
+          },
+          "end_prop_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Prop Id"
           },
           "filter": {
             "anyOf": [
@@ -32208,9 +32249,21 @@
               "calendar",
               "board",
               "list",
-              "gallery"
+              "gallery",
+              "timeline"
             ],
             "title": "Type",
+            "type": "string"
+          },
+          "zoom": {
+            "default": "month",
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "quarter"
+            ],
+            "title": "Zoom",
             "type": "string"
           }
         },
@@ -32220,6 +32273,18 @@
       "ViewOut": {
         "additionalProperties": false,
         "properties": {
+          "arrows_by": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrows By"
+          },
           "calcs": {
             "maxProperties": 60,
             "patternProperties": {
@@ -32303,6 +32368,18 @@
               }
             ],
             "title": "Date Prop Id"
+          },
+          "end_prop_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9_]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Prop Id"
           },
           "filter": {
             "anyOf": [
@@ -32361,9 +32438,21 @@
               "calendar",
               "board",
               "list",
-              "gallery"
+              "gallery",
+              "timeline"
             ],
             "title": "Type",
+            "type": "string"
+          },
+          "zoom": {
+            "default": "month",
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "quarter"
+            ],
+            "title": "Zoom",
             "type": "string"
           }
         },

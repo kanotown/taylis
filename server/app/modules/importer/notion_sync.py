@@ -2418,6 +2418,8 @@ class _ViewResolver:
         self.job = job
         self.schema = dbp.schema
         self.zone = job.zone
+        # M231: a timeline's arrows follow a relation of the database to itself.
+        self.database_id: str | None = str(dbp.plan.target)
         self._by_ref: dict[str, nv.Prop] = {}
         self._props: list[nv.Prop] = []
         source = (found.source or {}).get("properties")

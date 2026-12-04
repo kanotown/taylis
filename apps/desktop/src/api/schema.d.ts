@@ -12485,14 +12485,26 @@ export interface components {
         /**
          * DateRange
          * @description The calendar's window: rows whose date (or date range) on `prop_id` touches [start, end].
+         *
+         *     M231 (WIKI.md §34.3-12), the timeline's window: with `end_prop_id`, a row runs from
+         *     `prop_id`'s start to `end_prop_id`'s end (its start when it has no end; `prop_id`'s own end
+         *     when that date is empty, or one before the start). `undated`: also the rows with no date on
+         *     `prop_id` (the timeline's 「日付なし」), in the view's order among the others.
          */
         DateRange: {
             /** End */
             end: string;
+            /** End Prop Id */
+            end_prop_id?: string | null;
             /** Prop Id */
             prop_id: string;
             /** Start */
             start: string;
+            /**
+             * Undated
+             * @default false
+             */
+            undated: boolean;
         };
         /**
          * DateValue
@@ -20666,8 +20678,17 @@ export interface components {
          *     database). M147: board, list and gallery; group_by for every type but the calendar. The
          *     properties a card, a list line or a phone's card shows are the visible `columns` (title
          *     first wherever it is).
+         *
+         *     M231 (WIKI.md §34.3-12), timeline: a bar per row from `date_prop_id`'s start to its end, or
+         *     (with `end_prop_id`) to that second date's end (its start when it has no end); `zoom`; the
+         *     visible `columns` show on the bars; `group_by` makes lanes; `arrows_by`, a relation of the
+         *     database to itself, draws an arrow from each row it names to this row (its 「先行」:
+         *     Notion's 「ブロック元」). The three keys are stored for a timeline only (another type's view
+         *     reads them as their defaults).
          */
         ViewIn: {
+            /** Arrows By */
+            arrows_by?: string | null;
             /** Calcs */
             calcs?: {
                 [key: string]: "count_all" | "count_values" | "count_empty" | "count_not_empty" | "count_unique" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest" | "latest" | "date_range" | "checked" | "unchecked" | "percent_checked";
@@ -20690,6 +20711,8 @@ export interface components {
             cover_prop_id?: string | null;
             /** Date Prop Id */
             date_prop_id?: string | null;
+            /** End Prop Id */
+            end_prop_id?: string | null;
             filter?: components["schemas"]["FilterGroup"] | null;
             group_by?: components["schemas"]["GroupBy"] | null;
             /** Host Page Id */
@@ -20706,10 +20729,18 @@ export interface components {
              * @default table
              * @enum {string}
              */
-            type: "table" | "calendar" | "board" | "list" | "gallery";
+            type: "table" | "calendar" | "board" | "list" | "gallery" | "timeline";
+            /**
+             * Zoom
+             * @default month
+             * @enum {string}
+             */
+            zoom: "day" | "week" | "month" | "quarter";
         };
         /** ViewOut */
         ViewOut: {
+            /** Arrows By */
+            arrows_by?: string | null;
             /** Calcs */
             calcs?: {
                 [key: string]: "count_all" | "count_values" | "count_empty" | "count_not_empty" | "count_unique" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest" | "latest" | "date_range" | "checked" | "unchecked" | "percent_checked";
@@ -20732,6 +20763,8 @@ export interface components {
             cover_prop_id?: string | null;
             /** Date Prop Id */
             date_prop_id?: string | null;
+            /** End Prop Id */
+            end_prop_id?: string | null;
             filter?: components["schemas"]["FilterGroup"] | null;
             group_by?: components["schemas"]["GroupBy"] | null;
             /** Host Page Id */
@@ -20750,7 +20783,13 @@ export interface components {
              * @default table
              * @enum {string}
              */
-            type: "table" | "calendar" | "board" | "list" | "gallery";
+            type: "table" | "calendar" | "board" | "list" | "gallery" | "timeline";
+            /**
+             * Zoom
+             * @default month
+             * @enum {string}
+             */
+            zoom: "day" | "week" | "month" | "quarter";
         };
         /** WebhookCreate */
         WebhookCreate: {

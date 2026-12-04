@@ -953,12 +953,22 @@ async def _select(
         if test is not None:
             rows = [r for r in rows if test(r)]
         if date_range is not None:
-            prop = ds.props_by_id(schema).get(date_range["prop_id"])
+            props = ds.props_by_id(schema)
+            prop = props.get(date_range["prop_id"])
             if prop is None or prop["type"] not in ds.DATEISH:
                 raise ds.InvalidView("The range needs a date property")
+            # M231 (WIKI.md §34.3-12): a timeline's window may end on a second date.
+            end_id = date_range.get("end_prop_id")
+            end_prop = props.get(end_id) if end_id is not None else None
+            if end_id is not None and (
+                end_prop is None or end_prop["type"] not in ds.DATEISH or end_id == prop["id"]
+            ):
+                raise ds.InvalidView("The range ends on another date property")
             first = ds.day_of(date_range["start"])
             last = ds.day_of(date_range["end"])
-            span = ds.in_range(prop, first, last)
+            span = ds.in_range(
+                prop, first, last, end_prop=end_prop, undated=bool(date_range.get("undated"))
+            )
             rows = [r for r in rows if span(r)]
         return ds.sort_rows(rows, schema, sort, ctx)
     except ds.InvalidView as exc:
@@ -2340,6 +2350,10 @@ def _forget_in_views(views: list[dict[str, Any]], prop_id: str, *, keep_sort: bo
         ds.prune_conditions(view.get("filter"), lambda c: c["prop_id"] == prop_id)
         if view.get("date_prop_id") == prop_id:
             view["date_prop_id"] = None
+        if view.get("end_prop_id") == prop_id:  # M231: the timeline ends on its start's end
+            view["end_prop_id"] = None
+        if view.get("arrows_by") == prop_id:  # M231: no arrows
+            view["arrows_by"] = None
         if (view.get("group_by") or {}).get("prop_id") == prop_id:
             view["group_by"] = None  # M147: a board then asks for another property
         if prop_id in (view.get("calcs") or {}):  # M221
@@ -2472,6 +2486,10 @@ async def _retype(
             view["cover"], view["cover_prop_id"] = "body", None
         if view.get("date_prop_id") == prop["id"] and new_type not in ds.DATEISH:
             view["date_prop_id"] = None
+        if view.get("end_prop_id") == prop["id"] and new_type not in ds.DATEISH:  # M231
+            view["end_prop_id"] = None
+        if view.get("arrows_by") == prop["id"] and not ds.arrows_fit(prop, str(database_id)):
+            view["arrows_by"] = None  # M231: not a relation to the database itself any more
         grouping = view.get("group_by") or {}
         if grouping.get("prop_id") == prop["id"]:
             if not ds.fits_group(view.get("type") or "table", prop):
@@ -2812,7 +2830,7 @@ async def put_view(
     doc = ds.view_doc(view_id, data.model_dump(mode="json"))
     _keep_restricted(doc, stored)
     try:
-        ds.check_view(record.schema_doc, doc)
+        ds.check_view(record.schema_doc, doc, database_id=str(page.id))
     except ds.InvalidView as exc:
         raise invalid_view(str(exc)) from exc
     # M222: what the view keeps that the API does not show (the sync's fingerprint) stays.

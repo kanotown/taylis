@@ -1,8 +1,8 @@
 """M222 (docs/WIKI.md §34.3-3, NOTION_SYNC.md §4.10): the sync brings Notion's views over, against
 the fake Notion (tests/notion_fake.py; nothing reaches Notion).
 
-Covered: each kind of view of a database (table, board, list, gallery, calendar; a timeline as a
-table; a form not made), the filter in M221's shape (a group, a relative date) and a filter that
+Covered: each kind of view of a database (table, board, list, gallery, calendar, (M231) a
+timeline; a form not made), the filter in M221's shape (a group, a relative date) and a filter that
 cannot come (dropped whole, the name marked), a linked view on another page as a page-only view
 embedded in that page, the report, a run with nothing new, Notion's change on a view nobody
 changed in Taylis, a view changed or deleted in Taylis (left; reported), the lab's own view, N14
@@ -74,7 +74,10 @@ def _views(fake: Any, papers: str) -> dict[str, str]:
         configuration={"cover": {"type": "page_cover"}, "cover_size": "large"},
     )
     ids["timeline"] = fake.add_view(
-        papers, "timeline", "Plan", configuration={"date_property_id": "whn"}
+        papers,
+        "timeline",
+        "Plan",
+        configuration={"date_property_id": "whn", "preference": {"zoom_level": "quarter"}},
     )
     ids["form"] = fake.add_view(papers, "form", "Ask")
     ids["ends"] = fake.add_view(
@@ -165,7 +168,14 @@ async def test_views_come_over_with_their_filters_and_linked_views_become_page_v
     assert views["Board"]["group_by"]["prop_id"] == props["Stage"]
     assert views["Calendar"]["date_prop_id"] == props["When"]
     assert (views["Gallery"]["cover"], views["Gallery"]["card_size"]) == ("page_cover", "large")
-    assert views["Plan"]["type"] == "table"
+    # M231: a timeline (a table before), by its date, at its scale.
+    plan = views["Plan"]
+    assert (plan["type"], plan["date_prop_id"], plan["zoom"]) == (
+        "timeline",
+        props["When"],
+        "quarter",
+    )
+    assert (plan["end_prop_id"], plan["arrows_by"]) == (None, None)
     ends = views["Ends" + nv.FILTER_MARK]
     assert ends["filter"] is None
 
@@ -185,8 +195,9 @@ async def test_views_come_over_with_their_filters_and_linked_views_become_page_v
     assert sorted(r["title"] for r in rows.json()["rows"]) == ["Alpha", "Beta"]
 
     dropped = _dropped(run)
-    for kind in ("view:form", "view:timeline", "view_filter:op:ends_with", "view_linked:extra"):
+    for kind in ("view:form", "view_filter:op:ends_with", "view_linked:extra"):
         assert dropped[kind]["count"] == 1, kind
+    assert "view:timeline" not in dropped  # M231
     assert dropped["view:form"]["examples"][0]["title"] == "Papers"
     assert dropped["view_linked:extra"]["examples"][0]["title"] == "Guide"
     refs = {

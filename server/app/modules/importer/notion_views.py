@@ -5,9 +5,9 @@ lists them, GET /v1/views/{id} has `type`, `name`, `parent`, `filter`, `sorts`, 
 so the tests can call them without a database:
 
 - `map_view`: one Notion view → a Taylis view (`ViewIn`'s form, as a PUT would store it) and the
-  short codes of what it could not keep (the run's `dropped` report). Table, board, list, gallery
-  and calendar stay what they are; a timeline is a table until the Docs have one (M231); a form,
-  chart, map, dashboard (or a type this code does not know) is not made.
+  short codes of what it could not keep (the run's `dropped` report). Table, board, list, gallery,
+  calendar and (M231) timeline stay what they are; a form, chart, map, dashboard (or a type this
+  code does not know) is not made.
 - the filter goes into M221's shape (the filter's own conditions, flat, and one level of groups;
   relative dates). One condition the Docs cannot hold drops the whole filter (half a filter
   would show other rows than Notion's) and the view's name says so;
@@ -34,9 +34,21 @@ from app.modules.importer.notion_api import compact_id
 from app.modules.wiki import dbschema as ds
 from app.modules.wiki.db_schemas import MAX_CONDITIONS, MAX_FILTER_GROUPS, ViewIn
 
-# The kinds of Notion views the Docs make as they are; the timeline as a table (M231 brings it).
-KEPT = frozenset(("table", "board", "list", "gallery", "calendar"))
-AS_TABLE = frozenset(("timeline",))
+# The kinds of Notion views the Docs make as they are (M231: the timeline too; a table before).
+KEPT = frozenset(("table", "board", "list", "gallery", "calendar", "timeline"))
+# M231: Notion's timeline scales (`preference.zoom_level`) as the Docs' four; the ones the Docs do
+# not have go to the nearest and are reported (view_option:zoom_<level>).
+ZOOMS = {
+    "hours": "day",
+    "day": "day",
+    "week": "week",
+    "bi_week": "week",
+    "month": "month",
+    "quarter": "quarter",
+    "year": "quarter",
+    "5_years": "quarter",
+}
+EXACT_ZOOMS = frozenset(("day", "week", "month", "quarter"))
 # Put after a view's name when its filter could not come along (WIKI.md §34.3-3).
 FILTER_MARK = "（絞り込みを外した）"
 MAX_NAME = 60
@@ -50,11 +62,7 @@ def view_id(notion_id: str) -> str:
 def made_type(view: Mapping[str, Any]) -> str | None:
     """The type the Docs make a Notion view as (None: not made)."""
     kind = str(view.get("type") or "")
-    if kind in KEPT:
-        return kind
-    if kind in AS_TABLE:
-        return "table"
-    return None
+    return kind if kind in KEPT else None
 
 
 @dataclass
@@ -78,6 +86,11 @@ class Resolver(Protocol):
     @property
     def zone(self) -> tzinfo:
         """The lab's zone (a time in a date filter is that day there)."""
+        ...
+
+    @property
+    def database_id(self) -> str | None:
+        """M231: the database's Taylis id (a timeline's arrows follow a relation to it)."""
         ...
 
     def prop(self, ref: str) -> Prop | None:
@@ -454,8 +467,6 @@ def map_view(view: Mapping[str, Any], resolver: Resolver) -> Mapped:
     kind = made_type(view)
     if kind is None:
         return Mapped(None, [f"view:{notion_type}"])
-    if notion_type in AS_TABLE:
-        dropped.append(f"view:{notion_type}")
     config = view.get("configuration")
     config = config if isinstance(config, Mapping) else {}
     doc: dict[str, Any] = {
@@ -476,6 +487,8 @@ def map_view(view: Mapping[str, Any], resolver: Resolver) -> Mapped:
         else:
             doc["type"] = kind = "table"
             dropped.append("view:calendar_without_date")
+    if kind == "timeline":
+        kind = _timeline(doc, config, resolver, dropped)
     if kind != "calendar":
         doc["group_by"] = _group(config.get("group_by"), resolver, kind, dropped)
     if config.get("sub_group_by"):
@@ -508,6 +521,50 @@ def map_view(view: Mapping[str, Any], resolver: Resolver) -> Mapped:
     return Mapped(_settled(doc, resolver, dropped), dropped)
 
 
+def _timeline(
+    doc: dict[str, Any], config: Mapping[str, Any], resolver: Resolver, dropped: list[str]
+) -> str:
+    """M231 (WIKI.md §34.3-12): a timeline's dates, scale and arrows (the bars' properties are its
+    `properties`, as any view's columns). Without a start date it is a table (as a calendar)."""
+    found = resolver.prop(str(config.get("date_property_id", "")))
+    if found is None or found.prop["type"] not in ds.DATEISH:
+        doc["type"] = "table"
+        dropped.append("view:timeline_without_date")
+        return "table"
+    doc["date_prop_id"] = found.prop["id"]
+    doc["end_prop_id"] = None
+    end_ref = config.get("end_date_property_id")
+    if end_ref:
+        end = resolver.prop(str(end_ref))
+        if (
+            end is not None
+            and end.prop["type"] in ds.DATEISH
+            and end.prop["id"] != found.prop["id"]
+        ):
+            doc["end_prop_id"] = end.prop["id"]
+        else:
+            dropped.append("view_option:end_date")
+    preference = config.get("preference")
+    level = preference.get("zoom_level") if isinstance(preference, Mapping) else None
+    doc["zoom"] = ZOOMS.get(str(level), "month") if level else "month"
+    if level and level not in EXACT_ZOOMS:
+        dropped.append(f"view_option:zoom_{str(level)[:20]}")
+    doc["arrows_by"] = None
+    arrows = config.get("arrows_by")
+    arrows_ref = arrows.get("property_id") if isinstance(arrows, Mapping) else None
+    if arrows_ref:
+        relation = resolver.prop(str(arrows_ref))
+        if relation is not None and ds.arrows_fit(relation.prop, resolver.database_id):
+            doc["arrows_by"] = relation.prop["id"]
+        else:
+            dropped.append("view_option:arrows")
+    if config.get("show_table") is True:
+        dropped.append("view_option:show_table")
+    if config.get("color_by") is True:
+        dropped.append("view_option:color_by")
+    return "timeline"
+
+
 def _settled(doc: dict[str, Any], resolver: Resolver, dropped: list[str]) -> dict[str, Any] | None:
     """The view as a PUT would store it; what still does not fit the schema goes (filter,
     groups, sort, in that order), or the view (None)."""
@@ -526,7 +583,7 @@ def _settled(doc: dict[str, Any], resolver: Resolver, dropped: list[str]) -> dic
             continue
         try:
             shaped = ViewIn.model_validate(doc).model_dump(mode="json")
-            ds.check_view(resolver.schema, shaped)
+            ds.check_view(resolver.schema, shaped, database_id=resolver.database_id)
         except (ValidationError, ds.InvalidView):
             continue
         return shaped

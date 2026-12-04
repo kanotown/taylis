@@ -191,6 +191,12 @@ def view_doc(view_id: str, view: Mapping[str, Any]) -> dict[str, Any]:
         # M221 (WIKI.md §34.3-2).
         "calcs": dict(view.get("calcs") or {}),
     }
+    # M231 (WIKI.md §34.3-12): a timeline's end date, scale and arrows. Only a timeline stores
+    # them: every other view's JSON (and its M222 fingerprint) stays as it was before M231.
+    if doc["type"] == "timeline":
+        doc["end_prop_id"] = view.get("end_prop_id")
+        doc["zoom"] = view.get("zoom") or "month"
+        doc["arrows_by"] = view.get("arrows_by")
     # M222 (WIKI.md §34.3-3): a page-only view names its page (a database's own view has no key).
     if view.get("host_page_id"):
         doc["host_page_id"] = str(view["host_page_id"])
@@ -1038,9 +1044,12 @@ def compile_filter(
     return _compile_group(props_by_id(schema), group, ctx, outer=True)
 
 
-def check_view(schema: Mapping[str, Any], view: Mapping[str, Any]) -> None:
+def check_view(
+    schema: Mapping[str, Any], view: Mapping[str, Any], *, database_id: str | None = None
+) -> None:
     """A saved view's sort, filter, calendar property and (M221) calculations fit the schema
-    (InvalidView)."""
+    (InvalidView). M231: a timeline's dates and arrows too (`database_id`: the database's own
+    id, which the arrows' relation must point at; None: not checked)."""
     props = props_by_id(schema)
     for key in view.get("sort") or []:
         prop = props.get(key["prop_id"])
@@ -1059,11 +1068,42 @@ def check_view(schema: Mapping[str, Any], view: Mapping[str, Any]) -> None:
         prop = props.get(view.get("date_prop_id") or "")
         if prop is None or prop["type"] not in DATEISH:
             raise InvalidView("A calendar needs a date property")
+    if view.get("type") == "timeline":
+        check_timeline(schema, view, database_id=database_id)
     if view.get("cover") == "files":  # M229
         prop = props.get(view.get("cover_prop_id") or "")
         if prop is None or prop["type"] != "files":
             raise InvalidView("A files cover needs a files property")
     check_group(schema, view.get("type") or "table", view.get("group_by"))
+
+
+def check_timeline(
+    schema: Mapping[str, Any], view: Mapping[str, Any], *, database_id: str | None = None
+) -> None:
+    """M231 (WIKI.md §34.3-12): a timeline's start (a date, created or changed time), its other
+    end (another such property, or none) and its arrows (a relation of the database to itself,
+    or none)."""
+    props = props_by_id(schema)
+    start = props.get(view.get("date_prop_id") or "")
+    if start is None or start["type"] not in DATEISH:
+        raise InvalidView("A timeline needs a date property")
+    end_id = view.get("end_prop_id")
+    if end_id is not None:
+        end = props.get(end_id)
+        if end is None or end["type"] not in DATEISH or end_id == start["id"]:
+            raise InvalidView("A timeline ends on another date property")
+    arrows_id = view.get("arrows_by")
+    if arrows_id is not None and not arrows_fit(props.get(arrows_id), database_id):
+        raise InvalidView("Arrows follow a relation of the database to itself")
+
+
+def arrows_fit(prop: Mapping[str, Any] | None, database_id: str | None) -> bool:
+    """M231: whether a timeline may draw its arrows by the property: a relation (pointing at the
+    database itself, when `database_id` is given)."""
+    if prop is None or prop["type"] != "relation":
+        return False
+    target = (prop.get("relation") or {}).get("database_id")
+    return database_id is None or str(target) == str(database_id)
 
 
 def check_group(schema: Mapping[str, Any], view_type: str, group: Mapping[str, Any] | None) -> None:
@@ -1106,12 +1146,39 @@ def search_words(q: str | None) -> list[str]:
     return fold(q or "").split()
 
 
-def in_range(prop: Mapping[str, Any], first: date, last: date) -> Predicate:
+def in_range(
+    prop: Mapping[str, Any],
+    first: date,
+    last: date,
+    *,
+    end_prop: Mapping[str, Any] | None = None,
+    undated: bool = False,
+) -> Predicate:
+    """Rows whose date touches [first, last]. M231: with `end_prop`, the row's span runs to that
+    date's end (`row_span`); `undated` keeps the rows with no date on `prop` too."""
+
     def test(row: Row) -> bool:
-        found = date_span(cell_value(prop, row))
-        return found is not None and found[0] <= last and found[1] >= first
+        found = row_span(prop, end_prop, row)
+        if found is None:
+            return undated
+        return found[0] <= last and found[1] >= first
 
     return test
+
+
+def row_span(
+    prop: Mapping[str, Any], end_prop: Mapping[str, Any] | None, row: Row
+) -> tuple[date, date] | None:
+    """(first day, last day) of a row on a date property — M231: or from its start to another
+    date property's end (its start when it has no end). An end that is empty or before the
+    start leaves the first date's own span."""
+    found = date_span(cell_value(prop, row))
+    if found is None or end_prop is None:
+        return found
+    other = date_span(cell_value(end_prop, row))
+    if other is None or other[1] < found[0]:
+        return found
+    return found[0], other[1]
 
 
 # --- groups (M147, WIKI.md §22.4) ----------------------------------------------------------------
