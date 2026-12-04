@@ -150,7 +150,33 @@ def world() -> World:
                     "options": [
                         {"id": "s1", "name": "draft", "color": "yellow"},
                         {"id": "s2", "name": "done", "color": "green"},
-                    ]
+                    ],
+                    # M229: Notion's groups (by name; the second one by its place).
+                    "groups": [
+                        {"id": "g1", "name": "To-do", "option_ids": ["s1"]},
+                        {"id": "g2", "name": "作業中", "option_ids": []},
+                        {"id": "g3", "name": "Complete", "option_ids": ["s2"]},
+                    ],
+                },
+            },
+            # M229: a rollup over a synced relation is a rollup; one with a function the Docs
+            # do not have stays its values.
+            "Author count": {
+                "id": "ac",
+                "type": "rollup",
+                "rollup": {
+                    "relation_property_name": "Authors",
+                    "rollup_property_name": "Name",
+                    "function": "count",
+                },
+            },
+            "Author share": {
+                "id": "as",
+                "type": "rollup",
+                "rollup": {
+                    "relation_property_name": "Authors",
+                    "rollup_property_name": "Name",
+                    "function": "percent_per_group",
                 },
             },
             "Tags": {
@@ -220,6 +246,8 @@ def world() -> World:
             "Mail": "a@example.com",
             "Note": [rt("first one")],
             "Score": {"type": "number", "number": 3},
+            "Author count": {"type": "number", "number": 1, "function": "count"},
+            "Author share": {"type": "number", "number": 0.5, "function": "percent_per_group"},
             "Created": "2026-10-01T04:40:00.000Z",
             "Key": {"prefix": "P", "number": 1},
             "Files": [
@@ -374,12 +402,19 @@ async def test_first_run_writes_the_tree_databases_people_and_files(
         "Mail": "text",
         "Note": "text",
         "Score": "number",
+        "Author count": "rollup",
+        "Author share": "number",
         "Created": "date",
-        "Key": "text",
+        "Key": "unique_id",
+        "Files": "files",
         "Authors": "relation",
-    }  # no button; files go into the row's body
+    }  # no button
     assert props["Ratio"]["number_format"] == "percent"
     assert [o["name"] for o in props["Stage"]["options"]] == ["draft", "done"]
+    # M229: a status with its groups, a unique ID with Notion's prefix and numbers, a rollup.
+    assert props["Stage"]["status"] is True
+    assert [o["group"] for o in props["Stage"]["options"]] == ["todo", "done"]
+    assert props["Key"]["unique_id"] == {"prefix": "P", "next": 2}
     assert [o["color"] for o in props["Tags"]["options"]] == ["blue", "red"]
     alpha = await _page(db, w.alpha)
     values = alpha.props or {}
@@ -403,10 +438,14 @@ async def test_first_run_writes_the_tree_databases_people_and_files(
     assert values[props["Note"]["id"]] == "first one"
     assert values[props["Score"]["id"]] == 3
     assert values[props["Created"]["id"]]["start"] == "2026-10-01T13:40:00+09:00"
-    assert values[props["Key"]["id"]] == "P-1"
+    assert values[props["Key"]["id"]] == 1
+    assert values[props["Author share"]["id"]] == 0.5
+    assert props["Author count"]["id"] not in values  # worked out at every read
     csv = await db.scalar(select(Attachment).where(Attachment.page_id == alpha.id))
     assert csv is not None and csv.filename == "data.csv"
-    assert alpha.body == f"Alpha's notes.\n\n[data.csv](attachment:{csv.id})\n"
+    # M229: the row's files cell (no longer a link at the end of its body).
+    assert values[props["Files"]["id"]] == [str(csv.id)]
+    assert alpha.body == "Alpha's notes.\n"
     beta = await _page(db, w.beta)
     assert (beta.props or {})[props["When"]["id"]] == {
         "start": "2026-10-07",
@@ -1082,9 +1121,8 @@ async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
         "cover:external": (1, 1),
         "comments": (2, 1),
         "property:formula:number": (1, 1),
-        "property:status:select": (1, 1),
-        "property:unique_id:text": (1, 1),
-        "property:files:body": (1, 1),
+        "property:rollup:number": (1, 1),  # M229: only the one that stays values
+        "rollup_fn:percent_per_group": (1, 1),
         "property:button:none": (1, 1),
         "formula_fn:if": (1, 1),
         "formula_fn:dateBetween": (1, 1),
@@ -1094,6 +1132,9 @@ async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
     for kind, (count, pages) in expect.items():
         assert (dropped[kind]["count"], dropped[kind]["pages"]) == (count, pages), kind
     assert "background:yellow" not in dropped and "formula_fn:prop" not in dropped
+    for kept in ("status:select", "unique_id:unique_id", "files:files", "rollup:rollup"):
+        assert f"property:{kept}" not in dropped  # M229
+    assert "rollup_fn:count" not in dropped
     assert "icon:custom_emoji" not in dropped
     example = dropped["text_color:red"]["examples"][0]
     assert example == {"title": "Home", "notion_id": compact(w.home), "page_id": str(home_page.id)}
@@ -1158,10 +1199,78 @@ async def test_m220_a_new_converter_reads_every_page_once(
     await _sync(app, client)
     revisions = await _count(db, WikiPageRevision)
     children = w.fake.count("/children")
-    monkeypatch.setattr(notion_sync, "CONVERTER", "3")
+    monkeypatch.setattr(notion_sync, "CONVERTER", "next")
     again = await _sync(app, client)
     assert w.fake.count("/children") > children  # every page read once more
     assert again["items"] == [] and await _count(db, WikiPageRevision) == revisions  # same form
     children = w.fake.count("/children")
     third = await _sync(app, client)
     assert w.fake.count("/children") == children and third["dropped"] == []
+
+
+async def test_m229_rollups_ids_files_and_statuses_from_notion(
+    app: FastAPI, db: AsyncSession, client: AsyncClient, as_user: Actor
+) -> None:
+    w = world()
+    users = await _setup(app, db, client, as_user, w.fake)
+    run = await _sync(app, client)
+    assert run["status"] == "done", run
+    papers_id = (await _page(db, w.papers)).id
+    record = await db.get(WikiDatabase, papers_id)
+    assert record is not None
+    props = {p["name"]: p for p in record.schema_doc["properties"]}
+    # The rollup reads the synced relation (Authors) and the related database's title.
+    assert props["Author count"]["rollup"] == {
+        "relation_prop_id": props["Authors"]["id"],
+        "target_prop_id": "title",
+        "fn": "count_all",
+    }
+    response = await client.post(f"{API}/wiki/databases/{papers_id}/query", json={"limit": 10})
+    rows = response.json()["rows"]
+    counts = {r["title"]: r["computed"][props["Author count"]["id"]]["value"] for r in rows}
+    assert counts == {"Alpha": 1, "Beta": 0, "Gamma": 2}
+    alpha = next(r for r in rows if r["title"] == "Alpha")
+    assert [f["filename"] for f in alpha["computed"][props["Files"]["id"]]] == ["data.csv"]
+
+    # A column an earlier sync made as values (before M229) becomes the new type, its views'
+    # filters that no longer fit go, and its numbers are Notion's again.
+    key_id = props["Key"]["id"]
+    old = []
+    for prop in record.schema_doc["properties"]:
+        if prop["id"] == key_id:
+            prop = {"id": key_id, "name": "Key", "type": "text"}
+        old.append(prop)
+    contains = {"prop_id": key_id, "op": "contains", "value": "P"}
+    views = [{**v, "filter": {"combinator": "and", "conditions": [contains]}} for v in record.views]
+    record.schema_doc = {"properties": old}
+    record.views = views
+    alpha_page = await _page(db, w.alpha)
+    alpha_page.props = {**(alpha_page.props or {}), key_id: "P-1"}
+    await db.commit()
+    w.fake.touch(w.alpha)
+    again = await _sync(app, client)
+    assert again["status"] == "done", again
+    db.expire_all()
+    await db.refresh(users["admin"])
+    record = await db.get(WikiDatabase, papers_id)
+    assert record is not None
+    props = {p["name"]: p for p in record.schema_doc["properties"]}
+    assert props["Key"]["id"] == key_id and props["Key"]["type"] == "unique_id"
+    assert sum(1 for p in record.schema_doc["properties"] if p["name"] == "Key") == 1
+    assert all(v["filter"]["conditions"] == [] for v in record.views)
+    assert ((await _page(db, w.alpha)).props or {})[key_id] == 1
+    # A row made in Taylis takes the next number; the next run never takes it back.
+    response = await client.post(
+        f"{API}/wiki/databases/{papers_id}/rows",
+        json={"title": "made in Taylis", "client_save_id": key()},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["row"]["props"][key_id] == 2
+    w.fake.touch(w.beta)
+    await _sync(app, client)
+    db.expire_all()
+    await db.refresh(users["admin"])
+    record = await db.get(WikiDatabase, papers_id)
+    assert record is not None
+    numbered = next(p for p in record.schema_doc["properties"] if p["id"] == key_id)
+    assert numbered["unique_id"]["next"] == 3

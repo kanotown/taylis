@@ -52,6 +52,7 @@ touched.
 """
 
 import hashlib
+import json
 import logging
 import re
 import tempfile
@@ -123,6 +124,7 @@ from app.modules.importer.notion_import import (
 from app.modules.users.models import User
 from app.modules.wiki import dbschema as ds
 from app.modules.wiki import events
+from app.modules.wiki.db_schemas import MAX_CELL_FILES
 from app.modules.wiki.models import WikiDatabase, WikiPage
 from app.modules.wiki.schemas import MAX_DEPTH
 
@@ -135,8 +137,9 @@ MAX_BLOCK_DEPTH = 30
 MAX_GONE_CHECKS = 300
 MAX_ITEMS = 1000
 # M220: the converter's version, remembered with each page's last_edited_time (`stamp`): when the
-# conversion changes, every page is read once more and gets the new form.
-CONVERTER = "2"
+# conversion changes, every page is read once more and gets the new form. M229: "3" (a row's
+# files are its files cell now, no longer links at the end of its body).
+CONVERTER = "3"
 # M220: the `dropped` report: at most this many kinds, each with this many pages as examples.
 MAX_DROPPED_KINDS = 80
 DROPPED_EXAMPLES = 5
@@ -162,14 +165,17 @@ NOTION_COLORS = {
     "pink": "pink",
     "red": "red",
 }
-# Notion property type → the Docs' (WIKI.md §5.2). Formulas and rollups follow their values;
-# `files` go at the end of the row's body (the Docs have no files property yet); relations are
-# relations within the synced databases (else their titles as text).
+# Notion property type → the Docs' (WIKI.md §5.2). Formulas follow their values; relations are
+# relations within the synced databases (else their titles as text). M229 (WIKI.md §34.3-10): a
+# status is a select with its groups, a unique ID keeps Notion's numbers, files are a files cell
+# (Notion's own files; an outside link stays a link at the end of the row's body), and a rollup is
+# a rollup when its relation is synced and it reads what the Docs can (else its values).
 DIRECT_TYPES = {
     "rich_text": "text",
     "number": "number",
     "select": "select",
     "status": "select",
+    "files": "files",
     "multi_select": "multi_select",
     "date": "date",
     "people": "person",
@@ -181,17 +187,63 @@ DIRECT_TYPES = {
     "phone_number": "text",
     "created_time": "date",
     "last_edited_time": "date",
-    "unique_id": "text",
+    "unique_id": "unique_id",
+}
+# M229: Notion's rollup functions → the Docs' (the others stay values: percent_unchecked,
+# count_per_group, percent_per_group).
+ROLLUP_FNS = {
+    "count": "count_all",
+    "count_all": "count_all",
+    "count_values": "count_values",
+    "empty": "count_empty",
+    "not_empty": "count_not_empty",
+    "unique": "count_unique",
+    "count_unique_values": "count_unique",
+    "percent_empty": "percent_empty",
+    "percent_not_empty": "percent_not_empty",
+    "sum": "sum",
+    "average": "average",
+    "median": "median",
+    "min": "min",
+    "max": "max",
+    "range": "range",
+    "earliest_date": "earliest",
+    "latest_date": "latest",
+    "date_range": "date_range",
+    "checked": "checked",
+    "count_checked": "checked",
+    "unchecked": "unchecked",
+    "count_unchecked": "unchecked",
+    "percent_checked": "percent_checked",
+    "show_original": "show_original",
+    "show_unique": "show_unique",
+}
+# M229: a status group's name → the Docs' group (else by its place: the first, the second, the
+# third).
+STATUS_GROUP_NAMES = {
+    "to-do": "todo",
+    "to do": "todo",
+    "todo": "todo",
+    "not started": "todo",
+    "未着手": "todo",
+    "in progress": "doing",
+    "doing": "doing",
+    "進行中": "doing",
+    "complete": "done",
+    "completed": "done",
+    "done": "done",
+    "完了": "done",
 }
 NOTES = {
-    "status": "ステータス → セレクト",
+    "status": "ステータス（グループ付きのセレクト）",
+    "files": "ファイル（Notion のファイルを添付に）",
     "email": "メール → テキスト",
     "phone_number": "電話 → テキスト",
     "created_time": "作成日時（Notion の値）",
     "last_edited_time": "更新日時（Notion の値）",
     "created_by": "作成者（Notion の人）",
     "last_edited_by": "更新者（Notion の人）",
-    "unique_id": "ID → テキスト",
+    "unique_id": "一意の ID（Notion の番号）",
 }
 
 
@@ -483,6 +535,10 @@ class NotionSync(NotionImport):
         self.view_refs: dict[str, tuple[uuid.UUID, str | None]] = {}
         self.linked_refs: dict[str, tuple[uuid.UUID, str | None]] = {}
         self._views_written: set[uuid.UUID] = set()
+        # M229: each row's files cells (row key, column name) → attachment ids; the databases
+        # whose earlier value columns became rollups / unique IDs (their views are checked).
+        self.cell_files: dict[tuple[str, str], list[uuid.UUID]] = {}
+        self.adopted_props: dict[str, set[str]] = {}
 
     # ---- what the run knows ---------------------------------------------------------------
 
@@ -1035,9 +1091,11 @@ class NotionSync(NotionImport):
         """M220: a property that is only a value in Taylis (or not there at all), by its type and
         what was stored (``property:formula:number``); the functions formulas use; rollups'."""
         kind = str(schema.get("type"))[:30]
-        stored = "body" if kind == "files" else guess.type if guess is not None else "none"
+        stored = guess.type if guess is not None else "none"
+        # M229: statuses, unique IDs, files and the rollups that became rollups are not dropped.
         if (
-            kind in ("formula", "rollup", "status", "unique_id", "files")
+            kind == "formula"
+            or (kind == "rollup" and stored != "rollup")
             or guess is None
             or (kind == "relation" and stored != "relation")
         ):
@@ -1047,7 +1105,7 @@ class NotionSync(NotionImport):
             assert isinstance(formula, dict)
             for name in formula_functions(formula.get("expression")):
                 self.dropped.add(f"formula_fn:{name}", nid)
-        elif kind == "rollup":
+        elif kind == "rollup" and stored != "rollup":
             rollup = schema.get("rollup") if isinstance(schema.get("rollup"), dict) else {}
             assert isinstance(rollup, dict)
             function = str(rollup.get("function") or "?")[:40]
@@ -1068,6 +1126,10 @@ class NotionSync(NotionImport):
             if target in self.databases:
                 return Guess("relation", target=target)
             return Guess("text", "関係（同期していないデータベース）→ 題名の文字")
+        if kind == "rollup":
+            rolled = self._rollup_guess(schema, found)
+            if rolled is not None:
+                return rolled
         if kind in ("formula", "rollup"):
             for rid in found.rows:
                 value = (self.found[rid].obj.get("properties") or {}).get(schema.get("name")) or {}
@@ -1087,7 +1149,206 @@ class NotionSync(NotionImport):
                         mapped, f"{'数式' if kind == 'formula' else 'ロールアップ'}（値だけ）"
                     )
             return Guess("text", f"{'数式' if kind == 'formula' else 'ロールアップ'}（値だけ）")
-        return None  # files (in the row's body), buttons, verification, places …
+        return None  # buttons, verification, places …
+
+    # ---- M229 (WIKI.md §34.3-10): rollups, unique IDs, files, statuses ---------------------
+
+    def _rollup_guess(self, schema: dict[str, Any], found: Found) -> Guess | None:
+        """A rollup over a relation that is synced as a relation, reading a property the Docs
+        can roll up (not a formula, a rollup, a relation or files) with a function they have:
+        a rollup (its settings are found when every schema is planned, `_plan_rollups`).
+        Anything else: None (its values, as before)."""
+        rollup = schema.get("rollup") if isinstance(schema.get("rollup"), dict) else {}
+        assert isinstance(rollup, dict)
+        fn = ROLLUP_FNS.get(str(rollup.get("function")))
+        props = (found.source or {}).get("properties")
+        relation = (props or {}).get(str(rollup.get("relation_property_name")))
+        if fn is None or not isinstance(relation, dict) or relation.get("type") != "relation":
+            return None
+        cfg = relation.get("relation") if isinstance(relation.get("relation"), dict) else {}
+        assert isinstance(cfg, dict)
+        target = self.found.get(compact_id(str(cfg.get("database_id", ""))))
+        if target is None or target.nid not in self.databases:
+            return None
+        target_props = (target.source or {}).get("properties")
+        read = (target_props or {}).get(str(rollup.get("rollup_property_name")))
+        if not isinstance(read, dict):
+            return None
+        kind = str(read.get("type"))
+        mapped = "title" if kind == "title" else DIRECT_TYPES.get(kind)
+        if mapped is None or not ds.rollup_fits({"id": "x", "type": mapped}, fn):
+            return None
+        return Guess(
+            "rollup",
+            f"ロールアップ（{rollup.get('relation_property_name')} の "
+            f"{rollup.get('rollup_property_name')}）",
+        )
+
+    def _schema(self, dbp: DatabasePlan) -> None:
+        """M229: before the import's rules, a column an earlier sync made as values (a unique ID
+        as text, a rollup as its values' type) becomes the new type when Taylis left its type as
+        it was; after them, a unique ID's prefix and a status's groups."""
+        self._adopt_value_columns(dbp)
+        super()._schema(dbp)
+        for column in dbp.columns:
+            if column.prop is None or not isinstance(column, SyncColumn):
+                continue
+            if column.prop.get("type") == "unique_id":  # (a pending pair has no type yet)
+                inner = column.notion.get("unique_id")
+                prefix = str((inner if isinstance(inner, dict) else {}).get("prefix") or "")
+                cfg = column.prop.get("unique_id") or {}
+                if cfg.get("prefix") != prefix[:10] or "next" not in cfg:
+                    column.prop["unique_id"] = {"prefix": prefix[:10], "next": cfg.get("next", 1)}
+                    dbp.schema_changed = True
+
+    def _adopt_value_columns(self, dbp: DatabasePlan) -> None:
+        existing = self._existing_schema.get(dbp.plan.target)
+        if not existing or dbp.plan.state not in ("same", "edited"):
+            return
+        props = existing.get("properties", [])
+        for column in dbp.columns:
+            new = column.guess.type
+            old = {
+                "unique_id": ("text", "number"),
+                "rollup": ("text", "number", "checkbox", "date"),
+            }.get(new)
+            if old is None or any(
+                p.get("name") == column.name[:100] and p["type"] == new for p in props
+            ):
+                continue
+            found = next(
+                (p for p in props if p.get("name") == column.name[:100] and p["type"] in old),
+                None,
+            )
+            if found is None:
+                continue
+            for key in ("options", "number_format", "relation", "status"):
+                found.pop(key, None)
+            found["type"] = new
+            self.adopted_props.setdefault(dbp.plan.key, set()).add(found["id"])
+
+    def _plan_rollups(self) -> None:
+        """M229: each rollup column's settings, now that every schema is planned: its relation
+        (a column of its database) and the property it reads (a column of the related one)."""
+        by_target = {d.plan.target: d for d in self.databases.values()}
+        for dbp in self.databases.values():
+            by_name = {c.name: c for c in dbp.columns if c.prop is not None}
+            for column in dbp.columns:
+                if column.prop is None or column.prop.get("type") != "rollup":
+                    continue
+                assert isinstance(column, SyncColumn)
+                rollup = column.notion.get("rollup") or {}
+                relation = by_name.get(str(rollup.get("relation_property_name")))
+                relation_prop = relation.prop if relation is not None else None
+                if relation_prop is None or relation_prop.get("type") != "relation":
+                    continue
+                target_db = (relation_prop.get("relation") or {}).get("database_id")
+                target = by_target.get(uuid.UUID(str(target_db))) if target_db else None
+                if target is None:
+                    continue
+                name = str(rollup.get("rollup_property_name"))
+                read = next(
+                    (c.prop for c in target.columns if c.prop is not None and c.name == name),
+                    None,
+                )
+                if read is None and name == target.header[0]:
+                    read = {"id": ds.TITLE_ID, "type": "title"}
+                fn = ROLLUP_FNS.get(str(rollup.get("function")), "count_all")
+                if read is None or not ds.rollup_fits(read, fn):
+                    continue
+                cfg = {
+                    "relation_prop_id": relation_prop["id"],
+                    "target_prop_id": read["id"],
+                    "fn": fn,
+                }
+                if column.prop.get("rollup") != cfg:
+                    column.prop["rollup"] = cfg
+                    dbp.schema_changed = True
+
+    def _plan_unique_ids(self) -> None:
+        """M229: a unique ID keeps Notion's numbers; the next a Taylis row takes is past the
+        highest (never back: rows made in Taylis since keep theirs, `_write_database`)."""
+        for dbp in self.databases.values():
+            for column in dbp.columns:
+                prop = column.prop
+                if prop is None or prop.get("type") != "unique_id":
+                    continue
+                numbers = [r.props.get(prop["id"]) for r in dbp.rows]
+                top = max((n for n in numbers if isinstance(n, int)), default=0)
+                cfg = prop.setdefault("unique_id", {"prefix": "", "next": 1})
+                if top + 1 > int(cfg.get("next") or 1):
+                    cfg["next"] = top + 1
+                    dbp.schema_changed = True
+
+    async def _plan_cell_files(self) -> None:
+        """M229: each row's files cells: Notion's own files, fetched as the row's attachments (a
+        file fetched before is used again, without reading it; the key is the one the links at the
+        end of the body had, so those files are the cell's now)."""
+        for dbp in self.databases.values():
+            columns = [c for c in dbp.columns if c.guess.type == "files"]
+            if not columns:
+                continue
+            for plan in dbp.rows:
+                found = self.found.get(plan.key)
+                if found is None or plan.state not in ("new", "same"):
+                    continue
+                props = found.obj.get("properties")
+                for column in columns:
+                    value = (props or {}).get(column.name) if isinstance(props, dict) else None
+                    if not isinstance(value, dict) or value.get("type") != "files":
+                        continue
+                    ids: list[uuid.UUID] = []
+                    for entry in value.get("files") or []:
+                        if not isinstance(entry, dict) or entry.get("type") == "external":
+                            continue
+                        url = str((entry.get("file") or {}).get("url", ""))
+                        if not url:
+                            continue
+                        name = attachments.sanitize_filename(str(entry.get("name") or "file"))
+                        where = f"{value.get('id')}:{urlsplit(url).path}"
+                        fp = await self._fetch(
+                            plan, f"{plan.key}:p:{_sha(where, 24)}", url, name, False
+                        )
+                        if fp is not None and fp.target not in ids:
+                            ids.append(fp.target)
+                    if ids:
+                        self.cell_files[(plan.key, column.name)] = ids[:MAX_CELL_FILES]
+
+    async def _write_database(self, plan: Plan) -> None:
+        """M229: a unique ID's next number never goes back (rows made in Taylis during the run
+        keep theirs); the views of a database whose value columns became rollups / unique IDs
+        lose the filters, sorts and calculations those no longer take."""
+        dbp = self.databases[plan.key]
+        record = await self.db.get(WikiDatabase, plan.target, with_for_update=True)
+        if record is not None and dbp.schema_changed:
+            stored = ds.props_by_id(record.schema_doc)
+            for prop in dbp.schema.get("properties", []):
+                before = stored.get(prop["id"]) or {}
+                if prop["type"] == "unique_id" and before.get("type") == "unique_id":
+                    cfg = prop.setdefault("unique_id", {"prefix": "", "next": 1})
+                    cfg["next"] = max(
+                        int(cfg.get("next") or 1),
+                        int((before.get("unique_id") or {}).get("next") or 1),
+                    )
+        adopted = self.adopted_props.get(plan.key)
+        if record is not None and adopted:
+            props = ds.props_by_id(dbp.schema)
+            views = json.loads(json.dumps(record.views))
+            for view in views:
+                ds.prune_conditions(view.get("filter"), lambda c: c["prop_id"] in adopted)
+                view["sort"] = [
+                    s for s in view.get("sort") or [] if s.get("prop_id") not in adopted
+                ]
+                view["calcs"] = {
+                    k: v
+                    for k, v in (view.get("calcs") or {}).items()
+                    if k not in adopted or (k in props and v in ds.calcs_of(props[k]))
+                }
+                if (view.get("group_by") or {}).get("prop_id") in adopted:
+                    view["group_by"] = None
+            record.views = views
+            dbp.schema_changed = True
+        await super()._write_database(plan)
 
     def _pair_dual_relations(self) -> None:
         """Notion's two-way relation (dual_property) is the Docs' two-way relation: the side
@@ -1147,6 +1408,36 @@ class NotionSync(NotionImport):
                 }
             )
             names.add(name)
+            dbp.schema_changed = True
+        if kind == "status":
+            self._status_groups(dbp, column, schema.get("status") or {})
+
+    def _status_groups(self, dbp: DatabasePlan, column: Column, status: dict[str, Any]) -> None:
+        """M229: a status's options in Notion's groups (by the group's name, else its place:
+        To-do, In progress, Complete); an option in no group goes to 未着手."""
+        assert column.prop is not None
+        names = {
+            str(o.get("id")): str(o.get("name", "")).strip()[:100]
+            for o in status.get("options") or []
+            if isinstance(o, dict)
+        }
+        group_of: dict[str, str] = {}
+        groups = [g for g in status.get("groups") or [] if isinstance(g, dict)]
+        for index, group in enumerate(groups):
+            key = STATUS_GROUP_NAMES.get(str(group.get("name", "")).strip().casefold())
+            if key is None:
+                key = ds.STATUS_GROUPS[min(index, 2)]
+            for option_id in group.get("option_ids") or []:
+                if str(option_id) in names:
+                    group_of.setdefault(names[str(option_id)], key)
+        before = json.dumps(column.prop.get("options"), sort_keys=True), column.prop.get("status")
+        options = [
+            {**o, "group": group_of.get(o["name"], o.get("group") or "todo")}
+            for o in column.prop.get("options", [])
+        ]
+        column.prop["options"] = ds.status_options(options)
+        column.prop["status"] = True
+        if (json.dumps(column.prop["options"], sort_keys=True), True) != before:
             dbp.schema_changed = True
 
     # ---- views (M222) ----------------------------------------------------------------------
@@ -1384,6 +1675,9 @@ class NotionSync(NotionImport):
                 prefix = inner.get("prefix")
                 return f"{prefix}-{number}" if prefix else str(number)
             return self._value_text(value) or None
+        if kind == "unique_id":  # M229: Notion's number
+            number = inner.get("number") if isinstance(inner, dict) else None
+            return number if isinstance(number, int) and not isinstance(number, bool) else None
         if kind == "number":
             return inner if isinstance(inner, int | float) and not isinstance(inner, bool) else None
         if kind == "checkbox":
@@ -1416,6 +1710,11 @@ class NotionSync(NotionImport):
         for column in dbp.columns:
             prop = column.prop
             if prop is None or prop.get("type") == "relation" or not isinstance(column, SyncColumn):
+                continue
+            if prop["type"] == "files":  # M229: fetched by _plan_cell_files
+                ids = self.cell_files.get((row.key, column.name))
+                if ids:
+                    out[prop["id"]] = [str(i) for i in ids]
                 continue
             value = props.get(column.name)
             if not isinstance(value, dict):
@@ -1551,10 +1850,14 @@ class NotionSync(NotionImport):
         return out
 
     async def _row_files(self, plan: Plan, found: Found) -> list[str]:
-        """A row's `files` properties: links at the end of its body (as the zip import does)."""
+        """A row's `files` properties: links at the end of its body (as the zip import does).
+        M229: Notion's own files of a files column are the row's files cell (_plan_cell_files);
+        only an outside link stays here (a files cell holds attachments)."""
         lines: list[str] = []
         props = found.obj.get("properties")
-        for value in (props or {}).values() if isinstance(props, dict) else []:
+        columns = plan.database.columns if plan.database is not None else []
+        cells = {c.name for c in columns if c.guess.type == "files"}
+        for prop_name, value in props.items() if isinstance(props, dict) else []:
             if not isinstance(value, dict) or value.get("type") != "files":
                 continue
             for entry in value.get("files") or []:
@@ -1565,6 +1868,8 @@ class NotionSync(NotionImport):
                     url = str((entry.get("external") or {}).get("url", ""))
                     if url.startswith(("http://", "https://")):
                         lines.append(f"[{label_text(name) or url}]({url})")
+                    continue
+                if prop_name in cells:
                     continue
                 url = str((entry.get("file") or {}).get("url", ""))
                 if not url:
@@ -1954,9 +2259,12 @@ class NotionSync(NotionImport):
             self.reorder()
             self._plan_databases()
             await self.convert()
+            await self._plan_cell_files()  # M229
             self._split_long_bodies()
             await self._load_state(only_new_keys=True)
             self._plan_places_and_values()
+            self._plan_rollups()  # M229
+            self._plan_unique_ids()
             if self.only is not None:
                 plan = self.by_nid.get(self.only)
                 if plan is not None and plan.state == "same":
