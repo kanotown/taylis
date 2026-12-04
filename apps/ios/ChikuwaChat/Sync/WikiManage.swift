@@ -213,7 +213,8 @@ enum WikiPageText {
             case .toggle(let title, _, let blocks):
                 add(text(title), top: top, toggles: toggles)
                 for inner in blocks { walk(inner.block, line: inner.line, top: top, toggles: toggles + [line]) }
-            case .bookmark(let url, _): add(url, top: top, toggles: toggles)
+            case .bookmark(let url, _, _): add(url, top: top, toggles: toggles)
+            case .file(let name, _, _): add(name, top: top, toggles: toggles)
             case .math, .rule, .embed, .toc: break
             }
         }
