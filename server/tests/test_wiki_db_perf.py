@@ -305,5 +305,5 @@ async def test_rollups_and_ids_of_5000_rows(
     for name, ms in results.items():
         assert ms < TARGET_MS * 2, (name, ms)
     out = await databases.query(db, alice, db_id, cases["sorted by a rollup (every row)"])
-    sums = [r.computed[total].value for r in out.rows]  # type: ignore[union-attr]
+    sums = [float(r.computed[total].value or 0) for r in out.rows]  # type: ignore[union-attr, arg-type]
     assert sums == sorted(sums, reverse=True) and out.total == ROWS
