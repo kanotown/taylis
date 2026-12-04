@@ -96,7 +96,7 @@ export function droppedLabel(kind: string): string {
     return t("notionSync.dropped.property", { type: word("notionSync.propType", type), stored: word("notionSync.stored", stored) });
   }
   if (what === "file") return t("notionSync.dropped.file", { detail: reasonText(detail) ?? detail });
-  if ((what === "icon" || what === "cover") && detail) {
+  if ((what === "icon" || what === "cover" || what === "comment_skipped") && detail) {
     const own = `notionSync.dropped.${what}.${detail}` as MessageKey;
     if (t(own) !== own) return t(own);
   }
@@ -377,6 +377,11 @@ export function RunReport({ run, busy, onOverwrite }: { run: NotionSyncRunOut; b
       )}
       {!all && run.items.length > ITEMS_SHOWN && (
         <Button size="sm" variant="ghost" onClick={() => setAll(true)}>{t("notionSync.more", { count: run.items.length - ITEMS_SHOWN })}</Button>
+      )}
+      {run.comments && (
+        <p className="text-xs text-muted" data-testid="notion-comments">
+          {t("notionSync.comments.summary", { threads: run.comments.threads, comments: run.comments.comments, updated: run.comments.updated, resolved: run.comments.resolved, reopened: run.comments.reopened, skipped: run.comments.skipped })}
+        </p>
       )}
       {run.dropped && run.dropped.length > 0 && <DroppedTable dropped={run.dropped} />}
     </div>

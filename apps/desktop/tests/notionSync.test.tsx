@@ -328,7 +328,13 @@ it("dropped kinds in words, unknown ones as they are", () => {
   expect(droppedLabel("property:place:none")).toBe("プロパティ：場所 → 取り込まない");
   expect(droppedLabel("formula_fn:dateBetween")).toBe("数式の関数 dateBetween");
   expect(droppedLabel("rollup_fn:sum")).toBe("ロールアップの関数 sum");
+  // M222 / M227 kinds
+  expect(droppedLabel("view:chart")).toBe("ビュー（chart。Taylis に無い種類なので作らない）");
+  expect(droppedLabel("view_filter:ends_with")).toBe("ビューの絞り込みを外した（ends_with）");
+  expect(droppedLabel("views:too_many")).toBe("データベースのビュー（上限の 20 を超えたので移せなかった）");
+  expect(droppedLabel("comment_unplaced")).toBe("ブロックへのコメント（場所を移せず、ページ全体のコメントにした）");
+  expect(droppedLabel("comment_skipped:edited_in_taylis")).toBe("コメント（Taylis で直したので上書きしない）");
   expect(droppedLabel("file:too_large")).toBe("ファイル（添付の上限を超える）");
-  expect(droppedLabel("views")).toBe("データベースのビュー（まだ移さない）");
+  expect(droppedLabel("views")).toBe("データベースのビュー（上限の 20 を超えたので移せなかった）");
   expect(droppedLabel("something_newer:x")).toBe("something_newer:x");
 });
