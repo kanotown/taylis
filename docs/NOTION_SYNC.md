@@ -11,7 +11,7 @@
 | N1 | 向き | **Notion → Taylis の片方向**。Taylis での編集を Notion へ書き戻さない | 双方向は競合の扱いが大きい。移る途中の道具には片方向で足りる |
 | N2 | 上書きの規則 | zip の取り込み（WIKI.md §6.4）と**同じ規則**：まだ無いページ・行・添付を足す。取り込んだあと Taylis で編集していないページは、Notion で変わっていれば新しい版（`kind = 'import'`）で上書き。Taylis で編集したページ・行は触らず報告に出す。Taylis のゴミ箱・完全に消したページは作り直さない | 利用者がもう知っている約束。Taylis での編集が消えない |
 | N3 | 対応の覚え方 | `import_refs (source = 'notion')` を zip の取り込みと**共有**する（Notion の id は書き出しのファイル名の 32 桁と API の UUID で同じもの。ハイフンを除いて比べる） | zip で取り込み済みのページが、そのまま同期で更新される |
-| N4 | 認証 | Notion の「インテグレーション」（内部、読み取りだけ：Read content と、人の対応のために Read user information including email。M220 から任意で Read comments：未解決のコメントを数える（§4.9）。M227 で移す）のトークン。管理画面で入れ、API キー（AI.md §16、`provider_keys`）と同じ暗号化で保存し、`notion` を事業者に足す。表示は末尾 4 文字だけ | M197 と同じ置き方・同じ守り方 |
+| N4 | 認証 | Notion の「インテグレーション」（内部、読み取りだけ：Read content と、人の対応のために Read user information including email。M220 から任意で Read comments：未解決のコメント（M220 は数えるだけ（§4.9）、M227 から Taylis のページのコメントに移す（§4.12）））のトークン。管理画面で入れ、API キー（AI.md §16、`provider_keys`）と同じ暗号化で保存し、`notion` を事業者に足す。表示は末尾 4 文字だけ | M197 と同じ置き方・同じ守り方 |
 | N5 | 何を同期するか | インテグレーションに共有された最上位のページ・データベース（Notion の search API で見えるもの）。管理者は Taylis 側の置き場所（最上位、またはあるページの下）と、最初に作る根の共有（zip の `--access` と同じ 3 つ）を選ぶ | Notion 側で「どこを渡すか」を決められる |
 | N6 | 変わったものの見つけ方 | ページ・データベースの `last_edited_time` を `import_refs` に覚え、変わったものだけブロックを読み直す。データベースは行の `last_edited_time` で | API の回数を減らす（平均 3 回/秒の上限） |
 | N7 | 変換 | API のブロックの JSON を Taylis の Markdown に変える。対応は zip の取り込みと同じ範囲（見出し・段落・リスト・ToDo・トグル・コールアウト・引用・コード・数式・表・区切り・画像とファイル・ブックマークと埋め込み（リンクに。M156 からブックマークは URL だけの行）・子ページ・子データベース・同期ブロック（写し）・列（縦に並べる））。データベースのプロパティは API が型を持っているので型の推測は要らない。取れないものは WIKI.md §6.5 と同じ | 同じ見え方。zip と同期を行き来しても揺れない |
@@ -36,7 +36,8 @@ GET    /admin/wiki/notion-sync/runs      → NotionSyncRunOut[]（最近 20 回�
 NotionSyncRunOut = {id, trigger: "schedule"|"manual", status: "running"|"done"|"failed", started_at, finished_at,
                     added, updated, skipped_edited, deleted_in_notion, failed, items: [{kind, title, notion_id, page_id|null,
                     result, reason|null}], dropped: [{kind, count, pages, examples: [{title, notion_id|null,
-                    page_id|null}]}]（M220、§4.9）, error|null}
+                    page_id|null}]}]（M220、§4.9）, comments: {threads, comments, updated, resolved, reopened,
+                    skipped}|null（M227、§4.12）, error|null}
 POST   /admin/wiki/notion-sync/overwrite ← {page_id} → 200 NotionSyncItemOut（N14。items の 1 つと同じ形）
 ```
 
@@ -257,6 +258,15 @@ M220 から、値だけになるプロパティ（数式・値のままのロー
   `configuration.properties[].property_id`・`filter.property`・`sorts[].property` が id か名前か（両方で引く）、`group_by` の形
   （ステータス・日付）、ギャラリーの `cover`、ビューの変更でデータベースの `last_edited_time` が変わるか（変わるなら毎回読まなくて
   よい）、研究室の規模での要求の数。
+- M227（§4.12）：（1）`GET /v1/comments?block_id=<ページ>` がブロックに付いたコメント（`parent.type = "block_id"`）も返すか。返すなら
+  最初にそれを見た後はブロックごとに聞かない（報告の要求の数で分かる）。返さないならブロックごとに聞く分、最初の回が長くなる（約
+  ブロックの数 ÷ 3 秒。30 分で切れて続きは次の回）。（2）Notion でコメントを足す・解決するとページの `last_edited_time` が変わるか。
+  変わらないなら、本文が変わらないページに後から付いたコメントは、そのページが Notion で次に編集されるまで来ない（その場合は毎回
+  ページの id だけ聞くなどを考える）。（3）文字の一部を選んで付けたコメント（インラインのディスカッション）の `parent` がその
+  ブロックか。（4）`display_name.resolved_name`・`created_by` の人の id（Read user information が無いと名前だけ）、ゲスト・
+  インテグレーションが書いたもの。（5）`property_id` のコメント（データベースの行のプロパティ）、添付のあるコメント、
+  `rich_text` のメンション・リンク・数式の形。（6）解決したディスカッションが返らなくなること（Taylis で解決になる）、Notion で
+  解決を戻したときにまた返ること（Taylis で再開）、コメントを消したとき。
 
 ### 4.9 M220：取りこぼしを減らし、落としたものを数える（2026-12-04）
 
@@ -305,7 +315,8 @@ WIKI.md §34.3-1・§34.5 の M220（利用者の決定：§34.6 はすべて推
 | `property:<型>:<入れた形>` | 値だけ・同期しないプロパティ（`formula`・`rollup`・`status`・`unique_id`・`files`・同期していない先への `relation`・`button` など）。入れた形は `text`・`number`・`checkbox`・`date`・`select`・`body`（行の本文の末尾）・`none`。`pages` はデータベースの数 |
 | `formula_fn:<名前>`・`rollup_fn:<関数>` | 数式が使う関数（`formula.expression` の `名前(`、文字列の中は除く。`prop` は数えない）・ロールアップの関数（U2 で M232 の範囲を決める） |
 | `views_unreadable` | Notion がビューの一覧を返さなかった注記（M220 の `views`（ビューの数）は M222 でやめた。移せなかったものは `view:…`・`view_filter:…` など、§4.10・WIKI.md §34.12.2） |
-| `comments`・`comments_unreadable`・`comments_failed` | 未解決のコメント（M227 で移す）・インテグレーションに Read comments が無い（403）注記・ほかの誤りの注記 |
+| `comments`・`comments_unreadable`・`comments_failed` | 未解決のコメント（M220〜M226 のサーバだけ。M227 から移すので数えず、移したものは回の `comments`、§4.12）・インテグレーションに Read comments が無い（403）注記・ほかの誤りの注記 |
+| `comment_unplaced`・`comment_attachments`・`comment_skipped:<理由>` | M227（§4.12）：本文に無いブロックへのコメントのスレッド（ページ全体にした）・コメントの添付（取らない）・移さなかったコメント（`too_many_threads`・`too_many_comments`・`deleted_in_taylis`・`edited_in_taylis`） |
 | `file:<理由>` | 取れなかったファイル（理由は項目の `reason` と同じ。`too_large` など） |
 
 - **保存**：`notion_sync_runs` に列を足さず、`items`（JSON）の最後に `{"kind": "_dropped", "dropped": [...]}` を 1 つ持つ
@@ -316,7 +327,7 @@ WIKI.md §34.3-1・§34.5 の M220（利用者の決定：§34.6 はすべて推
   `GET /v1/comments?block_id=<ページ>`（ページの id で返るものだけ。ブロックに付いたコメントも入るかは本物で確かめる）。
   研究室の規模（約 430 のページ・行）の最初の回で約 450 回、3 回/秒で約 2.5 分増える。コメントは 403（能力が無い）か、ほかの誤り
   （404 を除く）で 1 回だけ注記してやめる。ビューも同じ。401 は回を `notion_unauthorized` で終える（前と同じ）。N14 の上書きは
-  数えない（要求も増えない）。
+  数えない（要求も増えない）。M227 からコメントはブロックごとにも聞き、N14 でも読む（§4.12）。
 - **変換の版**：`import_refs.source_version` は `last_edited_time` に変換の版を付けたもの（`2026-12-03T10:00:00.000Z#2`、
   `notion_sync.stamp`・`CONVERTER`）。変換が変わると（M220 で `2`）次の回はすべてのページ・行・データベースを 1 回読み直す：
   Taylis で編集していないものは本文が変われば `import` の新しい版で上書き（§4.8 の初回と同じ）、同じなら版を作らずアイコン・
@@ -336,7 +347,8 @@ WIKI.md §34.3-1・§34.5 の M220（利用者の決定：§34.6 はすべて推
 **本物の Notion の最初の同期の前に利用者がすること**：
 
 1. （任意）インテグレーションの能力に **Read comments** を足す（Notion の開発者の画面の「機能」）。足さなければ報告に
-   「コメント（数えていない）」と出るだけ。M227 で未解決のコメントを移すには要る（§34.6 U9 は「足す」）。
+   「コメント（数えていない）」と出るだけ。M227 で未解決のコメントを移すには要る（§34.6 U9 は「足す」）。後から足しても、
+   それまでに読んだページは次の回にもう一度読まれてコメントが来る（§4.12）。
 2. M220 を入れたサーバで同期する（M220 より前に同期していれば、次の回はすべてを読み直すので数分長くかかる）。
 3. 最初の回の「取り込めなかったもの」で、文字の色・背景の色の数（U3：多ければ M230）、列を使うページの数（U4：10 以上なら
    M235）、数式の関数（U2：M232 の一覧）を見る。ビューとコメントの数は M222・M227 の見込み。
@@ -435,3 +447,87 @@ WIKI.md §34.3-10・§34.16。対応は §4.4 の表。移行なし。`importer/
 - **テスト**：`tests/test_notion_sync.py` の最初の回（ステータスのグループ・ID の番号と `next`・ファイルのマスと本文・ロールアップ
   の型・値のままのロールアップの `dropped`）を直し、M229 の 1 つ（ロールアップの設定と値・ファイルの `computed`・前の回のテキストの
   ID が同じプロパティのまま一意の ID になりビューの絞り込みが外れる・Taylis で作った行の番号と次の回の `next`）を足した。
+
+### 4.12 M227：Notion のコメントを移す（2026-12-04）
+
+WIKI.md §34.3-8・§34.6 U9（利用者の決定：インテグレーションに Read comments を足す）・§34.20。**移行なし**（M226 の `wiki_comments` と
+`import_refs`）。API は `NotionSyncRunOut.comments` を足した（OpenAPI と Desktop の型を作り直した）。`importer/notion_comments.py`
+（読み方は `notion_sync.py` の `_probe_comments`・`_read_comments`、ブロック → 行の表は `notion_blocks.py` の `Rendered.lines`）。
+
+**読む**
+
+- その回にブロックを読んだページ・行（N6：Notion で変わった・初めて・N14 の上書き）ごとに `GET /v1/comments?block_id=<ページ>`、
+  続けてそのページのブロックごとに `GET /v1/comments?block_id=<ブロック>`（子ページ・子データベース・列・同期ブロックの入れ物と、
+  ほかのページの同期ブロックの写しの中は聞かない）。ページの答えにブロックのコメント（`parent.type = "block_id"`）があれば Notion は
+  ページの id ですべて返すと分かるので、その回はもうブロックごとに聞かない（§4.8 の M227（1））。同じコメントは id で 1 つにする。
+- Notion が返すのは未解決のものだけ（古い順）。`discussion_id` ごとにスレッドにする。
+- 回の初めに 1 回だけ（最初のページで）聞いて、コメントを読めるかを決める（その答えは最初のページを読むときに使い回す）。403 なら
+  `comments_unreadable` を注記してその回はもう聞かない、ほかの誤りは `comments_failed`（M220 と同じ）。
+- **全部は読めなかったページ**（能力が無い・誤り・30 分の打ち切り）は、覚える版の末尾に `n` を付ける（`2026-12-03T10:00:00.000Z#4n`）。
+  コメントを読める回は、そのページが Notion で変わっていなくてももう一度読む（能力を後から足したときも、次の回にコメントが来る）。
+  読めない回は読み直さない（毎回すべてを読み直さない）。
+- 打ち切りはブロックの読み込みと同じ 30 分（N11）。ページのコメントの途中で切れたら、そこまでのものを書き、そのページは `n` で次の回へ。
+- **変換の版を `4` にした**：M227 を入れた後の最初の回はすべてのページ・行を 1 回読み直してコメントを読む（本文が同じなら版は作らない）。
+
+**書く**（ページ・リンク・関係を書いた後、ページごとに 1 つのトランザクション。ページの行を共有ロック（`FOR SHARE`、コメントの作成と
+同じ）で持つので、位置を置く間 head は変わらない）
+
+| Notion | Taylis |
+| --- | --- |
+| ディスカッション（`discussion_id`） | スレッド（`import_refs (kind = 'comment_thread')`） |
+| コメント（古い順） | スレッドのコメント（`kind = 'comment'`）。`created_at` は Notion の `created_time`、Notion で直されていれば `edited_at` に `last_edited_time`。`client_id` は Notion のコメントの id の UUIDv5 |
+| ページへのコメント | ページ全体のスレッド（`anchor` なし） |
+| ブロックへのコメント | そのブロックが本文になった行（変換が返す「ブロック → 行」の表。子の行も含む）。`quote` はその行の読む人に見える文字（`visible_line`）の先頭 60 字（スマホがブロックに付けるのと同じ）。`place` で引用のある行に狭め、変換した本文と head が違えば（行の末尾の外のファイルのリンク・長い本文の分割）`reanchor` で head に写す |
+| 本文に無いブロック（書かないブロック・「続き」のページに行った・写せなかった） | ページ全体のスレッドで、最初のコメントの頭の行に「（Notion ではブロックへのコメント。場所は移せませんでした）」（`comment_unplaced`） |
+| 行のプロパティへのコメント（`property_id`） | ページ全体のスレッドで、頭の行に「（Notion ではプロパティ「名前」へのコメント）」 |
+| `created_by` がメールで Taylis の人に合う | その人が書いたコメント（N9 と同じ対応） |
+| 合わない人・ゲスト・インテグレーション、人のメールを読めない（Read user information が無い） | 同期の作者（§4.5）が書いたコメントで、本文の頭に「（Notion：名前）」（名前は `display_name.resolved_name`、無ければ Notion の人の名前） |
+| `rich_text` | メッセージの書き方（太字・斜体・取り消し・コード・リンク・数式・改行。ハイライト・色・下線は無し）。人のメンションはメールで合えば `<@id>`、合わなければ `@名前`。ページのメンションは題名の文字（メッセージの書き方に `page:` のリンクが無いため。Notion の URL のリンクはそのまま） |
+| 添付（`attachments`） | 取らない。本文の最後に「（Notion の添付 n 件は移していません）」（`comment_attachments`） |
+| 4,000 字を超える本文 | 4,000 字で切る（最後に「…」） |
+
+**誰にも知らせない**：活動（`page_comment`）・`wiki.commented`・プッシュ・（M228 の）フォローは作らない（過去の記録なので）。ページを
+開いている人の画面のために、変わったページごとに `wiki.comments.changed`（`thread_id: null`）を 1 つだけ出す。未読の点は Taylis で
+書かれたものと同じに数える（読んだ位置より後の、ほかの人のコメント）。移したコメントの書き手が Taylis の人なら、その後の Taylis での
+返信はその人に知らせる（M226 のスレッドの参加者）。
+
+**次の回から**（そのページを読んだ回だけ）
+
+- 新しいディスカッション・返信だけを足す（`import_refs` にあるものは足さない）。
+- Notion で直されたコメントは、Taylis で誰も直していなければ（今の本文のハッシュが覚えたものと同じ）書き直す（`updated`）。Taylis でも
+  直されていれば触らない（`comment_skipped:edited_in_taylis`）。
+- **Notion が返さなくなったスレッド**（Notion で解決・削除）：そのページのコメントを**すべて読めた回だけ**、同期が作ったスレッドで、
+  Taylis で誰も返信していなければ解決にする（解決した人は同期の作者、`resolved`）。**1 回だけ**（`import_refs` の版に `r:<解決の時刻>`）：
+  Taylis で誰かが再開したらそのまま。Taylis で返信のあるスレッドは開いたまま（話が Taylis で続いている）。
+- 同期が解決にしたスレッドを Notion がまた返したら（Notion で解決を戻した）、再開する（`reopened`。位置は解決したときの版から head
+  へ）。Taylis の人が解決にしたものは再開しない。解決済みのスレッドにも Notion の新しい返信は足す。
+- Taylis で消したスレッドは作り直さない（その新しい返信は `comment_skipped:deleted_in_taylis`）。Notion で 1 件だけ消されたコメントは
+  Taylis では消さない（N10）。
+- Taylis で作ったスレッドとコメントには触らない。上限はコメントの作成と同じ（1 ページの未解決 200・1 スレッド 500。超えた分は
+  `comment_skipped:too_many_threads` / `too_many_comments`）。
+- Notion で本文が変わってページが上書きされると、未解決のスレッドの位置はほかの保存と同じくサーバが付け替える（M226）。同期は前に
+  置いた位置を置き直さない。
+- Taylis で編集されたので触らないページ（N2）はブロックを読まないので、コメントも読まない。N14 で上書きすると読む。
+- 移さなかったもの（`comment_skipped:…`・`comment_unplaced`・`comment_attachments`）は、そのページを読んだ回ごとに数える（M220 の
+  `dropped` と同じく「その回に読んだもの」）。
+
+**回の報告**：`comments {threads, comments, updated, resolved, reopened, skipped}`（コメントを読んだページが無い回・読めない回は
+`null`）。M220 の `dropped` の `comments`（数えただけ）は M227 から出さない（前の回の報告には残る）。保存は `_dropped` と同じく
+`notion_sync_runs.items` の JSON に `{"kind": "_comments", "comments": {...}}`（`_dropped` の前。`notion_sync_service.pack_items` /
+`comments_of`）。監査 `wiki.notion_synced` の `details.comments` とログにも出す。管理画面に出すのは Desktop の後の作業（今は `dropped`
+の新しい種類が符号のまま出る）。
+
+**要求の数**：読んだページ・行ごとに 1 + そのブロックの数（Notion がページの id でブロックのコメントも返すと分かれば 1）、回ごとに 1
+（読めるかの確かめ）。研究室の規模（約 430 のページ・行、ブロックは見込みで数千）の最初の回で数千回、3 回/秒で 20〜40 分なので、30 分で
+切れて 10 分後の回が続きを読む。2 回目からは Notion で変わったページだけ。
+
+**テスト**：`tests/test_notion_sync_comments.py`（6：ページ・ブロック・トグルの中のブロック・書かないブロック・プロパティのコメント、
+人（メールで合う・合わない・知らない人）とメンション、添付、Notion の時刻、知らせない（活動・`wiki.commented`・プッシュが無い、
+`wiki.comments.changed` だけ）、本文が変わらない、`import_refs`。もう一度の回：何も変わらなければ何もしない、Taylis のスレッド・返信・
+直したコメント・消したスレッド、Notion の返信・直し・新しいディスカッション・解決（返信のあるものは開いたまま）・本文の変更で位置が
+付いていく・解決を戻すと再開・また解決・Taylis で再開したら触らない。Read comments が無い → 足した後の回で読み直す。ページの id で
+ブロックのコメントが返る Notion。コメントの途中の打ち切り。N14）、`tests/test_notion_blocks.py`（+3：ブロック → 行の表（見出し・
+空行がまとまる段落・リストの子・トグル・引用・入れ子のコールアウト・表の行・書かないブロック・列・同期ブロック）、コメントの書き方、
+聞くブロック。ほかのケースの本文でも表が本文に合うことを確かめる）、`tests/test_notion_sync.py` の M220 の 2 つ（`comments` を数えず
+に移す、403 で `comments: null`）。偽の Notion に `add_comment`（ページ・ブロック・プロパティ・返信・知らない人・添付）・
+`edit_comment`・`resolve`・`page_lists_block_comments`。

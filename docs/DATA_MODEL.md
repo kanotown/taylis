@@ -1638,7 +1638,8 @@ CREATE TABLE wiki_comments (
                                                             --  state: ok | orphaned, by: text | lines, rev_id (行がどの版のものか)}
   resolved_at timestamptz,                                  -- 最初のコメントだけ
   resolved_by uuid REFERENCES users(id) ON DELETE SET NULL,
-  client_id   uuid NOT NULL,                                -- 再送で 2 つ作らない (書いた人ごと)
+  client_id   uuid NOT NULL,                                -- 再送で 2 つ作らない (書いた人ごと)。M227 の Notion の同期は
+                                                            -- Notion のコメントの id の UUIDv5 (時刻は Notion のもの、import_refs)
   created_at  timestamptz NOT NULL DEFAULT now(),
   edited_at   timestamptz,
   deleted_at  timestamptz,                                  -- 生きたコメントが残る間は「削除されました」。全部消えたスレッドは無い扱い
@@ -3044,6 +3045,11 @@ M222（WIKI.md §34.12）：同期が作ったビューは `kind = 'view'`（`so
 ページ、`source_version` は Taylis のビューの id。Taylis で消したビューを作り直さないため）、リンクされたデータベースは
 `kind = 'linked'`（`source_id` はページの `child_database` の 32 桁、`target_id` は元のデータベース、`source_version` は
 ページだけのビューの id か空）。
+M227（WIKI.md §34.20、NOTION_SYNC.md §4.12）：同期が移したコメントのスレッドは `kind = 'comment_thread'`（`source_id` は
+Notion の `discussion_id` の 32 桁、`target_id` はスレッドの最初のコメント（`wiki_comments.id = thread_id`）、`source_version` は
+空か、同期が解決にしたとき `r:<解決の時刻のマイクロ秒>`）、コメントは `kind = 'comment'`（`source_id` は Notion のコメントの
+32 桁、`target_id` は `wiki_comments.id`、`source_version` は書いた本文の SHA-256 の先頭 16 桁：Taylis で直されたかの印）。
+ページの `source_version` の末尾の `n`（`…#4n`）は「そのページのコメントをまだ全部は読めていない」（コメントを読める回がもう一度読む）。
 
 移行 (`app.cli import-mattermost`、infra/README.md「Mattermost からの移行」) で作った行ごとに 1 行。もう一度
 実行すると、ここにある移行元の行は飛ばす (後から増えた投稿だけを足す)。外部キーは張らない (移行元ごとに
