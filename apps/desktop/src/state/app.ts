@@ -1466,6 +1466,29 @@ export class AppController {
   }
 
   /**
+   * M233 (WIKI.md §34.24): 「リマインダー」 on a date chip — a reminder only I get, about the date mention `value` of a
+   * page. The page's head must hold the date (the editor saves first); the server moves it with the date afterwards.
+   */
+  async setPageReminder(pageId: string, value: string, at: Date): Promise<boolean> {
+    if (!this.api) return false;
+    try {
+      const row = await this.api.createPageReminder(pageId, { mention: value, remind_at: at.toISOString() });
+      this.store.applyReminder(row);
+      this.setNotice(t("dateMention.reminderSet", { when: scheduleLabel(row.remind_at) }));
+      return true;
+    } catch (error) {
+      this.setError(error);
+      return false;
+    }
+  }
+
+  /** M233: my open reminders on a page's date `value` (pending and fired). */
+  pageReminders(pageId: string, value: string): ReminderOut[] {
+    const id = pageId.toLowerCase();
+    return this.store.listReminders().filter((row) => row.page_id?.toLowerCase() === id && row.mention === value);
+  }
+
+  /**
    * Cancels a pending reminder or marks a fired one done. A 404 means it is already closed (on another device, or done by
    * the server when I acknowledged or replied): it leaves the list all the same.
    */
@@ -2861,7 +2884,14 @@ export class AppController {
       onSignedOut: () => { if (session.engine === engine) void this.handleSignedOut(session); },
       onReminder: (reminder) => {
         if (this.quiet(session)) return;
-        void notify(this.notificationTitle(session, t("notification.reminder")), (reminder.note ? `${reminder.note} — ` : "") + reminder.preview);
+        // M233: a page's date reminder says the page and its line, and a click opens the page.
+        const pageId = reminder.page_id;
+        const text = pageId ? `「${reminder.page_title || t("docs.untitled")}」${reminder.preview ? `：${reminder.preview}` : ""}` : reminder.preview;
+        void notify(
+          this.notificationTitle(session, t("notification.reminder")),
+          (reminder.note ? `${reminder.note} — ` : "") + text,
+          pageId ? () => void this.openFromNotification(session.serverUrl, () => this.requestOpenPage(pageId)) : undefined,
+        );
       },
       // M51: my calendar alarm (phones get the server's push; the open app says it too), worded like that push.
       // Review v0.1.22 #9: null when the occurrence it is for is not known here: a neutral line, never another occurrence's.

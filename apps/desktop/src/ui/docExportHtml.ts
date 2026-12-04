@@ -15,6 +15,7 @@ import { getLocale, intlLocale, t } from "../i18n";
 import { formatSize } from "./attachmentLayout";
 import { outline, type OutlineEntry } from "./canvasText";
 import { codeLanguageLabel } from "./codeLanguages";
+import { dateTitle, localZone } from "./dateMentions";
 import { splitCustomEmoji } from "./customEmoji";
 import { replaceShortcodes } from "./emoji";
 import { embedFor, providerName } from "./embeds";
@@ -587,6 +588,9 @@ function inlineToken(token: Token, ctx: Ctx): string {
       return mentionHtml(token, ctx);
     case "math":
       return mathHtml(token.text, token.display, ctx) ?? `<code class="math-source">${esc(token.display ? `$$${token.text}$$` : `$${token.text}$`)}</code>`;
+    case "date":
+      // M233: a date chip as the whole date (an export is read later: no 明日), in the exporter's zone and language.
+      return `<span class="mention date-mention">${esc(dateTitle(token.value, localZone(), getLocale()))}</span>`;
     case "newline":
       return "<br>";
   }

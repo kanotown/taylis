@@ -16,6 +16,7 @@ import { type EmojiOnly, emojiOnly, JUMBO } from "./emojiOnly";
 import { t } from "../i18n";
 import { MathView } from "./MathView";
 import { MentionCard } from "./UserPopover";
+import { DateChip, type DateReminders } from "./DateChip";
 
 const NO_CUSTOM: ReadonlyMap<string, CustomEmojiOut> = new Map();
 
@@ -248,6 +249,8 @@ export interface InlineOptions {
   keywords?: readonly string[];
   groups?: ReadonlyMap<string, GroupOut>;
   citations?: ReadonlyMap<string, Citation>;
+  /** M233: a Docs page's date chips offer my reminders on them (absent: canvases, history, the chip alone). */
+  dateReminders?: DateReminders | null;
 }
 
 /**
@@ -364,6 +367,9 @@ export function inline(tokens: Token[], users: Map<string, UserPublic>, options:
         return <code key={i}>{token.text}</code>;
       case "codeblock":
         return <pre key={i}>{token.text}</pre>;
+      case "date":
+        // M233 (WIKI.md §34.24): a date mention of the canvas dialect.
+        return <DateChip key={i} value={token.value} reminders={options.dateReminders} />;
       case "link": {
         // M202: an AI answer's [n] for a page or a file (the same chip as a message's [n]).
         const cited = options.citations?.get(token.url);

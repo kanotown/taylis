@@ -42,7 +42,7 @@ export function fakeHost(): PageEditorHost {
   return {
     portals: new PortalRegistry(),
     sources: new SourceMap(),
-    render: { pageLink: () => null, emoji: () => null, image: () => null, embed: () => null, bookmark: () => null, file: () => null, math: () => null, inlineMath: () => null, calloutIcon: () => null },
+    render: { pageLink: () => null, emoji: () => null, image: () => null, embed: () => null, bookmark: () => null, file: () => null, math: () => null, inlineMath: () => null, date: () => null, calloutIcon: () => null },
     imageBlock: () => null,
     toc: () => null,
     setEmbedView: () => {},
@@ -51,6 +51,7 @@ export function fakeHost(): PageEditorHost {
     isEmoji: (name) => name === "smile" || name === "party",
     pickIcon: () => {},
     editMath: () => {},
+    editDate: () => {},
     save: () => {},
     link: () => {},
     focusTitle: () => {},

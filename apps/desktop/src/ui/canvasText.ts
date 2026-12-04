@@ -3,6 +3,7 @@
  * the body is replaced by the server's merged one, and the headings for the outline. apps/shared/canvas_markdown.json
  * holds the cases the three clients share.
  */
+import { dateReading } from "./dateMentions";
 import { type Block, type HeadingLevel, parseBlocks, TASK_LINE, type Token } from "./markdown";
 
 /**
@@ -183,6 +184,8 @@ export function visibleText(tokens: readonly Token[]): string {
           return `<@group:${token.groupId}>`;
         case "mention_all":
           return `<!${token.target}>`;
+        case "date":
+          return dateReading(token.value) ?? ""; // M233: `2026-12-04` / `2026-12-04 15:00`
         case "newline":
           return " ";
         default:

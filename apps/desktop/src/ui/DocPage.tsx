@@ -55,7 +55,7 @@ import { CO_EDITING_SAVE_MS } from "../sync/wikiPresence";
 import type { CanvasCaret } from "../sync/types";
 import { AddPageComment, clickedThread, type CommentDraft, CommentsButton, CommentsPanel, SelectionCommentButton, usePageComments, useReadingMarks, useReadingSelection } from "./PageComments";
 import { commentMarks, type NewAnchor } from "./commentAnchors";
-import { desktopPageEditorEnv } from "./pageEditorDesktopEnv";
+import { desktopPageEditorEnv, pageDateReminders } from "./pageEditorDesktopEnv";
 import { PageFindBar, type PageFindHandle, usePageFindKeys } from "./PageFind";
 import { CANVAS_SPLIT_DEFAULT, CANVAS_SPLIT_MAX, CANVAS_SPLIT_MIN, clampCanvasSplit, type DocsEditorMode, docsEditorModeOf, readCanvasSplit, writeCanvasSplit } from "./prefs";
 import { Button, cn, Menu, MenuCheckboxItem, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, PopoverContent, PopoverRoot, PopoverTrigger } from "./primitives";
@@ -321,6 +321,8 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
 
   // M153a: the editor sees the app through PageEditorEnv (the same editor is bundled for the phones).
   const editorEnv = useMemo(() => desktopPageEditorEnv(controller, pageId), [controller, pageId]);
+  // M233: my reminders on the date chips of the reading view and the Markdown mode's preview (edits saved first).
+  const dateReminders = useMemo(() => pageDateReminders(controller, pageId, () => saver.flush()), [controller, pageId, saver]);
   const docLinks = useMemo(() => ({
     lookup: (q: string) => lookupPages(controller, q),
     createChild: () => createChildRef(controller, pageId),
@@ -620,7 +622,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
             <div ref={setPreviewBox} className="min-h-0 min-w-0 flex-1 overflow-y-auto" aria-label={t("canvas.previewLabel")} data-find-root="">
               <div className="mx-auto max-w-3xl px-6 py-4">
                 <div className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-muted">{t("composer.preview")}</div>
-                <CanvasBody body={saver.text} controller={controller} onToggleTask={onToggleTask} />
+                <CanvasBody body={saver.text} controller={controller} onToggleTask={onToggleTask} dateReminders={dateReminders} />
               </div>
             </div>
           )} />
@@ -645,7 +647,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
                   const threadId = commentsOn ? clickedThread(drawnMarks.current, event) : null;
                   if (threadId) openThread(threadId);
                 }}>
-                  <CanvasBody body={text} controller={controller} onToggleTask={offlineCopy ? null : onToggleTask} className="mt-5" />
+                  <CanvasBody body={text} controller={controller} onToggleTask={offlineCopy ? null : onToggleTask} className="mt-5" dateReminders={offlineCopy ? null : dateReminders} />
                 </div>
               )}
               {kind === "database" && (

@@ -5999,7 +5999,8 @@ export interface paths {
         };
         /**
          * List Reminders
-         * @description My open reminders: fired ones first (newest nudge on top), then pending by time.
+         * @description My open reminders: fired ones first (newest nudge on top), then pending by time. M233:
+         *     with `include=page`, those about date mentions on pages too.
          */
         get: operations["list_reminders_api_v1_reminders_get"];
         put?: never;
@@ -6022,7 +6023,7 @@ export interface paths {
         post?: never;
         /**
          * Close Reminder
-         * @description Cancels a pending reminder or marks a fired one done.
+         * @description Cancels a pending reminder or marks a fired one done (M233: a page's too).
          */
         delete: operations["close_reminder_api_v1_reminders__reminder_id__delete"];
         options?: never;
@@ -8188,6 +8189,31 @@ export interface paths {
          *     would gain or lose access; `keep_access` keeps it as it is.
          */
         post: operations["move_page_api_v1_wiki_pages__page_id__move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/{page_id}/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Page Reminder
+         * @description M233 (docs/WIKI.md §34.24): 「リマインダー」 on a date chip — a nudge only I get at
+         *     remind_at about the date mention `<@date:mention>` of a page I can read (404
+         *     page_not_found otherwise). The page's head must hold it (409 date_mention_not_found: save
+         *     first); a value that is not a date is 400 invalid_date_mention. The same pending reminder
+         *     again (same date and time) answers 200 with it. The server moves it with the date when the
+         *     page changes (mention_state orphaned once the date went; it still fires).
+         */
+        post: operations["create_page_reminder_api_v1_wiki_pages__page_id__reminders_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17174,6 +17200,23 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * PageReminderCreate
+         * @description M233 (docs/WIKI.md §34.24): a reminder about a date mention on a page. `mention` is the
+         *     mention's value as the body has it (`2026-12-04`, `2026-12-04T15:00+09:00`); the page's head
+         *     must hold `<@date:mention>`.
+         */
+        PageReminderCreate: {
+            /** Mention */
+            mention: string;
+            /** Note */
+            note?: string | null;
+            /**
+             * Remind At
+             * Format: date-time
+             */
+            remind_at: string;
+        };
         /** PageRevisionMeta */
         PageRevisionMeta: {
             /**
@@ -18259,11 +18302,8 @@ export interface components {
         };
         /** ReminderOut */
         ReminderOut: {
-            /**
-             * Channel Id
-             * Format: uuid
-             */
-            channel_id: string;
+            /** Channel Id */
+            channel_id: string | null;
             /**
              * Created At
              * Format: date-time
@@ -18282,13 +18322,18 @@ export interface components {
              * @enum {string}
              */
             kind: "personal" | "ack" | "collect";
-            /**
-             * Message Id
-             * Format: uuid
-             */
-            message_id: string;
+            /** Mention */
+            mention?: string | null;
+            /** Mention State */
+            mention_state?: ("ok" | "orphaned") | null;
+            /** Message Id */
+            message_id: string | null;
             /** Note */
             note: string | null;
+            /** Page Id */
+            page_id?: string | null;
+            /** Page Title */
+            page_title?: string | null;
             /** Preview */
             preview: string;
             /**
@@ -32716,7 +32761,10 @@ export interface operations {
     };
     list_reminders_api_v1_reminders_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Extra reminders this client shows (repeat for several): page (M233, a date mention on a Docs page: message_id and channel_id null, page_id and mention set). Unknown values are ignored. */
+                include?: string[];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -32730,6 +32778,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReminderOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -36741,6 +36798,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MoveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_page_reminder_api_v1_wiki_pages__page_id__reminders_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageReminderCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderOut"];
                 };
             };
             /** @description Validation Error */

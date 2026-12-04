@@ -18,6 +18,28 @@ import { inline } from "./MessageBody";
 import type { PageEditorEnv } from "./pageEditorEnv";
 import { PageIcon } from "./PageIcon";
 import { PageLinkChip } from "./PageLinkChip";
+import type { DateReminders } from "./DateChip";
+
+/**
+ * M233 (WIKI.md §34.24): my reminders on a page's date chips (the reader's chips and the editor's). `flush`: the page's
+ * edits saved first (the server needs the date in the head).
+ */
+export function pageDateReminders(controller: AppController, pageId: string, flush?: () => Promise<void> | void): DateReminders {
+  const store = controller.store;
+  return {
+    subscribe: (listener) => store.subscribe(listener),
+    version: () => store.version,
+    mine: (value) => controller.pageReminders(pageId, value),
+    set: async (value, at) => {
+      await flush?.();
+      return controller.setPageReminder(pageId, value, at);
+    },
+    remove: async (id) => {
+      const row = store.reminders.get(id);
+      if (row) await controller.closeReminder(row);
+    },
+  };
+}
 
 /** `pageId`: the page being edited (M222: the page an embed's page-only view belongs to). */
 export function desktopPageEditorEnv(controller: AppController, pageId: string | null = null): PageEditorEnv {
@@ -57,5 +79,7 @@ export function desktopPageEditorEnv(controller: AppController, pageId: string |
     },
     toolbar: "top",
     readOnly: () => false,
+    // M233: the chips' 「リマインダー」 (the phones' bundle has no API: none there).
+    dateReminders: pageId ? pageDateReminders(controller, pageId) : undefined,
   };
 }

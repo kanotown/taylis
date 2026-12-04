@@ -26,14 +26,17 @@ import { DatabaseView } from "./DatabaseView";
 import { type Block, parseBlocksWithLines } from "./markdown";
 import { BlockView, inline, type InlineOptions } from "./MessageBody";
 import { PageLinkChip } from "./PageLinkChip";
+import type { DateReminders } from "./DateChip";
 import { cn } from "./primitives";
 import { t } from "../i18n";
 
 export const headingAnchor = (line: number) => `canvas-h-${line}`;
 
-export function CanvasBody({ body, controller, onToggleTask, onMakeTask = null, className }: {
+export function CanvasBody({ body, controller, onToggleTask, onMakeTask = null, className, dateReminders = null }: {
   body: string;
   controller: AppController;
+  /** M233: a Docs page's reminders on its date chips (DocPage); null: the chips only say their dates. */
+  dateReminders?: DateReminders | null;
   /** null: the boxes only show (read only). */
   onToggleTask: ((line: number, done: boolean) => void) | null;
   /** M72 (CANVAS.md §18.3): 「タスクにする」 on an open item (its line in the body); null: not offered. */
@@ -47,6 +50,7 @@ export function CanvasBody({ body, controller, onToggleTask, onMakeTask = null, 
     customEmoji: store.customEmoji,
     controller,
     groups: store.groups,
+    dateReminders,
   };
   const { blocks, lines: ranges } = parseBlocksWithLines(body, { canvas: true });
   const sourceLines = body.replace(/\r\n?/g, "\n").split("\n");

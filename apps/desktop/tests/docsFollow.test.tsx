@@ -248,7 +248,7 @@ function host(): PageEditorHost {
   return {
     portals: new PortalRegistry(),
     sources: new SourceMap(),
-    render: { pageLink: () => null, emoji: () => null, image: () => null, embed: () => null, bookmark: () => null, file: () => null, math: () => null, inlineMath: () => null, calloutIcon: () => null },
+    render: { pageLink: () => null, emoji: () => null, image: () => null, embed: () => null, bookmark: () => null, file: () => null, math: () => null, inlineMath: () => null, date: () => null, calloutIcon: () => null },
     imageBlock: () => null,
     toc: () => null,
     copyText: () => {},
@@ -256,6 +256,7 @@ function host(): PageEditorHost {
     isEmoji: () => false,
     pickIcon: () => {},
     editMath: () => {},
+    editDate: () => {},
     save: () => {},
     link: () => {},
     focusTitle: () => {},

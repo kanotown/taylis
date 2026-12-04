@@ -86,6 +86,8 @@ export interface PageEditorHost {
     math(tex: string): ReactNode;
     /** M151: inline math (KaTeX; TeX it cannot read shows as text in the error colour). */
     inlineMath(tex: string): ReactNode;
+    /** M233: a date mention's chip (its words for the reader, a bell when I have a reminder on it). */
+    date(value: string): ReactNode;
     calloutIcon(icon: string | null): ReactNode;
   };
   /** M156: an image block with its caption field, resize handles and alignment (the page editor draws it). */
@@ -103,6 +105,8 @@ export interface PageEditorHost {
   pickIcon(pos: number, anchor: HTMLElement): void;
   /** M151: the TeX of the inline math at `pos`, in its box. */
   editMath(pos: number): void;
+  /** M233: the date chip at `pos` clicked: its panel (the date and time, my reminders on it). */
+  editDate(pos: number): void;
   /** ⌘S: save now. */
   save(): void;
   /** ⌘K: the link of the selection. */
@@ -814,6 +818,60 @@ export const Emoji = Node.create<{ host: PageEditorHost }>({
   },
 });
 
+/**
+ * M233 (WIKI.md §34.24, inline-format.json `date_mention`): a date mention, an atom that keeps its Markdown (`md`,
+ * `<@date:value>`) and is written back as it is. It takes no marks (a chip inside emphasis would be text). A click, or
+ * Enter on it selected, opens its panel (the host: the date, the time, my reminders on it).
+ */
+export const DateMentionNode = Node.create<{ host: PageEditorHost }>({
+  name: "dateMention",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  marks: "",
+  addOptions: () => ({ host: null as unknown as PageEditorHost }),
+  addAttributes: () => ({ md: { default: "" }, value: { default: "" } }),
+  parseHTML: () => [{ tag: "span[data-date-mention]", getAttrs: (el) => {
+    const value = el.getAttribute("data-date-mention") ?? "";
+    return { value, md: `<@date:${value}>` };
+  } }],
+  renderHTML: ({ node }) => ["span", { "data-date-mention": node.attrs.value, class: "mention" }, node.attrs.md],
+  renderText: ({ node }) => node.attrs.md,
+  addNodeView() {
+    const host = this.options.host;
+    return ({ node, getPos }) => {
+      const dom = document.createElement("span");
+      dom.className = "pe-inline-atom pe-date";
+      dom.contentEditable = "false";
+      dom.setAttribute("data-date-mention", String(node.attrs.value));
+      const key = nextKey();
+      let current = node;
+      host.portals.set(key, dom, host.render.date(String(node.attrs.value)));
+      dom.addEventListener("mousedown", (event) => event.preventDefault());
+      dom.addEventListener("click", () => {
+        const pos = getPos();
+        if (pos !== undefined) host.editDate(pos);
+      });
+      return {
+        dom,
+        update(next) {
+          if (next.type !== current.type) return false;
+          if (next.attrs.value !== current.attrs.value) {
+            dom.setAttribute("data-date-mention", String(next.attrs.value));
+            host.portals.set(key, dom, host.render.date(String(next.attrs.value)));
+          }
+          current = next;
+          return true;
+        },
+        destroy: () => host.portals.delete(key),
+        stopEvent: (event) => event.type === "mousedown" || event.type === "click",
+        ignoreMutation: () => true,
+      };
+    };
+  },
+});
+
 /** M151: a table's rows kept as wide as its header (pageEditorTable.tableShape). */
 const TableShape = Extension.create({
   name: "pageTableShape",
@@ -1035,6 +1093,11 @@ const PageKeys = Extension.create<{ host: PageEditorHost }>({
         host.editMath(selection.from);
         return true;
       }
+      // M233: a date chip selected: its panel.
+      if (selection instanceof NodeSelection && selection.node.type.name === "dateMention") {
+        host.editDate(selection.from);
+        return true;
+      }
       // M151: in a table, the cell below (a cell holds one line).
       const below = verticalCell(editor.state, 1);
       if (below) {
@@ -1251,6 +1314,7 @@ export function pageExtensions(host: PageEditorHost) {
     Highlight,
     InlineCode,
     InlineMathNode.configure({ host }),
+    DateMentionNode.configure({ host }),
     OnlyLink.configure({
       openOnClick: false,
       autolink: true,

@@ -20,6 +20,7 @@ function rendered(body: string): unknown {
       else if (token.kind === "mention_all") entry = ["text", `<!${token.target}>`];
       else if (token.kind === "newline") entry = ["text", "\n"];
       else if (token.kind === "math") entry = [token.display ? "math-display" : "math", token.text];
+      else if (token.kind === "date") entry = ["text", `<@date:${token.value}>`];
       else entry = [token.kind, token.text];
       entry[1] = entry[1].split(ZWSP).join("");
       const last = out.at(-1);

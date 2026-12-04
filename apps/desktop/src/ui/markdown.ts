@@ -16,6 +16,7 @@
  * in the canvas dialect. M223: a line that is only `[name](attachment:<uuid>)` is a file block (`m223`).
  */
 import { stripTaskMarkers } from "./canvasMarkers";
+import { DATE_MENTION_PATTERN, dateReading, parseDateValue } from "./dateMentions";
 import { t } from "../i18n";
 
 export type Token =
@@ -31,6 +32,8 @@ export type Token =
   | { kind: "mention"; userId: string }
   | { kind: "mention_group"; groupId: string }
   | { kind: "mention_all"; target: string }
+  /** M233: a date mention `<@date:value>` (the canvas dialect; apps/shared/inline-format.json `date_mention`). */
+  | { kind: "date"; value: string }
   /** TeX math (apps/shared/math.json): `text` is the formula as written; `display` for `$$…$$` within a line. */
   | { kind: "math"; text: string; display: boolean }
   | { kind: "newline" };
@@ -233,7 +236,12 @@ const LINK_URL = "(https?:\\/\\/[^\\s)]+)\\)";
  */
 const ESCAPE_GROUP = "(\\\\([_*~`$]))";
 const HIGHLIGHT = String.raw`(==(?![\s=])((?:\\.|[^=\n\\])*?(?:\\.|[^\s=\\]))==)`;
-const INLINE_CANVAS = new RegExp(`${INLINE.source.replace(LINK_URL, "(https?:\\/\\/[^\\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\\)").replace(ESCAPE_GROUP, "(\\\\([_*~`$=]))")}|${HIGHLIGHT}`, "gu");
+/**
+ * M233 (apps/shared/inline-format.json `date_mention`): the canvas dialect also reads `<@date:…>` (groups 31–32, the very
+ * last: no other construct starts with `<@date:`, and one that starts first keeps it as text); a value that is not a real
+ * date stays text.
+ */
+const INLINE_CANVAS = new RegExp(`${INLINE.source.replace(LINK_URL, "(https?:\\/\\/[^\\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\\)").replace(ESCAPE_GROUP, "(\\\\([_*~`$=]))")}|${HIGHLIGHT}|${DATE_MENTION_PATTERN}`, "gu");
 const WORD_BEFORE = /[\p{L}\p{N}_]$/u;
 
 /**
@@ -371,6 +379,11 @@ function scan(body: string, pattern: RegExp, withBlocks: boolean, canvas = false
       else tokens.push({ kind: "math", text: tex, display: g(24) !== undefined });
     } else if (g(28) !== undefined) text(g(28) ?? ""); // a word's underscores: never an opener (INLINE's comment)
     else if (canvas && g(29) !== undefined) tokens.push({ kind: "highlight", text: unescape(g(30) ?? "") });
+    else if (canvas && g(31) !== undefined) {
+      const value = g(32) ?? "";
+      if (parseDateValue(value)) tokens.push({ kind: "date", value });
+      else text(match[0]);
+    }
     else tokens.push({ kind: "newline" });
     last = index + match[0].length;
   }
@@ -866,6 +879,8 @@ function inlineText(token: Token): string {
       return `<@group:${token.groupId}>`;
     case "mention_all":
       return `<!${token.target}>`;
+    case "date":
+      return dateReading(token.value) ?? `<@date:${token.value}>`;
     case "newline":
       return "\n";
     case "math":

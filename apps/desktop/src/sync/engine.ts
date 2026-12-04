@@ -1208,7 +1208,9 @@ export class SyncEngine {
         this.wiki.accessMayHaveChanged(); // M121 (WIKI.md §10): a group's pages may show or hide for me
         return;
       }
-      case "reminder.updated": {
+      case "reminder.updated":
+      case "wiki.reminder.updated": {
+        // M233: a page's date-mention reminder comes as wiki.reminder.updated (the same payload; older clients ignore it).
         const data = frame.data as { reminder: ReminderOut };
         const before = store.reminders.get(data.reminder.id)?.status;
         store.applyReminder(data.reminder);

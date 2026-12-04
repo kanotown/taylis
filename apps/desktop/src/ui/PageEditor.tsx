@@ -44,7 +44,7 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Selection, TextSelection } from "@tiptap/pm/state";
-import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, AtSign, BetweenHorizontalEnd, Bookmark, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Columns3, Rows3, Bold, Code, Copy, GripVertical, Heading1, Heading2, Heading3, Heading4, Highlighter, ImagePlus, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Loader2, Minus, Pencil, Plus, BoxSelect, Strikethrough, Table as TableIcon, TextQuote, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, AtSign, BetweenHorizontalEnd, Bookmark, CalendarDays, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Columns3, Rows3, Bold, Code, Copy, GripVertical, Heading1, Heading2, Heading3, Heading4, Highlighter, ImagePlus, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Loader2, Minus, Pencil, Plus, BoxSelect, Strikethrough, Table as TableIcon, TextQuote, Trash2 } from "lucide-react";
 import { Fragment, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
@@ -77,7 +77,9 @@ import type { CanvasCaret } from "../sync/types";
 import { containerDepthAt, kindOf, mathSelectable, SelectionToolbar, setKind, slashIcon, stepMenuFocus, toolbarState, type ToolbarPlace, turnBlocks, TurnIntoList, type TurnKey, turnOptions, turnRange, wrapMath } from "./pageEditorToolbar";
 import { pageHtmlFromPaste } from "./pagePaste";
 import { cn, modKey } from "./primitives";
-import { type MessageKey, t } from "../i18n";
+import { getLocale, type MessageKey, t } from "../i18n";
+import { DateChipLabel, DateChipPanel, type DateReminders } from "./DateChip";
+import { dateTitle, localValue, localZone, nextMonday, typedDate } from "./dateMentions";
 
 /** How long typing pauses before the document is written to Markdown (the save loop then waits its own 2 s). */
 export const WRITE_DELAY_MS = 300;
@@ -126,8 +128,11 @@ type Menu =
   | { kind: "link"; from: number; to: number; query: string; embed: boolean }
   | { kind: "mention"; from: number; to: number; query: string };
 
-/** M155: a row of the `@` menu — a person or group, or (after them) a page. */
-type MentionRow = { kind: "mention"; candidate: MentionCandidate } | { kind: "page"; page: PageRef };
+/**
+ * M155: a row of the `@` menu — a person or group, or (after them) a page. M233: dates first (today, tomorrow, next
+ * Monday, 「日付を選ぶ…」, or the date typed after `@`).
+ */
+type MentionRow = { kind: "mention"; candidate: MentionCandidate } | { kind: "page"; page: PageRef } | { kind: "date"; key: DateRowKey; value: string };
 
 /** M155: the 「変換」 list open: where, for which blocks, the text selection it keeps (null: the caret goes to the end). */
 interface TurnMenu {
@@ -173,6 +178,8 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   const [iconPick, setIconPick] = useState<{ pos: number; rect: DOMRect } | null>(null);
   const [linkEdit, setLinkEdit] = useState<{ href: string; rect: DOMRect } | null>(null);
   const [mathEdit, setMathEdit] = useState<{ pos: number; tex: string; rect: DOMRect } | null>(null);
+  /** M233: a date chip's panel open (its position, its value, under it). */
+  const [dateEdit, setDateEdit] = useState<{ pos: number; value: string; rect: DOMRect } | null>(null);
   // M156: the choice under a URL just pasted as a bookmark (「ブックマーク」 / 「リンク」); gone with the next change.
   const [pasteChoice, setPasteChoice] = useState<{ pos: number; url: string; rect: DOMRect } | null>(null);
   // M223: the `/` 「埋め込み」 URL box (at the caret), and what the file picker is for (its `accept`).
@@ -249,6 +256,8 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       bookmark: (url) => live.current.env.render.bookmark(url),
       file: (attachmentId, name) => live.current.env.render.file(attachmentId, name),
       inlineMath: (tex) => <InlineMathView tex={tex} />,
+      // M233: the chip's words (the reader's day, zone and language) and a bell when I have a reminder on it.
+      date: (value) => <DateChipLabel value={value} reminders={live.current.env.dateReminders ?? null} />,
       math: (tex) => (tex.trim() ? <MathView tex={tex.trim()} display /> : <span className="text-xs text-muted">{t("docs.wysiwyg.mathEmpty")}</span>),
       calloutIcon: (icon) => live.current.env.render.calloutIcon(icon),
     },
@@ -272,6 +281,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     isEmoji: (name) => !!emojiByShortcode(name) || live.current.env.isCustomEmoji(name),
     pickIcon: (pos, anchor) => setIconPick({ pos, rect: anchor.getBoundingClientRect() }),
     editMath: (pos) => openMath(pos),
+    editDate: (pos) => openDate(pos),
     save: () => {
       commitRef.current();
       void saver.flush();
@@ -567,9 +577,15 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   const pageList = open && menu.kind === "link" && linkResults?.key === menuKey ? linkResults.pages : [];
   // M155: `@` offers pages after the people and groups (three of the pages `[[` finds).
   const people = env.people();
+  // M233: the dates first with nothing typed (or a date typed), else after the people (Enter keeps picking the person).
+  const dates = open && menu.kind === "mention" ? dateRows(menu.query, new Date()) : [];
+  const datesFirst = open && menu.kind === "mention" && (menu.query.trim() === "" || dates[0]?.key === "typed");
+  const personRows: MentionRow[] = open && menu.kind === "mention"
+    ? mentionCandidates(menu.query, [...people.users.values()], [...people.groups.values()], 8, people.aiBotIds, { me: people.me }).filter((c) => c.kind !== "all").map((candidate): MentionRow => ({ kind: "mention", candidate }))
+    : [];
   const mentionList: MentionRow[] = open && menu.kind === "mention"
     ? [
-        ...mentionCandidates(menu.query, [...people.users.values()], [...people.groups.values()], 8, people.aiBotIds, { me: people.me }).filter((c) => c.kind !== "all").map((candidate): MentionRow => ({ kind: "mention", candidate })),
+        ...(datesFirst ? [...dates, ...personRows] : [...personRows, ...dates]),
         ...(linkResults?.key === menuKey ? linkResults.pages.slice(0, 3) : []).map((page): MentionRow => ({ kind: "page", page })),
       ]
     : [];
@@ -717,6 +733,12 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     if (row.kind === "page") {
       // M155: a page from `@`: the chip `[[` makes.
       editor.chain().focus().deleteRange({ from: current.from, to: current.to }).insertContent([{ type: "pageLink", attrs: { id: row.page.id, label: linkLabel(row.page.title) } }, { type: "text", text: " " }]).run();
+      return;
+    }
+    if (row.kind === "date") {
+      // M233: a date chip; 「日付を選ぶ…」 puts today's and opens its panel to change it.
+      editor.chain().focus().deleteRange({ from: current.from, to: current.to }).insertContent([{ type: "dateMention", attrs: { value: row.value, md: `<@date:${row.value}>` } }, { type: "text", text: " " }]).run();
+      if (row.key === "pick") openDate(current.from);
       return;
     }
     const { candidate } = row;
@@ -1091,6 +1113,56 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     setMathEdit({ pos, tex: String(node.attrs.tex), rect });
   }
 
+  /** M233: the date chip at `pos`, its panel (on the next frame when it was just put in: its element is drawn then). */
+  function openDate(pos: number) {
+    const show = () => {
+      const editor = editorRef.current;
+      const node = editor?.state.doc.nodeAt(pos);
+      if (!editor || node?.type.name !== "dateMention") return;
+      const dom = editor.view.nodeDOM(pos);
+      const rect = dom instanceof HTMLElement ? dom.getBoundingClientRect() : new DOMRect();
+      setDateEdit({ pos, value: String(node.attrs.value), rect });
+    };
+    if (editorRef.current?.view.nodeDOM(pos)) show();
+    else requestAnimationFrame(show);
+  }
+
+  /** M233: the panel changed the chip's date (or time): the same atom with the new value, written with the next save. */
+  function changeDate(value: string) {
+    const session = dateEdit;
+    const editor = editorRef.current;
+    if (!editor || !session) return;
+    const node = editor.state.doc.nodeAt(session.pos);
+    if (node?.type.name !== "dateMention" || node.attrs.value === value) return;
+    editor.view.dispatch(editor.state.tr.setNodeMarkup(session.pos, undefined, { ...node.attrs, value, md: `<@date:${value}>` }));
+    setDateEdit({ ...session, value });
+  }
+
+  /** M233: the panel closed: the caret after the chip. */
+  function closeDate() {
+    const session = dateEdit;
+    setDateEdit(null);
+    const editor = editorRef.current;
+    if (!editor || !session) return;
+    const node = editor.state.doc.nodeAt(session.pos);
+    if (node?.type.name === "dateMention") editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, session.pos + node.nodeSize)));
+    editor.commands.focus();
+  }
+
+  /** M233: my reminders from the chip's panel; the edits saved first (the server needs the date in the page's head). */
+  const panelReminders = useMemo<DateReminders | null>(() => {
+    const own = env.dateReminders;
+    if (!own) return null;
+    return {
+      ...own,
+      set: async (value, at) => {
+        commitRef.current();
+        await saver.flush();
+        return own.set(value, at);
+      },
+    };
+  }, [env, saver]);
+
   /** The TeX box closed (Enter, Esc, a click outside): the formula changed, or gone when emptied; the caret after it. */
   function closeMath(tex: string) {
     const session = mathEdit;
@@ -1357,7 +1429,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     const editor = editorRef.current;
     if (!editor || !open || listLength === 0 || !menu) return null;
     // M155: the `/` menu's rows are two lines under section headings; `@` has a heading before its pages.
-    const headings = menu.kind === "slash" ? sections.length : mentionList.some((row) => row.kind === "page") ? 1 : 0;
+    const headings = menu.kind === "slash" ? sections.length : (mentionList.some((row) => row.kind === "page") ? 1 : 0) + (mentionList.some((row) => row.kind === "date") ? 1 : 0);
     const height = Math.min(menu.kind === "slash" ? 400 : 320, listLength * (menu.kind === "slash" ? 46 : 34) + headings * 26 + 10);
     try {
       const coords = editor.view.coordsAtPos(menu.from);
@@ -1479,13 +1551,22 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
               </li>
             );
           })}
-          {pageList.length === 0 && slashList.length === 0 && mentionList.map((row, index) => row.kind === "mention" ? (
+          {pageList.length === 0 && slashList.length === 0 && mentionList.map((row, index) => row.kind === "date" ? (
+            <Fragment key={`d:${row.key}`}>
+              {(index === 0 || mentionList[index - 1]!.kind !== "date") && <li role="presentation" className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold text-muted">{t("dateMention.section")}</li>}
+              <MenuRow active={index === active} onPick={() => pickMention(row)}>
+                <CalendarDays size={14} className="shrink-0 text-muted" />
+                <span className="truncate">{dateRowLabel(row)}</span>
+                {row.key !== "pick" && <span className="ml-auto shrink-0 pl-2 text-xs text-muted">{dateTitle(row.value, localZone(), getLocale())}</span>}
+              </MenuRow>
+            </Fragment>
+          ) : row.kind === "mention" ? (
             <MenuRow key={`u:${row.candidate.username}`} active={index === active} onPick={() => pickMention(row)}>
               <strong>@{row.candidate.username}</strong> <span className="truncate text-muted">{row.candidate.label}</span>
             </MenuRow>
           ) : (
             <Fragment key={`p:${row.page.id}`}>
-              {(index === 0 || mentionList[index - 1]!.kind === "mention") && <li role="presentation" className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold text-muted">{t("docs.wysiwyg.mentionPages")}</li>}
+              {(index === 0 || mentionList[index - 1]!.kind !== "page") && <li role="presentation" className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold text-muted">{t("docs.wysiwyg.mentionPages")}</li>}
               <MenuRow active={index === active} onPick={() => pickMention(row)}>
                 {env.render.pageIcon(row.page.icon, 14)}
                 <span className="truncate">{row.page.title || t("docs.untitled")}</span>
@@ -1556,6 +1637,11 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
         </FloatingBox>
       )}
       {mathEdit && <MathBox key={mathEdit.pos} rect={mathEdit.rect} tex={mathEdit.tex} onClose={closeMath} />}
+      {dateEdit && (
+        <FloatingBox key={dateEdit.pos} rect={dateEdit.rect} onClose={closeDate} width={300}>
+          <DateChipPanel value={dateEdit.value} onChange={env.readOnly() ? undefined : changeDate} reminders={panelReminders} />
+        </FloatingBox>
+      )}
       {embedAsk && (
         <FloatingBox rect={embedAsk} onClose={() => { setEmbedAsk(null); editorRef.current?.commands.focus(); }} width={380}>
           <EmbedBox onSubmit={insertEmbedUrl} />
@@ -1785,6 +1871,52 @@ function MathBox({ rect, tex, onClose }: { rect: DOMRect; tex: string; onClose: 
       </form>
     </FloatingBox>
   );
+}
+
+type DateRowKey = "today" | "tomorrow" | "nextMonday" | "pick" | "typed";
+
+/** M233: what the `@` menu's date rows answer to (their words in the three languages and in kana / romaji). */
+const DATE_WORDS: Record<Exclude<DateRowKey, "typed">, readonly string[]> = {
+  today: ["今日", "きょう", "kyou", "today", "今天"],
+  tomorrow: ["明日", "あした", "ashita", "tomorrow", "明天"],
+  nextMonday: ["来週", "らいしゅう", "raishuu", "next", "monday", "月曜", "下周"],
+  pick: ["日付", "ひづけ", "hiduke", "date", "日期"],
+};
+
+/**
+ * M233 (WIKI.md §34.24): the `@` menu's dates — all four with nothing typed, those whose words start with what is typed
+ * (two letters at least in the Latin alphabet: `@h` is someone's name being typed), or the date typed (`@2026-12-04`,
+ * `@2026-12-04 15:00`).
+ */
+function dateRows(query: string, now: Date): Array<Extract<MentionRow, { kind: "date" }>> {
+  const typed = typedDate(query);
+  if (typed) return [{ kind: "date", key: "typed", value: typed }];
+  const q = query.trim().toLowerCase();
+  if (/^[a-z]$/.test(q)) return [];
+  const values: Record<Exclude<DateRowKey, "typed">, string> = {
+    today: localValue(now, false),
+    tomorrow: localValue(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1), false),
+    nextMonday: localValue(nextMonday(now), false),
+    pick: localValue(now, false),
+  };
+  return (Object.keys(DATE_WORDS) as Array<Exclude<DateRowKey, "typed">>)
+    .filter((key) => q === "" || DATE_WORDS[key].some((word) => word.startsWith(q)))
+    .map((key) => ({ kind: "date", key, value: values[key] }));
+}
+
+function dateRowLabel(row: Extract<MentionRow, { kind: "date" }>): string {
+  switch (row.key) {
+    case "today":
+      return t("dateMention.today");
+    case "tomorrow":
+      return t("dateMention.tomorrow");
+    case "nextMonday":
+      return t("dateMention.nextMonday");
+    case "pick":
+      return t("dateMention.pick");
+    case "typed":
+      return t("dateMention.typed", { date: dateTitle(row.value, localZone(), getLocale()) });
+  }
 }
 
 /** How tall the window is for the boxes and menus: what the keyboard leaves of it on a phone (the visual viewport). */

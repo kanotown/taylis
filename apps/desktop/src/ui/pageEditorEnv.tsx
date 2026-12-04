@@ -10,6 +10,7 @@ import type { Editor } from "@tiptap/core";
 import type { ReactNode } from "react";
 
 import type { GroupOut, UserPublic } from "../api/types";
+import type { DateReminders } from "./DateChip";
 import type { EmojiEntry } from "./emojiData";
 import type { PageEditorHost } from "./pageEditorSchema";
 
@@ -36,7 +37,7 @@ export interface PageEditorEnv {
   /** Phones: `@` opened or its query changed — native may send (more) people. */
   onMentionQuery?(query: string): void;
   /** What the atoms draw (the host's render minus math, which the editor draws itself with KaTeX). */
-  render: Omit<PageEditorHost["render"], "math" | "inlineMath"> & {
+  render: Omit<PageEditorHost["render"], "math" | "inlineMath" | "date"> & {
     /** A page's icon in the `[[` / `@` / ⌘K rows. */
     pageIcon(icon: string | null | undefined, size: number): ReactNode;
     /** The emoji picker for a callout's icon. */
@@ -63,6 +64,11 @@ export interface PageEditorEnv {
   autoFocus?: boolean;
   /** M153b, phones: every transaction and the editor's start, for native's format row (the bridge's `selection`). */
   onSelection?(editor: Editor): void;
+  /**
+   * M233 (WIKI.md §34.24): my reminders on the page's date chips (the editor saves its edits before setting one). Absent
+   * (the phones' bundle: no API in the WebView): the chip's panel offers none.
+   */
+  dateReminders?: DateReminders;
 }
 
 /**

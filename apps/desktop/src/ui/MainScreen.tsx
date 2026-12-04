@@ -1777,7 +1777,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
           <MentionsView controller={controller} onOpen={revealFromList} />
         )
       ) : view === "reminders" ? (
-        <RemindersView controller={controller} onOpen={(row) => void controller.openPermalink(row.message_id)} />
+        <RemindersView controller={controller} onOpen={(row) => (row.page_id ? controller.requestOpenPage(row.page_id) : row.message_id && void controller.openPermalink(row.message_id))} />
       ) : view === "files" ? (
         <FilesView controller={controller} channelId={filesChannelId} onChannelChange={setFilesChannelId} onOpen={revealFromList} />
       ) : view === "canvases" ? (

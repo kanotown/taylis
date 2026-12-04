@@ -176,6 +176,12 @@ export function inlineNodes(tokens: readonly Token[], lineStart: boolean, atoms?
         nodes.push(atoms ? atom : { type: "text", text: String(atom.attrs!.md) });
         break;
       }
+      case "date": {
+        // M233: the page editor's date chip (an atom that keeps its Markdown in `md`, written back as it is).
+        const md = `<@date:${token.value}>`;
+        nodes.push(atoms ? { type: "dateMention", attrs: { md, value: token.value } } : { type: "text", text: md });
+        break;
+      }
       default:
         break;
     }
@@ -604,6 +610,8 @@ function readBack(line: string, canvas = false): string {
         return { kind: "text", text: `<@group:${token.groupId}>` };
       case "mention_all":
         return { kind: "text", text: `<!${token.target}>` };
+      case "date":
+        return { kind: "text", text: `<@date:${token.value}>` }; // M233: a chip is written as its token
       case "text":
         return { kind: "text", text: token.text };
       default:

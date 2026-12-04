@@ -232,6 +232,8 @@ export type MessageWorkflowOut = components["schemas"]["MessageWorkflowOut"];
 /** Reminders (M12e). */
 export type ReminderOut = components["schemas"]["ReminderOut"];
 export type ReminderCreate = components["schemas"]["ReminderCreate"];
+/** M233 (WIKI.md §34.24): a reminder on a page's date mention. */
+export type PageReminderCreate = components["schemas"]["PageReminderCreate"];
 
 /** Custom emoji (M12f). */
 export type CustomEmojiOut = components["schemas"]["CustomEmojiOut"];
