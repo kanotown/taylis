@@ -1291,6 +1291,11 @@ class FakeServer {
         emit(users.keys.toSet(), event("ai.status_updated", null, null, JsonObject(emptyMap())))
     }
 
+    /** M227: an event outside the channel seq (wiki.comments.changed, wiki.commented) to these users, as the server sends it. */
+    fun emitUserEvent(userIds: Set<String>, name: String, data: JsonObject) {
+        emit(userIds, event(name, null, null, data))
+    }
+
     private fun event(name: String, channelId: String?, seq: Int?, data: JsonObject): JsonObject = buildJsonObject {
         put("type", "event"); put("id", ++eventId); put("event", name); put("ts", now())
         put("channel_id", channelId?.let { JsonPrimitive(it) } ?: JsonNull)
