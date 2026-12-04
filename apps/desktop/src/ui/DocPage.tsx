@@ -17,8 +17,9 @@
  * opens the panel on the right; a selection's 「コメント」 (floating over it in the reading view, on the editor's toolbar;
  * ⌘⇧M) starts a thread on those words, 「コメントを追加」 over the title one on the whole page. The open threads' words are
  * marked (CSS highlights in the reading view, decorations in the 見たまま editor; never in the body; none in Markdown).
+ * M234 (WIKI.md §34.23): ⋯ 「書き出し」 — PDF（印刷）, HTML (ui/DocExportMenu.tsx; 「子ページも含める」) and Markdown.
  */
-import { Bell, BellOff, ChevronRight, CloudOff, Copy, CopyPlus, Download, FilePlus2, History, ImagePlus, Info, LayoutTemplate, Link2, ListTree, Loader2, Lock, LockOpen, MoreHorizontal, MoveRight, Share2, SmilePlus, Star, Table2, Trash2 } from "lucide-react";
+import { Bell, BellOff, ChevronRight, CloudOff, Copy, CopyPlus, FilePlus2, History, ImagePlus, Info, LayoutTemplate, Link2, ListTree, Loader2, Lock, LockOpen, MoreHorizontal, MoveRight, Share2, SmilePlus, Star, Table2, Trash2 } from "lucide-react";
 import { lazy, type MutableRefObject, type ReactNode, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { describeError } from "../api/errors";
@@ -35,6 +36,8 @@ import { outline, toggleTaskLine } from "./canvasText";
 import { useCompact } from "./compact";
 import { pageRights } from "./docsAccess";
 import { DatabaseView } from "./DatabaseView";
+import { DocExportMenu, useDocExport } from "./DocExportMenu";
+import type { ExportRoot } from "./docExportCollect";
 import { applyTemplate, createChildRef, createPage, firstViewId, lookupDatabases, lookupPages, pageTitle, setFavorite, setFollowing, trashPage, updatePage, wikiCall } from "./docsActions";
 import { DuplicateDialog, type DuplicateMode, TemplateBanner, TemplateGallery } from "./DocsTemplates";
 import { PageInfoDialog } from "./DocsPageInfo";
@@ -399,6 +402,22 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
     if (markdown === null) return;
     await controller.saveFile(`${title.replace(/[\\/:*?"<>|]+/g, "_") || "page"}.md`, new Blob([markdown], { type: "text/markdown" }));
   };
+  // M234: the page as this screen has it (its body with edits not saved yet).
+  const exporter = useDocExport(controller);
+  const exportRoot = (): ExportRoot => ({
+    id: pageId,
+    parentId: meta?.parent_id ?? null,
+    kind,
+    title,
+    icon: meta?.icon ?? null,
+    body: text,
+    coverId,
+    coverOffset: meta?.cover_offset ?? 50,
+    font,
+    smallText: !!meta?.small_text,
+    updatedBy: meta?.updated_by ?? null,
+    updatedAt: meta?.updated_at ?? null,
+  });
 
   const notice = saver.status === "gone"
     ? { text: t("docs.goneNote"), tone: "warn" as const }
@@ -520,7 +539,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
               )}
               <MenuItem onSelect={() => setHistoryOpen(true)}><History size={14} /> {t("canvas.historyMenu")}</MenuItem>
               {loaded && saver.status !== "gone" && <MenuItem onSelect={() => setInfoOpen(true)} data-page-info-open=""><Info size={14} /> {t("docs.info.menu")}</MenuItem>}
-              <MenuItem onSelect={() => void exportMarkdown()}><Download size={14} /> {t("docs.exportMarkdown")}</MenuItem>
+              <DocExportMenu exporter={exporter} root={exportRoot} hasChildren={kind === "page" && children.length > 0} onMarkdown={() => void exportMarkdown()} />
               {rights.edit && kind === "page" && !isTemplate && <MenuItem onSelect={() => onAddChild(pageId)}><FilePlus2 size={14} /> {t("docs.addChild")}</MenuItem>}
               {rights.edit && kind === "page" && !isTemplate && <MenuItem onSelect={() => void addDatabase()}><Table2 size={14} /> {t("docs.db.addDatabase")}</MenuItem>}
               {item && kind !== "database" && saver.status !== "gone" && <MenuItem onSelect={() => setDuplicating("copy")}><CopyPlus size={14} /> {t("docs.tpl.duplicate")}</MenuItem>}
@@ -695,6 +714,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
           onPick={(choice) => { if (choice.kind !== "blank") void applyTemplate(controller, pageId, choice); }}
         />
       )}
+      {exporter.portal}
       {infoOpen && <PageInfoDialog controller={controller} pageId={pageId} title={title} body={text} onClose={() => setInfoOpen(false)} />}
       {historyOpen && history && <DocHistoryDialog controller={controller} source={history} rights={{ edit: rights.edit, erase: rights.manage }} focus={historyFocus} onClose={() => (setHistoryOpen(false), setHistoryFocus(null))} />}
       {conflictOpen && saver.status === "conflict" && saver.conflict && (
