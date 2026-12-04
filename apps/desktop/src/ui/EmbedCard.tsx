@@ -51,7 +51,7 @@ export function EmbedCard({ controller, url, match }: { controller: AppControlle
         ) : (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
             {embedIcon(provider.icon, 28, "text-muted")}
-            <div className="line-clamp-2 max-w-full break-all text-sm font-medium text-ink [word-break:break-word]">{title}</div>
+            <div className="line-clamp-2 max-w-full break-words text-sm font-medium text-ink">{title}</div>
             <div className="text-xs text-muted">{name} · {hostOf(url)}</div>
             <button
               type="button"
