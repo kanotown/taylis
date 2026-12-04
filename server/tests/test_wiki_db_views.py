@@ -140,7 +140,7 @@ async def test_view_types_and_their_settings_are_checked(
     for body in refused:
         bad = await _put_view(client, database, "bad", expect=400, **body)
         assert bad["error"]["code"] == "wiki_invalid_view", body
-    unknown = await _put_view(client, database, "bad", expect=422, type="timeline")
+    unknown = await _put_view(client, database, "bad", expect=422, type="chart")  # M231: timeline
     assert unknown["error"]["code"] == "validation_error"
     many = await _put_view(
         client,

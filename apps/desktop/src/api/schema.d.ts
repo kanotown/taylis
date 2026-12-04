@@ -20730,12 +20730,8 @@ export interface components {
              * @enum {string}
              */
             type: "table" | "calendar" | "board" | "list" | "gallery" | "timeline";
-            /**
-             * Zoom
-             * @default month
-             * @enum {string}
-             */
-            zoom: "day" | "week" | "month" | "quarter";
+            /** Zoom */
+            zoom?: ("day" | "week" | "month" | "quarter") | null;
         };
         /** ViewOut */
         ViewOut: {
@@ -20784,12 +20780,8 @@ export interface components {
              * @enum {string}
              */
             type: "table" | "calendar" | "board" | "list" | "gallery" | "timeline";
-            /**
-             * Zoom
-             * @default month
-             * @enum {string}
-             */
-            zoom: "day" | "week" | "month" | "quarter";
+            /** Zoom */
+            zoom?: ("day" | "week" | "month" | "quarter") | null;
         };
         /** WebhookCreate */
         WebhookCreate: {

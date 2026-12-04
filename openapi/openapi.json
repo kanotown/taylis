@@ -32256,15 +32256,21 @@
             "type": "string"
           },
           "zoom": {
-            "default": "month",
-            "enum": [
-              "day",
-              "week",
-              "month",
-              "quarter"
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "week",
+                  "month",
+                  "quarter"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Zoom",
-            "type": "string"
+            "title": "Zoom"
           }
         },
         "title": "ViewIn",
@@ -32445,15 +32451,21 @@
             "type": "string"
           },
           "zoom": {
-            "default": "month",
-            "enum": [
-              "day",
-              "week",
-              "month",
-              "quarter"
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "week",
+                  "month",
+                  "quarter"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Zoom",
-            "type": "string"
+            "title": "Zoom"
           }
         },
         "required": [

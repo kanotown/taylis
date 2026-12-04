@@ -392,8 +392,8 @@ class ViewIn(BaseModel):
     # M231, timeline: a second date property where the bars end (Notion's 「開始日と終了日を別に
     # する」); null: `date_prop_id`'s end.
     end_prop_id: Id | None = None
-    # M231, timeline: the scale across.
-    zoom: TimelineZoom = "month"
+    # M231, timeline: the scale across (null: a month; a timeline is stored and shown with one).
+    zoom: TimelineZoom | None = None
     # M231, timeline: a relation of the database to itself whose rows each row follows (an arrow
     # from each of them to it); null: no arrows.
     arrows_by: Id | None = None
