@@ -57,9 +57,10 @@ class ActivityItemRead(Base):
     )
 
 
-def item_read(user_id: uuid.UUID, item_id: Any, at: Any) -> ColumnElement[bool]:
+def item_read(user_id: uuid.UUID | Any, item_id: Any, at: Any) -> ColumnElement[bool]:
     """The activity item (`item_id`, last happened `at`: expressions of the outer query) was
-    opened by the user since (2026-10-07)."""
+    opened by the user since (2026-10-07). `user_id` may be a column of the outer query too
+    (M228: several people's items at once)."""
     return exists().where(
         ActivityItemRead.user_id == user_id,
         ActivityItemRead.item_id == item_id,

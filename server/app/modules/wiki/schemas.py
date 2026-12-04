@@ -124,6 +124,8 @@ class PageOut(PageContent):
 
     breadcrumbs: list[Crumb]
     children: list[PageItem]
+    # M228 (WIKI.md §34.3-9): I follow the page (its updates are activity items of mine).
+    following: bool = False
 
 
 class TreeOut(BaseModel):
@@ -657,6 +659,39 @@ class WikiFavoritesUpdatedData(BaseModel):
 
     page_id: UUID
     favorite: bool
+
+
+# --- M228 (WIKI.md §34.3-9): フォローと「更新」 -------------------------------------------------
+
+FollowReason = Literal["auto", "manual"]
+
+
+class FollowOut(BaseModel):
+    """PUT / DELETE /wiki/pages/{id}/follow: whether I follow the page now, and why (auto: I made
+    it or commented on it; manual: I chose 「フォロー」; null when I do not)."""
+
+    page_id: UUID
+    following: bool
+    reason: FollowReason | None
+
+
+class WikiFollowUpdatedData(BaseModel):
+    """wiki.follow.updated (M228, to me only): I follow a page now or no longer (another device,
+    or making it / commenting on it). The page's toggle follows."""
+
+    page_id: UUID
+    following: bool
+
+
+class WikiEditedData(BaseModel):
+    """wiki.edited (M228, to one follower who can read the page when it is sent): someone else
+    saved a page I follow — a new activity item page_update, or one more person in it. Never a
+    push: the activity list and its badge only. `item_id` is the item's id."""
+
+    page_id: UUID
+    item_id: UUID
+    title: str
+    by_user_id: UUID
 
 
 class WikiMentionedData(BaseModel):

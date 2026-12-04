@@ -7876,8 +7876,8 @@ export interface paths {
         /**
          * Get Page
          * @description The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the
-         *     version and my level. M224: reading it is a visit of mine (my 「最近」, GET /wiki/recent;
-         *     written at most once every 10 minutes, 304 too).
+         *     version and my level (M228: and whether I follow it). M224: reading it is a visit of mine
+         *     (my 「最近」, GET /wiki/recent; written at most once every 10 minutes, 304 too).
          */
         get: operations["get_page_api_v1_wiki_pages__page_id__get"];
         put?: never;
@@ -8118,6 +8118,34 @@ export interface paths {
          * @description M157: take a page out of my favorites (no change when it was not there).
          */
         delete: operations["unfavorite_page_api_v1_wiki_pages__page_id__favorite_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/wiki/pages/{page_id}/follow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Follow Page
+         * @description M228 (WIKI.md §34.3-9) 「フォロー」: someone else's saves of the page become activity items
+         *     page_update of mine (never a push), and its new comments page_comment. A page I can read
+         *     (404 otherwise); 201 when followed now, 200 when I already did (making a page and commenting
+         *     on one follow it by themselves). wiki.follow.updated to me.
+         */
+        put: operations["follow_page_api_v1_wiki_pages__page_id__follow_put"];
+        post?: never;
+        /**
+         * Unfollow Page
+         * @description M228 「フォローをやめる」 (no change when I did not follow it; a later comment of mine
+         *     follows it again). wiki.follow.updated to me.
+         */
+        delete: operations["unfollow_page_api_v1_wiki_pages__page_id__follow_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -9017,7 +9045,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "mention" | "reaction" | "thread_reply" | "canvas_mention" | "reservation" | "page_mention" | "page_shared" | "lending" | "page_comment";
+            kind: "mention" | "reaction" | "thread_reply" | "canvas_mention" | "reservation" | "page_mention" | "page_shared" | "lending" | "page_comment" | "page_update";
             lending?: components["schemas"]["ActivityLending"] | null;
             message?: components["schemas"]["MessageOut"] | null;
             page?: components["schemas"]["ActivityPage"] | null;
@@ -9076,14 +9104,17 @@ export interface components {
         };
         /**
          * ActivityPage
-         * @description A page_mention / page_shared / page_comment (M226) item's page (M120): it opens the page
-         *     (page_comment: at its thread). Listed only while I can read the page.
+         * @description A page_mention / page_shared / page_comment (M226) / page_update (M228) item's page (M120):
+         *     it opens the page (page_comment: at its thread; page_update: the page, or the changes from
+         *     `from_rev_id` to `rev_id`). Listed only while I can read the page.
          */
         ActivityPage: {
             /** Comment Id */
             comment_id?: string | null;
             /** Excerpt */
             excerpt: string;
+            /** From Rev Id */
+            from_rev_id?: string | null;
             /** Icon */
             icon: string | null;
             /**
@@ -9093,6 +9124,10 @@ export interface components {
             item_id: string;
             /** Level */
             level: ("view" | "edit" | "full") | null;
+            /** Lines Added */
+            lines_added?: number | null;
+            /** Lines Removed */
+            lines_removed?: number | null;
             /**
              * Page Id
              * Format: uuid
@@ -14205,6 +14240,22 @@ export interface components {
             conditions?: components["schemas"]["FilterCondition"][];
         };
         /**
+         * FollowOut
+         * @description PUT / DELETE /wiki/pages/{id}/follow: whether I follow the page now, and why (auto: I made
+         *     it or commented on it; manual: I chose 「フォロー」; null when I do not).
+         */
+        FollowOut: {
+            /** Following */
+            following: boolean;
+            /**
+             * Page Id
+             * Format: uuid
+             */
+            page_id: string;
+            /** Reason */
+            reason: ("auto" | "manual") | null;
+        };
+        /**
          * GeneralReportAck
          * @description What the reporter gets back: their own report only.
          */
@@ -17011,6 +17062,11 @@ export interface components {
             created_by: string;
             /** Deleted At */
             deleted_at?: string | null;
+            /**
+             * Following
+             * @default false
+             */
+            following: boolean;
             /**
              * Font
              * @default default
@@ -21156,7 +21212,7 @@ export interface operations {
                 filter?: "all" | "mentions" | "reactions" | "threads";
                 cursor?: string | null;
                 limit?: number;
-                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored. */
+                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored. */
                 include?: string[];
             };
             header?: never;
@@ -21188,7 +21244,7 @@ export interface operations {
     mark_activity_items_read_api_v1_activity_items_read_put: {
         parameters: {
             query?: {
-                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored. */
+                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored. */
                 include?: string[];
             };
             header?: never;
@@ -21224,7 +21280,7 @@ export interface operations {
     mark_activity_read_api_v1_activity_read_put: {
         parameters: {
             query?: {
-                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored. */
+                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored. */
                 include?: string[];
             };
             header?: never;
@@ -21260,7 +21316,7 @@ export interface operations {
     activity_summary_api_v1_activity_summary_get: {
         parameters: {
             query?: {
-                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored. */
+                /** @description Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored. */
                 include?: string[];
             };
             header?: never;
@@ -36520,6 +36576,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FavoritesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    follow_page_api_v1_wiki_pages__page_id__follow_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowOut"];
+                };
+            };
+            /** @description Followed now */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unfollow_page_api_v1_wiki_pages__page_id__follow_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowOut"];
                 };
             };
             /** @description Validation Error */

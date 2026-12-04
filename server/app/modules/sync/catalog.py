@@ -128,6 +128,9 @@ EVENT_CATALOG: dict[str, tuple[type[BaseModel], str, bool]] = {
         False,
     ),
     wiki_events.WIKI_COMMENTED: (wiki_events.WikiCommentedData, "user (a reader)", False),
+    # M228 (docs/WIKI.md §34.19): my follow of a page changed; a page I follow was saved.
+    wiki_events.WIKI_FOLLOW_UPDATED: (wiki_events.WikiFollowUpdatedData, "user", False),
+    wiki_events.WIKI_EDITED: (wiki_events.WikiEditedData, "user (a reader)", False),
     # M160 (docs/DRIVE.md §14, SYNC_PROTOCOL.md §18): re-read the folders, no names.
     drive_events.DRIVE_CHANGED: (
         drive_events.DriveChangedData,

@@ -16,6 +16,7 @@ ActivityKind = Literal[
     "page_shared",
     "lending",
     "page_comment",
+    "page_update",
 ]
 ActivityFilter = Literal["all", "mentions", "reactions", "threads"]
 # M76 (CANVAS.md §20): canvas_mention items only go to clients that name the kind in `include`
@@ -24,6 +25,7 @@ ActivityFilter = Literal["all", "mentions", "reactions", "threads"]
 # M112 (RESERVATIONS.md §5): reservation items likewise only with `include=reservation`.
 # M120 (docs/WIKI.md §9.3): page_mention / page_shared likewise, by name each.
 # M226 (docs/WIKI.md §34.11): page_comment likewise (`include=page_comment`).
+# M228 (docs/WIKI.md §34.19): page_update likewise (`include=page_update`), under all only.
 # M169 (LENDING.md §8.3): lending items likewise only with `include=lending`.
 
 
@@ -43,8 +45,9 @@ class ActivityCanvas(BaseModel):
 
 
 class ActivityPage(BaseModel):
-    """A page_mention / page_shared / page_comment (M226) item's page (M120): it opens the page
-    (page_comment: at its thread). Listed only while I can read the page."""
+    """A page_mention / page_shared / page_comment (M226) / page_update (M228) item's page (M120):
+    it opens the page (page_comment: at its thread; page_update: the page, or the changes from
+    `from_rev_id` to `rev_id`). Listed only while I can read the page."""
 
     item_id: UUID
     page_id: UUID
@@ -54,13 +57,20 @@ class ActivityPage(BaseModel):
     # page_mention: the line around the mention (as for a canvas); page_comment: the comment as
     # one plain line ("" once it was deleted); else "".
     excerpt: str
-    # page_mention: the version that added the (latest) mention.
+    # page_mention: the version that added the (latest) mention; page_update (M228): the newest
+    # version of the saves the item gathers.
     rev_id: UUID | None
     # page_shared: the level I was given.
     level: Literal["view", "edit", "full"] | None
     # page_comment (M226): the thread to open and the (latest) comment.
     thread_id: UUID | None = None
     comment_id: UUID | None = None
+    # page_update (M228): the version before the first of the saves (compare it with `rev_id`),
+    # and the lines they added and removed (summed over the saves). The item's `actor_ids` are
+    # who saved, the newest first.
+    from_rev_id: UUID | None = None
+    lines_added: int | None = None
+    lines_removed: int | None = None
 
 
 class ActivityReservation(BaseModel):
@@ -118,11 +128,12 @@ class ActivityItem(BaseModel):
     canvas: ActivityCanvas | None = None
     # reservation only (M112): the notice.
     reservation: ActivityReservation | None = None
-    # page_mention / page_shared (M120) / page_comment (M226) only: the page.
+    # page_mention / page_shared (M120) / page_comment (M226) / page_update (M228) only.
     page: ActivityPage | None = None
     # lending only (M169): the notice.
     lending: ActivityLending | None = None
-    # Who did it: the sender, or everyone who reacted (not me).
+    # Who did it: the sender, or everyone who reacted (not me), or (page_update) everyone who
+    # saved the page, the newest first.
     actor_ids: list[UUID]
     # A reaction item's emoji (the distinct ones on my message by others).
     emojis: list[str] = []

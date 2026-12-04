@@ -44,7 +44,7 @@ from app.modules.groups import service as groups
 from app.modules.groups.models import UserGroup, UserGroupMember
 from app.modules.users import service as users
 from app.modules.users.models import User
-from app.modules.wiki import access, comment_anchors, events, ordering, visits
+from app.modules.wiki import access, comment_anchors, events, follows, ordering, visits
 from app.modules.wiki import dbschema as ds
 from app.modules.wiki import repository as repo
 from app.modules.wiki.access import LEVELS, Effective, Entry
@@ -308,6 +308,7 @@ async def _page_out(db: AsyncSession, actor: User, page: WikiPage, rank: int) ->
         **content.model_dump(),
         breadcrumbs=await _crumbs(db, actor, page),
         children=await _children(db, actor, page.id),
+        following=await follows.is_following(db, actor.id, page.id),
     )
 
 
@@ -757,6 +758,7 @@ async def create(
     await db.flush()
     await access.recompute_subtree(db, page.id)
     await _after_body_change(db, actor, page, before="", revision_id=revision_id, notify=True)
+    await follows.auto_follow(db, actor, page.id)  # M228 (U8): I made it
     await events.emit_changed(db, seq)
     rank = await access.level_of(db, actor, page.id)
     out = await _page_out(db, actor, page, rank)
@@ -798,6 +800,7 @@ async def _set_body(
     notify: bool = True,
 ) -> WikiPageRevision:
     before = page.body
+    previous_head = page.head_rev_id
     revision = _revision(
         page,
         actor,
@@ -818,6 +821,8 @@ async def _set_body(
     await _after_body_change(db, actor, page, before=before, revision_id=revision.id, notify=notify)
     # M226 (WIKI.md §34.11): the open comment threads follow their words (never the body).
     await comment_anchors.after_body_change(db, page, before)
+    # M228 (WIKI.md §34.3-9): the other followers' 「更新」 (an activity item, never a push).
+    await follows.notify_update(db, page, actor, revision, previous_head)
     await events.emit_page_updated(db, page, change)
     return revision
 
@@ -2028,8 +2033,9 @@ async def admin_purge(db: AsyncSession, actor: User, page_id: uuid.UUID) -> None
 
 async def remove_user_grants_in_tx(db: AsyncSession, user_id: uuid.UUID) -> int:
     """An anonymised user's own entries go (WIKI.md §4.5); the subtrees are computed again. M224:
-    their visits (their 「最近」) go too."""
+    their visits (their 「最近」) go too; M228: their follows."""
     await visits.forget_user_in_tx(db, user_id)
+    await follows.forget_user_in_tx(db, user_id)
     rows = await db.execute(
         select(WikiGrant.page_id).where(
             WikiGrant.principal_type == "user", WikiGrant.principal_id == user_id
@@ -2211,6 +2217,7 @@ async def housekeeping(db: AsyncSession, *, now: datetime, trash_days: int) -> t
     await purge_tombstones(db, now=now)
     await repo.purge_props_legacy(db, now - timedelta(days=TOMBSTONE_DAYS))
     await visits.prune(db, now=now)  # M224: visits past 90 days (WIKI.md §34.3-6)
+    await follows.prune(db, now=now)  # M228: update items past 90 days
     await db.commit()
     released = await release_unreferenced_files(db, now=now)
     return pruned, purged, released

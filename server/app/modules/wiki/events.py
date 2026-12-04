@@ -3,7 +3,8 @@
 wiki.changed goes to everyone with only the change feed's number (what changed differs per
 person). wiki.page.updated has the audience `page`: the relay resolves it when it sends, from the
 effective access at that moment, so someone who can no longer read the page never gets it.
-wiki.mentioned and wiki.shared go to one person each and are checked the same way when sent.
+wiki.mentioned and wiki.shared go to one person each and are checked the same way when sent
+(M226 wiki.commented and M228 wiki.edited too).
 """
 
 import uuid
@@ -21,7 +22,9 @@ from app.modules.wiki.models import WikiPage
 from app.modules.wiki.schemas import (
     PageChange,
     WikiChangedData,
+    WikiEditedData,
     WikiFavoritesUpdatedData,
+    WikiFollowUpdatedData,
     WikiMentionedData,
     WikiPageUpdatedData,
     WikiSharedData,
@@ -38,14 +41,20 @@ WIKI_FAVORITES_UPDATED = "wiki.favorites.updated"
 # M226 (WIKI.md §34.11): a page's comments changed (its readers); a comment for me (one reader).
 WIKI_COMMENTS_CHANGED = "wiki.comments.changed"
 WIKI_COMMENTED = "wiki.commented"
+# M228 (WIKI.md §34.3-9): I follow a page now or no longer (to me); a page I follow was saved by
+# someone else (to one follower: an activity item page_update, never a push).
+WIKI_FOLLOW_UPDATED = "wiki.follow.updated"
+WIKI_EDITED = "wiki.edited"
 # Events for one person that name a page: delivered only while they can still read it.
-_PERSONAL = (WIKI_MENTIONED, WIKI_SHARED, WIKI_COMMENTED)
+_PERSONAL = (WIKI_MENTIONED, WIKI_SHARED, WIKI_COMMENTED, WIKI_EDITED)
 
 __all__ = [
     "WIKI_CHANGED",
     "WIKI_COMMENTED",
     "WIKI_COMMENTS_CHANGED",
+    "WIKI_EDITED",
     "WIKI_FAVORITES_UPDATED",
+    "WIKI_FOLLOW_UPDATED",
     "WIKI_MENTIONED",
     "WIKI_PAGE_UPDATED",
     "WIKI_ROWS_CHANGED",
@@ -53,7 +62,9 @@ __all__ = [
     "WikiChangedData",
     "WikiCommentedData",
     "WikiCommentsChangedData",
+    "WikiEditedData",
     "WikiFavoritesUpdatedData",
+    "WikiFollowUpdatedData",
     "WikiMentionedData",
     "WikiPageUpdatedData",
     "WikiRowsChangedData",
@@ -144,12 +155,14 @@ async def emit_rows_changed(db: AsyncSession, database_ids: Iterable[uuid.UUID])
 async def emit_personal(
     db: AsyncSession,
     user_id: uuid.UUID,
-    data: WikiMentionedData | WikiSharedData | WikiCommentedData,
+    data: WikiMentionedData | WikiSharedData | WikiCommentedData | WikiEditedData,
 ) -> None:
     if isinstance(data, WikiMentionedData):
         event_type = WIKI_MENTIONED
     elif isinstance(data, WikiCommentedData):
         event_type = WIKI_COMMENTED
+    elif isinstance(data, WikiEditedData):
+        event_type = WIKI_EDITED
     else:
         event_type = WIKI_SHARED
     await write_outbox(

@@ -139,12 +139,12 @@ class WikiCommentsChangedData(BaseModel):
 
 class WikiCommentedData(BaseModel):
     """wiki.commented (to one person who can read the page when it is sent): a comment mentions
-    them (`reason` mention) or answers a thread they wrote in (thread). The activity item
-    page_comment and a push come with it."""
+    them (`reason` mention), answers a thread they wrote in (thread) or (M228) is a new comment on
+    a page they follow (follow). The activity item page_comment and a push come with it."""
 
     page_id: UUID
     thread_id: UUID
     comment_id: UUID
     title: str
     by_user_id: UUID
-    reason: Literal["mention", "thread"]
+    reason: Literal["mention", "thread", "follow"]

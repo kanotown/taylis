@@ -1385,7 +1385,8 @@
               "page_mention",
               "page_shared",
               "lending",
-              "page_comment"
+              "page_comment",
+              "page_update"
             ],
             "title": "Kind",
             "type": "string"
@@ -1606,7 +1607,7 @@
         "type": "object"
       },
       "ActivityPage": {
-        "description": "A page_mention / page_shared / page_comment (M226) item's page (M120): it opens the page\n(page_comment: at its thread). Listed only while I can read the page.",
+        "description": "A page_mention / page_shared / page_comment (M226) / page_update (M228) item's page (M120):\nit opens the page (page_comment: at its thread; page_update: the page, or the changes from\n`from_rev_id` to `rev_id`). Listed only while I can read the page.",
         "properties": {
           "comment_id": {
             "anyOf": [
@@ -1623,6 +1624,18 @@
           "excerpt": {
             "title": "Excerpt",
             "type": "string"
+          },
+          "from_rev_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Rev Id"
           },
           "icon": {
             "anyOf": [
@@ -1655,6 +1668,28 @@
               }
             ],
             "title": "Level"
+          },
+          "lines_added": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines Added"
+          },
+          "lines_removed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines Removed"
           },
           "page_id": {
             "format": "uuid",
@@ -15386,6 +15421,42 @@
         "title": "FilterSubGroup",
         "type": "object"
       },
+      "FollowOut": {
+        "description": "PUT / DELETE /wiki/pages/{id}/follow: whether I follow the page now, and why (auto: I made\nit or commented on it; manual: I chose 「フォロー」; null when I do not).",
+        "properties": {
+          "following": {
+            "title": "Following",
+            "type": "boolean"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auto",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "page_id",
+          "following",
+          "reason"
+        ],
+        "title": "FollowOut",
+        "type": "object"
+      },
       "GeneralReportAck": {
         "description": "What the reporter gets back: their own report only.",
         "properties": {
@@ -22238,6 +22309,11 @@
               }
             ],
             "title": "Deleted At"
+          },
+          "following": {
+            "default": false,
+            "title": "Following",
+            "type": "boolean"
           },
           "font": {
             "default": "default",
@@ -33409,13 +33485,13 @@
             }
           },
           {
-            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
+            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored.",
             "in": "query",
             "name": "include",
             "required": false,
             "schema": {
               "default": [],
-              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
+              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored.",
               "items": {
                 "type": "string"
               },
@@ -33463,13 +33539,13 @@
         "operationId": "mark_activity_items_read_api_v1_activity_items_read_put",
         "parameters": [
           {
-            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
+            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored.",
             "in": "query",
             "name": "include",
             "required": false,
             "schema": {
               "default": [],
-              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
+              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored.",
               "items": {
                 "type": "string"
               },
@@ -33527,13 +33603,13 @@
         "operationId": "mark_activity_read_api_v1_activity_read_put",
         "parameters": [
           {
-            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
+            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored.",
             "in": "query",
             "name": "include",
             "required": false,
             "schema": {
               "default": [],
-              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
+              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored.",
               "items": {
                 "type": "string"
               },
@@ -33591,13 +33667,13 @@
         "operationId": "activity_summary_api_v1_activity_summary_get",
         "parameters": [
           {
-            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
+            "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored.",
             "in": "query",
             "name": "include",
             "required": false,
             "schema": {
               "default": [],
-              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226). Unknown values are ignored.",
+              "description": "Extra kinds this client shows (repeat for several): canvas_mention (M76), reservation (M112), page_mention and page_shared (M120), lending (M169), page_comment (M226), page_update (M228, under all only). Unknown values are ignored.",
               "items": {
                 "type": "string"
               },
@@ -58114,7 +58190,7 @@
         ]
       },
       "get": {
-        "description": "The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the\nversion and my level. M224: reading it is a visit of mine (my 「最近」, GET /wiki/recent;\nwritten at most once every 10 minutes, 304 too).",
+        "description": "The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the\nversion and my level (M228: and whether I follow it). M224: reading it is a visit of mine\n(my 「最近」, GET /wiki/recent; written at most once every 10 minutes, 304 too).",
         "operationId": "get_page_api_v1_wiki_pages__page_id__get",
         "parameters": [
           {
@@ -59039,6 +59115,112 @@
           }
         ],
         "summary": "Favorite Page",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/v1/wiki/pages/{page_id}/follow": {
+      "delete": {
+        "description": "M228 「フォローをやめる」 (no change when I did not follow it; a later comment of mine\nfollows it again). wiki.follow.updated to me.",
+        "operationId": "unfollow_page_api_v1_wiki_pages__page_id__follow_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unfollow Page",
+        "tags": [
+          "wiki"
+        ]
+      },
+      "put": {
+        "description": "M228 (WIKI.md §34.3-9) 「フォロー」: someone else's saves of the page become activity items\npage_update of mine (never a push), and its new comments page_comment. A page I can read\n(404 otherwise); 201 when followed now, 200 when I already did (making a page and commenting\non one follow it by themselves). wiki.follow.updated to me.",
+        "operationId": "follow_page_api_v1_wiki_pages__page_id__follow_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Page Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowOut"
+                }
+              }
+            },
+            "description": "Followed now"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Follow Page",
         "tags": [
           "wiki"
         ]

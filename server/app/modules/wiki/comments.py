@@ -43,7 +43,7 @@ from app.modules.groups import service as groups
 from app.modules.messages.mentions import notification_text
 from app.modules.users import service as users
 from app.modules.users.models import User
-from app.modules.wiki import access, comment_anchors, events
+from app.modules.wiki import access, comment_anchors, events, follows
 from app.modules.wiki import repository as repo
 from app.modules.wiki import service as pages
 from app.modules.wiki.access import LEVELS
@@ -363,6 +363,7 @@ async def create(db: AsyncSession, actor: User, page_id: uuid.UUID, data: Commen
             raise
         await db.rollback()
         return await create(db, actor, page_id, data)
+    await follows.auto_follow(db, actor, page.id)  # M228 (U8): I commented on it
     await _notify(db, page, actor, comment, before="")
     await comment_anchors.emit_changed(db, page.id, comment.thread_id)
     thread = await _one_thread(db, actor, page, comment.thread_id)
@@ -535,7 +536,8 @@ async def _notify(
     db: AsyncSession, page: WikiPage, actor: User, comment: WikiComment, *, before: str
 ) -> None:
     """The people the comment mentions (newly, for an edit) and, for a new comment, those who
-    wrote in its thread before: an activity item page_comment and wiki.commented each."""
+    wrote in its thread before and (M228, WIKI.md §34.3-8) those who follow the page: an activity
+    item page_comment and wiki.commented each."""
     mentioned = await pages._mentioned_people(db, comment.body)
     if before:
         mentioned -= await pages._mentioned_people(db, before)
@@ -543,7 +545,10 @@ async def _notify(
     if not before and comment.thread_id != comment.id:
         rows = await _thread_rows(db, [comment.thread_id])
         participants = {r.author_id for r in rows if r.deleted_at is None and r.id != comment.id}
-    wanted = (mentioned | participants) - {actor.id}
+    following: set[uuid.UUID] = set()
+    if not before:
+        following = set(await follows.followers(db, page.id, actor.id))
+    wanted = (mentioned | participants | following) - {actor.id}
     if not wanted:
         return
     allowed = await events.readers(db, page.id, sorted(wanted))
@@ -582,7 +587,13 @@ async def _notify(
                 comment_id=comment.id,
                 title=page.title,
                 by_user_id=actor.id,
-                reason="mention" if user_id in mentioned else "thread",
+                reason=(
+                    "mention"
+                    if user_id in mentioned
+                    else "thread"
+                    if user_id in participants
+                    else "follow"
+                ),
             ),
         )
 

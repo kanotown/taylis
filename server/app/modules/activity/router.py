@@ -22,7 +22,7 @@ Include = Query(
     description=(
         "Extra kinds this client shows (repeat for several): canvas_mention (M76), "
         "reservation (M112), page_mention and page_shared (M120), lending (M169), "
-        "page_comment (M226). "
+        "page_comment (M226), page_update (M228, under all only). "
         "Unknown values are ignored."
     ),
 )

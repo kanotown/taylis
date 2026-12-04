@@ -10052,7 +10052,7 @@
       "audience": "user (a reader)",
       "consumes_seq": false,
       "data": {
-        "description": "wiki.commented (to one person who can read the page when it is sent): a comment mentions\nthem (`reason` mention) or answers a thread they wrote in (thread). The activity item\npage_comment and a push come with it.",
+        "description": "wiki.commented (to one person who can read the page when it is sent): a comment mentions\nthem (`reason` mention), answers a thread they wrote in (thread) or (M228) is a new comment on\na page they follow (follow). The activity item page_comment and a push come with it.",
         "properties": {
           "by_user_id": {
             "format": "uuid",
@@ -10072,7 +10072,8 @@
           "reason": {
             "enum": [
               "mention",
-              "thread"
+              "thread",
+              "follow"
             ],
             "title": "Reason",
             "type": "string"
@@ -10136,6 +10137,42 @@
         "type": "object"
       }
     },
+    "wiki.edited": {
+      "audience": "user (a reader)",
+      "consumes_seq": false,
+      "data": {
+        "description": "wiki.edited (M228, to one follower who can read the page when it is sent): someone else\nsaved a page I follow — a new activity item page_update, or one more person in it. Never a\npush: the activity list and its badge only. `item_id` is the item's id.",
+        "properties": {
+          "by_user_id": {
+            "format": "uuid",
+            "title": "By User Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_id",
+          "item_id",
+          "title",
+          "by_user_id"
+        ],
+        "title": "WikiEditedData",
+        "type": "object"
+      }
+    },
     "wiki.favorites.updated": {
       "audience": "user",
       "consumes_seq": false,
@@ -10157,6 +10194,30 @@
           "favorite"
         ],
         "title": "WikiFavoritesUpdatedData",
+        "type": "object"
+      }
+    },
+    "wiki.follow.updated": {
+      "audience": "user",
+      "consumes_seq": false,
+      "data": {
+        "description": "wiki.follow.updated (M228, to me only): I follow a page now or no longer (another device,\nor making it / commenting on it). The page's toggle follows.",
+        "properties": {
+          "following": {
+            "title": "Following",
+            "type": "boolean"
+          },
+          "page_id": {
+            "format": "uuid",
+            "title": "Page Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page_id",
+          "following"
+        ],
+        "title": "WikiFollowUpdatedData",
         "type": "object"
       }
     },
@@ -10758,8 +10819,19 @@
           "type": "object"
         },
         "WikiPresenceFrame": {
-          "description": "Volatile (M157): I am on this page (viewing, editing) or left it; relayed to the others\nwho can read it now, never stored. Sent again every 20 s while it stays so.",
+          "description": "Volatile (M157): I am on this page (viewing, editing) or left it; relayed to the others\nwho can read it now, never stored. Sent again every 20 s while it stays so. M228 (WIKI.md\n§34.19): `caret` while `editing` — where my caret is in the stored body (a line and a UTF-16\ncolumn, as a canvas's, CANVAS.md §25); a caret that only moved goes to the connections on the\npage only, at most every 0.2 s. Ignored with the other states.",
           "properties": {
+            "caret": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CanvasCaret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "page_id": {
               "format": "uuid",
               "title": "Page Id",
@@ -11109,8 +11181,19 @@
           "type": "object"
         },
         "WikiPresenceOut": {
-          "description": "Someone is on a page (or left). Clients drop it after 45 s without a refresh. Also sent\nto a connection that just came to a page: one for each other person there now.",
+          "description": "Someone is on a page (or left). Clients drop it after 45 s without a refresh. Also sent\nto a connection that just came to a page: one for each other person there now. M228:\n`caret` where an editor's caret is (null when not editing, or not said; absent from servers\nbefore M228).",
           "properties": {
+            "caret": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CanvasCaret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "page_id": {
               "format": "uuid",
               "title": "Page Id",

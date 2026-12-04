@@ -41,7 +41,7 @@ from app.modules.audit import service as audit
 from app.modules.canvases import templates as tpl
 from app.modules.lending.csvio import cell as csv_cell
 from app.modules.users.models import User
-from app.modules.wiki import access, events, ordering
+from app.modules.wiki import access, events, follows, ordering
 from app.modules.wiki import dbschema as ds
 from app.modules.wiki import repository as repo
 from app.modules.wiki import service as pages
@@ -1730,6 +1730,7 @@ async def _insert_row(
     await pages._after_body_change(
         db, actor, row, before="", revision_id=revision_id, notify=notify
     )
+    await follows.auto_follow(db, actor, row.id)  # M228 (U8): I made it
     return row, touched
 
 

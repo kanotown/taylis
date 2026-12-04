@@ -12,7 +12,7 @@ from app.core.errors import rate_limited, request_locale
 from app.core.time import utcnow
 from app.modules.auth.deps import CurrentUser
 from app.modules.users.models import User
-from app.modules.wiki import favorites, info, service, templates, visits
+from app.modules.wiki import favorites, follows, info, service, templates, visits
 from app.modules.wiki.db_schemas import PageDuplicateOut
 from app.modules.wiki.schemas import (
     AccessOut,
@@ -21,6 +21,7 @@ from app.modules.wiki.schemas import (
     ChangesOut,
     FavoriteIn,
     FavoritesOut,
+    FollowOut,
     MoveOut,
     PageActivityPage,
     PageConflictResponse,
@@ -199,11 +200,11 @@ async def get_page(
     if_none_match: str | None = Header(default=None),
 ) -> PageOut | Response:
     """The page with its body, head_rev_id, my level, breadcrumbs and child pages. ETag is the
-    version and my level. M224: reading it is a visit of mine (my 「最近」, GET /wiki/recent;
-    written at most once every 10 minutes, 304 too)."""
+    version and my level (M228: and whether I follow it). M224: reading it is a visit of mine
+    (my 「最近」, GET /wiki/recent; written at most once every 10 minutes, 304 too)."""
     page = await service.get_page(db, user, page_id)
     await _record_visit(db, user, page_id)
-    etag = f'"v{page.version}-{page.my_level}"'
+    etag = f'"v{page.version}-{page.my_level}{"-f" if page.following else ""}"'
     if _matches(if_none_match, etag):
         return Response(status_code=304, headers={"ETag": etag})
     response.headers["ETag"] = etag
@@ -307,6 +308,28 @@ async def favorite_page(
 async def unfavorite_page(page_id: UUID, user: CurrentUser, db: Db) -> FavoritesOut:
     """M157: take a page out of my favorites (no change when it was not there)."""
     return await favorites.remove_favorite(db, user, page_id)
+
+
+@router.put(
+    "/wiki/pages/{page_id}/follow",
+    response_model=FollowOut,
+    responses={201: {"model": FollowOut, "description": "Followed now"}},
+)
+async def follow_page(page_id: UUID, user: CurrentUser, db: Db, response: Response) -> FollowOut:
+    """M228 (WIKI.md §34.3-9) 「フォロー」: someone else's saves of the page become activity items
+    page_update of mine (never a push), and its new comments page_comment. A page I can read
+    (404 otherwise); 201 when followed now, 200 when I already did (making a page and commenting
+    on one follow it by themselves). wiki.follow.updated to me."""
+    out, created = await follows.follow(db, user, page_id)
+    response.status_code = 201 if created else 200
+    return out
+
+
+@router.delete("/wiki/pages/{page_id}/follow", response_model=FollowOut)
+async def unfollow_page(page_id: UUID, user: CurrentUser, db: Db) -> FollowOut:
+    """M228 「フォローをやめる」 (no change when I did not follow it; a later comment of mine
+    follows it again). wiki.follow.updated to me."""
+    return await follows.unfollow(db, user, page_id)
 
 
 @router.post("/wiki/pages/{page_id}/move", response_model=MoveOut)

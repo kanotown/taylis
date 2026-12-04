@@ -55,11 +55,15 @@ WikiPresenceState = Literal["viewing", "editing", "left"]
 
 class WikiPresenceFrame(BaseModel):
     """Volatile (M157): I am on this page (viewing, editing) or left it; relayed to the others
-    who can read it now, never stored. Sent again every 20 s while it stays so."""
+    who can read it now, never stored. Sent again every 20 s while it stays so. M228 (WIKI.md
+    §34.19): `caret` while `editing` — where my caret is in the stored body (a line and a UTF-16
+    column, as a canvas's, CANVAS.md §25); a caret that only moved goes to the connections on the
+    page only, at most every 0.2 s. Ignored with the other states."""
 
     type: Literal["wiki_presence"]
     page_id: UUID
     state: WikiPresenceState
+    caret: CanvasCaret | None = None
 
 
 ClientFrame = Annotated[
@@ -119,12 +123,15 @@ class CanvasPresenceOut(BaseModel):
 
 class WikiPresenceOut(BaseModel):
     """Someone is on a page (or left). Clients drop it after 45 s without a refresh. Also sent
-    to a connection that just came to a page: one for each other person there now."""
+    to a connection that just came to a page: one for each other person there now. M228:
+    `caret` where an editor's caret is (null when not editing, or not said; absent from servers
+    before M228)."""
 
     type: Literal["wiki_presence"] = "wiki_presence"
     page_id: UUID
     user_id: UUID
     state: WikiPresenceState
+    caret: CanvasCaret | None = None
 
 
 class PresenceOut(BaseModel):

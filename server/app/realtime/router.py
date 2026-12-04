@@ -96,6 +96,10 @@ async def _relay_canvas_presence(
     return True
 
 
+def _caret(value: tuple[int, int] | None) -> CanvasCaret | None:
+    return CanvasCaret(line=value[0], column=value[1]) if value is not None else None
+
+
 async def _relay_wiki_presence(
     websocket: WebSocket,
     hub: RealtimeHub,
@@ -105,26 +109,43 @@ async def _relay_wiki_presence(
     state: str,
     *,
     arriving: bool = False,
+    caret: tuple[int, int] | None = None,
+    caret_only: bool = False,
 ) -> bool:
     """Volatile (M157, docs/WIKI.md §33): someone is on a page or left it, to the others connected
     now who can read the page (resolved now from the effective access; a guest's connection only
     about people it may see). Only from someone who can read it (a `left` goes regardless: it only
     ends what was shown). `arriving`: this connection just came to the page, so it is told who
-    else is there now. True when relayed."""
+    else is there now. M228 (§34.19): an editor's `caret` goes with it; `caret_only` (only the
+    caret moved) sends it to the readers' connections on the page only. True when relayed."""
+    if state != "editing":
+        caret = None
     async with websocket.app.state.db.session_factory() as db:
-        readers = set(await wiki_events.readers(db, page_id, hub.connected_user_ids()))
+        among = hub.connected_user_ids()
+        if caret_only:
+            among = list({*(c.user_id for c in hub.connections_on_page(page_id)), user_id})
+        readers = set(await wiki_events.readers(db, page_id, among))
     if state != "left" and user_id not in readers:
         return False
-    hub.pages.note(page_id, conn.id, user_id, state)
-    out = WikiPresenceOut(page_id=page_id, user_id=user_id, state=state)  # type: ignore[arg-type]
-    hub.send_about(readers - {user_id}, out.model_dump(mode="json"), user_id)
+    hub.pages.note(page_id, conn.id, user_id, state, caret=caret)
+    out = WikiPresenceOut(
+        page_id=page_id,
+        user_id=user_id,
+        state=state,  # type: ignore[arg-type]
+        caret=_caret(caret),
+    ).model_dump(mode="json")
+    if caret_only:
+        hub.send_on_page(page_id, readers - {user_id}, out, user_id)
+    else:
+        hub.send_about(readers - {user_id}, out, user_id)
     if arriving:
-        for other, other_state in hub.pages.others(page_id, user_id):
+        for other, other_state, other_caret in hub.pages.others(page_id, user_id):
             if other in readers and (conn.visible is None or other in conn.visible):
                 snapshot = WikiPresenceOut(
                     page_id=page_id,
                     user_id=other,
                     state=other_state,  # type: ignore[arg-type]
+                    caret=_caret(other_caret),
                 )
                 conn.offer(snapshot.model_dump(mode="json"))
     return True
@@ -240,8 +261,10 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     # canvas id → (editing, section, when relayed, caret): repeats are throttled, changes go at
     # once, a caret that only moved at most every CARET_MIN_INTERVAL_SECONDS (§25).
     canvas_presence: dict[uuid.UUID, tuple[bool, str | None, float, tuple[int, int] | None]] = {}
-    # M157: page id → (state, when relayed): repeats throttled as typing, changes at once.
-    wiki_presence: dict[uuid.UUID, tuple[str, float]] = {}
+    # M157: page id → (state, when relayed, caret): repeats throttled as typing, changes at
+    # once; M228: a caret that only moved at most every CARET_MIN_INTERVAL_SECONDS, to the
+    # connections on the page only.
+    wiki_presence: dict[uuid.UUID, tuple[str, float, tuple[int, int] | None]] = {}
     closing = False  # we asked for the close: let the queued frames flush first
     try:
         while not sender.done():
@@ -305,10 +328,19 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             elif isinstance(frame, WikiPresenceFrame):
                 now = time.monotonic()
                 seen = wiki_presence.get(frame.page_id)
+                wiki_caret = (
+                    (frame.caret.line, frame.caret.column)
+                    if frame.caret is not None and frame.state == "editing"
+                    else None
+                )
+                caret_only = False
                 if seen is None:
                     skip = frame.state == "left"  # a leave of nothing said on this connection
                 elif seen[0] != frame.state:
                     skip = False
+                elif seen[2] != wiki_caret:
+                    skip = now - seen[1] < CARET_MIN_INTERVAL_SECONDS
+                    caret_only = True
                 else:
                     skip = now - seen[1] < settings.typing_min_interval_seconds
                 if not skip:
@@ -326,11 +358,13 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         frame.page_id,
                         frame.state,
                         arriving=seen is None or seen[0] == "left",
+                        caret=wiki_caret,
+                        caret_only=caret_only,
                     ):
                         if frame.state == "left":
                             wiki_presence.pop(frame.page_id, None)
                         else:
-                            wiki_presence[frame.page_id] = (frame.state, now)
+                            wiki_presence[frame.page_id] = (frame.state, now, wiki_caret)
             else:
                 error = ErrorFrame(code="already_authenticated", message="Already authenticated")
                 conn.offer(error.model_dump())

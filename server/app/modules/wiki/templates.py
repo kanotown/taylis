@@ -18,7 +18,7 @@ from app.core.ids import uuid7
 from app.modules.canvases import repository as canvas_templates
 from app.modules.canvases.schemas import to_template_out
 from app.modules.users.models import User
-from app.modules.wiki import access, databases, events
+from app.modules.wiki import access, databases, events, follows
 from app.modules.wiki import repository as repo
 from app.modules.wiki import service as pages
 from app.modules.wiki.access import LEVELS
@@ -280,6 +280,7 @@ async def _duplicate_page(
     await pages._after_body_change(
         db, actor, page, before="", revision_id=revision_id, notify=False
     )
+    await follows.auto_follow(db, actor, page.id)  # M228 (U8): I made it
     await events.emit_changed(db, seq)
     rank = await access.level_of(db, actor, page.id)
     out = await pages._page_out(db, actor, page, rank)

@@ -508,6 +508,7 @@ async def test_page_presence_goes_to_readers_only(live: LiveServer) -> None:
         "page_id": page_id,
         "user_id": alice["user"]["id"],
         "state": "viewing",
+        "caret": None,  # M228: an editor's caret (none while viewing)
     }
     # Never to someone who cannot read the page, nor back to the sender.
     with pytest.raises(TimeoutError):

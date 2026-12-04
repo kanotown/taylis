@@ -171,7 +171,8 @@ class WikiLink(Base):
 class WikiNotice(Base):
     """An activity item (WIKI.md §9.3): kind mention (one per page while unread, like
     canvas_mentions) | shared (named in the page's access) | comment (M226: a comment on the page
-    mentions me or answers a thread I am in; one per page while unread)."""
+    mentions me or answers a thread I am in; one per page while unread) | update (M228: someone
+    else saved a page I follow; one per page while unread and on the same day, never pushed)."""
 
     __tablename__ = "wiki_notices"
 
@@ -187,6 +188,12 @@ class WikiNotice(Base):
     # kind comment (M226, migration 0146): the thread it opens and the comment the excerpt is of.
     thread_id: Mapped[uuid.UUID | None] = mapped_column()
     comment_id: Mapped[uuid.UUID | None] = mapped_column()
+    # kind update (M228, migration 0147): who saved (the newest first), the lines added / removed
+    # summed over the saves, and the head before the first of them (`rev_id` is the newest).
+    actor_ids: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(PG_UUID(as_uuid=True)))
+    lines_added: Mapped[int | None] = mapped_column(Integer)
+    lines_removed: Mapped[int | None] = mapped_column(Integer)
+    from_rev_id: Mapped[uuid.UUID | None] = mapped_column()
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
@@ -307,6 +314,26 @@ class WikiFavorite(Base):
         ForeignKey("wiki_pages.id", ondelete="CASCADE"), primary_key=True
     )
     position: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+
+
+class WikiFollow(Base):
+    """M228 (WIKI.md §34.3-9, migration 0147): a page one person follows — they made it or
+    commented on it (`reason` auto, U8; an edit alone never follows), or chose 「フォロー」
+    (manual). Someone else's save of it is an activity item page_update for them (never a push)
+    while they can read it."""
+
+    __tablename__ = "wiki_follows"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    page_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("wiki_pages.id", ondelete="CASCADE"), primary_key=True
+    )
+    reason: Mapped[str] = mapped_column(String(8))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )

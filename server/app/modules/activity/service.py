@@ -33,17 +33,37 @@ from app.modules.reads import service as reads
 from app.modules.reservations import repository as reservations_repo
 from app.modules.threads import service as threads
 from app.modules.users.models import User
+from app.modules.wiki.models import WikiNotice
 
 # M120 (docs/WIKI.md §9.3): the wiki's kinds by the name a client asks for them, and the notice
-# kind each one is. M226 (§34.11): page_comment.
-PAGE_KINDS = {"page_mention": "mention", "page_shared": "shared", "page_comment": "comment"}
+# kind each one is. M226 (§34.11): page_comment. M228 (§34.19): page_update.
+PAGE_KINDS = {
+    "page_mention": "mention",
+    "page_shared": "shared",
+    "page_comment": "comment",
+    "page_update": "update",
+}
 _PAGE_ITEM_KINDS = {notice: name for name, notice in PAGE_KINDS.items()}
+# M228: a page I follow saved by someone else is not addressed to me: under 「すべて」 only, and
+# it counts in the badge as a reaction does (not red).
+_NOT_MENTIONS = frozenset({"update"})
 
 
 def _page_kinds(include: Collection[str], kind: str) -> list[str]:
     if kind not in ("all", "mentions"):
         return []
-    return [notice for name, notice in PAGE_KINDS.items() if name in include]
+    return [
+        notice
+        for name, notice in PAGE_KINDS.items()
+        if name in include and (kind == "all" or notice not in _NOT_MENTIONS)
+    ]
+
+
+def _page_actors(notice: WikiNotice) -> list[uuid.UUID]:
+    """Who did it: an update item's people (the newest first), else its one actor."""
+    if notice.actor_ids:
+        return list(notice.actor_ids)
+    return [notice.actor_id] if notice.actor_id else []
 
 
 def _item_key(item: ActivityItem) -> tuple[datetime, str, str]:
@@ -113,8 +133,11 @@ async def list_activity(
                     level=page_notice.level,  # type: ignore[arg-type]
                     thread_id=page_notice.thread_id,
                     comment_id=page_notice.comment_id,
+                    from_rev_id=page_notice.from_rev_id,
+                    lines_added=page_notice.lines_added,
+                    lines_removed=page_notice.lines_removed,
                 ),
-                actor_ids=[page_notice.actor_id] if page_notice.actor_id else [],
+                actor_ids=_page_actors(page_notice),
                 read=page_notice.at <= read_at,
             )
         )
@@ -243,13 +266,18 @@ async def summary(
         reservation="reservation" in include,
         lending=await lending_notices.reader_scope(db, actor) if "lending" in include else None,
     )
-    # M120: wiki notices are addressed to me, so they count as mentions (the red badge).
+    # M120: wiki notices are addressed to me, so they count as mentions (the red badge); M228:
+    # but a page I follow saved by someone else is not (it counts, not red).
+    kinds = _page_kinds(include, "all")
     pages = await repo.unread_page_notices(
-        db, actor, _page_kinds(include, "all"), actor.activity_read_at
+        db, actor, [k for k in kinds if k not in _NOT_MENTIONS], actor.activity_read_at
+    )
+    updates = await repo.unread_page_notices(
+        db, actor, [k for k in kinds if k in _NOT_MENTIONS], actor.activity_read_at
     )
     return ActivitySummaryOut(
         read_at=actor.activity_read_at,
-        unread_count=min(count + pages, repo.UNREAD_CAP),
+        unread_count=min(count + pages + updates, repo.UNREAD_CAP),
         mention_unread=mention or pages > 0,
     )
 

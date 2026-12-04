@@ -119,6 +119,11 @@ class RealtimeHub:
         read it)."""
         return list(self._by_user)
 
+    def connections_on_page(self, page_id: uuid.UUID) -> list[Connection]:
+        """M228: the open connections that are on the page now."""
+        on_page = self.pages.connections(page_id)
+        return [c for conns in self._by_user.values() for c in conns if c.id in on_page]
+
     def connections_of(self, user_id: uuid.UUID) -> list[Connection]:
         """Oldest first."""
         return sorted(self._by_user.get(user_id, ()), key=lambda c: c.connected_at)
@@ -227,6 +232,23 @@ class RealtimeHub:
         for user_id in user_ids:
             for conn in self._by_user.get(user_id, ()):
                 if conn.visible is None or about in conn.visible:
+                    conn.offer(frame)
+
+    def send_on_page(
+        self,
+        page_id: uuid.UUID,
+        user_ids: Iterable[uuid.UUID],
+        frame: dict[str, Any],
+        about: uuid.UUID,
+    ) -> None:
+        """M228: a frame for the connections of these users that are on the page now (a moved
+        caret), as `send_about` otherwise."""
+        on_page = self.pages.connections(page_id)
+        if not on_page:
+            return
+        for user_id in user_ids:
+            for conn in self._by_user.get(user_id, ()):
+                if conn.id in on_page and (conn.visible is None or about in conn.visible):
                     conn.offer(frame)
 
     def _targets(self, envelope: Envelope) -> set[Connection]:
