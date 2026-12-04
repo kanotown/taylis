@@ -5358,11 +5358,11 @@ M221 までの 10 の問い合わせは同じ時に約 18〜32 ms（§34.9.6・�
 - **引用の 60 字は書記素で数える**（絵文字を割らない）。Desktop の選択は UTF-16 で 500 字まで。
 - **見たまま編集の「コメント」は書式の列のボタン**：選択の範囲はエディタから取れない（橋渡しを変えない）ので、カーソルのブロック。
 
-**テスト**：XCTest `WikiCommentsTests`（共通のケース `loose`・`locate`・`visible_line` とコンテナ、ブロックの行と入れ子と文字、
+**テスト**：XCTest `WikiCommentsTests`（17：共通のケース `loose`・`locate`・`visible_line` とコンテナ、ブロックの行と入れ子と文字、
 カーソル・長押しの行からのブロック、60 字と続きの `suffix`・`rev_id`・送る JSON、💬 の置き場所、API の形（壊れたスレッドだけ外す）、
 活動の `page_comment`、プッシュの `comment_thread_id` とスレッドの受け渡し、ハブ（作る・やり直し・返信・解決・解決済みへの返信の 409・
 再開・編集・削除）、既読、イベントと再接続、古いサーバとオフライン、`WikiHub` を通るイベント、カードの規則、エンジンの
-`wiki.commented`）。`FakeWikiApi` にコメントの口（`FakeCommentsServer`）、`FakeServer.emitUserEvent`。
+`wiki.commented`）。`FakeWikiApi` にコメントの口（`FakeCommentsServer`）、`FakeServer.emitUserEvent`、`ActivityCanvasTests` の `include` に `page_comment`。XCTest 全体 1,810（スキップ 6、M223・M229 の後の main に載せて）。シミュレータの使い捨てのスナップショット（読む画面の 💬・シート・新しいスレッド・バーの 💬、ライトとダーク）で見た。ログインしたアプリを使い捨てのサーバにつないだ確認はしていない。
 
 **残り**：Notion のコメントの同期（M227 のサーバ、U9）。ブロックの中の文字の範囲（スマホはブロック単位）。Markdown のエディタでの
 「このブロックにコメント」。データベースの表の中のマス。
