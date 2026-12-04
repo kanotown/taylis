@@ -1330,9 +1330,14 @@ class NotionSync(NotionImport):
                         self.cell_files[(plan.key, column.name)] = ids[:MAX_CELL_FILES]
 
     async def _write_database(self, plan: Plan) -> None:
-        """M229: a unique ID's next number never goes back (rows made in Taylis during the run
-        keep theirs); the views of a database whose value columns became rollups / unique IDs
-        lose the filters, sorts and calculations those no longer take."""
+        """The database as the zip import writes it.
+
+        Before that (M229): a unique ID's next number never goes back (rows made in Taylis
+        during the run keep theirs), and the views of a database whose value columns became
+        rollups / unique IDs lose the filters, sorts and calculations those no longer take.
+        After it (M222): its views from Notion, merged under its lock into what it has now
+        (notion_views.merge), and what the sync made remembered (import_refs `view`,
+        `linked`)."""
         dbp = self.databases[plan.key]
         record = await self.db.get(WikiDatabase, plan.target, with_for_update=True)
         if record is not None and dbp.schema_changed:
@@ -1364,6 +1369,62 @@ class NotionSync(NotionImport):
             record.views = views
             dbp.schema_changed = True
         await super()._write_database(plan)
+        incoming = self.view_plans.get(plan.key)
+        if incoming is None:
+            return
+        record = await self.db.get(
+            WikiDatabase, plan.target, with_for_update=True, populate_existing=True
+        )
+        if record is None:
+            return
+        made = {vid for target, vid in self.view_refs.values() if target == plan.target and vid}
+        merged = nv.merge(
+            record.views,
+            [doc for _, doc in incoming],
+            deleted=made - {v["id"] for v in record.views},
+            force=self.only == plan.key,
+            now=utcnow().isoformat(),
+        )
+        for _ in merged.edited:
+            self.dropped.add("views_edited", plan.key)
+        if merged.too_many:
+            self.dropped.add("views:too_many", plan.key, merged.too_many)
+        if merged.changed:
+            record.views = merged.views
+            if plan.state != "new":
+                record.schema_version += 1
+                self._views_written.add(plan.target)
+            self.report.counts["views written"] += 1
+            await self.db.flush()
+        present = {v["id"] for v in record.views}
+        remember: list[tuple[str, str, str]] = []
+        for nid, doc in incoming:
+            if doc["id"] in present and self.view_refs.get(nid) != (plan.target, doc["id"]):
+                self.view_refs[nid] = (plan.target, doc["id"])
+                remember.append(("view", nid, doc["id"]))
+        for container, linked in sorted(self.linked.items()):
+            if linked.database != plan.key or linked.host is None:
+                continue  # a page this run did not place (N14 reads no pages) keeps its ref
+            found = self.linked_embed(container)
+            vid = found[1] if found is not None and found[1] in present else None
+            if self.linked_refs.get(container) != (plan.target, vid):
+                self.linked_refs[container] = (plan.target, vid)
+                remember.append(("linked", container, vid or ""))
+        for kind, sid, version in remember:
+            await self.db.execute(
+                pg_insert(ImportRef)
+                .values(
+                    source=SOURCE,
+                    kind=kind,
+                    source_id=sid,
+                    target_id=plan.target,
+                    source_version=version,
+                )
+                .on_conflict_do_update(
+                    index_elements=[ImportRef.source, ImportRef.kind, ImportRef.source_id],
+                    set_={"target_id": plan.target, "source_version": version},
+                )
+            )
 
     def _pair_dual_relations(self) -> None:
         """Notion's two-way relation (dual_property) is the Docs' two-way relation: the side
@@ -1510,68 +1571,6 @@ class NotionSync(NotionImport):
             for kind, key in drops:
                 self.dropped.add(kind, key)
         self.view_plans[dbp.plan.key] = incoming
-
-    async def _write_database(self, plan: Plan) -> None:
-        """The database as the zip import writes it, then (M222) its views from Notion, merged
-        under its lock into what it has now (notion_views.merge), and what the sync made
-        remembered (import_refs `view` and `linked`)."""
-        await super()._write_database(plan)
-        incoming = self.view_plans.get(plan.key)
-        if incoming is None:
-            return
-        record = await self.db.get(
-            WikiDatabase, plan.target, with_for_update=True, populate_existing=True
-        )
-        if record is None:
-            return
-        made = {vid for target, vid in self.view_refs.values() if target == plan.target and vid}
-        merged = nv.merge(
-            record.views,
-            [doc for _, doc in incoming],
-            deleted=made - {v["id"] for v in record.views},
-            force=self.only == plan.key,
-            now=utcnow().isoformat(),
-        )
-        for _ in merged.edited:
-            self.dropped.add("views_edited", plan.key)
-        if merged.too_many:
-            self.dropped.add("views:too_many", plan.key, merged.too_many)
-        if merged.changed:
-            record.views = merged.views
-            if plan.state != "new":
-                record.schema_version += 1
-                self._views_written.add(plan.target)
-            self.report.counts["views written"] += 1
-            await self.db.flush()
-        present = {v["id"] for v in record.views}
-        remember: list[tuple[str, str, str]] = []
-        for nid, doc in incoming:
-            if doc["id"] in present and self.view_refs.get(nid) != (plan.target, doc["id"]):
-                self.view_refs[nid] = (plan.target, doc["id"])
-                remember.append(("view", nid, doc["id"]))
-        for container, linked in sorted(self.linked.items()):
-            if linked.database != plan.key or linked.host is None:
-                continue  # a page this run did not place (N14 reads no pages) keeps its ref
-            found = self.linked_embed(container)
-            vid = found[1] if found is not None and found[1] in present else None
-            if self.linked_refs.get(container) != (plan.target, vid):
-                self.linked_refs[container] = (plan.target, vid)
-                remember.append(("linked", container, vid or ""))
-        for kind, sid, version in remember:
-            await self.db.execute(
-                pg_insert(ImportRef)
-                .values(
-                    source=SOURCE,
-                    kind=kind,
-                    source_id=sid,
-                    target_id=plan.target,
-                    source_version=version,
-                )
-                .on_conflict_do_update(
-                    index_elements=[ImportRef.source, ImportRef.kind, ImportRef.source_id],
-                    set_={"target_id": plan.target, "source_version": version},
-                )
-            )
 
     # ---- values ----------------------------------------------------------------------------
 

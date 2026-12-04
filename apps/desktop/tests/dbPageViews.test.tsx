@@ -34,7 +34,7 @@ const settle = (ms = 40) => act(async () => { await new Promise((resolve) => set
 const DB = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const HOST = "0199a1b2-0000-7000-8000-0000000000a1";
 const OTHER = "0199a1b2-0000-7000-8000-0000000000a2";
-const PROPS: DbProperty[] = [{ id: "title", name: "", type: "title", options: [], number_format: null, relation: null }];
+const PROPS: DbProperty[] = [{ id: "title", name: "", type: "title", options: [], number_format: null, relation: null, status: false }];
 const view = (id: string, name: string, host: string | null = null): DbView => ({
   id, name, type: "table", columns: [], sort: [], filter: null, date_prop_id: null, group_by: null, cover: "body", card_size: "medium", calcs: {},
   host_page_id: host,

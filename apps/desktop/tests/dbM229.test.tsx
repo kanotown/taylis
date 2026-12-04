@@ -69,7 +69,7 @@ function controller(api: Record<string, unknown> = {}) {
 }
 
 function database(properties: DbProperty[]): DatabaseOut {
-  return { page_id: "db", schema_version: 3, properties, views: [], my_level: "full", row_count: 1, locked: false, limits: { rows: 5000, properties: 50, options: 200, views: 20 } };
+  return { page_id: "db", schema_version: 3, properties, views: [], my_level: "full", row_count: 1, locked: false, limits: { rows: 5000, properties: 50, options: 200, views: 20, page_views: 100 } };
 }
 
 function ctxOf(properties: DbProperty[], extra: Partial<DbCtx> = {}): DbCtx {

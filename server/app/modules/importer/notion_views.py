@@ -414,14 +414,19 @@ def _group(
         elif unit not in (None, "day"):
             dropped.append(f"view_group:{str(unit)[:20]}")
             return None
-    elif unit == "group":
-        dropped.append("view_group:status_group")  # 「未着手 / 進行中 / 完了」 (M229)
-        return None
+    status_group = False
+    if unit == "group" and found.prop["type"] not in ds.DATEISH:
+        # 「未着手 / 進行中 / 完了」: a status (M229, synced with its groups) groups by them.
+        if not ds.is_status(found.prop):
+            dropped.append("view_group:status_group")
+            return None
+        status_group = True
     group = {
         "prop_id": found.prop["id"],
         "date_unit": date_unit,
         "hidden": [],
         "hide_empty": raw.get("hide_empty_groups") is True,
+        "status_group": status_group,
     }
     try:
         ds.check_group(resolver.schema, view_type, group)

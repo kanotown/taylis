@@ -179,6 +179,7 @@ def test_each_kind_of_view() -> None:
         "date_unit": None,
         "hidden": [],
         "hide_empty": True,
+        "status_group": False,  # M229: group_by carries the status-group switch
     }
     assert board.dropped == ["view_option:sub_group_by"]
     by_status_group = _map(
@@ -195,6 +196,25 @@ def test_each_kind_of_view() -> None:
         },
     )
     assert status_group.dropped == ["view_group:status_group"]
+    # A status synced with its groups (M229) groups by them.
+    as_status = Resolver()
+    for prop in as_status.schema["properties"]:
+        if prop["id"] == "stage":
+            prop["status"] = True
+            prop["options"][0]["group"] = "todo"
+            prop["options"][1]["group"] = "done"
+    by_group = nv.map_view(
+        _view(
+            kind="board",
+            configuration={
+                "type": "board",
+                "group_by": {"property_id": "%3AStg", "group_by": "group"},
+            },
+        ),
+        as_status,
+    )
+    assert by_group.doc is not None and by_group.doc["group_by"]["status_group"] is True
+    assert by_group.dropped == []
     weekly = _map(
         kind="list",
         configuration={"type": "list", "group_by": {"property_id": "whn", "group_by": "week"}},
@@ -249,6 +269,7 @@ def test_each_kind_of_view() -> None:
         "card_size",
         "calcs",
         "host_page_id",
+        "cover_prop_id",  # M229
     }
 
 

@@ -360,7 +360,7 @@ WIKI.md §34.3-3・§34.12（ページだけのビューの API・画面・古�
 | `configuration.properties[]`（`property_id`・`visible`・`width`） | `columns`（並び・`hidden`。幅は 60〜1000 px に収める、0 と無しは自動。題名は隠さない。一覧に無い Notion のプロパティは隠す。Taylis にしかないプロパティは後ろに出る） |
 | `sorts[]`（`property` か `timestamp`、`ascending` / `descending`） | `sort`（5 つまで。関係・同期しないプロパティは外す：`view_sort:relation` / `property` / `too_many`。`timestamp` は作成日時・更新日時の列） |
 | `filter` | `filter`（下の表） |
-| `configuration.group_by`（`property_id`・`group_by`・`hide_empty_groups`） | `group_by`（`hide_empty`。日付は日・週・月、年と `relative` は外す。ステータスの `group`（未着手 / 進行中 / 完了）は外す（M229）。ボードはセレクト（ステータス）・人・チェックだけ。外したら `view_group:<理由>`） |
+| `configuration.group_by`（`property_id`・`group_by`・`hide_empty_groups`） | `group_by`（`hide_empty`。日付は日・週・月、年と `relative` は外す。ステータスの `group`（未着手 / 進行中 / 完了）は、M229 でグループつきで移したステータスなら `status_group: true`、そうでなければ外す（`view_group:status_group`）。ボードはセレクト（ステータス）・人・チェックだけ。外したら `view_group:<理由>`） |
 | `configuration.sub_group_by`（ボード） | 外す（`view_option:sub_group_by`） |
 | calendar の `date_property_id` | `date_prop_id`（日付・作成日時・更新日時の列。無ければ表にして `view:calendar_without_date`） |
 | gallery の `cover`（`page_cover`・`page_content`・`property`・null）・`cover_size` | `cover`（`page_cover`・`body`・`none`（`property` は `view_option:cover_property`））・`card_size`（small・medium・large） |
