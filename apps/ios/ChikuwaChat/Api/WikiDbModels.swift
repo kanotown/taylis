@@ -1286,9 +1286,10 @@ enum WikiDb {
         return []
     }
 
-    /// 「3 日」 / "3 days": a number of days (a rollup's date range, a calculation's).
+    /// 「3 日」 / "3 days": a number of days (a rollup's date range, a calculation's). Its own key: 「%lld 日」 is the day of
+    /// a month ("Day 3"); the catalog's Japanese value of 「%lld 日間」 is 「%lld 日」, as the desktop writes it.
     static func daysText(_ n: Int) -> String {
-        tr(LocalizedStringResource("db.days", defaultValue: "\(n) 日"))  // i18n-ignore: keyed (db.days)
+        tr("\(n) 日間")
     }
 
     /// A rollup's related values as texts (a list's chips; nil: it is not a list).

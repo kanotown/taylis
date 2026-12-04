@@ -166,6 +166,24 @@ final class WikiDbTypesTextTests: XCTestCase {
         XCTAssertTrue(WikiDb.card(dbRow("r2"), properties: [attachments, equipmentId, total], refs: [:], names: names).isEmpty)
     }
 
+    func testTheDaysAndTheGroupsInEachLanguage() {
+        let language = UILanguage.shared
+        let before = language.choice
+        defer { language.set(before) }
+        language.set(.en)
+        XCTAssertEqual(WikiDb.daysText(1), "1 day")
+        XCTAssertEqual(WikiDb.daysText(3), "3 days")
+        XCTAssertEqual(WikiDb.statusGroupName("todo"), "To-do")
+        XCTAssertEqual(WikiDb.statusGroupName("done"), "Complete")
+        XCTAssertEqual(DbQueryRules.opLabel("group_is_not"), "Group is not")
+        language.set(.zhHans)
+        XCTAssertEqual(WikiDb.daysText(3), "3 天")
+        XCTAssertEqual(WikiDb.statusGroupName("done"), "已完成")
+        language.set(.ja)
+        XCTAssertEqual(WikiDb.daysText(3), "3 日")
+        XCTAssertEqual(WikiDb.statusGroupName("doing"), "進行中")
+    }
+
     func testTheNewTypesNames() {
         XCTAssertEqual(WikiDb.typeName("rollup"), "ロールアップ")
         XCTAssertEqual(WikiDb.typeName("files"), "ファイル")
