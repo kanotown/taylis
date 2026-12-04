@@ -120,6 +120,14 @@ data class DbView(
     val cardSize: String = "medium",
     /** M221: the saved calculations by property id (the phone shows the answer's `aggregates`, M225). */
     val calcs: Map<String, String> = emptyMap(),
+    /**
+     * M231 (WIKI.md §34.3-12), timeline: a second date where the bars end (null: the start date's own end), the scale
+     * (day | week | month | quarter: the phone's agenda goes by week for day / week, by month otherwise) and the arrows'
+     * relation (drawn on the desktop only).
+     */
+    val endPropId: String? = null,
+    val zoom: String? = null,
+    val arrowsBy: String? = null,
 )
 
 @Serializable

@@ -37,6 +37,7 @@ import {
   dragWrite,
   newRowDates,
   ticks,
+  shortRange,
   timelineAgenda,
   timelineWindow,
   type TimelineWindow,
@@ -305,7 +306,8 @@ export function TimelineView({ ctx, rows, columns, startProp, endProp, arrowsBy,
   const today = todayIso();
   const { top, bottom } = useMemo(() => ticks(win, zoom), [win, zoom]);
   const names = (id: string) => ctx.controller.store.users.get(id)?.display_name ?? t("common.member");
-  const shown = columns.filter((c) => !c.hidden && c.prop.type !== "title").map((c) => c.prop);
+  // The bar is its dates and the arrows are their relation: neither is written on it again.
+  const shown = columns.filter((c) => !c.hidden && c.prop.type !== "title" && c.prop.id !== startProp.id && c.prop.id !== endProp?.id && c.prop.id !== arrowsBy).map((c) => c.prop);
   const labelOf = (row: DbRow) => {
     const textCtx = { locale, names, refs: ctx.refs, hidden: t("docs.db.hiddenRows"), untitled: t("docs.untitled") };
     const parts = [row.title || t("docs.untitled"), ...shown.map((p) => cellText(p, row, textCtx)).filter(Boolean)];
@@ -539,6 +541,7 @@ export function TimelineAgenda({ ctx, rows, startProp, endProp, zoom }: { ctx: D
   const locale = intlLocale(getLocale());
   const parts = timelineAgenda(rows, startProp, endProp, zoom);
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const today = todayIso();
   const heading = (key: string) => {
     const date = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10)));
     if (zoom === "day" || zoom === "week") return t("docs.db.weekOf", { day: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(date) });
@@ -558,7 +561,7 @@ export function TimelineAgenda({ ctx, rows, startProp, endProp, zoom }: { ctx: D
                   <button type="button" className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-panel" onClick={() => ctx.openRow(item.rowId)}>
                     <span className="h-2 w-2 shrink-0 rounded-full bg-accent-solid" />
                     <span className={cn("min-w-0 flex-1 truncate", !row?.title && "text-muted")}>{row?.title || t("docs.untitled")}</span>
-                    <span className="shrink-0 text-xs tabular-nums text-muted">{formatDate({ start: item.first, end: item.last === item.first ? null : item.last, time: false }, locale)}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted">{shortRange(item.first, item.last, today)}</span>
                   </button>
                 </li>
               );

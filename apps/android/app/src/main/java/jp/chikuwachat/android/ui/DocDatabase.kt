@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import jp.chikuwachat.android.platform.BoundedImage
+import jp.chikuwachat.android.api.DatabaseOut
+import jp.chikuwachat.android.api.DbView
 import jp.chikuwachat.android.sync.DbGroupWords
 import jp.chikuwachat.android.sync.DbViewWords
 import jp.chikuwachat.android.sync.WikiDbViews
@@ -152,6 +154,7 @@ object DbUi {
     fun viewWords(): DbViewWords = DbViewWords(
         table = L10n.str(R.string.docs_db_table), board = L10n.str(R.string.docs_db_board), list = L10n.str(R.string.docs_db_list),
         gallery = L10n.str(R.string.docs_db_gallery), calendar = L10n.str(R.string.docs_db_calendar),
+        timeline = L10n.str(R.string.docs_db_timeline),
     )
 
     /** M148: the words of a group's header. */
@@ -319,6 +322,10 @@ fun LazyListScope.databaseItems(
         }
         return
     }
+    if (view?.type == WikiDbViews.TIMELINE) {
+        timelineItems(controller, session, database, view, version, selectedRow, onOpenRow)
+        return
+    }
     // M148: a table / list / gallery / board, in sections when the view has groups.
     val kind = WikiDbViews.kind(view)
     val props = WikiDb.cardProps(database, view)
@@ -393,6 +400,85 @@ fun LazyListScope.databaseItems(
         }
     } else {
         cards("row", session.rows, null)
+    }
+    if (session.nextCursor != null) {
+        item(key = "db-more") {
+            val scope = rememberCoroutineScope()
+            Box(Modifier.canvasColumn(), contentAlignment = Alignment.Center) {
+                TextButton(onClick = { scope.launch { session.loadMore() } }) { Text(stringResource(R.string.docs_db_load_more)) }
+            }
+        }
+    }
+}
+
+/** The key of 「以前の行を表示」 among the view's folded sections (group keys are ids, days and ""; never this). */
+private const val TIMELINE_PAST = "\u0000timeline-past"
+
+/**
+ * M231 (WIKI.md §34.3-12): a timeline on the phone — its rows by the week or month they start in (the view's scale)
+ * with their dates, the weeks / months that ended before today folded under 「以前の行」, the rows without a date last.
+ * A tap opens the row (its dates are changed there); the bars and their dragging are the desktop's.
+ */
+private fun LazyListScope.timelineItems(
+    controller: AppController, session: DatabaseSession, database: DatabaseOut, view: DbView, version: Int, selectedRow: String?,
+    onOpenRow: (String) -> Unit,
+) {
+    val props = WikiDb.timelineProps(database, view)
+    if (props == null) {
+        item(key = "db-timeline-nodate") { MutedLine(stringResource(R.string.docs_db_timeline_need_date)) }
+        return
+    }
+    val (start, end) = props
+    val zone = ZoneId.systemDefault()
+    val byWeek = WikiDb.timelineByWeek(view)
+    val agenda = WikiDb.timelineAgenda(session.rows, start, end, byWeek, zone)
+    val byId = session.rows.associateBy { it.id }
+    val today = LocalDate.now()
+    val past = agenda.parts.takeWhile { it.isPast(today) }
+    val showPast = session.isCollapsed(TIMELINE_PAST)  // "collapsed" here means 「表示」 was tapped
+    if (agenda.parts.isEmpty() && agenda.undated.isEmpty() && !session.loading) {
+        item(key = "db-timeline-empty") { MutedLine(stringResource(R.string.docs_db_timeline_empty)) }
+    }
+    if (past.isNotEmpty()) {
+        item(key = "db-timeline-past") {
+            val count = past.sumOf { it.items.size }
+            Box(Modifier.canvasColumn()) {
+                TextButton(onClick = { session.toggleSection(TIMELINE_PAST) }) {
+                    Text(if (showPast) stringResource(R.string.docs_db_timeline_hide_past) else stringResource(R.string.docs_db_timeline_show_past, count))
+                }
+            }
+        }
+    }
+    val monthFormat = DateTimeFormatter.ofPattern(L10n.str(R.string.docs_db_month_pattern), L10n.locale)
+    val dateFormat = DateTimeFormatter.ofPattern(L10n.str(R.string.docs_db_date_pattern), L10n.locale)
+    agenda.parts.drop(if (showPast) 0 else past.size).forEach { part ->
+        val current = part.items.any { it.first <= today && it.last >= today }
+        item(key = "tl-${part.key}") {
+            Text(
+                if (byWeek) stringResource(R.string.docs_db_week_of, part.key.format(dateFormat)) else part.key.format(monthFormat),
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.canvasColumn().padding(top = 12.dp, bottom = 4.dp).semantics { heading() },
+            )
+        }
+        part.items.forEach { entry ->
+            val row = byId[entry.rowId] ?: return@forEach
+            item(key = "tl-${part.key}-${entry.rowId}") {
+                AgendaRow(controller, version, row, WikiDb.timelineRangeLabel(entry.first, entry.last, today), selected = row.id == selectedRow) { onOpenRow(row.id) }
+            }
+        }
+    }
+    if (agenda.undated.isNotEmpty()) {
+        item(key = "tl-undated") {
+            Text(
+                stringResource(R.string.docs_db_timeline_undated), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.canvasColumn().padding(top = 12.dp, bottom = 4.dp).semantics { heading() },
+            )
+        }
+        agenda.undated.forEach { id ->
+            val row = byId[id] ?: return@forEach
+            item(key = "tl-undated-$id") { AgendaRow(controller, version, row, null, selected = row.id == selectedRow) { onOpenRow(row.id) } }
+        }
     }
     if (session.nextCursor != null) {
         item(key = "db-more") {

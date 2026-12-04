@@ -223,7 +223,7 @@ class WikiDbTest {
         assertEquals("2026/10/06 20:30", WikiDb.cellText(MADE, r, ctx(NEW_YORK)))
         assertEquals("", WikiDb.cellText(PRICE, r, c))
         assertEquals("名前", WikiDb.propName(TITLE, "名前"))
-        val words = jp.chikuwachat.android.sync.DbViewWords("表", "ボード", "リスト", "ギャラリー", "カレンダー")
+        val words = jp.chikuwachat.android.sync.DbViewWords("表", "ボード", "リスト", "ギャラリー", "カレンダー", "タイムライン")
         assertEquals("表", WikiDb.viewName(DbView("v1"), words))
         assertEquals("カレンダー", WikiDb.viewName(DbView("v2", type = "calendar"), words))
         assertEquals("予定", WikiDb.viewName(DbView("v3", name = "予定", type = "calendar"), words))
@@ -442,6 +442,99 @@ class WikiDbTest {
         assertEquals(listOf("r1", "r2"), offline.rows.map { it.id })
         // Another database starts empty.
         assertTrue(DatabaseSession("db9", api, again, scope, options()).rows.isEmpty())
+    }
+
+    // --- the timeline (M231, WIKI.md §34.3-12) ---------------------------------------------------------------------
+
+    @Test
+    fun aTimelinesViewDecodesAndItsRowsSpanOneOrTwoDates() {
+        val view = Codec.snake.decodeFromString(
+            DbView.serializer(), """{"id":"t","type":"timeline","date_prop_id":"due","end_prop_id":"end","zoom":"week","arrows_by":"rel"}""",
+        )
+        assertEquals("end", view.endPropId)
+        assertEquals("week", view.zoom)
+        assertEquals("rel", view.arrowsBy)
+        assertTrue(WikiDb.timelineByWeek(view))
+        assertFalse(WikiDb.timelineByWeek(DbView("t", type = "timeline")))  // a month when left out
+        // A view of a server before M231 has none of the keys.
+        assertNull(Codec.snake.decodeFromString(DbView.serializer(), """{"id":"v","type":"table"}""").zoom)
+
+        val end = DbProperty("end", "終了", "date")
+        val db = database().copy(properties = database().properties + end)
+        assertEquals(DUE to end, WikiDb.timelineProps(db, view))
+        assertEquals(DUE to null, WikiDb.timelineProps(db, DbView("t", type = "timeline", datePropId = "due", endPropId = "due")))
+        assertNull(WikiDb.timelineProps(db, DbView("t", type = "timeline", datePropId = "note")))
+        assertNull(WikiDb.timelineProps(db, DbView("c", type = "calendar", datePropId = "due")))
+        val window = WikiDb.timelineRange(DUE, end)
+        assertEquals(DbRange("due", LocalDate.of(1900, 1, 1), LocalDate.of(2999, 12, 31), "end", undated = true), window)
+
+        fun d(text: String): LocalDate = LocalDate.parse(text)
+        assertEquals(d("2026-12-01") to d("2026-12-04"), WikiDb.timelineSpan(DUE, null, row("a", props = mapOf("due" to range("2026-12-01", "2026-12-04"))), TOKYO))
+        val two = row("b", props = mapOf("due" to day("2026-12-01"), "end" to range("2026-12-03", "2026-12-08")))
+        assertEquals(d("2026-12-01") to d("2026-12-08"), WikiDb.timelineSpan(DUE, end, two, TOKYO))
+        val early = row("c", props = mapOf("due" to day("2026-12-05"), "end" to day("2026-12-01")))
+        assertEquals(d("2026-12-05") to d("2026-12-05"), WikiDb.timelineSpan(DUE, end, early, TOKYO))
+        assertNull(WikiDb.timelineSpan(DUE, end, row("d", props = mapOf("end" to day("2026-12-05"))), TOKYO))
+    }
+
+    @Test
+    fun aTimelinesAgendaGoesByWeekOrMonthWithEarlierPartsAndUndatedRows() {
+        val rows = listOf(
+            row("r3", props = mapOf("due" to day("2026-12-10"))),
+            row("r1", props = mapOf("due" to range("2026-11-28", "2026-12-02"))),
+            row("r0"),
+            row("r2", props = mapOf("due" to day("2026-12-01"))),
+            row("r1", props = mapOf("due" to range("2026-11-28", "2026-12-02"))),  // a row twice: once
+        )
+        val byMonth = WikiDb.timelineAgenda(rows, DUE, null, byWeek = false, zone = TOKYO)
+        assertEquals(listOf(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1)), byMonth.parts.map { it.key })
+        assertEquals(listOf(listOf("r1"), listOf("r2", "r3")), byMonth.parts.map { p -> p.items.map { it.rowId } })
+        assertEquals(listOf("r0"), byMonth.undated)
+        val byWeek = WikiDb.timelineAgenda(rows, DUE, null, byWeek = true, zone = TOKYO)
+        assertEquals(listOf("2026-11-23", "2026-11-30", "2026-12-07"), byWeek.parts.map { it.key.toString() })
+        // A part is past when every row of it ended before today (an ongoing row keeps it).
+        assertFalse(byMonth.parts[0].isPast(LocalDate.of(2026, 12, 2)))
+        assertTrue(byMonth.parts[0].isPast(LocalDate.of(2026, 12, 3)))
+        val today = LocalDate.of(2026, 12, 4)
+        assertEquals("12/1 → 12/5", WikiDb.timelineRangeLabel(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 5), today))
+        assertEquals("12/1", WikiDb.timelineRangeLabel(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 1), today))
+        assertEquals("2027/1/2 → 2027/1/9", WikiDb.timelineRangeLabel(LocalDate.of(2027, 1, 2), LocalDate.of(2027, 1, 9), today))
+    }
+
+    @Test
+    fun aTimelineAsksForEveryDatedRowAndANewRowStartsToday() = runBlocking {
+        val end = DbProperty("end", "終了", "date")
+        val api = FakeWikiDbApi().apply {
+            db = database(views = listOf(DbView("v1"), DbView("tl", type = "timeline", datePropId = "due", endPropId = "end", groupBy = jp.chikuwachat.android.api.DbGroupBy("stage")),
+                DbView("tm", type = "timeline", datePropId = "made"), DbView("tg", type = "timeline", datePropId = "gone")))
+            db = db.copy(properties = db.properties + end)
+        }
+        val session = DatabaseSession("db1", api, null, scope, options(today = LocalDate.of(2026, 12, 4)))
+        session.refresh()
+        session.selectView("tl")
+        val (view, asked, limit) = api.queries.last()
+        assertEquals("tl", view)
+        assertEquals(DbRange("due", LocalDate.of(1900, 1, 1), LocalDate.of(2999, 12, 31), "end", undated = true), asked)
+        assertEquals(1000, limit)
+        // No groups (the lanes are the desktop's); the zone for a relative date.
+        assertNull(api.queryOptions.last().grouped)
+        assertEquals("Asia/Tokyo", api.queryOptions.last().tz)
+        assertNull(session.sections)
+        session.createRow("計画")
+        assertEquals("2026-12-04", api.creates.last().first["due"]!!.jsonObject["start"]!!.jsonPrimitive.content)
+        // A created time: no end, no date for a new row.
+        session.selectView("tm")
+        assertEquals(DbRange("made", LocalDate.of(1900, 1, 1), LocalDate.of(2999, 12, 31), null, undated = true), api.queries.last().second)
+        session.createRow("自動")
+        assertTrue(api.creates.last().first.isEmpty())
+        // Its date property gone: the view's rows as they are (the screen asks for a date on a computer).
+        session.selectView("tg")
+        assertNull(api.queries.last().second)
+        // The body sends the end and 「日付なし」 only for a timeline (a calendar's range is as before).
+        assertEquals(
+            """{"view_id":"tl","range":{"prop_id":"due","start":"1900-01-01","end":"2999-12-31","end_prop_id":"end","undated":true},"limit":1000}""",
+            jp.chikuwachat.android.sync.WikiDbViews.queryBody("tl", asked, null, 1000).toString(),
+        )
     }
 
     @Test

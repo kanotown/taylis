@@ -161,15 +161,17 @@ class WikiDbViewsTest {
 
     @Test
     fun unnamedViewsAreCalledByTheirType() {
-        val words = DbViewWords("表", "ボード", "リスト", "ギャラリー", "カレンダー")
+        val words = DbViewWords("表", "ボード", "リスト", "ギャラリー", "カレンダー", "タイムライン")
         assertEquals("ボード", WikiDbViews.name(DbView("b", type = "board"), words))
         assertEquals("リスト", WikiDbViews.name(DbView("l", type = "list"), words))
         assertEquals("ギャラリー", WikiDbViews.name(DbView("g", type = "gallery"), words))
         assertEquals("カレンダー", WikiDbViews.name(DbView("c", type = "calendar"), words))
         assertEquals("表", WikiDbViews.name(DbView("t"), words))
-        // A type this app does not know reads as a table; a name always wins.
-        assertEquals("表", WikiDbViews.name(DbView("x", type = "timeline"), words))
-        assertEquals("table", WikiDbViews.kind(DbView("x", type = "timeline")))
+        // M231: a timeline is its own; a type this app does not know reads as a table; a name always wins.
+        assertEquals("タイムライン", WikiDbViews.name(DbView("x", type = "timeline"), words))
+        assertEquals("timeline", WikiDbViews.kind(DbView("x", type = "timeline")))
+        assertEquals("表", WikiDbViews.name(DbView("x", type = "chart"), words))
+        assertEquals("table", WikiDbViews.kind(DbView("x", type = "chart")))
         assertEquals("進み", WikiDbViews.name(DbView("b", name = "進み", type = "board"), words))
     }
 

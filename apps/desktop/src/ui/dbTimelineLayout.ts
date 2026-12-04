@@ -252,6 +252,15 @@ export interface AgendaPart {
   items: Array<{ rowId: string; first: string; last: string }>;
 }
 
+/** 「12/1 → 12/5」 (「12/1」 for one day) beside a row of the agenda, with the year when it is not today's (as the phones). */
+export function shortRange(first: string, last: string, today: string): string {
+  const one = (day: string) => {
+    const [y, m, d] = day.split("-").map(Number);
+    return day.slice(0, 4) === today.slice(0, 4) ? `${m}/${d}` : `${y}/${m}/${d}`;
+  };
+  return first === last ? one(first) : `${one(first)} → ${one(last)}`;
+}
+
 /** The rows by their first day, in weeks (day / week scale) or months (month / quarter scale); a row once, where it
  * starts; within a part by start, then the server's order. */
 export function timelineAgenda(rows: readonly DbRow[], startProp: DbProperty, endProp: DbProperty | null, zoom: Zoom): AgendaPart[] {

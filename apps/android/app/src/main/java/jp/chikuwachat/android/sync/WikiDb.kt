@@ -72,8 +72,24 @@ interface WikiDbApi {
     suspend fun relationCandidates(databaseId: String, propId: String, q: String): List<DbRowRef>
 }
 
-/** The calendar's window: rows whose date on `propId` touches [start, end]. */
-data class DbRange(val propId: String, val start: LocalDate, val end: LocalDate)
+/**
+ * The calendar's window: rows whose date on `propId` touches [start, end]. M231 (WIKI.md §34.3-12), a timeline's: the
+ * rows end on `endPropId` (null: the start date's own end), and `undated` brings the rows without a start date too.
+ * Both are sent only when set (a server before M231 refuses keys it does not know).
+ */
+data class DbRange(val propId: String, val start: LocalDate, val end: LocalDate, val endPropId: String? = null, val undated: Boolean = false)
+
+/** M231: a row on the timeline's agenda with its whole span. */
+data class TimelineItem(val rowId: String, val first: LocalDate, val last: LocalDate)
+
+/** M231: a week (its Monday) or a month (its first day) of the timeline's agenda, with the rows that start in it. */
+data class TimelinePart(val key: LocalDate, val items: List<TimelineItem>) {
+    /** Every row of it ended before `today` (the agenda folds these away at first). */
+    fun isPast(today: LocalDate): Boolean = items.all { it.last < today }
+}
+
+/** M231: the timeline's agenda — its parts, and the rows without a start date (「日付なし」). */
+data class TimelineAgenda(val parts: List<TimelinePart>, val undated: List<String>)
 
 /** A date cell: "YYYY-MM-DD", or with `time` ISO 8601 with its offset; `end` makes it a range. */
 @Serializable
@@ -280,6 +296,66 @@ object WikiDb {
             }
         }
         return days.map { (day, entries) -> AgendaDay(day, entries) }
+    }
+
+    // --- the timeline (M231, WIKI.md §34.3-12) -----------------------------------------------------------------------
+
+    /** What a phone's timeline asks for: every dated row (its agenda goes by date, not by a window of days). */
+    val TIMELINE_FROM: LocalDate = LocalDate.of(1900, 1, 1)
+    val TIMELINE_TO: LocalDate = LocalDate.of(2999, 12, 31)
+
+    /** A timeline's start date and its other end (null: not a timeline, or its start date is gone or not a date). */
+    fun timelineProps(database: DatabaseOut, view: DbView?): Pair<DbProperty, DbProperty?>? {
+        if (view?.type != WikiDbViews.TIMELINE) return null
+        val start = database.properties.firstOrNull { it.id == view.datePropId && isDateish(it.type) } ?: return null
+        val end = database.properties.firstOrNull { it.id == view.endPropId && isDateish(it.type) && it.id != start.id }
+        return start to end
+    }
+
+    /** The timeline's query window: every dated row (to `end`'s end, if any) and the rows without a date. */
+    fun timelineRange(start: DbProperty, end: DbProperty?): DbRange = DbRange(start.id, TIMELINE_FROM, TIMELINE_TO, end?.id, undated = true)
+
+    /**
+     * [first day, last day] of a row on a timeline: its start date and that date's end, or up to another date's end
+     * (its start when it has none). An end that is empty or before the start leaves the start's own span (the server's
+     * `row_span`). null: no start date.
+     */
+    fun timelineSpan(start: DbProperty, end: DbProperty?, row: DbRow, zone: ZoneId): Pair<LocalDate, LocalDate>? {
+        val own = spanOf(start, row, zone) ?: return null
+        val other = end?.let { spanOf(it, row, zone) } ?: return own
+        return if (other.second < own.first) own else own.first to other.second
+    }
+
+    /**
+     * The timeline as a phone shows it: the dated rows by the week (`byWeek`, from Monday) or month they start in, by
+     * start and then in the server's order, each row once; and the rows without a start date (「日付なし」), in order.
+     */
+    fun timelineAgenda(rows: List<DbRow>, start: DbProperty, end: DbProperty?, byWeek: Boolean, zone: ZoneId): TimelineAgenda {
+        val seen = HashSet<String>()
+        val dated = ArrayList<TimelineItem>()
+        val undated = ArrayList<String>()
+        rows.forEach { row ->
+            if (!seen.add(row.id)) return@forEach
+            val span = timelineSpan(start, end, row, zone)
+            if (span == null) undated += row.id else dated += TimelineItem(row.id, span.first, span.second)
+        }
+        val parts = ArrayList<TimelinePart>()
+        dated.sortedBy { it.first }.forEach { item ->  // a stable sort: the server's order within a day
+            val key = if (byWeek) item.first.minusDays((item.first.dayOfWeek.value - 1).toLong()) else item.first.withDayOfMonth(1)
+            val last = parts.lastOrNull()
+            if (last != null && last.key == key) parts[parts.size - 1] = last.copy(items = last.items + item)
+            else parts += TimelinePart(key, listOf(item))
+        }
+        return TimelineAgenda(parts, undated)
+    }
+
+    /** The agenda goes by week for a day or week scale, by month otherwise (the view's `zoom`; a month when left out). */
+    fun timelineByWeek(view: DbView?): Boolean = view?.zoom == "day" || view?.zoom == "week"
+
+    /** 「12/1 → 12/5」 (「12/1」 for one day) under a row of the timeline, with the year when it is not this one's. */
+    fun timelineRangeLabel(first: LocalDate, last: LocalDate, today: LocalDate): String {
+        fun short(day: LocalDate) = if (day.year == today.year) "${day.monthValue}/${day.dayOfMonth}" else "${day.year}/${day.monthValue}/${day.dayOfMonth}"
+        return if (first == last) short(first) else "${short(first)} → ${short(last)}"
     }
 
     // --- values sent (WIKI.md §18.2: the shape per type; null clears) ------------------------------------------------
@@ -519,6 +595,12 @@ class DatabaseSession(
             val extra = WikiDbQuery.withDraft(DbQueryOptions(tz = options.zone().id), draft, view, search)
             return api.queryRows(databaseId, view.id, WikiDb.monthRange(prop, month), null, 1000, extra)
         }
+        // M231: a timeline's every dated row and those without a date, 1,000 at a time (no groups: its agenda goes by
+        // date). Without its date property, the view's rows as they are (the screen asks for a date on a computer).
+        WikiDb.timelineProps(db, view)?.let { (start, end) ->
+            val extra = WikiDbQuery.withDraft(WikiDbViews.queryOptions(view, options.zone()), draft, view, search)
+            return api.queryRows(databaseId, view?.id, WikiDb.timelineRange(start, end), cursor, WikiDbViews.GROUPED_PAGE, extra)
+        }
         val size = if (view?.groupBy != null) WikiDbViews.GROUPED_PAGE else PAGE
         val extra = WikiDbQuery.withDraft(WikiDbViews.queryOptions(view, options.zone()), draft, view, search)
         return api.queryRows(databaseId, view?.id, null, cursor, size, extra)
@@ -664,6 +746,10 @@ class DatabaseSession(
                     val day = if (YearMonth.from(today) == month) today else month.atDay(1)
                     put(prop.id, WikiDb.encodeDate(day, null, null, null, options.zone()))
                 }
+            }
+            // M231: a timeline's new row starts today (as the desktop's 「新規」 lane).
+            WikiDb.timelineProps(db, view)?.first?.takeIf { it.type == "date" }?.let { start ->
+                put(start.id, WikiDb.encodeDate(options.today(), null, null, null, options.zone()))
             }
         }
         val made = CanvasRequests.sameKey(options.newId(), wait = options.retryWait) { key -> api.createRow(databaseId, title, props, key, template, options.zone().id) }

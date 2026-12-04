@@ -13,4 +13,10 @@
     <string name="docs_db_expand_group">展开“%1$s”</string>
     <string name="docs_db_group_empty">没有行</string>
     <string name="docs_db_board_needs_prop">此看板没有用作列的属性（请在电脑上的“布局”中选择）。</string>
+    <string name="docs_db_timeline">时间线</string>
+    <string name="docs_db_timeline_empty">此时间线没有行</string>
+    <string name="docs_db_timeline_need_date">此时间线没有日期属性（请在电脑上的“布局”中选择）。</string>
+    <string name="docs_db_timeline_undated">无日期</string>
+    <string name="docs_db_timeline_show_past">显示以前的行（%1$d）</string>
+    <string name="docs_db_timeline_hide_past">隐藏以前的行</string>
 </resources>

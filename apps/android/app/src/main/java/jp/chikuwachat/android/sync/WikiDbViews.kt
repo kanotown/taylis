@@ -37,8 +37,8 @@ data class DbQueryOptions(
     val q: String? = null,
 )
 
-/** The words for a view without a name, by its type. */
-data class DbViewWords(val table: String, val board: String, val list: String, val gallery: String, val calendar: String)
+/** The words for a view without a name, by its type (M231: a timeline's). */
+data class DbViewWords(val table: String, val board: String, val list: String, val gallery: String, val calendar: String, val timeline: String)
 
 /** The words a group's header needs (「なし」, a checkbox's state, 「{day} の週」, a month). */
 data class DbGroupWords(
@@ -61,6 +61,8 @@ object WikiDbViews {
     const val LIST = "list"
     const val GALLERY = "gallery"
     const val CALENDAR = "calendar"
+    /** M231 (WIKI.md §34.3-12): bars on the desktop; on the phone an agenda by week or month with each row's dates. */
+    const val TIMELINE = "timeline"
 
     /** Rows per page of a grouped view (as Desktop: a lab's database of a few hundred rows is one read). */
     const val GROUPED_PAGE = 1000
@@ -70,7 +72,7 @@ object WikiDbViews {
 
     /** The view's layout; a type this app does not know shows as a table (cards). */
     fun kind(view: DbView?): String = when (view?.type) {
-        BOARD, LIST, GALLERY, CALENDAR -> view.type
+        BOARD, LIST, GALLERY, CALENDAR, TIMELINE -> view.type
         else -> TABLE
     }
 
@@ -81,13 +83,16 @@ object WikiDbViews {
             LIST -> words.list
             GALLERY -> words.gallery
             CALENDAR -> words.calendar
+            TIMELINE -> words.timeline
             else -> words.table
         }
     }
 
-    /** M148: every view but a calendar asks in groups with this device's zone; a gallery also for its pictures. */
+    /** M148: every view but a calendar asks in groups with this device's zone; a gallery also for its pictures. M231: a
+     * timeline goes by its dates, not its lanes (no groups). */
     fun queryOptions(view: DbView?, zone: ZoneId): DbQueryOptions {
         if (kind(view) == CALENDAR) return DbQueryOptions()
+        if (kind(view) == TIMELINE) return DbQueryOptions(tz = zone.id)
         return DbQueryOptions(grouped = true, covers = kind(view) == GALLERY && view?.cover != "none", tz = zone.id)
     }
 
@@ -99,6 +104,8 @@ object WikiDbViews {
                 put("prop_id", r.propId)
                 put("start", r.start.toString())
                 put("end", r.end.toString())
+                r.endPropId?.let { put("end_prop_id", it) }
+                if (r.undated) put("undated", true)
             })
         }
         cursor?.let { put("cursor", it) }
@@ -119,6 +126,7 @@ object WikiDbViews {
 
     /** The property the view groups by, when it is still in the schema. */
     fun groupProp(database: DatabaseOut?, view: DbView?): DbProperty? {
+        if (kind(view) == TIMELINE) return null  // M231: the lanes are the desktop's
         val id = view?.groupBy?.propId ?: return null
         return database?.properties?.firstOrNull { it.id == id }
     }

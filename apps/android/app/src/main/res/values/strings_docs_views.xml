@@ -14,4 +14,11 @@
     <string name="docs_db_expand_group">「%1$s」を開く</string>
     <string name="docs_db_group_empty">行はありません</string>
     <string name="docs_db_board_needs_prop">このボードには列にするプロパティがありません（パソコンの「レイアウト」で選べます）</string>
+    <!-- M231 (docs/WIKI.md §34.3-12): a timeline as an agenda by week or month. -->
+    <string name="docs_db_timeline">タイムライン</string>
+    <string name="docs_db_timeline_empty">このタイムラインに行はありません</string>
+    <string name="docs_db_timeline_need_date">このタイムラインの日付のプロパティがありません（パソコンの「レイアウト」で選べます）</string>
+    <string name="docs_db_timeline_undated">日付なし</string>
+    <string name="docs_db_timeline_show_past">以前の行を表示（%1$d）</string>
+    <string name="docs_db_timeline_hide_past">以前の行を隠す</string>
 </resources>

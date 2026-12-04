@@ -13,4 +13,10 @@
     <string name="docs_db_expand_group">Expand “%1$s”</string>
     <string name="docs_db_group_empty">No rows</string>
     <string name="docs_db_board_needs_prop">This board has no property for its columns (choose one under Layout on a computer).</string>
+    <string name="docs_db_timeline">Timeline</string>
+    <string name="docs_db_timeline_empty">No rows in this timeline</string>
+    <string name="docs_db_timeline_need_date">This timeline has no date property (choose one under Layout on a computer).</string>
+    <string name="docs_db_timeline_undated">No date</string>
+    <string name="docs_db_timeline_show_past">Show earlier rows (%1$d)</string>
+    <string name="docs_db_timeline_hide_past">Hide earlier rows</string>
 </resources>

@@ -24,6 +24,7 @@ import {
   dragWrite,
   mondayOf,
   newRowDates,
+  shortRange,
   ticks,
   timelineAgenda,
   timelineWindow,
@@ -194,6 +195,9 @@ describe("the pure rules", () => {
     expect(parts[0]!.key.slice(8)).toBe("01");
     const weeks = timelineAgenda([R1, R2], prop("when"), null, "week");
     expect(weeks.every((part) => new Date(part.key).getDay() === 1)).toBe(true);
+    expect(shortRange("2026-12-01", "2026-12-05", "2026-12-04")).toBe("12/1 → 12/5");
+    expect(shortRange("2026-12-01", "2026-12-01", "2026-12-04")).toBe("12/1");
+    expect(shortRange("2027-01-02", "2027-01-09", "2026-12-04")).toBe("2027/1/2 → 2027/1/9");
   });
 
   it("a timeline view's body and differences; other views keep their shape", () => {
@@ -219,8 +223,11 @@ describe("the timeline", () => {
     expect(queries[0]).toMatchObject({ view_id: "t", limit: 1000, grouped: false, range: { prop_id: "when", start: win.start, end: win.end, end_prop_id: null, undated: true } });
     expect(bar("r1").getAttribute("data-start")).toBe(day(1));
     expect(bar("r1").getAttribute("data-end")).toBe(day(3));
-    // The title and the shown property ride on the bar; the bar says its dates to screen readers.
+    // The title and the shown property ride on the bar (not its own dates); the bar says its dates to screen readers.
     expect(bar("r1").textContent).toContain("設計 · 下書き");
+    const label = bar("r1").querySelector("text")?.textContent ?? "";
+    expect(label.startsWith("設計 · 下書き · 計画")).toBe(true); // properties the view does not list show (as a table's)
+    expect(label).not.toContain(day(1).replace(/-/g, "/"));
     expect(bar("r1").getAttribute("aria-label")).toContain("設計");
     expect(bar("r3")).toBeNull();
     // Today's line; the scale; 「日付なし（1）」 lists the row without a date.
