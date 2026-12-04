@@ -2278,6 +2278,9 @@ CREATE INDEX messages_mention_all_idx     ON messages (created_at) WHERE mention
   中で前後に文字の行の無い、素の URL だけの行）、**目次** `[[toc]]`（1 行だけ）、**ハイライト** `==文字==`（`\=` は `=`）。
   検索の索引からは色の語・トグル見出しの `#`・`[[toc]]` の行・画像の `#…` を外す（移行 0143）。抜粋・AI の読む本文からは
   それに加えて `==` も外す（`app/core/doctext/blocks.py` の `reading_text`）。
+  M223（2026-12-04、WIKI.md §34.13、ケースは同じファイルの `m223`）：書き方は変えない。1 行が `[名前](attachment:<id>)` だけの
+  行は**ファイルのブロック**（画像の行と同じく段落とリストを終わらせ、種類で描く）、ブックマークの URL が
+  `apps/shared/embed-providers.json` の提供元のものなら押すと読み込む**埋め込み**として描く。検索の索引・抜粋は変わらない。
 プレーンテキスト保存は将来の全文検索・意味検索・要約の前提でもある (ARCHITECTURE.md §10)。
 
 ### 各操作と seq / updated_seq

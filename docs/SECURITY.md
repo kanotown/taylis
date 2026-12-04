@@ -749,7 +749,8 @@ PDF と Office の文書のプレビュー (docs/PREVIEWS.md)。他人が送っ�
   credentials 付きの CORS は使わない。プリフライトの答えは 2 時間まで持ってよい（`max_age=7200`、M193。WebView2 の
   上限。WebKit は 10 分まで）。ブラウザクライアント (M12j) は Caddy が API と同じオリジンで配信するので
   CORS を使わず、cookie も first-party になる。Caddy は SPA に CSP (`default-src 'self'` ほか)、
-  `Referrer-Policy: no-referrer`、`X-Frame-Options: DENY` を付ける。
+  `Referrer-Policy: no-referrer`、`X-Frame-Options: DENY` を付ける。M223 から SPA と Tauri の CSP に、外部の埋め込みの提供元だけの
+  `frame-src`（§23）。
 - Docker イメージはタグではなくダイジェストで固定する。
 
 ### 6.1 アプリが接続するサーバの URL（M190）
@@ -1286,3 +1287,35 @@ DRIVE.md §23.3 の表の各項目に試験がある（`server/tests/test_drive_
   Apple ID が同じときだけ中継へ（違えば code を送らない）。中継の URL は https だけ（SIGN_IN.md §15）
 - [ ] 本物の Google（個人のアカウント、同意画面「外部」「本番環境」）と本物の Apple（M216 の iOS、App ID の Capability、
   中継の Sign in with Apple の鍵）での確かめ（M214・M218・M216 の時点で未実施。実機の手順は SIGN_IN.md §15.5）
+
+## 23. 外部の埋め込み（M223、docs/WIKI.md §34.13）
+
+ドキュメントとキャンバスで、許可した提供元（YouTube・Vimeo・Google マップ・Google ドキュメント / スライド / スプレッドシート・
+Figma。`apps/shared/embed-providers.json`）の URL だけの行を埋め込みとして見せる。守ること：
+
+- **押すまで提供元に何も要求しない**：カードに出すのは端末が描く絵・提供元の名前・ホストと、サーバの `link_previews` が取った
+  題名だけ（取りに行くのはサーバ。プレビューの画像は提供元のサーバの画像なので描かない）。枠は「▶ 読み込む」を押したときに
+  初めて置き、画面を離れると消える（次も押すまで読まない）。読む人の IP・cookie・閲覧は押すまで提供元に渡らない。
+- **CSP が強制する**：ブラウザ版（`infra/Caddyfile` の SPA の handle）と Desktop のアプリ（`tauri.conf.json`）の `frame-src` は
+  `'self'` と表の `frame_src`（`https://www.youtube-nocookie.com`・`https://player.vimeo.com`・`https://www.google.com`・
+  `https://docs.google.com`・`https://embed.figma.com`）だけ。本文に何を書いても、ほかの origin の枠は読み込まれない。共有リンクの
+  ページ（`/s/*`）とスマホに同梱するエディタ（`default-src 'none'`）には `frame-src` が無い。サーバとデスクトップのテストが、2 つの
+  CSP が表と同じことを確かめる。
+- **枠の URL は表の型からだけ作る**：規則の型は提供元の origin で始まり（生成のときに確かめる）、URL から写すのは正規表現が
+  許した文字（id・数字・`keep_value` に合う値）だけなので、本文の URL から行き先の origin は変えられない。
+- **枠を閉じ込める**：`sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"`
+  （トップへの移動・フォームの送信・ダウンロードは不可）、`allow` は `autoplay; encrypted-media; fullscreen; picture-in-picture`
+  だけ（カメラ・マイク・位置などは無し）、`referrerpolicy="strict-origin-when-cross-origin"`（送るのは origin だけ。YouTube は
+  Referer が無いと再生しない）。YouTube は `youtube-nocookie.com`、Vimeo は `dnt=1`。
+- **スマホは枠を置かない**：読む画面にも WebView にも埋めず、押すと元の URL をアプリの中のブラウザ（SFSafariViewController /
+  Custom Tabs）で開く。開くのは http(s) だけ（§6.2）。
+- **Mac のアプリの YouTube**：`tauri://localhost` は Referer を送れないので、YouTube は枠でなく既定のブラウザで開く。
+- 残り：Google のファイルが公開されていないと、枠の中は Google のログインの案内になる（Google が枠を断る。情報は漏れない）。
+
+### 23.1 レビュー用チェックリスト
+
+- [x] 押す前に提供元への要求が無い（`m223Blocks.test.tsx`：枠も画像も無い）
+- [x] CSP の `frame-src` が表の origin だけ（`test_embed_providers.py`・`embeds.test.ts`）
+- [x] 枠の `sandbox`・`allow`・`referrerpolicy`（`m223Blocks.test.tsx`）
+- [x] 表に無い URL・似せたホスト・ほかの道はカードのまま（47 ケース）
+- [x] スマホは iframe を置かない（同梱エディタの CSP、iOS / Android はアプリの中のブラウザ）

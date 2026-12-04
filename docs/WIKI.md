@@ -3885,7 +3885,7 @@ Notion の今の振る舞いで設計に効くもの（2026-12-03 に developers
 | 列 | ない | §30 のやらないこと | 同期では縦に並ぶ |
 | 文字の色・背景色 | ない | `markdown.ts` の行内の `Token` | M156 で 1 色の `==…==` |
 | 同期ブロック・ボタン・パンくずのブロック | ない | §30 | 同期では写し・捨てる |
-| 外部の埋め込み（YouTube・地図・スライド） | ない | CANVAS.md §4.2、`infra/Caddyfile` の CSP に `frame-src` が無い | M156 で URL のカード |
+| 外部の埋め込み（YouTube・地図・スライド） | ない → **ある（M223、§34.13）** | CANVAS.md §4.2、`infra/Caddyfile` の CSP に `frame-src` が無い | M156 で URL のカード |
 | ファイルのブロック | 一部 | `PageLinkChip.tsx` `FileLinkChip`（行内のチップ、押すとダウンロード） | 種類・大きさのカード、PDF のサムネイルが無い |
 | 音声・動画 | 一部 | 同上 | 本文の中で再生できない（メッセージには `AudioPlayer.tsx`・`useMediaSource.ts` がある） |
 | 子データベースをその場で作る、ページへのリンク | ある | `pageEditorToolbar.tsx` の `database`・`embedDatabase`、`[[` | — |
@@ -4136,7 +4136,7 @@ Notion の今の振る舞いで設計に効くもの（2026-12-03 に developers
 | M220 | 同期の取りこぼしを減らす（**実装済み 2026-12-04**、§34.8） | §34.3-1 の変換、報告の `dropped` | 報告に「取り込めなかったもの」の表 | — | なし | なし | サーバ 2〜3 日 | 一部は M156・M157 の後（先に出せる分を先に） |
 | M221 | データベースの問い合わせ（**実装済み** 2026-12-04、サーバ・Desktop / Web、§34.9） | 相対の日付・入れ子・`q`・`calcs` | 集計の行・グループ・相対・🔍 | — | なし | なし | サーバ 2 日 + Desktop 3 日 | — |
 | M222 | Notion のビューとページだけのビュー（**実装済み 2026-12-04**、サーバ・Desktop / Web、§34.12） | `host_page_id`、ビューの同期 | 埋め込みの「このページだけ」 | 確かめるだけ | なし | なし | サーバ 3〜4 日 + Desktop 2 日 | M221 |
-| M223 | ファイルのブロックと外部の埋め込み | CSP、`embed-providers.json` | ファイルのカード・再生・PDF、「▶ 読み込む」 | ファイルのカード・再生、埋め込みはアプリの中のブラウザ | 解釈 | なし | Desktop 3 日 + 各 OS 2 日 | M156、M153b / c、U6 |
+| M223 | ファイルのブロックと外部の埋め込み（**実装済み 2026-12-04**、§34.13） | CSP、`embed-providers.json` | ファイルのカード・再生・PDF、「▶ 読み込む」 | ファイルのカード・再生、埋め込みはアプリの中のブラウザ | 解釈 | なし | Desktop 3 日 + 各 OS 2 日 | M156、M153b / c、U6 |
 | M224 | ⌘K・最近・ページの情報と記録（**実装済み 2026-12-04、§34.10**） | `wiki_page_visits`、`/wiki/recent`、`…/activity` | ⌘K、「最近」、⋯「ページの情報」 | 「移動・検索」にページ、最近 | なし | あり | サーバ 1.5 日 + Desktop 2 日 + 各 OS 1 日 | M157 |
 | M225 | スマホの足りないところ（**iOS・Android 実装済み 2026-12-04、§34.14・§34.15**） | — | — | 履歴と復元・ゴミ箱・移動・共有を見る・アイコン・その場の絞り込み・ページ内の検索、ページの情報（M224 の残り） | なし | なし | 各 OS 4〜5 日 | M157、M221、M153b / c、U7 |
 | M226 | コメント（サーバ・Desktop / Web。**実装済み 2026-12-04、§34.11**） | `wiki_comments`、位置の付け替え、API、イベント、活動とプッシュ | パネル・「コメント」・印 | — | なし | あり | サーバ 4〜5 日 + Desktop 5〜6 日 | M155、U1 |
@@ -4766,6 +4766,167 @@ Markdown のエディタでの「コメント」（パネルからページ全�
 
 **残り**：スマホの埋め込みが `?view=` で読む（§34.12.4、M225。Android は §34.15、iOS は §34.14 で済み）。スマホでページだけのビューを作る・変える（パソコンだけ、§5.5）。
 Notion のタイムライン（M231 で表から変える）・チャート（M237）・ステータスのグループ（M229）。
+
+### 34.13 M223 の実装（ファイルのブロックと外部の埋め込み：サーバ・3 端末、2026-12-04）
+
+§34.3-4・§34.3-5 と §34.6 U6（利用者の決定 2026-12-03）のとおり：許可した提供元（YouTube（`youtube-nocookie`）・Vimeo・
+Google マップ・Google ドキュメント / スライド / スプレッドシート・Figma）の URL だけを埋め込み、**押すまで提供元に 1 つも要求しない**。
+ほかの URL は今までどおりのカード。方言は変えない（「解釈」だけ）。移行なし、API・イベント・エラーコードの変更なし（OpenAPI は
+変わらない）。
+
+**共通の表（`apps/shared/embed-providers.json`）**
+
+- 提供元ごとに名前（ja / en / zh-Hans）・絵の種類（`video`・`map`・`document`・`slides`・`sheet`・`design`。絵は端末が描く）・
+  縦横の比・`origins`（`frame-src` に入れるもの）、規則（URL の正規表現 → 埋め込みの URL の型）。決まりは `_comment` のとおり：
+  提供元と規則を順に試し、URL 全体に（大文字小文字を区別せず）最初に合った規則の `{1}`・`{2}` に捕まえた所を入れる。続けて
+  規則の `keep`（Figma の `node-id`・`starting-point-node-id`、Vimeo のプレイヤーの `h`）を元の URL のクエリから、値が
+  `keep_value` に合うものだけ写し、YouTube は `t` / `start`（`90`・`90s`・`1m30s`・`1h2m3s`）を秒にして `start=` を足す。
+- 提供元と規則：
+
+| 提供元 | 読む URL | 埋め込みの URL |
+| --- | --- | --- |
+| YouTube | `youtube.com/watch?v=`（`v=` はクエリのどこでも、`m.` も）・`youtu.be/<id>`・`/shorts/`・`/live/`・`/embed/`・`youtube-nocookie.com/embed/`・`/playlist?list=` | `https://www.youtube-nocookie.com/embed/<id>?autoplay=1`（再生リストは `embed/videoseries?list=`）と `start=` |
+| Vimeo | `vimeo.com/<id>`・`vimeo.com/<id>/<hash>`（限定公開）・`/channels/…/<id>`・`/groups/…/videos/<id>`・`/showcase/…/video/<id>`・`player.vimeo.com/video/<id>` | `https://player.vimeo.com/video/<id>?(h=<hash>&)dnt=1&autoplay=1`（`dnt=1`：Vimeo に追跡の cookie を置かせない） |
+| Google マップ | `/maps/place/<名前>/…`・`/maps/search/<語>/…`・`/maps/@<緯度>,<経度>,<倍率>z`・`/maps?q=`・`maps.google.com/?q=`・`/maps/embed?pb=`（`google.com` と `google.co.jp`） | `https://www.google.com/maps?q=…(&z=…)&output=embed`（キーの要らない形）、`embed?pb=` はそのまま |
+| Google ドキュメント / スライド / スプレッドシート | `docs.google.com/{document,presentation,spreadsheets}/(u/<n>/)d/<id>/…`、公開したもの `d/e/<id>/pub`・`pubhtml` | `…/d/<id>/preview`、公開したものは `pub?embedded=true`・`embed`・`pubhtml?widget=true&headers=false` |
+| Figma | `figma.com/{design,board,proto,slides,deck}/<key>/…`・古い `/file/<key>` | `https://embed.figma.com/<種類>/<key>?embed-host=taylis`（Figma の Embed Kit 2.0。`file` は `design`）と `node-id` |
+
+- 埋め込めないもの（カードのまま）：`maps.app.goo.gl` の短い URL（場所は Google に聞かないと分からない）・経路（`/maps/dir/`）・
+  Google フォーム・Google ドライブのファイル・YouTube のチャンネル・Figma のコミュニティ・似せたホスト（`youtube.com.example.com`）。
+  ケースは同じファイルの `cases`（47）。
+- `apps/shared/gen_embed_providers.py` が参照の照合でケースを全部確かめてから、3 端末のデータ（Desktop `src/ui/embedProvidersData.ts`・
+  iOS `UI/EmbedProvidersData.swift`・Android `ui/EmbedProvidersData.kt`）とサーバの写し（`server/app/core/embed_providers.json`。
+  サーバのイメージには apps/ が無い）を書く。照合は各端末とサーバの数十行（`embeds.ts`・`EmbedProviders.swift`・`EmbedProviders.kt`・
+  `app/core/embeds.py`）で、4 つとも同じケースを通す。
+
+**方言の読み方（`canvas_markdown.json` の `m223`、11 ケース）**
+
+- **ファイルのブロック**：1 行が `[名前](attachment:<id>)` だけの行（`^\[([^\[\]\n]+)\]\(attachment:([0-9a-fA-F-]{36})\)[ \t]*$`。
+  前に何も無く、後ろは空白とタブだけ）はブロック `file`（名前は書いたまま、id は小文字）。画像の行と同じく段落とリストを終わらせ、
+  1 行ずつ 1 ブロック、コールアウトとトグルの中でも読む。リスト・引用・表・見出しの中、行にほかの文字がある、ラベルが空、id の後に
+  `#` があるときは今までどおり（行内のリンク＝チップ、または文字）。メッセージは文字のまま。Notion の同期と zip の取り込みは
+  ファイルを 1 行で書いていたので、変換は変えずにブロックになる（行のページの末尾のファイル `_row_files` も 1 行ずつ）。
+- **埋め込み**：ブックマーク（M156：段落の中で前後に文字の行の無い、素の URL だけの行）の URL が表に合えば、その提供元の
+  「押すと読み込む」埋め込みとして描く（ケースの記述に `embed`：提供元の id）。ほかの読み方は変わらない：文字の行の隣・行の後ろに
+  文字・ゼロ幅空白の後（エディタの「リンク」）・リストと引用の中はリンク。
+- `page_links` の古いケース「画像の行は画像のまま」の 2 行目（1 行だけのファイルのリンク）はファイルのブロックになるので、前に文字を
+  置いた（ケースの意図は変えていない）。
+- **古いアプリ**：ファイルの行は今までどおりのチップ、埋め込みの URL はカード。壊れない。
+
+**サーバ**
+
+- CSP：`infra/Caddyfile` のブラウザ版の handle に `frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com
+  https://www.google.com https://docs.google.com https://embed.figma.com`（`default-src 'self'` のときと同じく `'self'` は残す）。
+  共有リンクのページ（`/s/*`）には足さない。`tests/test_embed_providers.py` が、写しが共通の表と同じこと・47 ケース・Caddyfile と
+  `tauri.conf.json` の `frame-src` が表の `frame_src` と同じことを確かめる。
+- Notion の同期の報告（M220、NOTION_SYNC.md §4.9）：`embed:<ホスト>` は、Taylis が埋め込みとして見せる URL（許可した提供元で、
+  1 行に立てる URL）を数えない（`importer/notion_blocks.py` が `app/core/embeds.embed_for` を使う）。ほかの埋め込み・外の動画は
+  今までどおり数える。
+
+**Desktop / Web**
+
+- **埋め込み**（`EmbedCard.tsx`。`BookmarkCard` が表に合う外の URL のときに使う）：縦横の比の箱に、提供元の絵（lucide。取りに
+  行かない）・題名（サーバの `link_previews` が取ったもの。無い間は URL）・「提供元 · ホスト」・「▶ 読み込む」・「押すまで YouTube には
+  接続しません」。プレビューの画像は提供元のサーバの画像なので**描かない**（`LinkPreviewCard` も出さない）。押すとその箱に
+  `<iframe src=<埋め込みの URL> sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
+  allow="autoplay; encrypted-media; fullscreen; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen>`。
+  下に「提供元 · ブラウザで開く」。読む画面では埋め込みとファイルのブロックを内容で key するので、上の文字を直しても再生は続く。
+  画面を離れると枠は消え、次に開いたときも押すまで読み込まない。
+- **Mac のアプリの YouTube**：Tauri の macOS の origin は `tauri://localhost` で、WebKit は http(s) でないページから Referer を送らない。
+  YouTube は Referer の無い埋め込みを断る（エラー 153）ので、`needs_referrer` の提供元（YouTube）はページの origin が http(s) で
+  ないとき「▶ ブラウザで開く」（既定のブラウザで元の URL）にした（§34.3-5 の「危険」のとおり）。Windows（`http://tauri.localhost`）と
+  ブラウザ版は枠で再生する。ほかの提供元は Mac のアプリでも枠。
+- **ファイル**（`CanvasFile.tsx`）：`attachmentMeta` の種類で、メッセージの添付の部品を使う。写真はサムネイル（押すとビューア）、
+  動画はポスターと ▶（押すと `useMediaSource` で落としてその場で `<video controls>`。「大きく表示」でメッセージの動画のビューア）、
+  音声は `AudioPlayer`、PDF と Office でプレビューが作成中か完成なら `DocumentCard`（1 ページ目、押すと PDF.js のビューア、
+  PREVIEWS.md §5）、ほかはドライブと同じ種類のアイコン・名前・「拡張子 · 大きさ」のカード（押すと保存）。本文のラベルとファイルの
+  名前が違えば両方を出す。読めないファイルは「このファイルは表示できません」とラベルだけ（押すと読み直す）。ページの添付には
+  イベントが無いので、プレビューが作成中のあいだは 5 秒から倍にして 1 分までの間隔で読み直す（20 回まで、
+  `controller.refreshAttachmentMeta`）。
+- **見たまま編集**：ノード `file`（読んだままなら 1 バイトも変えない。書き直すと `[名前](attachment:<id>)`、名前の `[` `]` は全角、
+  空なら `file`）。段落の行が添付へのリンクだけになると読み直したときファイルのブロックになるので、ゼロ幅空白を前に置く（画像の
+  行と同じ扱い）。`/` に「ファイル」「動画」「PDF」（メディア。ファイルを選ぶ箱の `accept` がそれぞれ無し・`video/*`・
+  `application/pdf`。今の添付のアップロードを使い、選んだ数だけファイルのブロック）と「埋め込み」（埋め込み。URL の箱の下に
+  「YouTube として埋め込みます（押すまで読み込みません）」/「この URL は埋め込めません。リンクのカードになります」/ 提供元の一覧、
+  Enter でブックマークの行）。絵でないファイルを貼る・落とすと、前は断っていたのをファイルのブロックにする。エディタの中の埋め込みと
+  ファイルも読む画面と同じ部品（「▶ 読み込む」・プレイヤーは自分のイベントを取る）。Markdown のエディタには 4 つの項目を出さない
+  （ファイルは `[名前](attachment:…)` の行、埋め込みは URL だけの行を書く）。
+- **スマホに同梱するエディタ**（`mobileEditor/bridgeEnv.tsx`）：埋め込みは提供元の絵・名前・URL と「▶ 開く」の箱で、押すと
+  `openLink` で元の URL をアプリへ（アプリの中のブラウザで開く）。束の CSP は `default-src 'none'` で `frame-src` が無いので、
+  枠は置けない（`mobileEditorCsp.test.ts` で確かめる）。ファイルは拡張子の絵と名前の箱で、押すと `openLink("attachment:<id>")`。
+  束にはトークンも、橋にファイルを選ぶ道も無いので「ファイル」「動画」「PDF」は出さない（「埋め込み」は出す）。橋の契約は変えない。
+- 文字（ja / en / zh-Hans）：`docs.embed.*`・`docs.fileBlock.*`・`docs.slash.{file,video,pdf,embed}` と説明。
+
+**iOS**（読む画面と同梱エディタの受け口）
+
+- 字句解析（`MessageBodyView.swift` の `BodyTokenizer`）：キャンバスの方言だけブロック `file`、ブックマークに `embed`。照合は
+  `EmbedProviders.swift`（正規表現は 1 回だけ作る）。
+- ファイル（`CanvasFileView.swift`）：`GET /attachments/{id}` を起動の間覚え（ワークスペースを替えると捨てる）、メッセージの部品で
+  描く。写真はサムネイル（写真のビューア）、動画はポスターと ▶（AVKit の全画面）、PDF・Office でプレビューが作成中か完成なら文書の
+  カード（1 ページ目、押すと PDFKit のビューア）、ほかは種類のアイコン・ラベル（本当の名前が違えばそれも）・大きさと「開く」
+  （Quick Look か共有）。音声（`audio/*`（MIDI を除く）と映像の無い動画）は本文の中の再生の行（▶ / ❚❚・シークバー・「0:12 / 1:05」・
+  「開く」。最初の ▶ で落として AVPlayer、鳴らない形式（Ogg・WebM）は Quick Look か共有、同時に 1 つ）：iOS のメッセージには
+  音声の行が無い（PREVIEWS.md §13）ので新しく作った。読み込み中・読めない（「表示できないファイル：<ラベル>」）・通信の失敗
+  （押すか回線が戻ると読み直す）。プレビューが作成中のあいだは 10 秒ごとに読み直す（60 回まで）。
+- 埋め込み（`CanvasEmbedCard.swift`）：SF Symbol の絵・「提供元 · ホスト」・題名（サーバのプレビュー）・「▶ 開く」のカード。押すと
+  書いたままの URL を SFSafariViewController で開く。読む画面に WKWebView は置かず、プレビューの画像も読まない。
+- 本文の 📎 のチップと同梱エディタの `openLink("attachment:<id>")` はファイルのブロックと同じ所で開く。エディタの https のリンク
+  （埋め込みの箱も）はアプリの中のブラウザで開く（前は Safari へ移った。読む画面の本文のリンクは今までどおり Safari）。
+- テスト：`CanvasMarkdownFixtureTests`（`m223` の 11 ケース、`m156` もそのまま）、`EmbedProvidersTests`（47 ケース、生成した表と
+  JSON、クエリ・時間・名前）。全体 1,755 件。シミュレータの使い捨てのスナップショットで、埋め込みのカード・ファイルのカード・
+  音声の行・文書のカード（作成中）・動画・表示できない・失敗をライト / ダークで見た（コミットしていない）。
+
+**Android**
+
+- 字句解析（`BodyTokenizer.kt`）：`File(name, attachmentId, line)`（`FILE_LINE`）、ブックマークに `embed`。照合は `EmbedProviders.kt`
+  （`IGNORE_CASE` で 1 回だけ組む。java.util.regex のスタックがあふれたら普通のブックマーク）。
+- ファイル（`DocFiles.kt`）：`GET /attachments/{id}`（画像のブロックと同じセッションの覚え）で、メッセージの部品で描く。写真は
+  サムネイル（写真のビューア）、動画はポスターと ▶（メッセージと同じプレイヤー）、PDF・Office でプレビューが作成中か完成なら文書の
+  カード（1 ページ目、`PdfRenderer` のビューア、「他のアプリで開く」）。ほかは種類のアイコン（ドライブと同じ `DriveNames.fileIcon`。
+  音声は音声のアイコン）・名前・大きさのカードで、押すとキャッシュに落として `ACTION_VIEW`。音声はメッセージと同じくその場では
+  鳴らさない。読めない（403・404）は「このファイルは表示できません」とラベル（取り直さない）、通信の失敗はタップと回線が戻ったときに
+  取り直す。プレビューが作成中のあいだは画面にある間だけ 5 秒から倍にして 1 分まで（20 回まで）。
+- 埋め込み（`DocEmbeds.kt`）：Material の絵・提供元の名前・題名（`link_previews`）・ホスト・「▶ 開く」。押すと書いたままの URL を
+  Custom Tabs（無ければ既定のブラウザ）。WebView は置かず、プレビューの画像も読まない。
+- 同梱エディタの `openLink`：許可した提供元の URL は Custom Tabs、`attachment:` は今までどおり `openAttachmentById`。
+- 検索の抜粋（`readableSnippet`）はファイルへのリンクを名前で読む。
+- テスト：`CanvasMarkdownTest`（`m223` の 11 ケース）、`EmbedProvidersTest`（8：47 ケース、生成した表と JSON、時間とクエリ、名前、
+  ファイルの見せ方と取り直しの間隔）。全体 1,746 件（スキップ 1）。
+
+**§34.3 からの違い（理由）**
+
+- **押す前に提供元のサムネイルを出さない**：§34.3-5 は「サムネイルと題名はサーバの `link_previews` が取ったもの」としたが、
+  `link_previews` が返すのは画像の URL（`i.ytimg.com` など、提供元のサーバ）で、描けば押す前に提供元へ要求が行く。題名だけを使い、
+  絵は端末が描く。
+- **`referrerpolicy="strict-origin-when-cross-origin"`**（§34.3-5 のとおり。`no-referrer` にはしない）：YouTube は 2025 年から Referer の
+  無い埋め込みを断る（エラー 153）。送るのは origin だけで、ページの道（`/p/<id>`）は送らない。ページ全体の `Referrer-Policy:
+  no-referrer` は枠の要求だけ要素の属性で上書きされる。
+- **`allow-popups-to-escape-sandbox`** を足した：「YouTube で見る」などで開いた新しいタブまで枠の制限を受けて動かないため。
+- **押した後は自動で再生**（YouTube・Vimeo の `autoplay=1`、`allow="autoplay"`）：押す・再生の 2 回押しにしない。
+- **Notion の報告**：許可した提供元の埋め込みは Taylis が見せるので `dropped` に数えない（設計に無かった。報告で U の判断をするため）。
+- **Markdown のエディタとスマホの束には新しい `/` を足さない**：Markdown のエディタは行を手で書く逃げ道、スマホの束には
+  アップロードの道が無い（橋を変えない）。
+- **iOS の音声の行・Android の音声**：iOS はページの中で鳴らす行を新しく作り、Android はメッセージと同じく他のアプリで開く。
+
+**テスト**
+
+- 共通：`embed-providers.json` の 47 ケースを Desktop（`embeds.test.ts`）・iOS・Android・サーバ（`test_embed_providers.py`）が通し、
+  `canvas_markdown.json` の `m223` の 11 ケースを 3 端末が通す。
+- Desktop：`embeds.test.ts`（55：ケース・時間・origin・Mac のアプリの YouTube・生成した表・`tauri.conf.json` と Caddyfile の CSP）、
+  `canvasMarkdown.test.ts`（`m223`）、`m223Blocks.test.tsx`（13：押すまで枠も絵も無い・押すと属性のそろった枠・提供元ごとの形と
+  ほかはカードのまま・ファイルの種類ごとの描き方・ラベルと読めないファイル・作成中のプレビューを読み直す・リストの中はチップ・
+  エディタの読み書きとゼロ幅空白・開いて閉じても保存しない・`/` の 4 項目と選ぶ箱・「埋め込み」の箱・貼ったファイル）、
+  `mobileEditor.test.tsx`（同梱エディタの箱と `openLink`、`/` に「ファイル」などが無い）、`mobileEditorCsp.test.ts`（`frame-src` 無し）、
+  `pageMarkdown.test.ts` の乱数の本文の部品にファイルの行と YouTube の URL を足した。
+- サーバ：`test_embed_providers.py`（51：写し・ケース・2 つの CSP・Notion の報告）。
+- 全体（main の M226 の上で、3 端末を合わせた木）：pytest 2,392（`-n auto` の負荷で時間の試験 `test_wiki_db_perf` が 1 つ落ち、
+  単独では通る）、ruff・mypy、vitest 4,384（スキップ 2）、`tsc`・`vite build`・`build:mobile-editor`・`cargo check`、JUnit 1,746
+  （スキップ 1）と `assembleDebug`、XCTest 1,755（スキップ 6）。
+
+**残り**：実機での目視（Windows の Tauri で YouTube が枠で鳴るか、Mac のアプリで「ブラウザで開く」になるか、Google ドキュメントの
+`/preview` がログインしていない人にどう見えるか）。Google のファイルが「リンクを知っている人」に公開されていないとき、枠の中は
+Google のログインの案内（Google が枠を断る）になる：その下の「ブラウザで開く」から開く。文書のカードは本文のラベルでなく
+ファイルの名前を出す（メッセージの部品のまま。Desktop / Web と Android はラベルを下に小さく、iOS は出さない）。
 
 ### 34.14 M225 の実装（iOS、2026-12-04）
 

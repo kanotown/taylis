@@ -291,7 +291,7 @@ WIKI.md §34.3-1・§34.5 の M220（利用者の決定：§34.6 はすべて推
 | `block_color:<色>`・`block_background:<色>` | ブロックの色（段落・見出し・リスト・引用・トグルなど。コールアウトは `tone=` なので数えない） |
 | `columns` | 列（`column_list`。縦に並べた）。`pages` が列を使うページの数（U4：10 以上なら M235） |
 | `synced_block`・`synced_block_unreadable` | 同期ブロック（写しにした）・元を読めないもの |
-| `embed:<ホスト>` | 埋め込みと外のリンクの動画（URL のカードにした。M223 の提供元を決める数） |
+| `embed:<ホスト>` | 埋め込みと外のリンクの動画（URL のカードにした。M223 の提供元を決める数）。M223 の後は、Taylis が埋め込みとして見せるもの（`apps/shared/embed-providers.json` の提供元で、1 行に立てられる URL。`server/app/core/embeds.py`）は数えない |
 | `external_file:<種類>` | 外のリンクの画像・ファイル・PDF・音声（リンクにした） |
 | `date_mention`・`template_mention` | 日付のメンション（文字にした。M233）・テンプレートのメンション |
 | `block:<種類>` | 書かないブロック（ボタン・パンくず・テンプレート・会議メモ・AI ブロック・API で読めないもの・知らない種類） |
