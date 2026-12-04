@@ -1,8 +1,13 @@
 """M123 (docs/WIKI.md §5.4, §12 M123): a database of 5,000 rows (the limit) is sorted and
 filtered by the server in plain Python under 50 ms. Measured as the query of the API (load the
 rows, filter, sort, page of 100, relation cells), median of several runs; the test allows twice
-the target so a busy parallel run does not fail it (as test_wiki_perf.py)."""
+the target so a busy parallel run does not fail it (as test_wiki_perf.py). On CI (GitHub's
+shared runners, about 3x slower than the development Mac the targets were set on; `CI` is set
+there) the allowance doubles again, so the check still catches a regression of several times
+without failing on the runner's speed (2026-12-04: M221's grouped calculations and M229's rollup
+sort sat at 108 / 155 ms there, 28 / 50 ms on the Mac)."""
 
+import os
 import statistics
 import time
 import uuid
@@ -19,6 +24,8 @@ from tests.wiki_helpers import Actor, create_database, option_id, prop_id, schem
 
 ROWS = 5000
 TARGET_MS = 50.0
+# How far over the target a case may go: twice it, and twice again on CI (see the docstring).
+ALLOWED_MS = TARGET_MS * 2 * (2 if os.environ.get("CI") else 1)
 WORDS = [
     "院ゼミ",
     "修論",
@@ -188,7 +195,7 @@ async def test_query_of_5000_rows(client: AsyncClient, db: AsyncSession, as_user
         results[name] = await _median_ms(run)
     print({k: round(v, 1) for k, v in results.items()})
     for name, ms in results.items():
-        assert ms < TARGET_MS * 2, (name, ms)
+        assert ms < ALLOWED_MS, (name, ms)
 
 
 async def test_rollups_and_ids_of_5000_rows(
@@ -303,7 +310,7 @@ async def test_rollups_and_ids_of_5000_rows(
         results[name] = await _median_ms(run)
     print({k: round(v, 1) for k, v in results.items()}, {"numbering": round(numbering_ms)})
     for name, ms in results.items():
-        assert ms < TARGET_MS * 2, (name, ms)
+        assert ms < ALLOWED_MS, (name, ms)
     out = await databases.query(db, alice, db_id, cases["sorted by a rollup (every row)"])
     sums = [float(r.computed[total].value or 0) for r in out.rows]  # type: ignore[union-attr, arg-type]
     assert sums == sorted(sums, reverse=True) and out.total == ROWS
