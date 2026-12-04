@@ -10,6 +10,13 @@ M222: views as the API has them (GET /v1/views?data_source_id= or ?database_id= 
 references, GET /v1/views/{id} the view): a database without views of its own has one unnamed
 table; `add_view` adds one (a linked view on a page: `linked_from` is the linked database that
 page holds, a `child_database` block of its own).
+
+M227: comments as the API has them (GET /v1/comments?block_id= lists the open comments on that
+page or block, oldest first; 403 without the Read comments capability): `add_comment` starts a
+discussion on a page, a block or a page's property, or replies in one, by a person of the
+workspace or anyone else (`display_name` carries the name); `resolve` drops a discussion from the
+listing. Whether a page's id lists its blocks' comments too is `page_lists_block_comments` (what
+the real API does is to be checked, NOTION_SYNC.md §4.8).
 """
 
 import copy
@@ -135,12 +142,13 @@ class FakeNotion:
     retry_after: str = "2"
     unauthorized: bool = False
     users_forbidden: bool = False
-    # M220: views by database id (a database not in it has one), open comments by page id, and
-    # whether the integration lacks Read comments (403). M222: a view is its id (an unnamed
-    # table) or the whole view object (add_view).
+    # M220: views by database id (a database not in it has one), and whether the integration
+    # lacks Read comments (403). M222: a view is its id (an unnamed table) or the whole view
+    # object (add_view). M227: the open comments (add_comment), oldest first.
     views: dict[str, list[Any]] = field(default_factory=dict)
-    comments: dict[str, int] = field(default_factory=dict)
+    comments: list[dict[str, Any]] = field(default_factory=list)
     comments_forbidden: bool = False
+    page_lists_block_comments: bool = False
     page_size: int = 100
     clock: str = "2026-11-01T00:00:00.000Z"
     _tick: int = 0
@@ -336,6 +344,78 @@ class FakeNotion:
             out.append(listed[n])
         return out
 
+    def add_comment(
+        self,
+        on: str,
+        *text: dict[str, Any] | str,
+        discussion: str | None = None,
+        user: str | None = None,
+        name: str = "",
+        property_id: str | None = None,
+        attachments: int = 0,
+    ) -> tuple[str, str]:
+        """M227: a comment on a page or block (`on`), a new discussion or a reply in
+        `discussion`; by `user` (a workspace person's id, or any id: someone the integration
+        does not know), shown as `name`. Returns (the comment's id, its discussion's id)."""
+        comment_id = nid()
+        did = discussion or nid()
+        if discussion is not None:
+            first = next(c for c in self.comments if c["discussion_id"] == discussion)
+            parent = dict(first["parent"])
+        elif on in self.pages:
+            parent = {"type": "page_id", "page_id": on}
+        else:
+            assert on in self.blocks, on
+            parent = {"type": "block_id", "block_id": on}
+        user_id = user or self.users[0]["id"]
+        known = next((u for u in self.users if u["id"] == user_id), None)
+        shown = name or (known["name"] if known else "Someone")
+        at = self.edited()
+        comment: dict[str, Any] = {
+            "object": "comment",
+            "id": comment_id,
+            "parent": parent,
+            "discussion_id": did,
+            "created_time": at,
+            "last_edited_time": at,
+            "created_by": {"object": "user", "id": user_id},
+            "rich_text": [rt(t) if isinstance(t, str) else t for t in text],
+            "display_name": {"type": "user", "resolved_name": shown},
+            "attachments": [
+                {
+                    "category": "image",
+                    "file": {"url": f"{FILES}/c/{n}.png", "expiry_time": self.clock},
+                }
+                for n in range(attachments)
+            ],
+            "original_content_deleted": False,
+            "has_pending_attachments": False,
+        }
+        if property_id is not None:
+            comment["property_id"] = property_id
+        self.comments.append(comment)
+        return comment_id, did
+
+    def edit_comment(self, comment_id: str, *text: dict[str, Any] | str) -> None:
+        comment = next(c for c in self.comments if c["id"] == comment_id)
+        comment["rich_text"] = [rt(t) if isinstance(t, str) else t for t in text]
+        comment["last_edited_time"] = self.edited()
+
+    def resolve(self, discussion: str) -> None:
+        """Resolved (or deleted) in Notion: the API no longer lists it."""
+        self.comments = [c for c in self.comments if c["discussion_id"] != discussion]
+
+    def _page_of_block(self, block_id: str) -> str | None:
+        seen = 0
+        current = self.blocks.get(block_id)
+        while current is not None and seen < 50:
+            parent = current["parent"]
+            if parent["type"] == "page_id":
+                return str(parent["page_id"])
+            current = self.blocks.get(parent["block_id"])
+            seen += 1
+        return None
+
     def touch(self, page_id: str) -> None:
         self.pages[page_id]["last_edited_time"] = self.edited()
 
@@ -466,14 +546,24 @@ class FakeNotion:
         if path == "/v1/comments":
             if self.comments_forbidden:
                 return self._error(403, "restricted_resource")
-            raw = url.params.get("block_id", "")
-            key = next((k for k in self.children if compact(k) == compact(raw)), None)
-            if key is None:
+            raw = compact(url.params.get("block_id", ""))
+            on_page = next((k for k in self.pages if compact(k) == raw), None)
+            known = on_page or next((k for k in self.blocks if compact(k) == raw), None)
+            if known is None:
                 return self._error(404, "object_not_found")
-            comments = [
-                {"object": "comment", "id": f"c-{n}", "discussion_id": f"d-{n}"}
-                for n in range(self.comments.get(key, 0))
-            ]
+
+            def on_it(comment: dict[str, Any]) -> bool:
+                parent = comment["parent"]
+                where = parent.get("page_id") or parent.get("block_id")
+                if compact(str(where)) == raw:
+                    return True
+                if on_page is None or not self.page_lists_block_comments:
+                    return False
+                if parent["type"] != "block_id":
+                    return False
+                return compact(str(self._page_of_block(parent["block_id"]))) == raw
+
+            comments = [c for c in self.comments if on_it(c)]
             return httpx.Response(200, json=self._page_of(comments, cursor, size))
         if parts[0] == "pages" and len(parts) == 4 and parts[2] == "properties":
             page = self._find("pages", parts[1])

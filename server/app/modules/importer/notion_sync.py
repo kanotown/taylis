@@ -49,6 +49,12 @@ import_refs remember which views the sync made (`view`) and which database a lin
 (`linked`), so a view deleted in Taylis is not made again and a page read alone (N14) still
 embeds its view. A view changed in Taylis is left (reported); the lab's own views are never
 touched.
+
+M227 (docs/WIKI.md §34.3-8, NOTION_SYNC.md §4.12): the open comments of each page and row read
+this run (the page's, and its blocks') become the page's comment threads (notion_comments.py),
+after the pages are written; nobody is told of them. The M220 count of comments is now what was
+brought over (`SyncResult.comments`); a page whose comments could not all be read is remembered
+with `UNREAD`, and read again by a run that can read comments.
 """
 
 import hashlib
@@ -83,6 +89,7 @@ from app.modules.attachments.blobstore import BlobStore
 from app.modules.attachments.images import IMAGE_TYPES
 from app.modules.attachments.models import Attachment
 from app.modules.emoji.models import CustomEmoji
+from app.modules.importer import notion_comments as nc
 from app.modules.importer import notion_views as nv
 from app.modules.importer.models import ImportRef
 from app.modules.importer.notion_api import (
@@ -138,8 +145,9 @@ MAX_GONE_CHECKS = 300
 MAX_ITEMS = 1000
 # M220: the converter's version, remembered with each page's last_edited_time (`stamp`): when the
 # conversion changes, every page is read once more and gets the new form. M229: "3" (a row's
-# files are its files cell now, no longer links at the end of its body).
-CONVERTER = "3"
+# files are its files cell now, no longer links at the end of its body). M227: "4" (every page
+# is read once more for its comments).
+CONVERTER = "4"
 # M220: the `dropped` report: at most this many kinds, each with this many pages as examples.
 MAX_DROPPED_KINDS = 80
 DROPPED_EXAMPLES = 5
@@ -256,10 +264,11 @@ class NotionPageGone(Exception):
         self.reason = reason
 
 
-def stamp(edited: str) -> str:
+def stamp(edited: str, *, comments: bool = True) -> str:
     """M220: what `import_refs.source_version` keeps of a page read: its last_edited_time and
-    the converter's version (40 characters at most)."""
-    return f"{edited[:36]}#{CONVERTER}"
+    the converter's version (40 characters at most). M227: `comments=False` marks a page whose
+    comments were not all read (notion_comments.UNREAD)."""
+    return f"{edited[:36]}#{CONVERTER}{'' if comments else nc.UNREAD}"
 
 
 def formula_functions(expression: Any) -> list[str]:
@@ -353,6 +362,11 @@ class Found:
     child_order: list[str] = field(default_factory=list)  # sub-pages in the body's order
     # M222, a database: its views as Notion answers them (None: not read this run).
     views: list[dict[str, Any]] | None = None
+    # M227, a page or a row read this run: its open comments (the page's and its blocks'; None:
+    # not read), and whether every one of them was (a thread Notion no longer lists is resolved
+    # only then).
+    comments: list[dict[str, Any]] | None = None
+    comments_complete: bool = False
 
 
 @dataclass
@@ -403,6 +417,9 @@ class SyncResult:
     requests: int = 0
     # M220: [{kind, count, pages, examples: [{title, notion_id, page_id}]}], most first.
     dropped: list[dict[str, Any]] = field(default_factory=list)
+    # M227: what the run did with Notion's comments (notion_comments.Tally); None when it read
+    # none (nothing read, or no Read comments capability).
+    comments: dict[str, int] | None = None
 
 
 class Downloads(ExportFiles):
@@ -525,6 +542,15 @@ class NotionSync(NotionImport):
         self.custom_emoji: set[str] = set()
         self.views_unreadable = False
         self.comments_state: str | None = None  # unreadable (403) | failed: no more asking
+        # M227: Notion lists a page's block comments by the page's id too (seen this run: the
+        # blocks are not asked one by one); each page's body as rendered with its blocks' lines;
+        # the versions of the comment refs; what was done with the comments.
+        self.comments_by_page = False
+        self.comments_read = False
+        self._probe: tuple[str, list[dict[str, Any]]] | None = None
+        self.rendered: dict[str, tuple[str, dict[str, tuple[int, int]]]] = {}
+        self.comment_versions: dict[tuple[str, str], str | None] = {}
+        self.comment_tally: nc.Tally | None = None
         self._reading: str | None = None  # the page whose blocks are being read
         self._rows_looked: set[uuid.UUID] = set()
         # M222: linked databases by their nid; the views to bring in, by database; what the
@@ -556,6 +582,8 @@ class NotionSync(NotionImport):
                 self.view_refs[sid] = (tid, version or None)
             elif kind == "linked":
                 self.linked_refs[sid] = (tid, version or None)
+            elif kind in (nc.THREAD, nc.COMMENT):  # M227
+                self.comment_versions[(kind, sid)] = version
         file_targets = [tid for (kind, _), tid in self.refs.items() if kind == "file"]
         if file_targets:
             found = await self.db.execute(
@@ -620,8 +648,15 @@ class NotionSync(NotionImport):
 
     def _add(self, found: Found) -> None:
         self.found[found.nid] = found
-        if self.only == found.nid or self.versions.get(found.nid) != stamp(found.edited):
-            self.fresh.add(found.nid)
+        remembered = self.versions.get(found.nid)
+        if self.only == found.nid or remembered != stamp(found.edited):
+            # M227: a page whose comments could not be read before is read again only by a run
+            # that can read them (_probe_comments).
+            if not (
+                remembered == stamp(found.edited, comments=False)
+                and self.comments_state is not None
+            ):
+                self.fresh.add(found.nid)
 
     async def discover(self) -> None:
         """Every page and database the integration can read, their rows, and where each goes."""
@@ -646,6 +681,8 @@ class NotionSync(NotionImport):
                 if isinstance(database_id, str):
                     databases.setdefault(compact_id(database_id), obj)
         self.shared_count = len(pages) + len(databases)
+        if pages:
+            await self._probe_comments(compact_id(str(pages[0].get("id", ""))))
         for obj in pages:
             nid = compact_id(str(obj.get("id", "")))
             self._add(Found(nid, "page", obj, page_title(obj), str(obj.get("last_edited_time"))))
@@ -689,6 +726,8 @@ class NotionSync(NotionImport):
                 continue
             await self._complete_properties(row)
             rid = compact_id(str(row.get("id", "")))
+            if self.only is None:
+                await self._probe_comments(rid)
             found.rows.append(rid)
             self._add(
                 Found(
@@ -766,28 +805,76 @@ class NotionSync(NotionImport):
             return str(ref[0]), ref[1]
         return None
 
-    async def _count_comments(self, found: Found) -> None:
-        """M220: a page's open comments (what Notion answers for the page's id), counted for
-        the report (M227 brings them over). Without the Read comments capability Notion answers
-        403: noted once, and no more pages are asked."""
-        if self.comments_state is not None:
-            return
-        try:
-            comments = await self.client.comments(found.nid)
-        except NotionUnauthorized:
-            raise
-        except NotionNotFound:
-            return
-        except NotionForbidden:
+    def _comments_failed(self, exc: NotionError) -> None:
+        """No more comments this run: 403 (the integration has no Read comments capability, off
+        by default: M220's note), or another answer (noted once)."""
+        if isinstance(exc, NotionForbidden):
             self.comments_state = "unreadable"
             self.dropped.note("comments_unreadable")
-            return
-        except NotionError as exc:
+        else:
             log.info("notion sync: comments not readable (%s %s)", exc.status, exc.code)
             self.comments_state = "failed"
             self.dropped.note("comments_failed")
+
+    async def _probe_comments(self, nid: str) -> None:
+        """M227: once a run, before it decides what to read: whether it can read comments (a
+        page remembered with its comments unread is read again only then). The answer is kept
+        for the first page read."""
+        if self._probe is not None or self.comments_state is not None:
             return
-        self.dropped.add("comments", found.nid, len(comments))
+        try:
+            self._probe = (nid, await self.client.comments(nid))
+        except NotionUnauthorized:
+            raise
+        except NotionNotFound:
+            return  # asked again with the next one
+        except NotionError as exc:
+            self._comments_failed(exc)
+            self._probe = (nid, [])
+
+    async def _read_comments(self, found: Found) -> None:
+        """M227: a page's (or a row's) open comments: what Notion lists for the page's id, then
+        for each block that can hold one (notion_comments.commentable) — none once a page's own
+        answer held a block's comment (Notion lists them all by the page). Stops at the run's
+        deadline (the page is read again by the next run) and at an error (noted once)."""
+        if self.comments_state is not None or found.blocks is None:
+            return
+        got: dict[str, dict[str, Any]] = {}
+        complete = True
+        targets = [found.nid, *nc.commentable(found.blocks)]
+        for n, target in enumerate(targets):
+            if n > 0 and self.comments_by_page:
+                break
+            if n > 0 and self._past_deadline():
+                self.cut = True
+                complete = False
+                break
+            if n == 0 and self._probe is not None and self._probe[0] == target:
+                listed = self._probe[1]
+            else:
+                try:
+                    listed = await self.client.comments(target)
+                except NotionUnauthorized:
+                    raise
+                except NotionNotFound:
+                    continue  # a block gone since it was read
+                except NotionError as exc:
+                    self._comments_failed(exc)
+                    if n == 0:
+                        return
+                    complete = False
+                    break
+            for comment in listed:
+                cid = compact_id(str(comment.get("id") or ""))
+                if not cid:
+                    continue
+                got.setdefault(cid, comment)
+                parent = comment.get("parent")
+                if n == 0 and isinstance(parent, dict) and parent.get("type") == "block_id":
+                    self.comments_by_page = True
+        found.comments = list(got.values())
+        found.comments_complete = complete
+        self.comments_read = True
 
     async def _complete_properties(self, row: dict[str, Any]) -> None:
         """A relation or people value of more than 25 comes with `has_more`: the rest is read."""
@@ -930,8 +1017,7 @@ class NotionSync(NotionImport):
             finally:
                 self._reading = None
             found.child_order = self._sub_pages(found.blocks, [])
-            if self.only is None:
-                await self._count_comments(found)
+            await self._read_comments(found)  # M227 (N14 too: the page is read now)
         # What was not read: a new page waits for the next run (and what is under it); a page
         # synced before keeps what it has.
         for plan in self.plans:
@@ -1925,6 +2011,9 @@ class NotionSync(NotionImport):
                 self.dropped.add(kind, plan.key, n)
             self.report.unresolved_links.extend(f"{plan.label} → {u}" for u in rendered.unresolved)
             body = rendered.body
+            if found.comments:
+                # M227: where each block's comments go (moved to the head when they are written).
+                self.rendered[plan.key] = (body, rendered.lines)
             if found.kind == "row":
                 lines = await self._row_files(plan, found)
                 if lines:
@@ -2086,6 +2175,14 @@ class NotionSync(NotionImport):
     async def _audit(self) -> None:
         """The service writes wiki.notion_synced (N12) for every run, failed ones too."""
 
+    async def _write_comments(self) -> None:
+        """M227: the comments read this run as the pages' threads (notion_comments.py)."""
+        if not self.comments_read:
+            return
+        writer = nc.CommentSync(self)
+        await writer.write()
+        self.comment_tally = writer.tally
+
     # ---- what is gone from Notion (N10) ----------------------------------------------------
 
     async def check_gone(self) -> None:
@@ -2149,6 +2246,15 @@ class NotionSync(NotionImport):
                 continue
             if plan.state in ("new", "update", "same", "edited", "trashed", "gone"):
                 version = stamp(found.edited)
+                unread = stamp(found.edited, comments=False)
+                if found.kind == "database":
+                    pass
+                elif found.blocks is not None and self.is_fresh(plan.key):
+                    # M227: read now; its comments too, or it is read again for them.
+                    if found.comments is None or not found.comments_complete:
+                        version = unread
+                elif not self.is_fresh(plan.key) and self.versions.get(plan.key) == unread:
+                    version = unread  # not read now: still waiting for its comments
                 if self.versions.get(plan.key) != version or plan.key in self.adopted_refs:
                     rows.append({"sid": plan.key, "v": version, "t": plan.target})
         for sid in self.gone:
@@ -2219,6 +2325,7 @@ class NotionSync(NotionImport):
         out.shared_count = self.shared_count
         out.requests = self.client.requests
         out.dropped = self.dropped.report(self._example)
+        out.comments = self.comment_tally.out() if self.comment_tally is not None else None
         return out
 
     def _example(self, key: str) -> dict[str, Any] | None:
@@ -2291,6 +2398,7 @@ class NotionSync(NotionImport):
             try:
                 await self._write_pages()
                 await self._write_links_and_relations()
+                await self._write_comments()
                 await self.remember()
             finally:
                 self._tmp.cleanup()

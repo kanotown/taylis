@@ -1053,7 +1053,8 @@ async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
         'if(prop("Done"), 1, 0) + dateBetween(now(), prop("When"), "days") + length("if(")'
     )
     fake.views[w.papers] = ["v1", "v2", "v3"]
-    fake.comments[w.home] = 2
+    fake.add_comment(w.home, "First note")
+    fake.add_comment(w.home, "Second note")
     fake.set_blocks(
         w.home,
         [
@@ -1119,7 +1120,6 @@ async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
         "block:button": (1, 1),
         "icon:image": (1, 1),
         "cover:external": (1, 1),
-        "comments": (2, 1),
         "property:formula:number": (1, 1),
         "property:rollup:number": (1, 1),  # M229: only the one that stays values
         "rollup_fn:percent_per_group": (1, 1),
@@ -1169,7 +1169,12 @@ async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
     assert gamma.icon == "🧪" and gamma.version == gamma_version + 1
     assert gamma.head_rev_id == gamma_head  # no new version of the body
     assert (await _page(db, w.beta)).icon is None
-    assert _dropped(again)["comments"]["count"] == 2  # Home was read again
+    # M227: the comments came over (no longer counted as dropped); Home was read again, its
+    # comments are known.
+    assert run["comments"]["threads"] == 2 and "comments" not in dropped
+    assert again["comments"] == dict.fromkeys(
+        ("threads", "comments", "updated", "resolved", "reopened", "skipped"), 0
+    )
     assert (await access.verify(db)) == []
 
 
@@ -1185,6 +1190,7 @@ async def test_m220_comments_without_the_capability_are_noted_once(
     assert (note["count"], note["pages"], note["examples"]) == (0, 0, [])
     assert run["dropped"][-1]["kind"] == "comments_unreadable"  # the notes come last
     assert w.fake.count("/v1/comments") == 1  # not asked again for the other pages
+    assert run["comments"] is None  # M227: none read
 
 
 async def test_m220_a_new_converter_reads_every_page_once(

@@ -16218,6 +16218,25 @@ export interface components {
              */
             page_id: string;
         };
+        /**
+         * NotionSyncCommentsOut
+         * @description M227 (docs/NOTION_SYNC.md §4.12): Notion's open comments of the pages this run read,
+         *     brought over as the pages' comment threads (nobody is told of them).
+         */
+        NotionSyncCommentsOut: {
+            /** Comments */
+            comments: number;
+            /** Reopened */
+            reopened: number;
+            /** Resolved */
+            resolved: number;
+            /** Skipped */
+            skipped: number;
+            /** Threads */
+            threads: number;
+            /** Updated */
+            updated: number;
+        };
         /** NotionSyncDroppedExample */
         NotionSyncDroppedExample: {
             /** Notion Id */
@@ -16311,6 +16330,7 @@ export interface components {
         NotionSyncRunOut: {
             /** Added */
             added: number;
+            comments?: components["schemas"]["NotionSyncCommentsOut"] | null;
             /** Deleted In Notion */
             deleted_in_notion: number;
             /** Dropped */

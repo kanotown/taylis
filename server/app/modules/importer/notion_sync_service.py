@@ -168,12 +168,23 @@ async def _ensure_row(db: AsyncSession) -> NotionSync:
 
 
 # M220: the run's `dropped` report rides in `notion_sync_runs.items` (JSON, no column of its own):
-# one entry of this kind after the items, never shown as an item.
+# one entry of this kind after the items, never shown as an item. M227: the comments' summary
+# the same way (before it).
 DROPPED_ENTRY = "_dropped"
+COMMENTS_ENTRY = "_comments"
 
 
-def pack_items(items: list[dict[str, Any]], dropped: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [*items, {"kind": DROPPED_ENTRY, "dropped": dropped}] if dropped else list(items)
+def pack_items(
+    items: list[dict[str, Any]],
+    dropped: list[dict[str, Any]],
+    comments: dict[str, int] | None = None,
+) -> list[dict[str, Any]]:
+    out = list(items)
+    if comments is not None:
+        out.append({"kind": COMMENTS_ENTRY, "comments": comments})
+    if dropped:
+        out.append({"kind": DROPPED_ENTRY, "dropped": dropped})
+    return out
 
 
 def unpack_items(raw: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -186,9 +197,18 @@ def unpack_items(raw: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         if entry.get("kind") == DROPPED_ENTRY:
             found = entry.get("dropped")
             dropped = [d for d in found if isinstance(d, dict)] if isinstance(found, list) else []
-        else:
+        elif entry.get("kind") != COMMENTS_ENTRY:
             items.append(entry)
     return items, dropped
+
+
+def comments_of(raw: Any) -> dict[str, Any] | None:
+    """M227: the comments' summary of a run's JSON (None: before M227, or none read)."""
+    for entry in raw or []:
+        if isinstance(entry, dict) and entry.get("kind") == COMMENTS_ENTRY:
+            found = entry.get("comments")
+            return found if isinstance(found, dict) else None
+    return None
 
 
 def run_out(run: NotionSyncRun) -> NotionSyncRunOut:
@@ -208,6 +228,7 @@ def run_out(run: NotionSyncRun) -> NotionSyncRunOut:
             "incomplete": run.incomplete,
             "items": items,
             "dropped": dropped,
+            "comments": comments_of(run.items),
             "error": run.error,
         }
     )
@@ -589,7 +610,7 @@ async def _end(
             run.deleted_in_notion = result.deleted_in_notion
             run.failed = result.failed
             run.incomplete = result.incomplete
-            run.items = pack_items(result.items, result.dropped)
+            run.items = pack_items(result.items, result.dropped, result.comments)
             row = await _ensure_row(db)
             row.failures = 0
             if result.workspace_name:
@@ -618,6 +639,7 @@ async def _end(
                 "deleted_in_notion": run.deleted_in_notion,
                 "failed": run.failed,
                 "incomplete": run.incomplete,
+                "comments": comments_of(run.items),
                 "error": run.error,
             },
         )
@@ -675,6 +697,8 @@ async def execute(
                 if result.dropped
                 else "",
             )
+            if result.comments is not None:
+                log.info("Notion sync run %s: comments %s", run_id, result.comments)
         finally:
             beat.cancel()
     return True

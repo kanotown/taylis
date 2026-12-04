@@ -18,7 +18,8 @@ from app.modules.importer.notion_api import (
     NotionUnauthorized,
     NotionUnavailable,
 )
-from app.modules.importer.notion_blocks import Block, render
+from app.modules.importer.notion_blocks import Block, comment_text, render
+from app.modules.importer.notion_comments import commentable
 from tests.notion_fake import (
     TOKEN,
     block,
@@ -64,7 +65,10 @@ def tree(raw: list[dict[str, Any]]) -> list[Block]:
 
 
 def md(raw: list[dict[str, Any]], hooks: Hooks | None = None) -> str:
-    return render(tree(raw), hooks or Hooks()).body
+    rendered = render(tree(raw), hooks or Hooks())
+    # M227: the block → lines map follows every body these tests make (empty only on a mismatch)
+    assert rendered.lines or not rendered.body.strip()
+    return rendered.body
 
 
 def test_headings_paragraphs_and_inline_forms() -> None:
@@ -621,3 +625,151 @@ def test_m222_a_linked_database_is_an_embed_of_the_page_view() -> None:
     assert f"[Ask](page:{database})" in lines  # a view the Docs do not make: the link
     assert f"    [Drafts](page:{database})" in lines  # no embed in a list item
     assert "Elsewhere" in lines  # not a linked database the sync knows
+
+
+# --- M227: which lines each block became (comments on blocks), a comment's text ----------------
+
+
+def _ids(n: int) -> list[str]:
+    return [f"{k:032x}" for k in range(0x227000, 0x227000 + n)]
+
+
+def test_m227_each_block_knows_its_lines() -> None:
+    ids = _ids(21)
+    heading, gap, item, inside, nxt, toggle, hidden, quote, deeper, callout = ids[:10]
+    ctoggle, deep, table, row1, row2, button, columns, column, in_column, synced = ids[10:20]
+    copied = ids[20]
+    raw = [
+        block("heading_2", id=heading, rich_text=[rt("Plan")]),
+        block("paragraph", id=gap, rich_text=[rt("one\n\n\n\nfour")]),
+        block(
+            "bulleted_list_item",
+            [block("paragraph", id=inside, rich_text=[rt("inside")])],
+            id=item,
+            rich_text=[rt("item")],
+        ),
+        block("bulleted_list_item", id=nxt, rich_text=[rt("next")]),
+        block(
+            "toggle",
+            [block("paragraph", id=hidden, rich_text=[rt("hidden")])],
+            id=toggle,
+            rich_text=[rt("More")],
+        ),
+        block(
+            "quote",
+            [block("paragraph", id=deeper, rich_text=[rt("deeper")])],
+            id=quote,
+            rich_text=[rt("said")],
+        ),
+        block(
+            "callout",
+            [
+                block(
+                    "toggle",
+                    [block("callout", id=deep, rich_text=[rt("deep")])],
+                    id=ctoggle,
+                    rich_text=[rt("t")],
+                )
+            ],
+            id=callout,
+            rich_text=[rt("note")],
+            icon={"type": "emoji", "emoji": "💡"},
+        ),
+        block(
+            "table",
+            [
+                block("table_row", id=row1, cells=[[rt("a")], [rt("b")]]),
+                block("table_row", id=row2, cells=[[rt("c")], [rt("d")]]),
+            ],
+            id=table,
+            table_width=2,
+        ),
+        block("button", id=button),
+        block(
+            "column_list",
+            [
+                block(
+                    "column",
+                    [block("paragraph", id=in_column, rich_text=[rt("in column")])],
+                    id=column,
+                )
+            ],
+            id=columns,
+        ),
+        block(
+            "synced_block",
+            [block("paragraph", id=copied, rich_text=[rt("shared words")])],
+            id=synced,
+            synced_from=None,
+        ),
+    ]
+    rendered = render(tree(raw), Hooks())
+    lines = rendered.body.split("\n")
+
+    def text(bid: str) -> list[str]:
+        first, last = rendered.lines[bid]
+        return lines[first : last + 1]
+
+    assert text(heading) == ["## Plan"]
+    assert text(gap) == ["one", "", "", "four"]  # three empty lines are two in the body
+    assert text(item) == ["- item", "    inside"] and text(inside) == ["    inside"]
+    assert text(nxt) == ["- next"]
+    assert text(toggle) == ["::: toggle More", "hidden", ":::"] and text(hidden) == ["hidden"]
+    assert text(quote) == ["> said", ">", "> deeper"] and text(deeper) == ["> deeper"]
+    assert text(callout)[0] == "::: callout 💡" and text(callout)[-1] == ":::"
+    assert text(ctoggle)[0] == "::: toggle t" and text(deep) == ["> deep"]  # too deep: a quote
+    assert text(table) == ["| a | b |", "| --- | --- |", "| c | d |"]
+    assert text(row1) == ["| a | b |"] and text(row2) == ["| c | d |"]
+    assert button not in rendered.lines  # wrote nothing
+    assert text(columns) == text(column) == text(in_column) == ["in column"]
+    assert text(synced) == text(copied) == ["shared words"]
+    # every line of the body that is not empty belongs to a block
+    owned = {n for first, last in rendered.lines.values() for n in range(first, last + 1)}
+    assert all(n in owned for n, line in enumerate(lines) if line)
+
+
+def test_m227_a_comment_is_in_the_message_dialect() -> None:
+    text = comment_text(
+        [
+            rt("Hi "),
+            rt("bold", bold=True),
+            rt(" marked", color="yellow_background"),
+            rt(" red", color="red"),
+            rt(" "),
+            mention_user(TARO, "Taro"),
+            rt(" and "),
+            mention_page(OTHER_PAGE, "Elsewhere"),
+            rt("\nnext line "),
+            rt("code", code=True),
+        ],
+        Hooks(),
+    )
+    assert text == "Hi **bold** marked red <@taro-uuid> and Elsewhere\nnext line `code`"
+
+
+def test_m227_the_blocks_whose_comments_are_asked() -> None:
+    a, b, c, d, e, f, g, h, own = _ids(9)
+    blocks = tree(
+        [
+            block("paragraph", id=a, rich_text=[rt("x")]),
+            block("child_page", id=b, title="Sub"),
+            block(
+                "column_list",
+                [block("column", [block("paragraph", id=d, rich_text=[rt("y")])], id=c)],
+                id=e,
+            ),
+            block(
+                "synced_block",
+                [block("paragraph", id=f, rich_text=[rt("copy")])],
+                id=g,
+                synced_from={"block_id": own},
+            ),
+            block(
+                "synced_block",
+                [block("paragraph", id=h, rich_text=[rt("own")])],
+                id=own,
+                synced_from=None,
+            ),
+        ]
+    )
+    assert commentable(blocks) == [a, d, h]

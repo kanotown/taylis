@@ -48,6 +48,10 @@ which the Docs now show as its click-to-load embed, app/core/embeds.py), files k
 (``external_file:<kind>``),
 date and template mentions, the blocks left out (``block:<type>``), containers nested past what
 the Docs hold, a table of contents in a list, links to pages the sync does not have.
+
+M227 (docs/WIKI.md §34.3-8, NOTION_SYNC.md §4.12): `Rendered.lines` says which lines of the body
+each block became (its children's included), so a Notion comment on a block becomes a comment on
+those lines; `comment_text` writes a comment's rich text in the message dialect (no highlight).
 """
 
 import re
@@ -198,6 +202,56 @@ class Rendered:
     unresolved: list[str] = field(default_factory=list)  # links to Notion pages not synced
     # M220: what the Docs cannot hold, by a short code (the run's `dropped` report).
     dropped: Counter[str] = field(default_factory=Counter)
+    # M227: the lines of `body` (0-based, first and last) each block became, by its compact id;
+    # a block that wrote nothing has none.
+    lines: dict[str, tuple[int, int]] = field(default_factory=dict)
+
+
+class _Line(str):
+    """M227: a line of the body and the blocks it belongs to (the innermost first)."""
+
+    owners: tuple[str, ...] = ()
+
+
+def _owned(line: str, owners: tuple[str, ...]) -> str:
+    if not owners:
+        return line
+    out = _Line(line)
+    out.owners = owners
+    return out
+
+
+def _owners(line: str) -> tuple[str, ...]:
+    return line.owners if isinstance(line, _Line) else ()
+
+
+def _spans(lines: list[str], body: str) -> dict[str, tuple[int, int]]:
+    """Where each block's lines are in `body`, which `render` made of `lines` (joined, runs of
+    three or more empty lines made two, empty lines at both ends dropped): the same steps on the
+    lines, keeping who owns each. Empty when they do not give `body` (never expected)."""
+    physical: list[tuple[str, tuple[str, ...]]] = []
+    for line in lines:
+        owners = _owners(line)
+        physical.extend((part, owners) for part in str(line).split("\n"))
+    kept: list[tuple[str, tuple[str, ...]]] = []
+    run: list[tuple[str, tuple[str, ...]]] = []
+    for part, owners in physical:
+        if part == "":
+            run.append((part, owners))
+            continue
+        if kept:  # a run between two lines: three or more are two; none before the first line
+            kept.extend(run if len(run) < 3 else run[:2])
+        run = []
+        kept.append((part, owners))
+    text = "\n".join(part for part, _ in kept)
+    if text + ("\n" if text else "") != body:
+        return {}
+    spans: dict[str, tuple[int, int]] = {}
+    for n, (_, owners) in enumerate(kept):
+        for owner in owners:
+            first, _last = spans.get(owner, (n, n))
+            spans[owner] = (first, n)
+    return spans
 
 
 def plain_text(items: Any) -> str:
@@ -229,9 +283,10 @@ def _wrap(text: str, marker: str) -> str:
 
 
 class _Renderer:
-    def __init__(self, hooks: Hooks, zone: tzinfo = LAB_ZONE) -> None:
+    def __init__(self, hooks: Hooks, zone: tzinfo = LAB_ZONE, *, highlight: bool = True) -> None:
         self.hooks = hooks
         self.zone = zone
+        self.highlight = highlight  # M227: a comment (the message dialect) has no ==highlight==
         self.out = Rendered("")
 
     # ---- inline ------------------------------------------------------------------------------
@@ -331,7 +386,7 @@ class _Renderer:
             # M156: a background colour on plain text is a highlight (`==text==`); with another
             # form, on a link or a mention, or holding `=` or a line break it cannot be one.
             highlighted = False
-            if marked and not (bold or italic or strike or code or whole):
+            if marked and self.highlight and not (bold or italic or strike or code or whole):
                 if "=" not in text and "\n" not in text.strip() and text.strip():
                     text = _wrap(text, "==")
                     highlighted = True
@@ -368,7 +423,8 @@ class _Renderer:
             listed = kind in LIST_TYPES
             if lines and not (listed and previous in LIST_TYPES):
                 lines.append("")
-            lines.extend(chunk)
+            # M227: each line knows the blocks it is part of (Rendered.lines).
+            lines.extend(_owned(line, (*_owners(line), block.id)) for line in chunk)
             previous = kind
         return lines
 
@@ -377,7 +433,7 @@ class _Renderer:
 
     @staticmethod
     def _indent(lines: list[str], prefix: str = "    ") -> list[str]:
-        return [f"{prefix}{line}" if line else "" for line in lines]
+        return [_owned(f"{prefix}{line}" if line else "", _owners(line)) for line in lines]
 
     def _item(self, marker: str, block: Block, depth: int) -> list[str]:
         text = self.inline(block.value.get("rich_text")).split("\n")
@@ -393,7 +449,7 @@ class _Renderer:
         return lines
 
     def _quoted(self, lines: list[str]) -> list[str]:
-        return [f"> {line}" if line else ">" for line in lines]
+        return [_owned(f"> {line}" if line else ">", _owners(line)) for line in lines]
 
     def _callout(self, block: Block, depth: int, flat: bool) -> list[str]:
         icon = block.value.get("icon")
@@ -439,8 +495,9 @@ class _Renderer:
             raw += [[]] * (width - len(raw))
             return [self.one_line(c).replace("|", "\\|") for c in raw]
 
-        out = ["| " + " | ".join(cells(rows[0])) + " |", "|" + " --- |" * width]
-        out += ["| " + " | ".join(cells(r)) + " |" for r in rows[1:]]
+        out = [_owned("| " + " | ".join(cells(rows[0])) + " |", (rows[0].id,))]
+        out.append("|" + " --- |" * width)
+        out += [_owned("| " + " | ".join(cells(r)) + " |", (r.id,)) for r in rows[1:]]
         return out
 
     def _code(self, block: Block) -> list[str]:
@@ -613,6 +670,7 @@ def render(blocks: list[Block], hooks: Hooks, zone: tzinfo = LAB_ZONE) -> Render
     text = "\n".join(lines)
     text = re.sub(r"\n{4,}", "\n\n\n", text).strip("\n")
     renderer.out.body = text + "\n" if text else ""
+    renderer.out.lines = _spans(lines, renderer.out.body)
     if renderer.out.unresolved:
         renderer.out.dropped["unresolved_link"] += len(renderer.out.unresolved)
     return renderer.out
@@ -621,6 +679,13 @@ def render(blocks: list[Block], hooks: Hooks, zone: tzinfo = LAB_ZONE) -> Render
 def inline_text(items: Any, hooks: Hooks, zone: tzinfo = LAB_ZONE) -> str:
     """A rich-text value (a row's text property) as one-line Markdown."""
     return _Renderer(hooks, zone).one_line(items)
+
+
+def comment_text(items: Any, hooks: Hooks, zone: tzinfo = LAB_ZONE) -> str:
+    """M227: a Notion comment's rich text in the message dialect a page comment is written in
+    (WIKI.md §34.11): its line breaks, bold, italic, strike, code, links and math as they are,
+    people through the hook; no ``==highlight==`` (messages have none), no colours."""
+    return _Renderer(hooks, zone, highlight=False).inline(items).strip()
 
 
 def notion_id_of_url(url: str) -> str | None:

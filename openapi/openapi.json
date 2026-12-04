@@ -20272,6 +20272,45 @@
         "title": "NotionOverwriteIn",
         "type": "object"
       },
+      "NotionSyncCommentsOut": {
+        "description": "M227 (docs/NOTION_SYNC.md §4.12): Notion's open comments of the pages this run read,\nbrought over as the pages' comment threads (nobody is told of them).",
+        "properties": {
+          "comments": {
+            "title": "Comments",
+            "type": "integer"
+          },
+          "reopened": {
+            "title": "Reopened",
+            "type": "integer"
+          },
+          "resolved": {
+            "title": "Resolved",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "threads": {
+            "title": "Threads",
+            "type": "integer"
+          },
+          "updated": {
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "threads",
+          "comments",
+          "updated",
+          "resolved",
+          "reopened",
+          "skipped"
+        ],
+        "title": "NotionSyncCommentsOut",
+        "type": "object"
+      },
       "NotionSyncDroppedExample": {
         "properties": {
           "notion_id": {
@@ -20602,6 +20641,16 @@
           "added": {
             "title": "Added",
             "type": "integer"
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotionSyncCommentsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "deleted_in_notion": {
             "title": "Deleted In Notion",

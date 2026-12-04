@@ -72,8 +72,12 @@ class NotionSyncDroppedOut(BaseModel):
     # nested_callout, nested_toggle, toc_in_list, deep_nesting, unresolved_link,
     # icon:<image|custom_emoji|…>, cover:<external|not_image|…>, property:<type>:<stored as>
     # (stored as text / number / checkbox / date / select / body / none), formula_fn:<name>,
-    # rollup_fn:<function>, views, views_unreadable, comments, comments_unreadable (no Read
-    # comments capability), comments_failed, file:<reason> (as the items' reasons).
+    # rollup_fn:<function>, views, views_unreadable, comments_unreadable (no Read comments
+    # capability), comments_failed, file:<reason> (as the items' reasons). M227 (the comments
+    # are brought over: NotionSyncRunOut.comments): comment_unplaced (a thread on a block the
+    # body does not have, put on the whole page), comment_attachments (files of comments, not
+    # fetched), comment_skipped:<too_many_threads | too_many_comments | deleted_in_taylis |
+    # edited_in_taylis>. Runs before M227 may have `comments` (the open comments counted).
     kind: str
     # How many (blocks, text runs, properties, views, comments …); 0 for a note
     # (views_unreadable, comments_unreadable, comments_failed).
@@ -82,6 +86,25 @@ class NotionSyncDroppedOut(BaseModel):
     pages: int
     # Those with the most first (at most 5).
     examples: list[NotionSyncDroppedExample]
+
+
+class NotionSyncCommentsOut(BaseModel):
+    """M227 (docs/NOTION_SYNC.md §4.12): Notion's open comments of the pages this run read,
+    brought over as the pages' comment threads (nobody is told of them)."""
+
+    # Threads made (a Notion discussion each).
+    threads: int
+    # Comments added (each new thread's first one included).
+    comments: int
+    # Comments rewritten because their text changed in Notion (nobody changed them in Taylis).
+    updated: int
+    # Threads resolved because Notion no longer lists them (resolved or deleted there), when
+    # nobody replied in Taylis.
+    resolved: int
+    # Threads the sync had resolved that Notion lists again, reopened.
+    reopened: int
+    # Comments not brought over (why: `dropped` comment_skipped:<reason>).
+    skipped: int
 
 
 class NotionSyncRunOut(BaseModel):
@@ -102,6 +125,9 @@ class NotionSyncRunOut(BaseModel):
     # M220: what could not be brought over, most first (empty before M220 and for runs that read
     # nothing new).
     dropped: list[NotionSyncDroppedOut] = Field(default_factory=list)
+    # M227: what was done with the comments (null before M227, and when the run read none: no
+    # page read, or the integration cannot read comments: `dropped` comments_unreadable).
+    comments: NotionSyncCommentsOut | None = None
     # notion_unauthorized / notion_unavailable / notion_sync_not_configured /
     # notion_sync_parent_unavailable / notion_sync_no_admin / notion_sync_interrupted /
     # notion_sync_failed, else null.
