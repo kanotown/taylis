@@ -191,9 +191,10 @@ const ATOMS = new Set(["image", "embed", "horizontalRule", "bookmark", "toc", "f
 
 /**
  * Characters the inline writer may escape or read as a sign (a line that only looks like a block at its start reads
- * back the same: the writer puts a zero-width space in front, which reading drops). M156: `==` highlights.
+ * back the same: the writer puts a zero-width space in front, which reading drops). M156: `==` highlights. M230: `{`
+ * (a colour's `{red}` / `{/}`).
  */
-const SIGNS = /[\\_*~`$[\]<:@​=]|https?:/;
+const SIGNS = /[\\_*~`$[\]<:@​={]|https?:/;
 
 /** A paragraph of one plain text node with nothing in it the dialect reads (the common line: no check needed). */
 function plainLine(node: RichNode): boolean {

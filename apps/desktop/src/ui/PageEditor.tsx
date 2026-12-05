@@ -44,7 +44,7 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Selection, TextSelection } from "@tiptap/pm/state";
-import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, AtSign, BetweenHorizontalEnd, Bookmark, CalendarDays, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Columns3, Rows3, Bold, Code, Copy, GripVertical, Heading1, Heading2, Heading3, Heading4, Highlighter, ImagePlus, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Loader2, Minus, Pencil, Plus, BoxSelect, Strikethrough, Table as TableIcon, TextQuote, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, AtSign, Baseline, BetweenHorizontalEnd, Bookmark, CalendarDays, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Columns3, Rows3, Bold, Code, Copy, GripVertical, Heading1, Heading2, Heading3, Heading4, Highlighter, ImagePlus, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Loader2, Minus, Pencil, Plus, BoxSelect, Strikethrough, Table as TableIcon, TextQuote, Trash2 } from "lucide-react";
 import { Fragment, type MouseEvent as ReactMouseEvent, type MutableRefObject, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
@@ -59,7 +59,7 @@ import { attachmentRefs, MAX_CANVAS_IMAGES } from "./canvasText";
 import { readSlashRecents, rememberSlashKey, type SlashKey, slashSections } from "./docEditor";
 import { emojiByShortcode } from "./emoji";
 import { embedFor, providerName } from "./embeds";
-import { CALLOUT_TONES, type CalloutTone, loneUrl } from "./markdown";
+import { CALLOUT_TONES, type CalloutTone, loneUrl, type TextColor } from "./markdown";
 import { loadKatex, mathFits, MathView } from "./MathView";
 import { encodeMentions, type MentionCandidate, mentionCandidates, mentionQuery, mentionsToNames } from "./mentions";
 import { OverflowToolbar, type ToolbarTool } from "./OverflowToolbar";
@@ -74,9 +74,10 @@ import type { CommentMark, NewAnchor } from "./commentAnchors";
 import { commentsKey, commentsPlugin, type LeafText, selectionAnchor, setCommentMarks } from "./pageEditorComments";
 import { caretsKey, caretsPlugin, type PageCaretMark, setRemoteCarets, storedCaretAt } from "./pageEditorCarets";
 import type { CanvasCaret } from "../sync/types";
-import { containerDepthAt, kindOf, mathSelectable, SelectionToolbar, setKind, slashIcon, stepMenuFocus, toolbarState, type ToolbarPlace, turnBlocks, TurnIntoList, type TurnKey, turnOptions, turnRange, wrapMath } from "./pageEditorToolbar";
+import { applyColor, ColorMenu, containerDepthAt, kindOf, mathSelectable, selectionColors, SelectionToolbar, setKind, slashIcon, stepMenuFocus, toolbarState, type ToolbarPlace, turnBlocks, TurnIntoList, type TurnKey, turnOptions, turnRange, wrapMath } from "./pageEditorToolbar";
 import { pageHtmlFromPaste } from "./pagePaste";
 import { cn, modKey } from "./primitives";
+import { type PickedColor, recentColor, rememberColor } from "./textColors";
 import { getLocale, type MessageKey, t } from "../i18n";
 import { DateChipLabel, DateChipPanel, type DateReminders } from "./DateChip";
 import { dateTitle, localValue, localZone, nextMonday, typedDate } from "./dateMentions";
@@ -188,10 +189,12 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
   const filePicker = useRef<HTMLInputElement>(null);
   // M155: the toolbar over a text selection (gone while the pointer selects, during a composition, after Esc until the
   // selection changes), the 「変換」 list, the `/` menu's recents.
-  const [bubble, setBubble] = useState<{ place: ToolbarPlace; marks: { bold: boolean; italic: boolean; strike: boolean; highlight: boolean; code: boolean }; mathEnabled: boolean } | null>(null);
+  const [bubble, setBubble] = useState<{ place: ToolbarPlace; marks: { bold: boolean; italic: boolean; strike: boolean; highlight: boolean; code: boolean; color: TextColor | null }; mathEnabled: boolean } | null>(null);
   const bubbleDismissed = useRef<string | null>(null);
   const pointerDown = useRef(false);
   const [turnMenu, setTurnMenu] = useState<TurnMenu | null>(null);
+  // M230: the colour menu (the toolbar's 「A ▾」, the formatting row's 「文字の色」) and its selection's colours.
+  const [colorMenu, setColorMenu] = useState<{ rect: DOMRect; text: TextColor | null; background: TextColor | null } | null>(null);
   const [recents, setRecents] = useState<SlashKey[]>(() => readSlashRecents());
   // M151: the ⋮⋮ handle of the block under the pointer, a drag in progress, the handle's menu.
   const wrapper = useRef<HTMLDivElement>(null);
@@ -664,9 +667,33 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     bubbleDismissed.current = null;
     setBubble({
       place,
-      marks: { bold: editor.isActive("bold"), italic: editor.isActive("italic"), strike: editor.isActive("strike"), highlight: editor.isActive("highlight"), code: editor.isActive("code") },
+      marks: { bold: editor.isActive("bold"), italic: editor.isActive("italic"), strike: editor.isActive("strike"), highlight: editor.isActive("highlight"), code: editor.isActive("code"), color: selectionColors(editor).text },
       mathEnabled: place.kind !== "code" && mathSelectable(editor.state),
     });
+  }
+
+  /** M230 (WIKI.md §34.26): the colour menu under `anchor` (else at the caret) for the selection. */
+  function openColorMenu(anchor: DOMRect | null = null) {
+    const editor = editorRef.current;
+    if (!editor) return;
+    let rect = anchor;
+    if (!rect) {
+      try {
+        const coords = editor.view.coordsAtPos(editor.state.selection.from);
+        rect = new DOMRect(coords.left, coords.top, 1, coords.bottom - coords.top);
+      } catch {
+        rect = editor.view.dom.getBoundingClientRect();
+      }
+    }
+    setColorMenu({ rect, ...selectionColors(editor) });
+  }
+
+  function pickColor(pick: PickedColor) {
+    const editor = editorRef.current;
+    setColorMenu(null);
+    if (!editor) return;
+    applyColor(editor, pick);
+    rememberColor(pick);
   }
 
   /** M155: 「コピー」 in a code block's toolbar: the selected text. */
@@ -1379,6 +1406,7 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
     { icon: <Italic size={16} />, label: t("composer.format.italicKey", { key: `${modKey()}+I` }), run: run((e) => e.chain().focus().toggleItalic().run()) },
     { icon: <Strikethrough size={16} />, label: t("composer.syntax.strike"), run: run((e) => e.chain().focus().toggleStrike().run()) },
     { icon: <Highlighter size={16} />, label: t("docs.wysiwyg.highlightKey", { key: `${modKey()}+Shift+H` }), run: run((e) => e.chain().focus().toggleMark("highlight").run()) },
+    { icon: <Baseline size={16} />, label: t("docs.color.menu"), run: () => openColorMenu() },
     { group: true, icon: <List size={16} />, label: t("composer.format.bullets"), run: lineKind("bullet") },
     { icon: <ListOrdered size={16} />, label: t("composer.format.numbered"), run: lineKind("ordered", { number: 1 }) },
     { icon: <ListChecks size={16} />, label: t("canvasEditor.checklist"), run: lineKind("task") },
@@ -1480,10 +1508,12 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
             marks={bubble.marks}
             mathEnabled={bubble.mathEnabled}
             turnOpen={!!turnMenu}
+            colorOpen={!!colorMenu}
             onToggle={(mark) => run((e) => e.chain().focus().toggleMark(mark).run())()}
             onMath={() => run((e) => wrapMath(e))()}
             onLink={openLink}
             onTurn={(anchor) => openTurnMenu(anchor)}
+            onColor={(anchor) => openColorMenu(anchor)}
             onCopy={copySelection}
             onComment={comments ? () => void commentOnSelection() : undefined}
           />
@@ -1620,6 +1650,12 @@ export default function PageEditor({ env, saver, links, initialLine = null, hand
       {turnMenu && (
         <FloatingBox rect={turnMenu.rect} onClose={() => { setTurnMenu(null); editorRef.current?.commands.focus(); }} width={240}>
           <TurnIntoList current={turnMenu.current} canWrap={turnMenu.canWrap} onPick={pickTurn} />
+        </FloatingBox>
+      )}
+      {colorMenu && (
+        // M230: Notion's colour menu.
+        <FloatingBox rect={colorMenu.rect} onClose={() => { setColorMenu(null); editorRef.current?.commands.focus(); }} width={304}>
+          <ColorMenu current={{ text: colorMenu.text, background: colorMenu.background }} recent={recentColor()} onPick={pickColor} />
         </FloatingBox>
       )}
       {pasteChoice && (

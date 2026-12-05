@@ -16,8 +16,11 @@
  *   inside a sentence) gets a zero-width space (U+200B) outside its `_`, and a paragraph line the renderer would read as
  *   a block (`- `, `1. `, `> `, `# `, ``` ``` ```, `$$`, a table separator) starts with one. A `$` typed as text that
  *   would open math is written `\$`; nothing inside a formula is ever escaped.
+ * - M230 (the page editor, the canvas dialect): the `textColor` mark lies over the others and is written as one
+ *   `{red}…{/}` around each run of a colour (a link in it never bare, `\{` for braces that would read as a colour); the
+ *   highlight's `color` is `=={red}…==`. A message has no colours.
  */
-import { bareUrl, bareUrlsIn, emphasisPieces, parseBlocks, straightQuotes, tokenizeInline, type Block, type Token } from "./markdown";
+import { bareUrl, bareUrlsIn, COLOR_SIGN, emphasisPieces, parseBlocks, straightQuotes, TEXT_COLORS, type TextColor, tokenizeInline, type Block, type Token } from "./markdown";
 
 /** A ProseMirror node as TipTap's JSON (`editor.getJSON()` / `setContent`). */
 export interface RichNode {
@@ -146,15 +149,26 @@ export function inlineNodes(tokens: readonly Token[], lineStart: boolean, atoms?
       case "bold":
       case "italic":
       case "strike":
-      case "highlight": // M156: the canvas dialect's `==text==`
+      case "highlight": {
+        // M156: the canvas dialect's `==text==`; M230: a background colour is the highlight's `color`.
+        const attrs = token.kind === "highlight" && token.color ? { color: token.color } : undefined;
         if (!atoms) {
-          nodes.push(marked(token.text, token.kind));
+          nodes.push(marked(token.text, token.kind, attrs));
           break;
         }
         // M189: a mention inside emphasis (M188 draws it as the mention) is the mention atom, in the emphasis.
         for (const piece of emphasisPieces(token.text)) {
-          if (piece.kind === "text") nodes.push(marked(piece.text, token.kind));
-          else nodes.push({ ...mentionAtom(piece), marks: [{ type: token.kind }] });
+          if (piece.kind === "text") nodes.push(marked(piece.text, token.kind, attrs));
+          else nodes.push({ ...mentionAtom(piece), marks: [attrs ? { type: token.kind, attrs } : { type: token.kind }] });
+        }
+        break;
+      }
+      case "color":
+        // M230: a text colour is the `textColor` mark on what it holds (a highlight in it keeps only its own colour:
+        // the editor gives a run one colour, as Notion does).
+        for (const node of inlineNodes(token.tokens, false, atoms)) {
+          if (node.marks?.some((mark) => mark.type === "highlight")) nodes.push(node);
+          else nodes.push({ ...node, marks: [...(node.marks ?? []), { type: "textColor", attrs: { color: token.color } }] });
         }
         break;
       case "code":
@@ -354,25 +368,33 @@ type PieceKind = "text" | "bold" | "italic" | "strike" | "highlight" | "code" | 
 interface Piece {
   kind: PieceKind;
   text: string;
-  /** A link's URL; "display" for `$$…$$` math. */
+  /** A link's URL; "display" for `$$…$$` math; M230: a highlight's background colour. */
   href?: string;
+  /** M230: the text colour around it (the canvas dialect's `{red}…{/}`; never on a highlight). */
+  color?: TextColor;
 }
 
 const MARK_ORDER: PieceKind[] = ["code", "math", "link", "bold", "italic", "strike", "highlight"];
 
+/** M230: a colour named by a mark's attribute, if it is one of the nine. */
+const colorName = (value: unknown): TextColor | undefined => (typeof value === "string" && (TEXT_COLORS as readonly string[]).includes(value) ? (value as TextColor) : undefined);
+
 function nodePieces(nodes: readonly RichNode[]): Piece[] {
   const pieces: Piece[] = [];
   for (const node of nodes) {
+    // M230: the `textColor` mark (the page editor's; any node may carry it).
+    const color = colorName(node.marks?.find((mark) => mark.type === "textColor")?.attrs?.color);
+    const colored = (piece: Piece): Piece => (color && piece.kind !== "highlight" ? { ...piece, color } : piece);
     if (node.type === "pageLink") {
       // M150: a page link's chip, written as the link it was read from (its label never empty).
       const label = String(node.attrs?.label ?? "").replace(/\n/g, " ") || "page";
-      pieces.push({ kind: "link", text: label, href: `page:${String(node.attrs?.id ?? "")}` });
+      pieces.push(colored({ kind: "link", text: label, href: `page:${String(node.attrs?.id ?? "")}` }));
       continue;
     }
     if (node.type === "inlineMath") {
       // M151: inline math as an atom, written between its dollars as its TeX is.
       const tex = String(node.attrs?.tex ?? "");
-      if (tex) pieces.push(node.attrs?.display ? { kind: "math", text: tex, href: "display" } : { kind: "math", text: tex });
+      if (tex) pieces.push(colored(node.attrs?.display ? { kind: "math", text: tex, href: "display" } : { kind: "math", text: tex }));
       continue;
     }
     const text = node.type === "text" ? node.text ?? "" : plainOf(node);
@@ -380,8 +402,8 @@ function nodePieces(nodes: readonly RichNode[]): Piece[] {
     const types = new Set((node.marks ?? []).map((mark) => mark.type));
     const kind = MARK_ORDER.find((k) => types.has(k)) ?? "text";
     const mark = node.marks?.find((m) => m.type === kind);
-    const href = kind === "link" ? String(mark?.attrs?.href ?? "") : kind === "math" && mark?.attrs?.display ? "display" : undefined;
-    pieces.push(href !== undefined ? { kind, text, href } : { kind, text });
+    const href = kind === "link" ? String(mark?.attrs?.href ?? "") : kind === "math" && mark?.attrs?.display ? "display" : kind === "highlight" ? colorName(mark?.attrs?.color) : undefined;
+    pieces.push(colored(href !== undefined ? { kind, text, href } : { kind, text }));
   }
   return mergePieces(pieces);
 }
@@ -394,7 +416,7 @@ function mergePieces(pieces: Piece[]): Piece[] {
   const out: Piece[] = [];
   for (const piece of pieces) {
     const last = out.at(-1);
-    if (last && last.kind === piece.kind && last.href === piece.href) last.text += piece.text;
+    if (last && last.kind === piece.kind && last.href === piece.href && last.color === piece.color) last.text += piece.text;
     else out.push({ ...piece });
   }
   return out;
@@ -433,12 +455,45 @@ interface Emitted {
   math?: boolean;
 }
 
+/**
+ * M230: the pieces of a line, runs of one text colour written `{red}…{/}` around what they hold (the canvas dialect; a
+ * message has no colours). A run the span cannot hold (a code span, a formula or a link with a colour's sign in it) is
+ * written without its colour.
+ */
 function emitPieces(pieces: readonly Piece[], canvas = false): Emitted[] {
+  if (!canvas || !pieces.some((piece) => piece.color)) return emitRun(pieces.map(uncolored), canvas);
   const out: Emitted[] = [];
+  for (let from = 0; from < pieces.length; ) {
+    const color = pieces[from]!.color;
+    let to = from + 1;
+    while (to < pieces.length && pieces[to]!.color === color) to++;
+    const run = pieces.slice(from, to);
+    if (color && run.every((piece) => !(piece.kind === "code" || piece.kind === "math" || piece.kind === "link") || !(COLOR_SIGN_ANY.test(piece.text) || COLOR_SIGN_ANY.test(piece.href ?? "")))) {
+      out.push({ expect: [], raw: `{${color}}` });
+      out.push(...emitRun(run, canvas, color));
+      out.push({ expect: [], raw: "{/}" });
+    } else out.push(...emitRun(run.map(uncolored), canvas));
+    from = to;
+  }
+  return out;
+}
+
+const uncolored = (piece: Piece): Piece => (piece.color ? { ...piece, color: undefined } : piece);
+/** M230: a colour's sign anywhere in a text (a code span or a formula cannot escape it). */
+const COLOR_SIGN_ANY = new RegExp(COLOR_SIGN.source.replace(/^\^/, ""));
+/** M230: the `{` of a colour's sign (escaped `\{` inside emphasis and highlights in a span). */
+const COLOR_BRACE = new RegExp(`\\{(?=${COLOR_SIGN.source.replace(/^\^\\\{/, "")})`, "g");
+
+/** One run of pieces (`color`: the text colour around it, which the renderer should read on each of them). */
+function emitRun(pieces: readonly Piece[], canvas: boolean, color?: TextColor): Emitted[] {
+  const out: Emitted[] = [];
+  const tint = (piece: Piece): Piece => (color ? { ...piece, color } : piece);
   const plain = (text: string) => {
     if (!text) return;
-    out.push({ expect: [{ kind: "text", text }], text, candidates: markerPositions(text, canvas) });
+    out.push({ expect: [tint({ kind: "text", text })], text, candidates: markerPositions(text, canvas) });
   };
+  // Inside a span, a colour's sign in emphasis would end it: written `\{` (read back as `{`).
+  const signs = (text: string | null) => (text !== null && color ? text.replace(COLOR_BRACE, "\\{") : text);
   for (const piece of pieces) {
     switch (piece.kind) {
       case "text":
@@ -446,44 +501,46 @@ function emitPieces(pieces: readonly Piece[], canvas = false): Emitted[] {
         break;
       case "highlight": {
         // M156: `==text==` is the canvas dialect's (a message keeps the text); spaces at its ends stay outside it (the
-        // `==` needs a non-space beside it), an `=` inside is written `\=`.
+        // `==` needs a non-space beside it), an `=` inside is written `\=`. M230: `=={red}text==` for a background
+        // colour; a marker's text that starts with a colour's sign starts with `\{`.
         const core = piece.text.trim();
-        const inner = canvas && core ? escapeInside(core, "=") : null;
+        let inner = canvas && core ? escapeInside(core, "=") : null;
         if (inner === null) {
           plain(piece.text);
           break;
         }
+        if (COLOR_SIGN.test(inner)) inner = "\\" + inner;
         plain(piece.text.slice(0, piece.text.length - piece.text.trimStart().length));
-        out.push({ expect: [{ kind: "highlight", text: core }], raw: `==${inner}==` });
+        out.push({ expect: [piece.href ? { kind: "highlight", text: core, href: piece.href } : { kind: "highlight", text: core }], raw: piece.href ? `=={${piece.href}}${inner}==` : `==${inner}==` });
         plain(piece.text.slice(piece.text.trimEnd().length));
         break;
       }
       case "bold":
       case "strike": {
         const marker = piece.kind === "bold" ? "**" : "~~";
-        const inner = escapeInside(piece.text, marker[0]!);
+        const inner = signs(escapeInside(piece.text, marker[0]!));
         if (inner === null) plain(piece.text);
-        else out.push({ expect: [{ kind: piece.kind, text: piece.text }], raw: marker + inner + marker });
+        else out.push({ expect: [tint({ kind: piece.kind, text: piece.text })], raw: marker + inner + marker });
         break;
       }
       case "italic": {
         const core = piece.text.replace(/^[\s　]+/, "").replace(/[\s　]+$/, "");
         const lead = piece.text.slice(0, piece.text.length - piece.text.trimStart().length);
         const trail = piece.text.slice(piece.text.trimEnd().length);
-        const inner = core ? escapeInside(core, "_") : null;
+        const inner = signs(core ? escapeInside(core, "_") : null);
         if (inner === null) {
           plain(piece.text);
           break;
         }
         plain(lead);
-        out.push({ expect: [{ kind: "italic", text: core }], raw: `_${inner}_`, italic: true });
+        out.push({ expect: [tint({ kind: "italic", text: core })], raw: `_${inner}_`, italic: true });
         plain(trail);
         break;
       }
       case "code": {
         const text = piece.text;
-        if (!text.includes("`")) out.push({ expect: [{ kind: "code", text: straightQuotes(text) }], raw: "`" + text + "`" });
-        else if (!text.includes("``") && !text.includes("\n")) out.push({ expect: [{ kind: "code", text: straightQuotes(text) }], raw: "`` " + text + " ``" });
+        if (!text.includes("`")) out.push({ expect: [tint({ kind: "code", text: straightQuotes(text) })], raw: "`" + text + "`" });
+        else if (!text.includes("``") && !text.includes("\n")) out.push({ expect: [tint({ kind: "code", text: straightQuotes(text) })], raw: "`` " + text + " ``" });
         else plain(text);
         break;
       }
@@ -491,7 +548,7 @@ function emitPieces(pieces: readonly Piece[], canvas = false): Emitted[] {
         // The formula as it was typed, between its dollars; never escaped (a `\$` inside is TeX's dollar).
         const fence = piece.href === "display" ? "$$" : "$";
         if (piece.text.includes("\n") || piece.text.trim() === "") plain(piece.text);
-        else out.push({ expect: [piece.href ? { kind: "math", text: piece.text, href: piece.href } : { kind: "math", text: piece.text }], raw: fence + piece.text + fence, math: !piece.href });
+        else out.push({ expect: [tint(piece.href ? { kind: "math", text: piece.text, href: piece.href } : { kind: "math", text: piece.text })], raw: fence + piece.text + fence, math: !piece.href });
         break;
       }
       case "link": {
@@ -503,10 +560,11 @@ function emitPieces(pieces: readonly Piece[], canvas = false): Emitted[] {
         // A label holds no `[` or `]` (markdown.ts INLINE, 2026-11-16 for `[`): the full-width ones stand in.
         const label = piece.text.replace(/\[/g, "［").replace(/\]/g, "］").replace(/\n/g, " ");
         const bracketed = `[${label}](${href})`;
-        if (piece.text === href) out.push({ expect: [{ kind: "link", text: href, href }], raw: bracketed, bare: href });
+        // M230: inside a span a link is never bare (an older reader's bare URL would run on into the `{/}`).
+        if (piece.text === href) out.push({ expect: [tint({ kind: "link", text: href, href })], raw: bracketed, ...(color ? {} : { bare: href }) });
         // A URL written bare with its own parentheses (Wikipedia's `Foo_(bar)`): bare again when it reads back so.
-        else if (piece.text === piece.href && bareUrl(piece.text) === piece.text) out.push({ expect: [{ kind: "link", text: piece.text, href: piece.text }], raw: bracketed, bare: piece.text });
-        else out.push({ expect: [{ kind: "link", text: label, href }], raw: bracketed });
+        else if (piece.text === piece.href && bareUrl(piece.text) === piece.text) out.push({ expect: [tint({ kind: "link", text: piece.text, href: piece.text })], raw: bracketed, ...(color ? {} : { bare: piece.text }) });
+        else out.push({ expect: [tint({ kind: "link", text: label, href })], raw: bracketed });
         break;
       }
     }
@@ -533,6 +591,9 @@ function markerPositions(text: string, canvas = false): number[] {
   }
   const positions: number[] = [];
   for (const match of text.matchAll(canvas ? CANVAS_MARKERS : MARKERS)) if (!guarded.has(match.index!)) positions.push(match.index!);
+  // M230: the `{` of a colour's sign (`{red}`, `{/}`) typed as text in a page, the last first: the writer then leaves out
+  // the escapes of closers and keeps the opener's (`\{red}x{/}`).
+  if (canvas && text.includes("{")) positions.push(...[...text.matchAll(COLOR_BRACE)].map((match) => match.index!).filter((index) => !guarded.has(index)).reverse());
   return positions;
 }
 
@@ -571,54 +632,67 @@ function signature(pieces: readonly Piece[]): string {
     const text = piece.text.split(ZWSP).join("");
     if (!text) continue;
     const last = merged.at(-1);
-    if (piece.kind === "text" && last?.kind === "text") last.text += text;
+    if (piece.kind === "text" && last?.kind === "text" && last.color === piece.color) last.text += text;
     else merged.push({ ...piece, text });
   }
-  const out: Array<[string, string, string | null]> = [];
+  // M230: each piece with the text colour around it.
+  const out: Array<[string, string, string | null, string | null]> = [];
   for (const piece of merged) {
+    const color = piece.color ?? null;
     if (piece.kind !== "text") {
-      out.push([piece.kind, piece.text, piece.href ?? null]);
+      out.push([piece.kind, piece.text, piece.href ?? null, color]);
       continue;
     }
     let last = 0;
     for (const { index, url } of bareUrlsIn(piece.text)) {
-      if (index > last) out.push(["text", piece.text.slice(last, index), null]);
-      out.push(["link", url, url]);
+      if (index > last) out.push(["text", piece.text.slice(last, index), null, color]);
+      out.push(["link", url, url, color]);
       last = index + url.length;
     }
-    if (last < piece.text.length) out.push(["text", piece.text.slice(last), null]);
+    if (last < piece.text.length) out.push(["text", piece.text.slice(last), null, color]);
   }
   return JSON.stringify(out);
 }
 
 function readBack(line: string, canvas = false): string {
-  const pieces: Piece[] = tokenizeInline(line, canvas).map((token): Piece => {
-    switch (token.kind) {
-      case "bold":
-      case "italic":
-      case "strike":
-      case "highlight":
-      case "code":
-        return { kind: token.kind, text: token.text };
-      case "link":
-        return { kind: "link", text: token.label || token.url, href: token.url };
-      case "math":
-        return token.display ? { kind: "math", text: token.text, href: "display" } : { kind: "math", text: token.text };
-      case "mention":
-        return { kind: "text", text: `<@${token.userId}>` };
-      case "mention_group":
-        return { kind: "text", text: `<@group:${token.groupId}>` };
-      case "mention_all":
-        return { kind: "text", text: `<!${token.target}>` };
-      case "date":
-        return { kind: "text", text: `<@date:${token.value}>` }; // M233: a chip is written as its token
-      case "text":
-        return { kind: "text", text: token.text };
-      default:
-        return { kind: "text", text: "" };
-    }
+  return signature(tokenPiecesOf(tokenizeInline(line, canvas)));
+}
+
+/** Tokens as pieces (M230: a text colour's tokens with its colour). */
+function tokenPiecesOf(tokens: readonly Token[], color?: TextColor): Piece[] {
+  return tokens.flatMap((token): Piece[] => {
+    if (token.kind === "color") return tokenPiecesOf(token.tokens, token.color);
+    const piece = tokenPiece(token);
+    return [color ? { ...piece, color } : piece];
   });
-  return signature(pieces);
+}
+
+function tokenPiece(token: Token): Piece {
+  switch (token.kind) {
+    case "highlight":
+      return token.color ? { kind: "highlight", text: token.text, href: token.color } : { kind: "highlight", text: token.text };
+    case "bold":
+    case "italic":
+    case "strike":
+    case "code":
+      return { kind: token.kind, text: token.text };
+    case "link":
+      return { kind: "link", text: token.label || token.url, href: token.url };
+    case "math":
+      return token.display ? { kind: "math", text: token.text, href: "display" } : { kind: "math", text: token.text };
+    case "mention":
+      return { kind: "text", text: `<@${token.userId}>` };
+    case "mention_group":
+      return { kind: "text", text: `<@group:${token.groupId}>` };
+    case "mention_all":
+      return { kind: "text", text: `<!${token.target}>` };
+    case "date":
+      return { kind: "text", text: `<@date:${token.value}>` }; // M233: a chip is written as its token
+    case "text":
+      return { kind: "text", text: token.text };
+    default:
+      return { kind: "text", text: "" };
+  }
 }
 
 /** Most marker positions tried one by one; a longer line keeps all its escapes (still correct, just more `\`). */
@@ -627,29 +701,36 @@ const MAX_MINIMISED = 200;
 /**
  * One line of pieces as Markdown that the renderer reads back as the same pieces, with as few escapes as it can: first
  * none, else every marker in plain text escaped and then each escape left out again where the line still reads the
- * same.
+ * same. M230: a line whose colours do not read back (a backslash typed right before a span) is written without its
+ * text colours.
  */
 function serializeInline(pieces: readonly Piece[], canvas = false): string {
+  const written = writeInline(pieces, canvas);
+  if (written.ok || !canvas || !pieces.some((piece) => piece.color)) return written.text;
+  return writeInline(pieces.map(uncolored), canvas).text;
+}
+
+function writeInline(pieces: readonly Piece[], canvas: boolean): { text: string; ok: boolean } {
   const parts = emitPieces(pieces, canvas);
   const expected = signature(parts.flatMap((part) => part.expect));
   const none = new Set<string>();
   const first = assemble(parts, none, true);
-  if (readBack(first, canvas) === expected) return first;
+  if (readBack(first, canvas) === expected) return { text: first, ok: true };
   const all = new Set<string>();
   parts.forEach((part, index) => (part.candidates ?? []).forEach((p) => all.add(`${index}:${p}`)));
   let bare = true;
   if (readBack(assemble(parts, all, true), canvas) !== expected) {
-    if (readBack(assemble(parts, all, false), canvas) !== expected) return assemble(parts, all, false);
+    if (readBack(assemble(parts, all, false), canvas) !== expected) return { text: assemble(parts, all, false), ok: false };
     bare = false;
-    if (readBack(assemble(parts, none, false), canvas) === expected) return assemble(parts, none, false);
+    if (readBack(assemble(parts, none, false), canvas) === expected) return { text: assemble(parts, none, false), ok: true };
   }
-  if (all.size > MAX_MINIMISED) return assemble(parts, all, bare);
+  if (all.size > MAX_MINIMISED) return { text: assemble(parts, all, bare), ok: true };
   const kept = new Set(all);
   for (const key of all) {
     kept.delete(key);
     if (readBack(assemble(parts, kept, bare), canvas) !== expected) kept.add(key);
   }
-  return assemble(parts, kept, bare);
+  return { text: assemble(parts, kept, bare), ok: true };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

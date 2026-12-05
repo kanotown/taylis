@@ -315,7 +315,7 @@ it("the report's 「取り込めなかったもの」: kinds in words, counts, t
 });
 
 it("dropped kinds in words, unknown ones as they are", () => {
-  expect(droppedLabel("background:blue")).toBe("背景の色（青。黄色のハイライトにした、またはできなかった）");
+  expect(droppedLabel("background:blue")).toBe("背景の色（青。太字やリンクと重なってハイライトにできなかった）");
   expect(droppedLabel("block_background:purple")).toBe("ブロックの背景の色（紫）");
   expect(droppedLabel("embed:youtube.com")).toBe("埋め込み（youtube.com。URL のカードにした）");
   expect(droppedLabel("external_file:pdf")).toBe("外部に置いたファイル（PDF。リンクにした）");

@@ -9,7 +9,7 @@
  */
 import { ATTACHMENT_MAX_BYTES, forEachPicked, isPickBusy, refusePicked, takePicked } from "../platform/pickedFiles";
 import { withUploadNames } from "../platform/uploadNames";
-import { AtSign, Bold, Code, Heading1, Heading2, Heading3, Heading4, Highlighter, ImagePlus, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Loader2, Minus, Strikethrough, Table as TableIcon, TextQuote } from "lucide-react";
+import { AtSign, Baseline, Bold, Code, Heading1, Heading2, Heading3, Heading4, Highlighter, ImagePlus, Italic, Link as LinkIcon, List, ListChecks, ListOrdered, Loader2, Minus, Strikethrough, Table as TableIcon, TextQuote } from "lucide-react";
 import { type ClipboardEvent, type CSSProperties, type KeyboardEvent, type MutableRefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { ApiError } from "../api/errors";
@@ -29,6 +29,7 @@ import { deleteBesideStandIns, stripStandIns, TaskMarkerTable } from "./canvasMa
 import { requestChannelMembers } from "../sync/channelMembers";
 import { aiBotIds, decodeMentions, documentContext, encodeMentions, type MentionCandidate, mentionCandidates, mentionQuery } from "./mentions";
 import { cn, modKey } from "./primitives";
+import { COLOR_LABELS, recentWrap } from "./textColors";
 import { OverflowToolbar, type ToolbarTool } from "./OverflowToolbar";
 import { t } from "../i18n";
 
@@ -461,6 +462,7 @@ export function CanvasEditor({ controller, saver, className, style, autoFocus = 
   };
 
   // Groups as the dividers show them; what does not fit the pane goes into 「…」 (OverflowToolbar).
+  const colorWrap = recentWrap();
   const tools: ToolbarTool[] = [
     { icon: <Heading1 size={16} />, label: t("canvasEditor.heading", { n: 1 }), run: () => edit((s) => setHeading(s, 1)) },
     { icon: <Heading2 size={16} />, label: t("canvasEditor.heading", { n: 2 }), run: () => edit((s) => setHeading(s, 2)) },
@@ -471,6 +473,8 @@ export function CanvasEditor({ controller, saver, className, style, autoFocus = 
     { icon: <Strikethrough size={16} />, label: t("composer.syntax.strike"), run: () => edit((s) => toggleWrap(s, "~~")) },
     // M156: `==text==`, the canvas dialect's highlight.
     { icon: <Highlighter size={16} />, label: t("docs.wysiwyg.highlightKey", { key: `${modKey()}+Shift+H` }), run: () => edit((s) => toggleWrap(s, "==")) },
+    // M230: the colour last picked in the page editor's menu (red text at first) around the selection.
+    { icon: <Baseline size={16} />, label: t(colorWrap.kind === "text" ? "docs.color.wrapText" : "docs.color.wrapBackground", { name: t(COLOR_LABELS[colorWrap.name]) }), run: () => edit((s) => toggleWrap(s, colorWrap.open, colorWrap.close)) },
     { group: true, icon: <List size={16} />, label: t("composer.format.bullets"), run: () => edit((s) => toggleLinePrefix(s, "- ")) },
     { icon: <ListOrdered size={16} />, label: t("composer.format.numbered"), run: () => edit((s) => toggleLinePrefix(s, (i) => `${i + 1}. `)) },
     { icon: <ListChecks size={16} />, label: t("canvasEditor.checklist"), run: () => edit(toggleTasks) },

@@ -361,8 +361,11 @@ export function inline(tokens: Token[], users: Map<string, UserPublic>, options:
       case "strike":
         return <del key={i}>{emphasisNodes(token.text)}</del>;
       case "highlight":
-        // M156: the canvas dialect's `==text==` (one marker colour).
-        return <mark key={i} className="hl" data-highlight="">{emphasisNodes(token.text)}</mark>;
+        // M156: the canvas dialect's `==text==` (one marker colour); M230: `=={red}text==`, a background colour.
+        return <mark key={i} className="hl" data-highlight="" data-color={token.color}>{emphasisNodes(token.text)}</mark>;
+      case "color":
+        // M230 (WIKI.md §34.26): a text colour over what it holds (app.css `.tc`).
+        return <span key={i} className="tc" data-color={token.color}>{inline(token.tokens, users, options)}</span>;
       case "code":
         return <code key={i}>{token.text}</code>;
       case "codeblock":

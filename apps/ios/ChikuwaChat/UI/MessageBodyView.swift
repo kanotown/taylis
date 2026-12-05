@@ -46,7 +46,7 @@ enum TextColors {
     static let palette: [String: Entry] = [
         "gray": Entry(textLight: 0x73726E, textDark: 0x9B9B9B, backgroundLight: 0xEEEEEC, backgroundDark: 0x2F2F2F),
         "brown": Entry(textLight: 0x966450, textDark: 0xBA856F, backgroundLight: 0xF3EAE6, backgroundDark: 0x4A3228),
-        "orange": Entry(textLight: 0xB35B05, textDark: 0xC77D48, backgroundLight: 0xFBE7D4, backgroundDark: 0x5C3B23),
+        "orange": Entry(textLight: 0xAA5604, textDark: 0xC77D48, backgroundLight: 0xFBE7D4, backgroundDark: 0x5C3B23),
         "yellow": Entry(textLight: 0x966A08, textDark: 0xCA9849, backgroundLight: 0xFAEFC8, backgroundDark: 0x564328),
         "green": Entry(textLight: 0x3D7B59, textDark: 0x529E72, backgroundLight: 0xE3F0E2, backgroundDark: 0x243D30),
         "blue": Entry(textLight: 0x2E75A0, textDark: 0x379AD3, backgroundLight: 0xDDEDF6, backgroundDark: 0x143A4E),

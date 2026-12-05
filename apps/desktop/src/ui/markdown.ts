@@ -14,6 +14,8 @@
  * rules ("---" between blank lines). Messages keep showing all of these as text. apps/shared/canvas_markdown.json holds
  * the cases the three clients share. M80: the hidden task markers (` <!--task:<id>-->`, canvasMarkers.ts) are left out
  * in the canvas dialect. M223: a line that is only `[name](attachment:<uuid>)` is a file block (`m223`).
+ * M230 (apps/shared/inline-format.json `color`): the canvas dialect's text colours `{red}…{/}` (the one token that holds
+ * tokens: its text is read again) and background colours `=={red}…==` (a highlight's `color`).
  */
 import { stripTaskMarkers } from "./canvasMarkers";
 import { DATE_MENTION_PATTERN, dateReading, parseDateValue } from "./dateMentions";
@@ -24,8 +26,13 @@ export type Token =
   | { kind: "bold"; text: string }
   | { kind: "italic"; text: string }
   | { kind: "strike"; text: string }
-  /** M156: `==text==`, the canvas dialect's one marker colour (apps/shared/inline-format.json `highlight`). */
-  | { kind: "highlight"; text: string }
+  /**
+   * M156: `==text==`, the canvas dialect's one marker colour (apps/shared/inline-format.json `highlight`). M230: with
+   * `color`, a background colour `=={red}text==` (the `color` section).
+   */
+  | { kind: "highlight"; text: string; color?: TextColor }
+  /** M230: a text colour `{red}…{/}` (the canvas dialect), its text read again as inline tokens (the `color` section). */
+  | { kind: "color"; color: TextColor; tokens: Token[] }
   | { kind: "code"; text: string }
   | { kind: "codeblock"; text: string; lang?: string | null }
   | { kind: "link"; url: string; label?: string }
@@ -87,6 +94,18 @@ export type CalloutTone = "gray" | "brown" | "orange" | "yellow" | "green" | "bl
 
 /** M156: the colours a callout may be given, in the menu's order. */
 export const CALLOUT_TONES: readonly CalloutTone[] = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
+
+/**
+ * M230 (WIKI.md §34.26, apps/shared/inline-format.json `color`): the colours of text and of a text's background, the
+ * callouts' nine in the same order.
+ */
+export type TextColor = CalloutTone;
+export const TEXT_COLORS: readonly TextColor[] = CALLOUT_TONES;
+const COLOR_NAMES = "gray|brown|orange|yellow|green|blue|purple|pink|red";
+/** M230: a text colour's opener `{red}` or its closer `{/}` at the start of a text. */
+export const COLOR_SIGN = new RegExp(String.raw`^\{(?:${COLOR_NAMES}|\/)\}`);
+/** M230: a background's name at the start of a highlight's text as written, and after it something that is no space. */
+const BACKGROUND_NAME = new RegExp(String.raw`^\{(${COLOR_NAMES})\}(?=\S)`, "u");
 
 /** M156: a toggle heading's level. */
 export type ToggleHeading = 1 | 2 | 3;
@@ -237,11 +256,17 @@ const LINK_URL = "(https?:\\/\\/[^\\s)]+)\\)";
 const ESCAPE_GROUP = "(\\\\([_*~`$]))";
 const HIGHLIGHT = String.raw`(==(?![\s=])((?:\\.|[^=\n\\])*?(?:\\.|[^\s=\\]))==)`;
 /**
- * M233 (apps/shared/inline-format.json `date_mention`): the canvas dialect also reads `<@date:…>` (groups 31–32, the very
- * last: no other construct starts with `<@date:`, and one that starts first keeps it as text); a value that is not a real
- * date stays text.
+ * M233 (apps/shared/inline-format.json `date_mention`): the canvas dialect also reads `<@date:…>` (groups 31–32: no other
+ * construct starts with `<@date:`, and one that starts first keeps it as text); a value that is not a real date stays
+ * text.
+ * M230 (apps/shared/inline-format.json `color`): and a text colour `{red}…{/}` (groups 33–35, the last: only it starts
+ * with `{`). No opener may stand between the two (an opener could start a span itself, so the search for the closer
+ * stops there: linear, and colours never nest); the text between is read again. The unrolled form, as the phones have
+ * it. `\{` before a name and `}` or before `/}` is a literal `{` (the escape group, 21–22).
  */
-const INLINE_CANVAS = new RegExp(`${INLINE.source.replace(LINK_URL, "(https?:\\/\\/[^\\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\\)").replace(ESCAPE_GROUP, "(\\\\([_*~`$=]))")}|${HIGHLIGHT}|${DATE_MENTION_PATTERN}`, "gu");
+const COLOR = String.raw`(\{(${COLOR_NAMES})\}(?!\{\/\})([^\\\n{]*(?:(?:\\.|\{(?!(?:${COLOR_NAMES}|\/)\}))[^\\\n{]*)*)\{\/\})`;
+const CANVAS_ESCAPE = String.raw`(\\([_*~` + "`" + String.raw`$=]|\{(?=(?:${COLOR_NAMES}|\/)\})))`;
+const INLINE_CANVAS = new RegExp(`${INLINE.source.replace(LINK_URL, "(https?:\\/\\/[^\\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\\)").replace(ESCAPE_GROUP, CANVAS_ESCAPE)}|${HIGHLIGHT}|${DATE_MENTION_PATTERN}|${COLOR}`, "gu");
 const WORD_BEFORE = /[\p{L}\p{N}_]$/u;
 
 /**
@@ -313,8 +338,8 @@ export function mathBlockAt(lines: readonly string[], index: number): { tex: str
   return null;
 }
 const ESCAPED = /\\([_*~`$])/g;
-/** M156: the canvas dialect's escapes (`\=` too). */
-const ESCAPED_CANVAS = /\\([_*~`$=])/g;
+/** M156: the canvas dialect's escapes (`\=` too; M230: `\{` before a colour's name and `}` or before `/}`). */
+const ESCAPED_CANVAS = new RegExp(String.raw`\\([_*~` + "`" + String.raw`$=]|\{(?=(?:${COLOR_NAMES}|\/)\}))`, "g");
 
 /** Whole-body tokens (inline markup, fenced code and newlines); kept for highlighting and old callers. */
 export function tokenize(body: string): Token[] {
@@ -378,12 +403,20 @@ function scan(body: string, pattern: RegExp, withBlocks: boolean, canvas = false
       if (tex.length > MATH_MAX_LENGTH || tex.trim() === "") text(match[0]);
       else tokens.push({ kind: "math", text: tex, display: g(24) !== undefined });
     } else if (g(28) !== undefined) text(g(28) ?? ""); // a word's underscores: never an opener (INLINE's comment)
-    else if (canvas && g(29) !== undefined) tokens.push({ kind: "highlight", text: unescape(g(30) ?? "") });
+    else if (canvas && g(29) !== undefined) {
+      // M230: `=={red}text==` is a background colour (a known name, then no space); else the marker on the text.
+      const raw = g(30) ?? "";
+      const named = BACKGROUND_NAME.exec(raw);
+      if (named) tokens.push({ kind: "highlight", text: unescape(raw.slice(named[0].length)), color: named[1] as TextColor });
+      else tokens.push({ kind: "highlight", text: unescape(raw) });
+    }
     else if (canvas && g(31) !== undefined) {
       const value = g(32) ?? "";
       if (parseDateValue(value)) tokens.push({ kind: "date", value });
       else text(match[0]);
     }
+    // M230: a text colour, its text read again (it holds no opener, so this goes one level down at most).
+    else if (canvas && g(33) !== undefined) tokens.push({ kind: "color", color: (g(34) ?? "gray") as TextColor, tokens: tokenizeInline(g(35) ?? "", true) });
     else tokens.push({ kind: "newline" });
     last = index + match[0].length;
   }
@@ -881,6 +914,8 @@ function inlineText(token: Token): string {
       return `<!${token.target}>`;
     case "date":
       return dateReading(token.value) ?? `<@date:${token.value}>`;
+    case "color":
+      return token.tokens.map(inlineText).join(""); // M230: a text colour reads as its text
     case "newline":
       return "\n";
     case "math":

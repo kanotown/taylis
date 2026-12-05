@@ -17,7 +17,9 @@ import { Bold, Check, ChevronDown, ChevronRight, Clapperboard, Code, Copy, Datab
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
 import type { SlashKey } from "./docEditor";
+import { TEXT_COLORS, type TextColor } from "./markdown";
 import { BlockSelection } from "./pageEditorSelection";
+import { COLOR_LABELS, type PickedColor } from "./textColors";
 import { cn, modKey } from "./primitives";
 import { type MessageKey, t } from "../i18n";
 
@@ -346,19 +348,23 @@ function placeToolbar(editor: Editor, wrapper: HTMLElement, place: ToolbarPlace)
   }
 }
 
-export function SelectionToolbar({ editor, wrapper, place, marks, mathEnabled, turnOpen, onToggle, onMath, onLink, onTurn, onCopy, onComment }: {
+export function SelectionToolbar({ editor, wrapper, place, marks, mathEnabled, turnOpen, colorOpen, onToggle, onMath, onLink, onTurn, onColor, onCopy, onComment }: {
   editor: Editor;
   wrapper: HTMLElement;
   place: ToolbarPlace;
-  /** The marks at the selection (pressed buttons). */
-  marks: { bold: boolean; italic: boolean; strike: boolean; highlight: boolean; code: boolean };
+  /** The marks at the selection (pressed buttons); M230: its text colour. */
+  marks: { bold: boolean; italic: boolean; strike: boolean; highlight: boolean; code: boolean; color?: TextColor | null };
   mathEnabled: boolean;
   turnOpen: boolean;
+  /** M230: the colour menu is open. */
+  colorOpen?: boolean;
   onToggle: (mark: "bold" | "italic" | "strike" | "highlight" | "code") => void;
   onMath: () => void;
   onLink: () => void;
   /** 「変換 ▾」 pressed: its list under the button. */
   onTurn: (anchor: DOMRect) => void;
+  /** M230 (WIKI.md §34.26): 「A ▾」 pressed: the colour menu under the button. */
+  onColor?: (anchor: DOMRect) => void;
   onCopy: () => void;
   /** M226 (WIKI.md §34.11): 「コメント」 on the selection (absent: the page takes no comments here). */
   onComment?: () => void;
@@ -417,6 +423,24 @@ export function SelectionToolbar({ editor, wrapper, place, marks, mathEnabled, t
           {button("italic", t("composer.format.italicKey", { key: `${mod}+I` }), <Italic size={15} />, () => onToggle("italic"), marks.italic)}
           {button("strike", t("composer.format.strikeKey", { key: `${mod}+Shift+X` }), <Strikethrough size={15} />, () => onToggle("strike"), marks.strike)}
           {button("highlight", t("docs.wysiwyg.highlightKey", { key: `${mod}+Shift+H` }), <Highlighter size={15} />, () => onToggle("highlight"), marks.highlight)}
+          {onColor && (
+            // M230: Notion's 「A ▾」: text and background colours (the A in the selection's text colour).
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-haspopup="menu"
+              aria-expanded={!!colorOpen}
+              aria-label={t("docs.color.menu")}
+              title={t("docs.color.menu")}
+              data-color-button=""
+              className={cn("flex h-7 items-center gap-0.5 rounded-md px-1 text-muted hover:bg-panel hover:text-ink", colorOpen && "bg-panel")}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => onColor(event.currentTarget.getBoundingClientRect())}
+            >
+              <span className={cn("text-[15px] font-semibold leading-none underline decoration-2 underline-offset-2", marks.color && "tc")} data-color={marks.color ?? undefined}>A</span>
+              <ChevronDown size={12} aria-hidden="true" />
+            </button>
+          )}
           {button("code", t("composer.format.codeKey", { key: `${mod}+E` }), <Code size={15} />, () => onToggle("code"), marks.code)}
           {button("math", t("docs.wysiwyg.inlineMath"), <Sigma size={15} />, onMath, undefined, !mathEnabled)}
           {divider}
@@ -455,6 +479,78 @@ export function stepMenuFocus(container: HTMLElement | null, event: ReactKeyboar
   const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
   const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (at + (event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length;
   buttons[next]?.focus();
+}
+
+// --- M230: the colour menu --------------------------------------------------------------------------------------------------
+
+/** The selection's text colour and background colour (null: none, or the yellow marker). */
+export function selectionColors(editor: Editor): { text: TextColor | null; background: TextColor | null } {
+  const named = (value: unknown) => ((TEXT_COLORS as readonly unknown[]).includes(value) ? (value as TextColor) : null);
+  return {
+    text: editor.isActive("textColor") ? named(editor.getAttributes("textColor").color) : null,
+    background: editor.isActive("highlight") ? named(editor.getAttributes("highlight").color) : null,
+  };
+}
+
+/** The colours applied to the selection: `{red}…{/}` (textColor) and `=={red}…==` (the highlight's colour); null: none. */
+export function applyColor(editor: Editor, pick: PickedColor): void {
+  const chain = editor.chain().focus();
+  if (pick.kind === "text") (pick.color ? chain.setMark("textColor", { color: pick.color }) : chain.unsetMark("textColor")).run();
+  else (pick.color ? chain.setMark("highlight", { color: pick.color }) : chain.unsetMark("highlight")).run();
+}
+
+/**
+ * M230 (WIKI.md §34.26): Notion's colour menu — 「最近使った色」, 「文字の色」 and 「背景の色」 (「既定」 and the nine
+ * each), the selection's own checked. A background replaces the run's marks (a highlight holds text alone); the yellow
+ * marker stays ⌘⇧H's.
+ */
+export function ColorMenu({ current, recent, onPick }: { current: { text: TextColor | null; background: TextColor | null }; recent: PickedColor | null; onPick: (pick: PickedColor) => void }) {
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLButtonElement>("button"))?.focus();
+  }, []);
+  const swatch = (pick: PickedColor, checked: boolean, key: string) => {
+    const name = pick.color ? t(COLOR_LABELS[pick.color]) : t("docs.color.default");
+    const label = t("docs.color.item", { group: t(pick.kind === "text" ? "docs.color.text" : "docs.color.background"), name });
+    return (
+      <button
+        key={key}
+        type="button"
+        role="menuitemradio"
+        aria-checked={checked}
+        aria-label={label}
+        title={label}
+        data-pick-color={`${pick.kind}:${pick.color ?? ""}`}
+        className={cn("grid h-7 w-7 place-items-center rounded-md border border-line text-[13px] font-semibold hover:bg-panel focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent", checked && "ring-2 ring-accent")}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => onPick(pick)}
+      >
+        {pick.kind === "text" ? (
+          <span className={pick.color ? "tc" : "text-ink"} data-color={pick.color ?? undefined}>A</span>
+        ) : (
+          <mark className="hl grid h-5 w-5 place-items-center rounded text-ink" data-color={pick.color ?? undefined} style={pick.color ? undefined : { background: "transparent" }}>A</mark>
+        )}
+      </button>
+    );
+  };
+  const row = (kind: PickedColor["kind"], selected: TextColor | null) => (
+    <div role="group" aria-label={t(kind === "text" ? "docs.color.text" : "docs.color.background")}>
+      <div className="px-1 pb-1 pt-1.5 text-[11px] font-semibold text-muted">{t(kind === "text" ? "docs.color.text" : "docs.color.background")}</div>
+      <div className="flex flex-wrap gap-1 px-1">{[null, ...TEXT_COLORS].map((color) => swatch({ kind, color }, color === selected, `${kind}-${color ?? "default"}`))}</div>
+    </div>
+  );
+  return (
+    <div ref={menu} role="menu" aria-label={t("docs.color.menu")} data-color-menu="" onKeyDown={(event) => stepMenuFocus(menu.current, event)}>
+      {recent?.color && (
+        <div role="group" aria-label={t("docs.color.recent")}>
+          <div className="px-1 pb-1 pt-1 text-[11px] font-semibold text-muted">{t("docs.color.recent")}</div>
+          <div className="flex gap-1 px-1">{swatch(recent, false, "recent")}</div>
+        </div>
+      )}
+      {row("text", current.text)}
+      {row("background", current.background)}
+    </div>
+  );
 }
 
 /** The wrapping kinds (a callout, a toggle, a toggle heading): offered only where containers may go one deeper. */

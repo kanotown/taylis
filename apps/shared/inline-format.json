@@ -228,7 +228,7 @@
     "palette": {
       "gray": { "text": { "light": "#73726E", "dark": "#9B9B9B" }, "background": { "light": "#EEEEEC", "dark": "#2F2F2F" } },
       "brown": { "text": { "light": "#966450", "dark": "#BA856F" }, "background": { "light": "#F3EAE6", "dark": "#4A3228" } },
-      "orange": { "text": { "light": "#B35B05", "dark": "#C77D48" }, "background": { "light": "#FBE7D4", "dark": "#5C3B23" } },
+      "orange": { "text": { "light": "#AA5604", "dark": "#C77D48" }, "background": { "light": "#FBE7D4", "dark": "#5C3B23" } },
       "yellow": { "text": { "light": "#966A08", "dark": "#CA9849" }, "background": { "light": "#FAEFC8", "dark": "#564328" } },
       "green": { "text": { "light": "#3D7B59", "dark": "#529E72" }, "background": { "light": "#E3F0E2", "dark": "#243D30" } },
       "blue": { "text": { "light": "#2E75A0", "dark": "#379AD3" }, "background": { "light": "#DDEDF6", "dark": "#143A4E" } },

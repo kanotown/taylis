@@ -17,7 +17,7 @@ object TextColors {
     val palette: Map<CalloutTone, Tones> = mapOf(
         CalloutTone.GRAY to Tones(0xFF73726E, 0xFF9B9B9B, 0xFFEEEEEC, 0xFF2F2F2F),
         CalloutTone.BROWN to Tones(0xFF966450, 0xFFBA856F, 0xFFF3EAE6, 0xFF4A3228),
-        CalloutTone.ORANGE to Tones(0xFFB35B05, 0xFFC77D48, 0xFFFBE7D4, 0xFF5C3B23),
+        CalloutTone.ORANGE to Tones(0xFFAA5604, 0xFFC77D48, 0xFFFBE7D4, 0xFF5C3B23),
         CalloutTone.YELLOW to Tones(0xFF966A08, 0xFFCA9849, 0xFFFAEFC8, 0xFF564328),
         CalloutTone.GREEN to Tones(0xFF3D7B59, 0xFF529E72, 0xFFE3F0E2, 0xFF243D30),
         CalloutTone.BLUE to Tones(0xFF2E75A0, 0xFF379AD3, 0xFFDDEDF6, 0xFF143A4E),

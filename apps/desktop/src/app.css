@@ -99,6 +99,12 @@
   --success: #2bac76;
   --warning: #e08a00;
   --mark: #ffe58a;
+  /* M230 (apps/shared/inline-format.json `color.palette`): Notion's nine colours of text (--tc-*) and of a text's
+     background (--tb-*) in Docs pages and canvases; the dark values in the two dark blocks below. */
+  --tc-gray: #73726e; --tc-brown: #966450; --tc-orange: #aa5604; --tc-yellow: #966a08; --tc-green: #3d7b59;
+  --tc-blue: #2e75a0; --tc-purple: #8659a9; --tc-pink: #b24280; --tc-red: #c23e39;
+  --tb-gray: #eeeeec; --tb-brown: #f3eae6; --tb-orange: #fbe7d4; --tb-yellow: #faefc8; --tb-green: #e3f0e2;
+  --tb-blue: #ddedf6; --tb-purple: #eee6f6; --tb-pink: #f8e4ee; --tb-red: #fbe1e0;
   --sidebar: var(--p-sidebar);
   --sidebar-fg: var(--p-sidebar-fg);
   /* The sidebar's other tokens. Dark (the default): white text for unread rows and hover, white veils for hover and
@@ -136,6 +142,10 @@
     --accent-soft: var(--p-accent-soft-dark);
     --danger: #ff6b70;
     --mark: #6b5a1a;
+    --tc-gray: #9b9b9b; --tc-brown: #ba856f; --tc-orange: #c77d48; --tc-yellow: #ca9849; --tc-green: #529e72;
+    --tc-blue: #379ad3; --tc-purple: #a673d9; --tc-pink: #d15796; --tc-red: #e2605d;
+    --tb-gray: #2f2f2f; --tb-brown: #4a3228; --tb-orange: #5c3b23; --tb-yellow: #564328; --tb-green: #243d30;
+    --tb-blue: #143a4e; --tb-purple: #3c2d49; --tb-pink: #4e2c3c; --tb-red: #522e2a;
     --sidebar: var(--p-sidebar-dark);
     --sidebar-fg: var(--p-sidebar-fg-dark);
   }
@@ -152,6 +162,10 @@
   --accent-soft: var(--p-accent-soft-dark);
   --danger: #ff6b70;
   --mark: #6b5a1a;
+  --tc-gray: #9b9b9b; --tc-brown: #ba856f; --tc-orange: #c77d48; --tc-yellow: #ca9849; --tc-green: #529e72;
+  --tc-blue: #379ad3; --tc-purple: #a673d9; --tc-pink: #d15796; --tc-red: #e2605d;
+  --tb-gray: #2f2f2f; --tb-brown: #4a3228; --tb-orange: #5c3b23; --tb-yellow: #564328; --tb-green: #243d30;
+  --tb-blue: #143a4e; --tb-purple: #3c2d49; --tb-pink: #4e2c3c; --tb-red: #522e2a;
   --sidebar: var(--p-sidebar-dark);
   --sidebar-fg: var(--p-sidebar-fg-dark);
 }
@@ -373,6 +387,19 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; padding: 0 1
 .callout > div > .contents:first-child > :first-child, .callout > div > :first-child { margin-top: 0; }
 /* M156: `==text==`, one marker colour (the search hits' --mark, soft in the dark theme too). */
 mark.hl, .page-editor mark.pe-highlight { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 1px; }
+/* M230 (WIKI.md §34.26): a text colour `{red}…{/}` (what is inside keeps its own look; a mention its own colour) and a
+   background colour `=={red}…==` (the marker with the palette's background). The reader and the page editor alike. */
+.tc[data-color="gray"] { color: var(--tc-gray); } .tc[data-color="brown"] { color: var(--tc-brown); }
+.tc[data-color="orange"] { color: var(--tc-orange); } .tc[data-color="yellow"] { color: var(--tc-yellow); }
+.tc[data-color="green"] { color: var(--tc-green); } .tc[data-color="blue"] { color: var(--tc-blue); }
+.tc[data-color="purple"] { color: var(--tc-purple); } .tc[data-color="pink"] { color: var(--tc-pink); }
+.tc[data-color="red"] { color: var(--tc-red); }
+.tc a { color: inherit; text-decoration-color: currentColor; }
+mark.hl[data-color="gray"] { background: var(--tb-gray); } mark.hl[data-color="brown"] { background: var(--tb-brown); }
+mark.hl[data-color="orange"] { background: var(--tb-orange); } mark.hl[data-color="yellow"] { background: var(--tb-yellow); }
+mark.hl[data-color="green"] { background: var(--tb-green); } mark.hl[data-color="blue"] { background: var(--tb-blue); }
+mark.hl[data-color="purple"] { background: var(--tb-purple); } mark.hl[data-color="pink"] { background: var(--tb-pink); }
+mark.hl[data-color="red"] { background: var(--tb-red); }
 
 /* M150 (WIKI.md §22.6): the 見たまま page editor (PageEditor.tsx), drawn as the page is (CanvasBody): one paragraph
    per body line, flat list lines indented by level with the renderer's markers, callouts, toggles and atoms. */

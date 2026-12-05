@@ -68,6 +68,10 @@ const PIECES = [
   // M223: file lines (alone, with spaces after, with text after, in a list) and an allowed provider's URL.
   "[a.pdf](attachment:0190a2b4-0000-7000-8000-0000000000ee)", "[動画 1.mp4](attachment:0190a2b4-0000-7000-8000-0000000000ef) \t", "[a.pdf](attachment:0190a2b4-0000-7000-8000-0000000000ee) です",
   "- [a.pdf](attachment:0190a2b4-0000-7000-8000-0000000000ee)", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "| [a|b](attachment:0190a2b4-0000-7000-8000-0000000000ee) |",
+  // M230: text and background colours, their escapes and look-alikes.
+  "これは{red}重要{/}です", "{blue}**太字** と [リンク](https://example.com) と <@0190a2b4-0000-7000-8000-0000000000dd>{/}", "=={red}背景== と ==x== と =={teal}y==",
+  "\\{red}x{/} と {red}a\\{/}b{/}", "{green} 緑 {/}{red}`x`{/}{purple}$x${/}", "{teal}x{/} {red}未完", "- {orange}_斜体_{/} と {pink}https://example.com/a{/}", "| {red}a{/} | =={blue}b== |",
+  "# {brown}見出し{/}", "{yellow}:smile: [ページ](page:0190a2b4-0000-7000-8000-0000000000cc){/}", "{red}==x=={/}", "{gray}<@date:2026-12-04>{/}",
 ];
 
 function fuzzBody(next: () => number): string {

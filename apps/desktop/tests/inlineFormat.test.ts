@@ -65,6 +65,49 @@ describe("highlights (apps/shared/inline-format.json highlight)", () => {
   });
 });
 
+// M230 (WIKI.md §34.26): text colours `{red}…{/}` and background colours `=={red}…==` in the canvas dialect.
+describe("colours (apps/shared/inline-format.json color)", () => {
+  interface ColorSection {
+    names: string[];
+    cases: Array<{ name: string; line: string; canvas?: boolean; tokens: unknown[] }>;
+    timing: Timing[];
+  }
+  const section = (JSON.parse(readFileSync(new URL("../../shared/inline-format.json", import.meta.url), "utf8")) as { color: ColorSection }).color;
+  const nested = (tokens: Token[]): unknown[] =>
+    tokens.map((token) => {
+      if (token.kind === "color") return ["color", token.color, nested(token.tokens)];
+      if (token.kind === "highlight") return token.color ? ["highlight", token.text, token.color] : ["highlight", token.text];
+      if (token.kind === "link") return token.label ? ["link", token.url, token.label] : ["link", token.url];
+      if (token.kind === "mention") return ["mention", token.userId];
+      if (token.kind === "date") return ["date", token.value];
+      if ("text" in token) return [token.kind, token.text];
+      return [token.kind];
+    });
+
+  it.each(section.cases)("tokens: $name", ({ line, canvas, tokens }) => {
+    expect(nested(tokenizeInline(line, canvas ?? true))).toEqual(tokens);
+  });
+
+  it("names the nine colours in the menus' order", () => {
+    expect(section.names).toEqual(["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]);
+    expect(section.cases.length).toBeGreaterThan(15);
+  });
+
+  it.each(section.timing)("$name ($repeat × $unit) within $max_ms ms", ({ unit, repeat, max_ms }) => {
+    const body = unit.repeat(repeat);
+    for (const read of [(text: string) => tokenizeInline(text, true), (text: string) => tokenizeInline(text)]) {
+      read(body.slice(0, 200));
+      const started = performance.now();
+      read(body);
+      expect(performance.now() - started).toBeLessThan(max_ms);
+    }
+  });
+
+  it("a span's text in the one-line reading of a page's line", () => {
+    expect(plainText("{red}x{/}")).toBe("{red}x{/}"); // messages keep it as text
+  });
+});
+
 /**
  * 2026-11-16 (a hostile-server review): a body of many emphasis openers is read in linear time. `_a ` repeated took
  * seconds on every client before; the shared `timing` list holds each tokenizer to `max_ms`.

@@ -173,8 +173,12 @@ export function outline(body: string): OutlineEntry[] {
 
 /** What a reader sees of inline tokens as one line of text (a link's label, emphasis without its marks). */
 export function visibleText(tokens: readonly Token[]): string {
+  return lineText(tokens).trim();
+}
+
+function lineText(tokens: readonly Token[]): string {
   return tokens
-    .map((token) => {
+    .map((token): string => {
       switch (token.kind) {
         case "link":
           return token.label || token.url;
@@ -186,14 +190,15 @@ export function visibleText(tokens: readonly Token[]): string {
           return `<!${token.target}>`;
         case "date":
           return dateReading(token.value) ?? ""; // M233: `2026-12-04` / `2026-12-04 15:00`
+        case "color":
+          return lineText(token.tokens); // M230: a text colour reads as its text
         case "newline":
           return " ";
         default:
           return token.text;
       }
     })
-    .join("")
-    .trim();
+    .join("");
 }
 
 /** M72 (CANVAS.md §18.2): the heading the caret is under (its text), or null above the first one. */

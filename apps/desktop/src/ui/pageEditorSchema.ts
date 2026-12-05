@@ -35,6 +35,7 @@ import { stepBlocks } from "./pageEditorBlocks";
 import { BlockSelectionKeys } from "./pageEditorSelection";
 import { stepCell, tableShape, verticalCell } from "./pageEditorTable";
 import { fileLine, imageFragmentText, listRun, pageToDoc, type RichNode, serializePage, type SourceView } from "./pageMarkdown";
+import { pasteColor } from "./pagePaste";
 import { InlineCode, OnlyBold, OnlyItalic, OnlyLink, OnlyStrike } from "./RichEditor";
 
 /** What the React side keeps of the editor's DOM: an element and what to draw into it (createPortal). */
@@ -728,21 +729,71 @@ export const Toggle = Node.create<{ host: PageEditorHost }>({
 const CALLOUT_COLORS = new Set(["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]);
 
 /**
+ * M230 (WIKI.md §34.26): the marks that hold text alone and exclude one another (the dialect's marks do not nest); a
+ * text colour may lie over any of them but a highlight (one colour to a run, as in Notion).
+ */
+const FORMAT_MARKS = "bold italic strike code link highlight";
+const PageBold = OnlyBold.extend({ excludes: FORMAT_MARKS });
+const PageItalic = OnlyItalic.extend({ excludes: FORMAT_MARKS });
+const PageStrike = OnlyStrike.extend({ excludes: FORMAT_MARKS });
+const PageInlineCode = InlineCode.extend({ excludes: FORMAT_MARKS });
+const PageLinkMark = OnlyLink.extend({ excludes: FORMAT_MARKS });
+
+/**
  * M156 (WIKI.md §32): `==text==`, one marker colour. Like the other marks it holds text alone (the dialect's marks do not
  * nest); ⌘⇧H and `==text==` typed make one. Pasted `<mark>` and Notion's background colours (`highlight-*_background`)
- * are read as one.
+ * are read as one. M230: `color` (one of the nine, null for the marker) is a background colour `=={red}text==`; pasted
+ * Notion backgrounds and CSS backgrounds near a colour keep their colour (pagePaste.pasteColor).
  */
 export const Highlight = Mark.create({
   name: "highlight",
-  excludes: "_",
-  parseHTML: () => [{ tag: "mark" }, { tag: "span[class*='_background']", getAttrs: (el) => (/(?:^|\s)(?:highlight|block-color)-[a-z]+_background(?:\s|$)/.test(el.className) ? null : false) }],
-  renderHTML: () => ["mark", { class: "pe-highlight" }, 0],
+  excludes: `${FORMAT_MARKS} textColor`,
+  addAttributes: () => ({
+    color: {
+      default: null,
+      parseHTML: (el) => pasteColor(el, "background"),
+      renderHTML: (attrs) => (attrs.color ? { "data-color": attrs.color } : {}),
+    },
+  }),
+  parseHTML: () => [
+    // M230: Notion's export writes a text colour as `<mark class="highlight-red">` too: that is TextColor's.
+    { tag: "mark", getAttrs: (el) => (pasteColor(el, "text") ? false : null) },
+    { tag: "span[class*='_background']", getAttrs: (el) => (/(?:^|\s)(?:highlight|block-color)-[a-z]+_background(?:\s|$)/.test(el.className) ? null : false) },
+    // M230: a CSS background near one of the nine (Google Docs, Word, a web page), not white nor the page's grays.
+    { tag: "span[style]", getAttrs: (el) => (pasteColor(el, "background") ? null : false) },
+  ],
+  renderHTML: ({ HTMLAttributes }) => ["mark", { ...HTMLAttributes, class: HTMLAttributes["data-color"] ? "pe-highlight hl" : "pe-highlight" }, 0],
   addKeyboardShortcuts() {
     return { "Mod-Shift-h": () => this.editor.commands.toggleMark(this.name) };
   },
   addInputRules() {
     return [markInputRule({ find: /(?:^|[^=\\])(==(?![\s=])([^=\n]*[^\s=\\])==)$/, type: this.type })];
   },
+});
+
+/**
+ * M230 (WIKI.md §34.26): a text colour `{red}…{/}` (`color`: one of the nine). It lies over the other marks and the
+ * atoms (mentions, page links, chips, formulas); a highlight takes it away (one colour to a run). Pasted Notion text
+ * colours (`highlight-red`, `color: …`) and CSS colours near one of the nine keep it.
+ */
+export const TextColor = Mark.create({
+  name: "textColor",
+  excludes: "textColor highlight",
+  addAttributes: () => ({
+    color: {
+      default: "gray",
+      parseHTML: (el) => el.getAttribute("data-color") ?? pasteColor(el, "text") ?? "gray",
+      renderHTML: (attrs) => ({ "data-color": attrs.color }),
+    },
+  }),
+  parseHTML: () => [
+    { tag: "span.tc[data-color]" },
+    { tag: "mark[class*='highlight-']", getAttrs: (el) => (pasteColor(el, "text") ? null : false) },
+    { tag: "span[class*='highlight-']", getAttrs: (el) => (pasteColor(el, "text") ? null : false) },
+    { tag: "span[style]", getAttrs: (el) => (pasteColor(el, "text") ? null : false) },
+    { tag: "font[color]", getAttrs: (el) => (pasteColor(el, "text") ? null : false) },
+  ],
+  renderHTML: ({ HTMLAttributes }) => ["span", { ...HTMLAttributes, class: "tc" }, 0],
 });
 
 // --- inline atoms ---------------------------------------------------------------------------------------------------------
@@ -1308,14 +1359,15 @@ export function pageExtensions(host: PageEditorHost) {
     Mention.configure({ host }),
     PageLink.configure({ host }),
     Emoji.configure({ host }),
-    OnlyBold,
-    OnlyItalic,
-    OnlyStrike,
+    PageBold,
+    PageItalic,
+    PageStrike,
     Highlight,
-    InlineCode,
+    TextColor,
+    PageInlineCode,
     InlineMathNode.configure({ host }),
     DateMentionNode.configure({ host }),
-    OnlyLink.configure({
+    PageLinkMark.configure({
       openOnClick: false,
       autolink: true,
       linkOnPaste: true,

@@ -21,6 +21,7 @@ function rendered(body: string): unknown {
       else if (token.kind === "newline") entry = ["text", "\n"];
       else if (token.kind === "math") entry = [token.display ? "math-display" : "math", token.text];
       else if (token.kind === "date") entry = ["text", `<@date:${token.value}>`];
+      else if (token.kind === "color") entry = ["color", JSON.stringify([token.color, tokens(token.tokens)])]; // M230 (canvas only)
       else entry = [token.kind, token.text];
       entry[1] = entry[1].split(ZWSP).join("");
       const last = out.at(-1);

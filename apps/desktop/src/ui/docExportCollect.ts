@@ -112,7 +112,7 @@ export async function collectExport(controller: AppController, root: ExportRoot,
         if (pageId) found.refs.add(pageId);
         const fileId = attachmentRefId(token.url);
         if (fileId) found.files.add(fileId);
-      }
+      } else if (token.kind === "color") tokens(token.tokens); // M230: what a text colour holds
     }
   };
   const scan = (blocks: readonly Block[]) => {

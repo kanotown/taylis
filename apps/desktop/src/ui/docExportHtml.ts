@@ -23,6 +23,7 @@ import { hostOf } from "./LinkPreviewCard";
 import { type Block, CALLOUT_TONES, emphasisPieces, type EmphasisPiece, paragraphLayout, parseBlocks, type Token } from "./markdown";
 import { type ListGroup, listGroups } from "./MessageBody";
 import { attachmentRefId, pageLink, pageRefId, parsePageLink, parsePermalink } from "./permalink";
+import { colorRules, colorTokens } from "./textColors";
 import { textEmojiColors } from "./textEmoji";
 
 type Katex = typeof import("katex").default;
@@ -163,7 +164,8 @@ const MONO = `"JetBrains Mono Variable", ui-monospace, "SF Mono", SFMono-Regular
 export const DOC_CSS = `
 .taylis-doc { color: var(--d-ink); background: var(--d-bg); font-family: ${SANS}; font-size: 15px; line-height: 1.75rem; -webkit-print-color-adjust: exact; print-color-adjust: exact; color-scheme: light; text-align: left;
   --d-bg: #fff; --d-ink: ${INK}; --d-muted: ${MUTED}; --d-line: ${LINE}; --d-panel: ${PANEL}; --d-panel-2: ${PANEL_2}; --d-accent: ${ACCENT}; --d-accent-soft: ${ACCENT_SOFT}; --d-mark: #ffe58a;
-  --canvas: #fff; --panel: ${PANEL}; --panel-2: ${PANEL_2}; --ink: ${INK}; --muted: ${MUTED}; --muted-fg: ${MUTED}; --line: ${LINE}; --accent: ${ACCENT}; --accent-soft: ${ACCENT_SOFT}; --mark: #ffe58a; }
+  --canvas: #fff; --panel: ${PANEL}; --panel-2: ${PANEL_2}; --ink: ${INK}; --muted: ${MUTED}; --muted-fg: ${MUTED}; --line: ${LINE}; --accent: ${ACCENT}; --accent-soft: ${ACCENT_SOFT}; --mark: #ffe58a;
+  ${colorTokens("light")} }
 .taylis-doc *, .taylis-doc *::before, .taylis-doc *::after { box-sizing: border-box; }
 .taylis-doc .page { max-width: 48rem; margin: 0 auto; padding: 2rem 1.5rem 3rem; }
 .taylis-doc .page + .page { border-top: 1px solid var(--d-line); }
@@ -195,6 +197,8 @@ export const DOC_CSS = `
 .taylis-doc pre { font-size: .88em; line-height: 1.6; background: var(--d-panel-2); border: 1px solid var(--d-line); padding: 8px 12px; border-radius: 8px; overflow-x: auto; margin: 0; tab-size: 4; white-space: pre; }
 .taylis-doc pre code { background: none; box-shadow: none; padding: 0; font-size: inherit; border-radius: 0; }
 .taylis-doc mark.hl { background: var(--d-mark); color: inherit; border-radius: 3px; padding: 0 1px; }
+${colorRules(".taylis-doc ")}
+.taylis-doc .tc a { color: inherit; }
 .taylis-doc .mention { color: var(--d-accent); background: var(--d-accent-soft); border-radius: 4px; padding: 0 3px; font-weight: 500; }
 .taylis-doc .page-ref { font-weight: 500; color: inherit; text-decoration: none; border-bottom: 1px solid var(--d-line); }
 .taylis-doc a.page-ref:hover { border-bottom-color: var(--d-accent); }
@@ -273,7 +277,8 @@ ${CALLOUT_TONES.map((tone) => `.taylis-doc .callout[data-tone="${tone}"] { backg
  */
 export const DOC_THEMED_CSS = `
 .taylis-doc.themed { color-scheme: inherit; --canvas: inherit; --panel: inherit; --panel-2: inherit; --ink: inherit; --muted: inherit; --muted-fg: inherit; --line: inherit; --accent: inherit; --accent-soft: inherit; --mark: inherit;
-  --d-bg: var(--canvas); --d-ink: var(--ink); --d-muted: var(--muted-fg); --d-line: var(--line); --d-panel: var(--panel); --d-panel-2: var(--panel-2); --d-accent: var(--accent); --d-accent-soft: var(--accent-soft); --d-mark: var(--mark); }
+  --d-bg: var(--canvas); --d-ink: var(--ink); --d-muted: var(--muted-fg); --d-line: var(--line); --d-panel: var(--panel); --d-panel-2: var(--panel-2); --d-accent: var(--accent); --d-accent-soft: var(--accent-soft); --d-mark: var(--mark);
+  ${colorTokens("light").replace(/: #[0-9A-F]{6};/g, ": inherit;")} }
 .taylis-doc.themed.wide .page { max-width: 72rem; }
 .taylis-doc.themed .page { padding-top: 1.25rem; }
 @media (max-width: 640px) { .taylis-doc.themed .page { padding: 1rem 1rem 2rem; } .taylis-doc.themed .cover { height: 140px; } .taylis-doc.themed h1.title { font-size: 22px; } }
@@ -620,7 +625,10 @@ function inlineToken(token: Token, ctx: Ctx): string {
     case "strike":
       return `<del>${emphasisHtml(token.text, ctx)}</del>`;
     case "highlight":
-      return `<mark class="hl">${emphasisHtml(token.text, ctx)}</mark>`;
+      return `<mark class="hl"${token.color ? ` data-color="${token.color}"` : ""}>${emphasisHtml(token.text, ctx)}</mark>`;
+    case "color":
+      // M230: a text colour over what it holds.
+      return `<span class="tc" data-color="${token.color}">${inline(token.tokens, ctx)}</span>`;
     case "code":
       return `<code>${esc(token.text)}</code>`;
     case "codeblock":

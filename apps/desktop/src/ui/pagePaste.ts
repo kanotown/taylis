@@ -18,6 +18,9 @@
  * - M156 (WIKI.md §32): a callout's Notion colour (`block-color-*`) is its `tone=`; a summary holding a heading (or with
  *   Notion's heading sizes) makes a toggle heading; `<mark>` and Notion's `highlight-*_background` are highlights (the
  *   mark's own parse rules, pageEditorSchema.ts Highlight).
+ * - M230 (WIKI.md §34.26): text and background colours — Notion's `highlight-red` / `highlight-red_background`, a CSS
+ *   colour near one of the nine (`pasteColor`, read by the TextColor and Highlight marks' rules) — and a Notion block's
+ *   colour (`block-color-*` on a paragraph, heading, list item or quote) over its line's text.
  *
  * Pure DOM work (no editor): tests run it on the clipboard HTML of each source (tests/fixtures/paste/).
  */
@@ -36,6 +39,7 @@ export function pageHtmlFromPaste(html: string, depth = 0): string {
   const body = doc.body;
   cleanOffice(doc, body);
   unwrapDocsWrapper(body);
+  blockColors(doc, body);
   wordLists(doc, body);
   flattenLists(doc, body);
   for (const table of Array.from(body.querySelectorAll("table"))) if (!table.parentElement?.closest("table")) gridTable(doc, table);
@@ -394,6 +398,124 @@ function calloutOf(doc: Document, el: Element): void {
 
 /** M156: the colours a callout may have (canvas_markdown.json `m156.tones`). */
 const CALLOUT_COLORS = new Set(["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]);
+
+// --- M230: colours of pasted text -----------------------------------------------------------------------------------------
+
+/**
+ * M230: a Notion block's colour on its line (`<p class="block-color-red">`, a heading, a list item, a quote; a callout's
+ * is its `tone=`): its text, up to the first block inside it, in that colour (a text colour, or a highlight for a
+ * background), as the sync writes it (NOTION_SYNC.md §4.4).
+ */
+function blockColors(doc: Document, body: HTMLElement): void {
+  for (const el of Array.from(body.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, blockquote, summary"))) {
+    if (!/(?:^|\s)block-color-/.test(typeof el.className === "string" ? el.className : "") || el.closest("aside, figure.callout, .callout")) continue;
+    const text = pasteColor(el, "text");
+    const background = pasteColor(el, "background");
+    if (!text && !background) continue;
+    let wrapper: Element | null = null;
+    for (const node of Array.from(el.childNodes)) {
+      if (node instanceof Element && BLOCK_TAGS.has(node.tagName)) break;
+      if (!wrapper) {
+        wrapper = doc.createElement(text ? "span" : "mark");
+        if (text) wrapper.className = "tc";
+        wrapper.setAttribute("data-color", (text ?? background)!);
+        el.insertBefore(wrapper, node);
+      }
+      wrapper.append(node);
+    }
+  }
+}
+
+type ColorKind = "text" | "background";
+
+/**
+ * M230 (WIKI.md §34.26): the colour (one of the nine, apps/shared/inline-format.json `color.names`) a pasted element
+ * gives its text (`text`) or its text's background (`background`), else null. Read in this order: the editor's own
+ * `data-color` (a `<mark>` is a background, a `span.tc` a text colour); Notion's classes (`highlight-red`,
+ * `highlight-red_background`, `block-color-…`; `default` is none); a CSS `color` / `background-color` / `background`
+ * or `<font color>`: Notion's own values (the palettes before and since 2023, light and dark) by name, any other colour
+ * by its hue — black, white, grays and faint tints are none (Google Docs and Word put `color: #000000` and
+ * `background-color: transparent` on every run).
+ */
+export function pasteColor(el: Element, kind: ColorKind): string | null {
+  const own = el.getAttribute("data-color");
+  if (own !== null && el.matches("mark, span.tc")) return CALLOUT_COLORS.has(own) && (kind === "background") === (el.tagName === "MARK") ? own : null;
+  const notion = /(?:^|\s)(?:highlight|block-color)-([a-z]+?)(_background)?(?:\s|$)/.exec(typeof el.className === "string" ? el.className : "");
+  if (notion) return CALLOUT_COLORS.has(notion[1]!) && (kind === "background") === !!notion[2] ? notion[1]! : null;
+  // A link's own blue (Google Docs' #1155cc on the run inside every link) is no colour of the text.
+  if (kind === "text" && el.closest("a")) return null;
+  const style = el.getAttribute("style") ?? "";
+  const value = kind === "text" ? (el.tagName === "FONT" ? el.getAttribute("color") : styleValue(style, "color")) : (styleValue(style, "background-color") ?? styleValue(style, "background"));
+  return value ? cssColorName(value, kind) : null;
+}
+
+/** A declaration's value in an inline style (`color` does not match `background-color`). */
+function styleValue(style: string, property: string): string | null {
+  const match = new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*([^;]+)`, "i").exec(style);
+  return match ? match[1]!.replace(/!important/i, "").trim() : null;
+}
+
+/** Notion's colours as it draws them (light and dark; 2023's palette and the one before), by kind and name. */
+const NOTION_COLORS: Record<ColorKind, Record<string, string[]>> = {
+  text: {
+    gray: ["#787774", "#9b9b9b", "#9b9a97", "#979a9b"], brown: ["#9f6b53", "#ba856f", "#64473a", "#937264"], orange: ["#d9730d", "#c77d48", "#ffa344"],
+    yellow: ["#cb912f", "#ca9849", "#dfab01", "#ffdc49"], green: ["#448361", "#529e72", "#0f7b6c", "#4dab9a"], blue: ["#337ea9", "#379ad3", "#0b6e99", "#529cca"],
+    purple: ["#9065b0", "#9d68d3", "#6940a5", "#9a6dd7"], pink: ["#c14c8a", "#d15796", "#ad1a72", "#e255a1"], red: ["#d44c47", "#df5452", "#e03e3e", "#ff7369"],
+  },
+  background: {
+    gray: ["#f1f1ef", "#2f2f2f", "#ebeced", "#454b4e"], brown: ["#f4eeee", "#4a3228", "#e9e5e3", "#434040"], orange: ["#fbecdd", "#5c3b23", "#faebdd", "#594a3a"],
+    yellow: ["#fbf3db", "#564328", "#59563b"], green: ["#edf3ec", "#243d30", "#ddedea", "#354c4b"], blue: ["#e7f3f8", "#143a4e", "#ddebf1", "#364954"],
+    purple: ["#f6f3f9", "#3c2d49", "#eae4f2", "#443f57"], pink: ["#faf1f5", "#4e2c3c", "#f4dfeb", "#533b4c"], red: ["#fdebec", "#522e2a", "#fbe4e4", "#594141"],
+  },
+};
+
+const CSS_NAMES: Record<string, string> = { red: "#ff0000", orange: "#ffa500", yellow: "#ffff00", green: "#008000", lime: "#00ff00", blue: "#0000ff", purple: "#800080", pink: "#ffc0cb", brown: "#a52a2a", magenta: "#ff00ff", fuchsia: "#ff00ff", cyan: "#00ffff", navy: "#000080", teal: "#008080", maroon: "#800000", olive: "#808000", gold: "#ffd700" };
+
+/** A CSS colour as [r, g, b] (0–255), or null (transparent, faint, or not a colour this reads). */
+function parseCssColor(value: string): [number, number, number] | null {
+  const text = value.trim().toLowerCase();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})\b/.exec(CSS_NAMES[text] ?? text);
+  if (hex) {
+    const h = hex[1]!.length === 3 ? hex[1]!.replace(/./g, (c) => c + c) : hex[1]!;
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  const rgb = /^rgba?\(\s*(\d+(?:\.\d+)?)[\s,]+(\d+(?:\.\d+)?)[\s,]+(\d+(?:\.\d+)?)(?:\s*[,/]\s*([\d.]+%?))?\s*\)/.exec(text);
+  if (!rgb) return null;
+  const alpha = rgb[4] === undefined ? 1 : rgb[4].endsWith("%") ? Number(rgb[4].slice(0, -1)) / 100 : Number(rgb[4]);
+  if (alpha < 0.5) return null;
+  return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])].map((c) => Math.min(255, Math.round(c))) as [number, number, number];
+}
+
+/** The name of a pasted CSS colour (see pasteColor), or null. */
+export function cssColorName(value: string, kind: ColorKind): string | null {
+  const rgb = parseCssColor(value);
+  if (!rgb) return null;
+  for (const [name, list] of Object.entries(NOTION_COLORS[kind])) {
+    for (const hex of list) {
+      const known = parseCssColor(hex)!;
+      if (known.every((c, k) => Math.abs(c - rgb[k]!) <= 6)) return name;
+    }
+  }
+  const [r, g, b] = rgb.map((c) => c / 255) as [number, number, number];
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const light = (max + min) / 2;
+  const chroma = max - min;
+  const saturation = chroma === 0 ? 0 : chroma / (1 - Math.abs(2 * light - 1));
+  // Grays, black and white, and the faintest tints are not colours here.
+  if (saturation < 0.3 || chroma < 0.12 || (kind === "background" && light > 0.96)) return null;
+  let hue = chroma === 0 ? 0 : max === r ? ((g - b) / chroma) % 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
+  hue = (hue * 60 + 360) % 360;
+  // Dark oranges and dark yellows (Google Docs' 「濃い黄色 3」 #7f6000) read as brown.
+  if (hue >= 10 && hue < 52 && light < 0.33) return "brown";
+  if (hue < 15 || hue >= 345) return "red";
+  if (hue < 42) return "orange";
+  if (hue < 70) return "yellow";
+  if (hue < 165) return "green";
+  if (hue < 255) return "blue";
+  if (hue < 290) return "purple";
+  return "pink";
+}
 
 /**
  * M156: a Notion block's colour from its class (`block-color-blue_background`, `block-color-red`), else null. Gray is
