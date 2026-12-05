@@ -8,14 +8,14 @@
  * (2026-10-13) or in 設定 → 表示 → 「サイドバーの項目」. One tab stop; ↑ / ↓ / Home / End move between the icons. An icon's
  * right-click menu (2026-10-24, also Shift+F10) moves it to the sidebar or hides it, and up or down.
  */
-import { Ellipsis, EyeOff, SlidersHorizontal } from "lucide-react";
+import { Ellipsis, EyeOff, PanelLeftOpen, SlidersHorizontal } from "lucide-react";
 import { ContextMenu, Tooltip } from "radix-ui";
 import { type DragEvent, forwardRef, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, useLayoutEffect, useRef, useState } from "react";
 
 import { clickOrNewTab, MENU, MENU_ITEM, middleClickProps } from "./DesktopTabBar";
 import type { PlaceSpot } from "./desktopPlaces";
 import { openContextMenuByKey } from "./SidebarMenus";
-import { cn, Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "./primitives";
+import { cn, Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger, modKey } from "./primitives";
 import { type MessageKey, t } from "../i18n";
 
 /** The rail's width (px); MainScreen adds it to the sidebar's column. */
@@ -90,7 +90,7 @@ const ITEM = "relative flex h-10 w-10 shrink-0 items-center justify-center round
 const IDLE = "text-sidebar-fg hover:bg-sidebar-hover hover:text-sidebar-strong";
 const ACTIVE = "bg-sidebar-active text-sidebar-active-fg";
 
-export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRail, onArrange, onNewTab, onMove, movable }: {
+export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRail, onArrange, onNewTab, onMove, movable, onShowChannels }: {
   /** Every place I can open here, in my order. */
   places: readonly Place[];
   /** Where each place stands (rail / sidebar / hidden). */
@@ -109,6 +109,8 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
   onMove?: PlaceMove;
   /** Which places drag (default: all, when `onMove` is given). */
   movable?: (key: string) => boolean;
+  /** M239 (MOBILE_UI.md §34.2): Docs with the channel list folded to the rail: 「チャンネル一覧を表示」 tops the rail. */
+  onShowChannels?: () => void;
 }) {
   const root = useRef<HTMLElement>(null);
   const [height, setHeight] = useState(0);
@@ -122,7 +124,7 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const controls = onPlace ? 2 : 1;
+  const controls = (onPlace ? 2 : 1) + (onShowChannels ? 1 : 0);
   const railCount = places.filter((place) => spotOf(place.key) === "rail").length;
   const { rail, more } = railLayout(places, spotOf, railFit(railCount, height, controls));
   const moreActive = more.some((place) => place.active);
@@ -160,6 +162,16 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
       style={{ width: PLACES_RAIL_WIDTH }}
     >
       <Tooltip.Provider delayDuration={250} disableHoverableContent>
+        {onShowChannels && (
+          <>
+            <RailTip label={t("docs.layout.showChannels", { key: `${modKey()}+Shift+\\` })}>
+              <button type="button" data-rail-item="" data-show-channels="" tabIndex={-1} aria-label={t("docs.layout.showChannels", { key: `${modKey()}+Shift+\\` })} className={cn(ITEM, IDLE)} onClick={onShowChannels}>
+                <PanelLeftOpen size={20} strokeWidth={1.9} />
+              </button>
+            </RailTip>
+            <div aria-hidden="true" className="h-px w-6 shrink-0 bg-sidebar-line" />
+          </>
+        )}
         {rail.map((place) => (
           <RailPlace
             key={place.key}

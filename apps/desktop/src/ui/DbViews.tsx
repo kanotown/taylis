@@ -133,9 +133,9 @@ export function LayoutButton({ ctx, draft, groups, onChange }: { ctx: DbCtx; dra
   return (
     <PopoverRoot>
       <PopoverTrigger asChild>
-        <button type="button" className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium hover:bg-ink/6", count ? "text-accent" : "text-ink")} data-layout-button>
+        <button type="button" title={t("docs.db.layout")} className={cn("inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium hover:bg-ink/6", count ? "text-accent" : "text-ink")} data-layout-button>
           <Settings2 size={13} />
-          <span className="max-md:sr-only">{t("docs.db.layout")}</span>
+          <span className="max-md:sr-only @max-[640px]/db:sr-only">{t("docs.db.layout")}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-3" data-layout-panel>
@@ -237,9 +237,11 @@ function CardProps({ ctx, row, columns, inline = false }: { ctx: DbCtx; row: DbR
   const shown = columns.filter((c) => !c.hidden && c.prop.type !== "title" && !isEmpty(cellValue(c.prop, row), c.prop, row));
   if (shown.length === 0) return null;
   return (
-    <div className={cn(inline ? "flex min-w-0 items-center gap-3 overflow-hidden" : "mt-1.5 flex flex-col gap-1")}>
+    // M239: a list line shows the properties that fit whole (the rest wrap onto a second, hidden line) instead of
+    // cutting the last one mid-word at the page's edge.
+    <div className={cn(inline ? "flex h-6 min-w-0 flex-wrap items-center justify-end gap-x-3 overflow-hidden" : "mt-1.5 flex flex-col gap-1")} data-card-props="">
       {shown.map((c) => (
-        <div key={c.prop.id} className={cn("flex min-w-0 items-center gap-1.5 text-sm", inline && "max-w-[16rem] shrink-0")} title={propName(c.prop)} data-card-prop={c.prop.id}>
+        <div key={c.prop.id} className={cn("flex min-w-0 items-center gap-1.5 text-sm", inline && "h-6 max-w-[16rem] shrink-0")} title={propName(c.prop)} data-card-prop={c.prop.id}>
           <CellDisplay ctx={ctx} prop={c.prop} row={row} />
         </div>
       ))}

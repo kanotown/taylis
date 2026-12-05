@@ -242,7 +242,8 @@ export function CellDisplay({ ctx, prop, row, wrap = false }: { ctx: Pick<DbCtx,
       );
     case "url":
       return value ? (
-        <a href={String(value)} target="_blank" rel="noreferrer" className="truncate text-accent hover:underline" onClick={(event) => event.stopPropagation()}>
+        // M239: a long address wraps in a row's properties and ellipsises in a cell (an inline <a> ignored `truncate`).
+        <a href={String(value)} target="_blank" rel="noreferrer" title={String(value)} className={cn("text-accent hover:underline", wrap ? "[overflow-wrap:anywhere]" : "block truncate")} onClick={(event) => event.stopPropagation()}>
           {String(value)}
         </a>
       ) : empty;

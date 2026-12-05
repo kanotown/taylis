@@ -107,10 +107,13 @@ interface Props {
   onOpenInNewTab?: (channelId: string, foreground: boolean) => void;
   /** MOBILE_UI.md §19: a place (its key) in a new tab, from the rail or its sidebar row. */
   onPlaceInNewTab?: (key: string, foreground: boolean) => void;
+  /** M239 (MOBILE_UI.md §34.2): Docs with the channel list folded: only the places rail, topped by 「チャンネル一覧を表示」. */
+  railOnly?: boolean;
+  onShowChannels?: () => void;
 }
 
 export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleUnreadOnly, onOpen, onNewDm,
-  onDirectory, onNewChannel, onCreateTimes, onTimesFeed, timesFeedActive = false, onSearch, onSettings, onThreads, threadsActive = false, onSaved, savedActive = false, onAdmin, onBrowse, onActivity, activityActive = false, onDrafts, draftsActive = false, onFiles, filesActive = false, onDrive, driveActive = false, onCanvases, canvasesActive = false, onDocs, docsActive = false, onCalendar, calendarActive = false, onTasks, tasksActive = false, onDeadlines, deadlinesActive = false, onReservations, reservationsActive = false, reservationsCount = 0, onLending, lendingActive = false, lendingCount = 0, onAttendance, attendanceActive = false, attendanceCount = 0, onActions, actionsActive = false, onReadAll, onReminders, remindersActive = false, onArrangePlaces, onChannelAction, onOpenInNewTab, onPlaceInNewTab }: Props) {
+  onDirectory, onNewChannel, onCreateTimes, onTimesFeed, timesFeedActive = false, onSearch, onSettings, onThreads, threadsActive = false, onSaved, savedActive = false, onAdmin, onBrowse, onActivity, activityActive = false, onDrafts, draftsActive = false, onFiles, filesActive = false, onDrive, driveActive = false, onCanvases, canvasesActive = false, onDocs, docsActive = false, onCalendar, calendarActive = false, onTasks, tasksActive = false, onDeadlines, deadlinesActive = false, onReservations, reservationsActive = false, reservationsCount = 0, onLending, lendingActive = false, lendingCount = 0, onAttendance, attendanceActive = false, attendanceCount = 0, onActions, actionsActive = false, onReadAll, onReminders, remindersActive = false, onArrangePlaces, onChannelAction, onOpenInNewTab, onPlaceInNewTab, railOnly = false, onShowChannels }: Props) {
   const store = controller.store;
   const reminderCount = store.reminders.size;
   const firedCount = store.firedReminderCount();
@@ -546,6 +549,17 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
       </Section>
     );
   });
+
+  // M239 (MOBILE_UI.md §34.2): Docs with the channel list folded away: the rail alone (the places I keep as sidebar rows
+  // too, as the rows are not on screen), topped by 「チャンネル一覧を表示」. Even with the rail turned off in my settings.
+  if (railOnly) {
+    const railSpot = (key: string): PlaceSpot => (spotOf(key) === "sidebar" ? "rail" : spotOf(key));
+    return (
+      <div data-sidebar-column="" data-rail-only="" className="flex h-full min-h-0 bg-sidebar text-sidebar-fg">
+        <PlacesRail places={places} spotOf={railSpot} onPlace={placeAt} onPlaceFromMenu={placeFromMenu} onArrange={onArrangePlaces} onNewTab={onPlaceInNewTab} onMove={movePlace} movable={placeMovable} onShowChannels={onShowChannels} />
+      </div>
+    );
+  }
 
   return (
     <div data-sidebar-column="" className="flex h-full min-h-0 border-r border-sidebar-edge bg-sidebar text-sidebar-fg">

@@ -19,6 +19,7 @@ import type { AppController } from "../state/app";
 import { t } from "../i18n";
 import { Avatar } from "./Avatar";
 import { CompletionList, type CompletionPicks, type Completions } from "./CompletionList";
+import { DocsSidePane } from "./DocsPanes";
 import { COMPLETION_LIMIT, completeAt, completionKey, completionQueries, emojiCompletions, emojiInsert, mentionInsert, moveActive } from "./completion";
 import type { CommentMark, NewAnchor } from "./commentAnchors";
 import { clearMarks, type DrawnMark, drawMarks, selectionAnchor, threadAt } from "./commentMarks";
@@ -128,7 +129,7 @@ export interface CommentRights {
   manage: boolean;
 }
 
-export function CommentsPanel({ controller, pageId, comments, rights, draft, active, compact, markdownMode, onDraftDone, onActive, onJump, onClose, beforeSend }: {
+export function CommentsPanel({ controller, pageId, comments, rights, draft, active, compact, area = 0, markdownMode, onDraftDone, onActive, onJump, onClose, beforeSend }: {
   controller: AppController;
   pageId: string;
   comments: PageComments;
@@ -137,6 +138,8 @@ export function CommentsPanel({ controller, pageId, comments, rights, draft, act
   active: string | null;
   /** A narrow screen: the panel covers the page. */
   compact: boolean;
+  /** M239: the page's width (wide screens): beside the page, or over it when the page would be cramped (DocsSidePane). */
+  area?: number;
   /** The Markdown editor is open: no marks in the text. */
   markdownMode: boolean;
   onDraftDone: () => void;
@@ -276,9 +279,12 @@ export function CommentsPanel({ controller, pageId, comments, rights, draft, act
       )}
     </>
   );
+  if (!compact) {
+    return <DocsSidePane kind="comments" area={area} label={t("docs.comments.title")} data-comments-panel="">{body}</DocsSidePane>;
+  }
   return (
     <aside aria-label={t("docs.comments.title")} data-comments-panel=""
-      className={cn("flex min-h-0 flex-col bg-canvas", compact ? "absolute inset-y-0 right-0 z-30 w-full max-w-sm border-l border-line shadow-xl" : "w-80 shrink-0 border-l border-line")}>
+      className="absolute inset-y-0 right-0 z-30 flex min-h-0 w-full max-w-sm flex-col border-l border-line bg-canvas shadow-xl">
       {body}
     </aside>
   );

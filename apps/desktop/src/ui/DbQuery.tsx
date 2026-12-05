@@ -36,9 +36,9 @@ export const selectClass = "h-8 rounded-md border border-line bg-canvas px-1.5 t
 export function ToolButton({ icon, label, count }: { icon: ReactNode; label: string; count?: number }) {
   return (
     <PopoverTrigger asChild>
-      <button type="button" className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium hover:bg-ink/6", count ? "text-accent" : "text-ink")}>
+      <button type="button" title={label} className={cn("inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium hover:bg-ink/6", count ? "text-accent" : "text-ink")}>
         {icon}
-        <span className="max-md:sr-only">{label}</span>
+        <span className="max-md:sr-only @max-[640px]/db:sr-only">{label}</span>
         {count ? <span className="tabular-nums">{count}</span> : null}
       </button>
     </PopoverTrigger>

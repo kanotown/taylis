@@ -558,6 +558,9 @@ const SHORTCUT_SECTIONS: Array<{ title: MessageKey; keys: Array<[string, Message
       ["@", "shortcuts.docs.mention"],
       ["Ctrl/⌘ + K", "shortcuts.docs.link"],
       ["Ctrl/⌘ + F", "shortcuts.docs.find"],
+      // M239 (MOBILE_UI.md §34): the Docs tree (as Notion's sidebar) and the channels beside it.
+      ["Ctrl/⌘ + \\", "shortcuts.docs.sidebar"],
+      ["Ctrl/⌘ + Shift + \\", "shortcuts.docs.appSidebar"],
       ["Ctrl/⌘ + B / I / E", "shortcuts.docs.marks"],
       ["Ctrl/⌘ + Shift + X", "shortcuts.docs.strike"],
       ["Tab / Shift + Tab", "shortcuts.docs.indent"],

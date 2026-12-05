@@ -20,7 +20,7 @@
  * M234 (WIKI.md §34.23): ⋯ 「書き出し」 — PDF（印刷）, HTML (ui/DocExportMenu.tsx; 「子ページも含める」) and Markdown.
  */
 import { Bell, BellOff, ChevronRight, CloudOff, Copy, CopyPlus, FilePlus2, Globe, History, ImagePlus, Info, LayoutTemplate, Link2, ListTree, Loader2, Lock, LockOpen, MoreHorizontal, MoveRight, Share2, SmilePlus, Star, Table2, Trash2 } from "lucide-react";
-import { lazy, type MutableRefObject, type ReactNode, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, type MutableRefObject, type ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { describeError } from "../api/errors";
 import type { PageContent, PageFont, PageItem, PageOut } from "../api/types";
@@ -37,6 +37,8 @@ import { useCompact } from "./compact";
 import { pageRights } from "./docsAccess";
 import { DatabaseView } from "./DatabaseView";
 import { DocExportMenu, useDocExport } from "./DocExportMenu";
+import { docsPaneMode, readDocsPaneWidth, showsOutline } from "./docsLayout";
+import { DocsPaneContext, type DocsPaneHost, useWidth } from "./DocsPanes";
 import type { ExportRoot } from "./docExportCollect";
 import { applyTemplate, createChildRef, createPage, firstViewId, lookupDatabases, lookupPages, pageTitle, setFavorite, setFollowing, trashPage, updatePage, wikiCall } from "./docsActions";
 import { DuplicateDialog, type DuplicateMode, TemplateBanner, TemplateGallery } from "./DocsTemplates";
@@ -68,7 +70,7 @@ type Mode = "view" | "edit";
 /** M150: the 見たまま editor, its own chunk (TipTap with it): loaded the first time a page is edited that way. */
 const LazyPageEditor = lazy(() => import("./PageEditor"));
 
-export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing = false, onShare, onMoveTo, onTrash, onAddChild, embedded = false, onClosed, onUseTemplate }: {
+export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing = false, onShare, onMoveTo, onTrash, onAddChild, embedded = false, onClosed, onUseTemplate, leading = null }: {
   controller: AppController;
   pageId: string;
   onOpenPage: (pageId: string) => void;
@@ -87,6 +89,8 @@ export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing =
   onClosed?: () => void;
   /** M145: 「このテンプレートでページを作成」 on a page template (DocsView opens its gallery's choice). */
   onUseTemplate?: (templateId: string) => void;
+  /** M239: first in the page's bar (DocsView's 「サイドバーを開く」 while the tree is folded away). */
+  leading?: ReactNode;
 }) {
   const hub = useWikiHub(controller);
   const [saver, setSaver] = useState<PageSaver | null>(null);
@@ -97,14 +101,14 @@ export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing =
     return held.release;
   }, [hub, pageId]);
   if (!hub || !saver) return <Centre><Loader2 size={22} className="animate-spin text-muted" /></Centre>;
-  return <PageView key={pageId} controller={controller} saver={saver} pageId={pageId} onOpenPage={onOpenPage} onBack={onBack ?? null} startEditing={startEditing} onShare={onShare} onMoveTo={onMoveTo} onTrash={onTrash} onAddChild={onAddChild} embedded={embedded} onClosed={onClosed} onUseTemplate={onUseTemplate} />;
+  return <PageView key={pageId} controller={controller} saver={saver} pageId={pageId} onOpenPage={onOpenPage} onBack={onBack ?? null} startEditing={startEditing} onShare={onShare} onMoveTo={onMoveTo} onTrash={onTrash} onAddChild={onAddChild} embedded={embedded} onClosed={onClosed} onUseTemplate={onUseTemplate} leading={leading} />;
 }
 
 function Centre({ children }: { children: ReactNode }) {
   return <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center text-sm text-muted">{children}</div>;
 }
 
-function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing, onShare, onMoveTo, onTrash, onAddChild, embedded, onClosed, onUseTemplate }: {
+function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing, onShare, onMoveTo, onTrash, onAddChild, embedded, onClosed, onUseTemplate, leading }: {
   controller: AppController;
   saver: PageSaver;
   pageId: string;
@@ -118,9 +122,15 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   embedded: boolean;
   onClosed?: () => void;
   onUseTemplate?: (templateId: string) => void;
+  leading: ReactNode;
 }) {
   const hub = useWikiHub(controller)!;
   const compact = useCompact() || embedded;
+  // M239 (MOBILE_UI.md §34): the page's width (its right-hand panes stand beside it or float over it), the content
+  // column's (the outline only where the reading width stays), and where a database row's peek goes.
+  const [areaRef, area] = useWidth<HTMLDivElement>();
+  const [columnRef, column] = useWidth<HTMLDivElement>();
+  const [paneHost, setPaneHost] = useState<HTMLElement | null>(null);
   useSyncExternalStore((listener) => saver.subscribe(listener), () => saver.revision);
   useEffect(() => {
     const onHide = () => {
@@ -323,7 +333,10 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
     [commentsOn, marks, activeThread]);
   const commentRights = { me: controller.store.me?.id ?? null, edit: rights.edit, manage: rights.manage };
   useCanvasScrollSync(markdownEditing && !compact ? editorArea : null, markdownEditing && !compact ? previewBox : null, saver.text);
-  const showOutline = !compact && !editing && headings.length >= 3 && meta?.kind !== "database" && !(commentsOpen && commentsOn);
+  const showOutline = !compact && !editing && headings.length >= 3 && meta?.kind !== "database" && !(commentsOpen && commentsOn) && showsOutline(column);
+  // M239: a row's peek decides beside / over the page knowing the comments beside it already.
+  const commentsBeside = commentsOn && commentsOpen && !compact && docsPaneMode(area, readDocsPaneWidth("comments")) === "side" ? readDocsPaneWidth("comments") : 0;
+  const paneContext = useMemo<DocsPaneHost | null>(() => (embedded ? null : { host: paneHost, area, reserved: commentsBeside }), [embedded, paneHost, area, commentsBeside]);
 
   const children = hub.tree().children.get(pageId) ?? (hub.hasTree ? [] : cached?.children ?? []);
   const crumbs = cached?.breadcrumbs ?? [];
@@ -461,7 +474,8 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   return (
     <section ref={sectionRef} aria-label={t("docs.pageWithTitle", { title })} className="relative flex min-h-0 flex-1 flex-col" data-doc-page={pageId}>
       {finding && <PageFindBar section={sectionRef} handle={find} onClose={() => setFinding(false)} className="absolute right-3 top-12 z-20" />}
-      <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line px-2">
+      <div className="@container/bar flex h-11 shrink-0 items-center gap-1.5 border-b border-line px-2" data-page-bar="">
+        {leading}
         {onBack && (
           <button type="button" aria-label={t("common.back")} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-ink/6" onClick={onBack}>
             <ChevronRight size={18} className="rotate-180" />
@@ -482,7 +496,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
           <CommentsButton count={comments.data?.open_count ?? 0} unread={(comments.data?.unread_count ?? 0) > 0} open={commentsOpen} onClick={() => setCommentsOpen((open) => !open)} />
         )}
         {meta && (
-          <button type="button" title={t("canvas.history")} aria-label={t("canvas.history")} onClick={() => setHistoryOpen(true)} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink transition-colors hover:bg-ink/6 max-md:hidden">
+          <button type="button" title={t("canvas.history")} aria-label={t("canvas.history")} onClick={() => setHistoryOpen(true)} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink transition-colors hover:bg-ink/6 max-md:hidden @max-[560px]/bar:hidden">
             <History size={16} />
           </button>
         )}
@@ -507,12 +521,12 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
         {meta && saver.status !== "gone" && kind !== "row" && (
           <button type="button" onClick={() => onShare({ id: pageId, title, icon: meta.icon })} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-medium text-ink transition-colors hover:bg-ink/6" title={rights.share ? t("docs.share.button") : t("docs.share.see")}>
             <Share2 size={15} />
-            <span className="max-md:sr-only">{t("docs.share.button")}</span>
+            <span className="max-md:sr-only @max-[720px]/bar:sr-only">{t("docs.share.button")}</span>
           </button>
         )}
         {meta && saver.status !== "gone" && (
           <button type="button" aria-pressed={starred} onClick={() => void setFavorite(controller, pageId, !starred)} title={starred ? t("docs.favorite.remove") : t("docs.favorite.add")} aria-label={starred ? t("docs.favorite.remove") : t("docs.favorite.add")}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink transition-colors hover:bg-ink/6 max-md:hidden" data-favorite-toggle="">
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink transition-colors hover:bg-ink/6 max-md:hidden @max-[560px]/bar:hidden" data-favorite-toggle="">
             <Star size={16} className={cn(starred && "fill-amber-400 text-amber-500")} />
           </button>
         )}
@@ -611,8 +625,9 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
       {isTemplate && kind === "page" && (
         <TemplateBanner kind="page" canEdit={rights.edit} isDefault={null} onUse={() => void useTemplate()} onUnset={() => void setTemplate(false)} onDefault={null} />
       )}
-      <div className="relative flex min-h-0 flex-1">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <DocsPaneContext.Provider value={paneContext}>
+      <div ref={areaRef} className="relative flex min-h-0 flex-1" data-page-area="">
+      <div ref={columnRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
       {editing && editorMode === "wysiwyg" ? (
         <div className="min-h-0 flex-1 overflow-y-auto" aria-label={t("docs.content")} data-wysiwyg-page="" data-find-root="" data-scroll-memory={embedded ? undefined : ""} {...lookAttrs(font, !!meta?.small_text)}>
           {cover}
@@ -703,6 +718,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
           draft={commentDraft}
           active={activeThread}
           compact={compact}
+          area={area}
           markdownMode={markdownEditing}
           onDraftDone={() => setCommentDraft(null)}
           onActive={setActiveThread}
@@ -719,7 +735,9 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
           } : undefined}
         />
       )}
+      {!embedded && <div ref={setPaneHost} className="contents" data-docs-pane-host="" />}
       </div>
+      </DocsPaneContext.Provider>
       {readingSelection.rect && readingSelection.anchor && !editing && (
         <SelectionCommentButton rect={readingSelection.rect} onClick={() => startRangeComment(readingSelection.anchor!)} />
       )}
@@ -750,9 +768,10 @@ function Breadcrumbs({ controller, crumbs, title, icon, onOpenPage }: { controll
   return (
     <nav aria-label={t("docs.breadcrumbs")} className="flex min-w-0 items-center gap-0.5 overflow-hidden text-sm">
       {crumbs.map((crumb, index) => (
-        <span key={crumb.id ?? `hidden-${index}`} className="flex min-w-0 shrink items-center gap-0.5">
+        // M239: an ancestor takes at most 10rem (its full name in the tooltip), so the open page's own title keeps the room.
+        <span key={crumb.id ?? `hidden-${index}`} className="flex min-w-[2.75rem] max-w-40 shrink-[4] items-center gap-0.5">
           {crumb.readable && crumb.id ? (
-            <button type="button" className="flex min-w-0 items-center gap-1 truncate rounded px-1.5 py-0.5 text-muted hover:bg-ink/6 hover:text-ink" onClick={() => onOpenPage(crumb.id!)} data-crumb={crumb.id}>
+            <button type="button" title={crumb.title || t("docs.untitled")} className="flex min-w-0 items-center gap-1 truncate rounded px-1.5 py-0.5 text-muted hover:bg-ink/6 hover:text-ink" onClick={() => onOpenPage(crumb.id!)} data-crumb={crumb.id}>
               <PageIcon controller={controller} icon={crumb.icon} size={13} />
               <span className="truncate">{crumb.title || t("docs.untitled")}</span>
             </button>
@@ -762,7 +781,7 @@ function Breadcrumbs({ controller, crumbs, title, icon, onOpenPage }: { controll
           <ChevronRight size={13} className="shrink-0 text-muted/70" />
         </span>
       ))}
-      <span className="flex min-w-0 items-center gap-1 px-1 font-semibold">
+      <span className="flex min-w-0 items-center gap-1 px-1 font-semibold" title={title}>
         <PageIcon controller={controller} icon={icon} size={14} />
         <span className="truncate">{title}</span>
       </span>
@@ -791,10 +810,26 @@ function lookAttrs(font: PageFont, small: boolean): Record<string, string> {
 function TitleRow({ controller, pageId, title, icon, editable, compact = false, onEnter, handle, addCover = null, addComment = null }: { controller: AppController; pageId: string; title: string; icon: string | null; editable: boolean; compact?: boolean; onEnter?: () => void; handle?: MutableRefObject<TitleHandle | null>; addCover?: ReactNode; addComment?: ReactNode }) {
   const [value, setValue] = useState(title);
   const focused = useRef(false);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!focused.current) setValue(title);
   }, [title]);
+  // M239: a long title wraps onto more lines (as Notion's) instead of running off the page: the field is a one-line
+  // textarea as tall as its text, measured again when the page narrows or widens.
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    const box = el.parentElement;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [value, editable]);
   useEffect(() => {
     if (!handle) return;
     handle.current = {
@@ -852,7 +887,7 @@ function TitleRow({ controller, pageId, title, icon, editable, compact = false, 
     </div>
   ) : null;
   const row = (
-    <div className={cn("flex items-center gap-2", compact ? "shrink-0 border-b border-line px-4 py-1.5" : "mb-1")}>
+    <div className={cn("flex gap-2", compact ? "shrink-0 items-center border-b border-line px-4 py-1.5" : "mb-1 items-start")}>
       {editable && !hoverIcon ? (
         <PopoverRoot open={pickerOpen} onOpenChange={setPickerOpen}>
           <PopoverTrigger asChild>
@@ -873,27 +908,32 @@ function TitleRow({ controller, pageId, title, icon, editable, compact = false, 
         icon && <PageIcon controller={controller} icon={icon} size={size} />
       )}
       {editable ? (
-        <input
+        <textarea
           ref={input}
+          rows={1}
           aria-label={t("docs.titleLabel")}
           value={value}
           maxLength={200}
           placeholder={t("docs.untitled")}
           onFocus={() => { focused.current = true; }}
           onBlur={() => { focused.current = false; void save(); }}
-          onChange={(event) => setValue(event.target.value)}
+          // One line of text: a pasted line break is a space.
+          onChange={(event) => setValue(event.target.value.replace(/[\r\n]+/g, " "))}
           onKeyDown={(event) => {
             if (isPlainEnter(event)) {
               // Saved by the blur; M154: then the body.
               event.preventDefault();
-              (event.target as HTMLInputElement).blur();
+              (event.target as HTMLTextAreaElement).blur();
               onEnter?.();
+            } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+              // Shift+Enter and the like: no second line in a title.
+              event.preventDefault();
             } else if (event.key === "Escape") {
               setValue(title);
               event.stopPropagation();
             }
           }}
-          className={cn("min-w-0 flex-1 rounded-md bg-transparent font-bold leading-tight outline-none placeholder:text-muted/60 focus:bg-panel/60", compact ? "py-1 text-lg" : "py-0.5 text-[26px] max-md:text-[22px]")}
+          className={cn("block min-w-0 flex-1 resize-none overflow-hidden rounded-md bg-transparent font-bold leading-tight outline-none placeholder:text-muted/60 focus:bg-panel/60", compact ? "py-1 text-lg" : "py-0.5 text-[26px] max-md:text-[22px]")}
           data-page-title=""
         />
       ) : (

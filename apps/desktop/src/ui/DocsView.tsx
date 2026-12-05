@@ -2,9 +2,12 @@
  * M121 「ドキュメント」 (WIKI.md §9.1): the tree on the left, the page on the right. On a narrow screen (a phone's
  * browser) the tree is a list screen and a page covers it, with ← back to the tree. Pages are created, moved, shared and
  * put in the trash from here (moving and sharing work on the narrow screen too, in dialogs).
+ * M239 (MOBILE_UI.md §34): on a wide screen the tree is dragged wider or narrower by its right edge (double-click resets),
+ * folds away with « or ⌘\ (» first in the page's bar, or hovering it, brings it back), and its header has the switch
+ * for the app's channel list beside it (folded to the rail in Docs by default, MainScreen).
  */
-import { CircleAlert, FileText, Loader2, Plus } from "lucide-react";
-import { useState } from "react";
+import { ChevronsLeft, ChevronsRight, CircleAlert, FileText, Loader2, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 
 import type { PageItem, WikiMoveOut } from "../api/types";
 import type { AppController } from "../state/app";
@@ -16,10 +19,12 @@ import { DocsTrashDialog, MoveDialog, MoveToDialog, ShareDialog } from "./DocsDi
 import { DocsSidebarSearch } from "./DocsSidebarSearch";
 import { TemplateGallery } from "./DocsTemplates";
 import { DocsTree, useWikiHub } from "./DocsTree";
-import { Button, cn, Modal } from "./primitives";
+import { clampTreeWidth, DOCS_TREE_DEFAULT, DOCS_TREE_MAX, DOCS_TREE_MIN, type DocsAppSidebar, docsLayoutKey, type DocsTreePrefs, readDocsTree, writeDocsTree } from "./docsLayout";
+import { separatorStep, startWidthDrag, useWidth } from "./DocsPanes";
+import { Button, cn, IconButton, Modal, modKey } from "./primitives";
 import { t } from "../i18n";
 
-export function DocsView({ controller, pageId, onOpenPage, onOpenInNewTab, compact, onSearchAll }: {
+export function DocsView({ controller, pageId, onOpenPage, onOpenInNewTab, compact, onSearchAll, appSidebar = "full", onToggleAppSidebar }: {
   controller: AppController;
   /** MOBILE_UI.md §19: a page of the tree in a new tab (the wide layout's tabs, or a browser tab on a phone's web page). */
   onOpenInNewTab?: (pageId: string, foreground: boolean) => void;
@@ -29,8 +34,12 @@ export function DocsView({ controller, pageId, onOpenPage, onOpenInNewTab, compa
   compact: boolean;
   /** WIKI.md §29.2: the sidebar box's 「すべて見る」 (the search's 「ドキュメント」 tab with these words). */
   onSearchAll?: (q: string) => void;
+  /** M239: the app's channel list beside Docs (MainScreen keeps it): folded to the rail, or shown. */
+  appSidebar?: DocsAppSidebar;
+  onToggleAppSidebar?: () => void;
 }) {
   const hub = useWikiHub(controller);
+  const layout = useDocsTreeLayout(!compact, onToggleAppSidebar);
   const [fresh, setFresh] = useState<string | null>(null);
   const [moving, setMoving] = useState<{ page: PageItem; target: MoveTarget; dry: WikiMoveOut } | null>(null);
   const [sharing, setSharing] = useState<Pick<PageItem, "id" | "title" | "icon"> | null>(null);
@@ -171,17 +180,101 @@ export function DocsView({ controller, pageId, onOpenPage, onOpenInNewTab, compa
     );
   }
   const isEmpty = hub.tree().shared.length === 0 && hub.tree().private.length === 0;
+  const treeKey = `${modKey()}+\\`;
+  const header = (peek: boolean) => (
+    <header className="flex h-11 shrink-0 items-center gap-1 border-b border-line pl-3 pr-1.5">
+      <FileText size={16} className="shrink-0 text-muted" />
+      <strong className="min-w-0 flex-1 truncate text-sm">{t("nav.docs")}</strong>
+      {onToggleAppSidebar && (
+        <IconButton
+          label={t(appSidebar === "rail" ? "docs.layout.showChannels" : "docs.layout.hideChannels", { key: `${modKey()}+Shift+\\` })}
+          aria-pressed={appSidebar === "full"}
+          onClick={onToggleAppSidebar}
+          className="h-7 w-7 shrink-0 text-muted"
+          data-app-sidebar-toggle={appSidebar}
+        >
+          {appSidebar === "rail" ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+        </IconButton>
+      )}
+      <IconButton
+        label={peek ? t("docs.layout.openTree", { key: treeKey }) : t("docs.layout.closeTree", { key: treeKey })}
+        onClick={peek ? layout.expand : layout.collapse}
+        className="h-7 w-7 shrink-0 text-muted"
+        data-docs-tree-toggle={peek ? "pin" : "close"}
+      >
+        {peek ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+      </IconButton>
+    </header>
+  );
+  // M239: folded away, a » first in the page's bar brings the tree back (a click) or shows it over the page (hover).
+  const opener = layout.collapsed ? (
+    <IconButton
+      label={t("docs.layout.openTree", { key: treeKey })}
+      onClick={layout.expand}
+      onPointerEnter={layout.peekSoon}
+      onPointerLeave={layout.unpeekSoon}
+      className="h-8 w-8 shrink-0 text-muted"
+      data-docs-tree-open=""
+    >
+      <ChevronsRight size={17} />
+    </IconButton>
+  ) : null;
+  const shownPage = pageId ? (
+    <DocPage
+      key={pageId}
+      controller={controller}
+      pageId={pageId}
+      onOpenPage={open}
+      onBack={null}
+      startEditing={fresh === pageId}
+      onShare={setSharing}
+      onMoveTo={hub?.page(pageId) ? setMovingTo : undefined}
+      onTrash={(item) => setTrashing(item)}
+      onAddChild={(parentId) => create({ parentId, access: "workspace" })}
+      onUseTemplate={(templateId) => void createFrom({ parentId: null, access: "workspace" }, { kind: "page", id: templateId })}
+      leading={opener}
+    />
+  ) : null;
   return (
-    <div className="flex min-h-0 flex-1" data-docs-view="wide">
-      <aside aria-label={t("nav.docs")} className="flex w-[264px] shrink-0 flex-col border-r border-line bg-panel/40">
-        <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
-          <FileText size={16} className="text-muted" />
-          <strong className="flex-1 text-sm">{t("nav.docs")}</strong>
-        </header>
-        {sidebar}
-      </aside>
+    <div ref={layout.rootRef} className="relative flex min-h-0 flex-1" data-docs-view="wide" data-docs-tree={layout.collapsed ? "collapsed" : "open"}>
+      {!layout.collapsed && (
+        <aside aria-label={t("nav.docs")} className="relative flex shrink-0 flex-col border-r border-line bg-panel/40" style={{ width: layout.width }} data-docs-tree-panel="">
+          {header(false)}
+          {sidebar}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t("docs.layout.treeWidth")}
+            aria-valuemin={DOCS_TREE_MIN}
+            aria-valuemax={DOCS_TREE_MAX}
+            aria-valuenow={layout.width}
+            tabIndex={0}
+            title={t("main.resizeHint")}
+            onPointerDown={layout.startResize}
+            onDoubleClick={layout.resetWidth}
+            onKeyDown={layout.resizeKey}
+            data-docs-tree-resize=""
+            className="absolute -right-1 top-0 z-20 h-full w-2 cursor-col-resize outline-none transition-colors hover:bg-accent/40 focus-visible:bg-accent/40 active:bg-accent/60"
+          />
+        </aside>
+      )}
+      {layout.collapsed && layout.peeking && (
+        <aside
+          aria-label={t("nav.docs")}
+          className="absolute inset-y-0 left-0 z-40 flex flex-col border-r border-line bg-canvas shadow-xl"
+          style={{ width: layout.width }}
+          onPointerEnter={layout.keepPeek}
+          onPointerLeave={layout.unpeekSoon}
+          data-docs-tree-peek=""
+        >
+          {header(true)}
+          {sidebar}
+        </aside>
+      )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {page ?? (
+        {shownPage ?? (
+          <>
+          {opener && <div className="flex h-11 shrink-0 items-center border-b border-line px-2">{opener}</div>}
           <Empty
             icon={<FileText size={24} />}
             title={isEmpty ? t("docs.emptyTitle") : t("docs.pickTitle")}
@@ -193,11 +286,92 @@ export function DocsView({ controller, pageId, onOpenPage, onOpenInNewTab, compa
               </div>
             ) : undefined}
           />
+          </>
         )}
       </div>
       {dialogs}
     </div>
   );
+}
+
+/** How long the pointer may be off the folded tree's reveal before it hides, and on » before it shows (ms). */
+const PEEK_HIDE_MS = 300;
+const PEEK_SHOW_MS = 100;
+
+/**
+ * M239: the wide tree's width and fold (remembered on this device, docsLayout.ts), its reveal while folded, and the
+ * keys: ⌘\ folds or unfolds it, ⌘⇧\ asks MainScreen for the channel list (only while Docs is on a wide screen).
+ */
+function useDocsTreeLayout(wide: boolean, onAppSidebarKey?: () => void) {
+  const [prefs, setPrefs] = useState<DocsTreePrefs>(readDocsTree);
+  const [rootRef, room] = useWidth<HTMLDivElement>();
+  const [peeking, setPeeking] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const appKey = useRef(onAppSidebarKey);
+  appKey.current = onAppSidebarKey;
+  const width = clampTreeWidth(prefs.width, room);
+  const clearTimer = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => clearTimer, []);
+  const change = (patch: Partial<DocsTreePrefs>) => setPrefs((current) => {
+    const next = { ...current, ...patch };
+    writeDocsTree(next);
+    return next;
+  });
+  const setCollapsed = (collapsed: boolean) => {
+    clearTimer();
+    setPeeking(false);
+    change({ collapsed });
+  };
+  useEffect(() => {
+    if (!wide) return;
+    const onKey = (event: KeyboardEvent) => {
+      const which = docsLayoutKey(event);
+      if (!which) return;
+      event.preventDefault();
+      if (which === "appSidebar") {
+        appKey.current?.();
+        return;
+      }
+      clearTimer();
+      setPeeking(false);
+      setPrefs((current) => {
+        const next = { ...current, collapsed: !current.collapsed };
+        writeDocsTree(next);
+        return next;
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [wide]);
+  return {
+    rootRef,
+    width,
+    collapsed: prefs.collapsed,
+    peeking,
+    expand: () => setCollapsed(false),
+    collapse: () => setCollapsed(true),
+    peekSoon: () => {
+      clearTimer();
+      timer.current = setTimeout(() => setPeeking(true), PEEK_SHOW_MS);
+    },
+    unpeekSoon: () => {
+      clearTimer();
+      timer.current = setTimeout(() => setPeeking(false), PEEK_HIDE_MS);
+    },
+    keepPeek: clearTimer,
+    startResize: (event: ReactPointerEvent<HTMLElement>) =>
+      startWidthDrag(event, width, 1, (value) => clampTreeWidth(value, room), (value) => setPrefs((current) => ({ ...current, width: value })), (value) => change({ width: value })),
+    resetWidth: () => change({ width: DOCS_TREE_DEFAULT }),
+    resizeKey: (event: ReactKeyboardEvent<HTMLElement>) => {
+      const next = separatorStep(event, width, DOCS_TREE_MIN, DOCS_TREE_MAX, 1);
+      if (next === null) return;
+      event.preventDefault();
+      change({ width: clampTreeWidth(next, room) });
+    },
+  };
 }
 
 function Empty({ icon, title, text, action }: { icon: React.ReactNode; title: string; text?: string; action?: React.ReactNode }) {

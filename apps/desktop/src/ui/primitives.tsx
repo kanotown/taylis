@@ -319,7 +319,8 @@ export function Modal({
             className,
           )}
         >
-          <Dialog.Title className={cn("text-base font-semibold", title ? "" : "sr-only")}>{title || t("primitives.dialog")}</Dialog.Title>
+          {/* M239: a long title (a page's name in 「…」の共有) wraps clear of the × instead of running under it. */}
+          <Dialog.Title className={cn("text-base font-semibold [overflow-wrap:anywhere]", title ? "" : "sr-only", title && !hideClose && "pr-7")}>{title || t("primitives.dialog")}</Dialog.Title>
           <Dialog.Description className={cn("mt-1 text-sm text-muted", description ? "" : "sr-only")}>{description ?? title}</Dialog.Description>
           {children}
           {!hideClose && (

@@ -85,6 +85,7 @@ import { StatusGlyph } from "./UserPopover";
 import { activeStatus } from "./users";
 import { StatusDialog } from "./StatusDialog";
 import { CONVERSATION_MIN, headerFit, paneLayout } from "./paneLayout";
+import { type DocsAppSidebar, readDocsAppSidebar, writeDocsAppSidebar } from "./docsLayout";
 import { useNavigationHistory } from "./navigationHistory";
 import { canGo, centreKey, dismiss, type DrivePlace, emptyHistory, go, type Place, type PlaceHistory, placeKey, type PlaceTab, placeThread, restore, visit } from "./placeHistory";
 import { conversationScrollKey, scrollMemoryFor } from "./scrollMemory";
@@ -341,7 +342,17 @@ export function MainScreen({ controller }: { controller: AppController }) {
   }, [compact]);
   // 2026-10-12 (MOBILE_UI.md §18): the places rail stands left of the sidebar, in the same column; the sidebar keeps its width.
   const contentWidth = availableWidth - PLACES_RAIL_WIDTH;
-  const columns = paneLayout(contentWidth, sidebarWidth, paneWidth, !!threadId || pinsOpen);
+  // M239 (MOBILE_UI.md §34.2): while Docs is open the channel list folds to the rail (its own sidebar is the tree), unless
+  // I brought it back there (「チャンネル一覧を表示」 / ⌘⇧\, remembered on this device). The title row keeps its width.
+  const [docsAppSidebar, setDocsAppSidebar] = useState<DocsAppSidebar>(readDocsAppSidebar);
+  const toggleDocsAppSidebar = useCallback(() => setDocsAppSidebar((current) => {
+    const next: DocsAppSidebar = current === "rail" ? "full" : "rail";
+    writeDocsAppSidebar(next);
+    return next;
+  }), []);
+  const docsRail = !compact && view === "docs" && docsAppSidebar === "rail";
+  const fullColumns = paneLayout(contentWidth, sidebarWidth, paneWidth, !!threadId || pinsOpen);
+  const columns = docsRail ? paneLayout(contentWidth, sidebarWidth, paneWidth, !!threadId || pinsOpen, true) : fullColumns;
   // The conversation header's own width: with the thread pane open the centre narrows and its tabs and buttons fold
   // (headerFit) instead of overlapping (2026-10-02).
   const [headerWidth, setHeaderWidth] = useState(0);
@@ -1776,6 +1787,8 @@ export function MainScreen({ controller }: { controller: AppController }) {
       onChannelAction={(id, action) => { open(id); setDialog(action); }}
       onOpenInNewTab={openConversationInNewTab}
       onPlaceInNewTab={openPlaceInNewTab}
+      railOnly={docsRail}
+      onShowChannels={docsRail ? toggleDocsAppSidebar : undefined}
     />
   );
   // The channel's own ⋯ items (on a phone they follow the conversation items in the same menu).
@@ -1919,6 +1932,8 @@ export function MainScreen({ controller }: { controller: AppController }) {
           onOpenPage={setDocsPageId}
           onOpenInNewTab={openPageInNewTab}
           compact={compact}
+          appSidebar={docsAppSidebar}
+          onToggleAppSidebar={compact ? undefined : toggleDocsAppSidebar}
           onSearchAll={(q) => {
             runSearch({ ...EMPTY_SEARCH, q });
             setSearchTab("docs");
@@ -2492,21 +2507,26 @@ export function MainScreen({ controller }: { controller: AppController }) {
         showDeskTabs ? "desk-tabs-on grid-rows-[auto_auto_minmax(0,1fr)]" : "grid-rows-[auto_minmax(0,1fr)]",
       )}
       style={{ "--sidebar-w": `${columns.sidebarWidth + PLACES_RAIL_WIDTH}px` } as React.CSSProperties}
+      data-docs-rail={docsRail ? "" : undefined}
     >
       {/* The workspace over the sidebar (M16c) and the search box across the rest (M16b), as in Slack. On macOS this
           row is the title bar: it moves the window, and leaves room for the window buttons when no rail does. On Windows
           it is the whole title bar (no system one): it moves the window, and ends with our own window buttons. Only the
-          row's own empty space drags; the buttons and the search box inside it don't. */}
+          row's own empty space drags; the buttons and the search box inside it don't.
+          M239: one grid item across the window, its left part as wide as the sidebar column would be, so folding the
+          channel list in Docs (only the rail below) leaves the workspace's name, the window buttons and the search box
+          where they were. */}
+      <div className="flex min-w-0" style={{ gridColumn: "1 / -1" }} data-desk-title="">
       <div
         data-tauri-drag-region
-        className="flex h-10 min-w-0 items-center bg-sidebar px-2"
-        style={trafficLights ? { height: TITLE_ROW_HEIGHT, paddingLeft: controller.showsRail ? TITLE_ROW_INSET_AFTER_RAIL : `calc(${TRAFFIC_LIGHTS_INSET}px / var(--ui-zoom, 1))` } : undefined}
+        className="flex h-10 min-w-0 shrink-0 items-center bg-sidebar px-2"
+        style={{ width: fullColumns.sidebarWidth + PLACES_RAIL_WIDTH, ...(trafficLights ? { height: TITLE_ROW_HEIGHT, paddingLeft: controller.showsRail ? TITLE_ROW_INSET_AFTER_RAIL : `calc(${TRAFFIC_LIGHTS_INSET}px / var(--ui-zoom, 1))` } : {}) }}
       >
         <WorkspaceMenu controller={controller} />
         {/* 在室状況's quick switch (docs/PRESENCE.md §7.1): the free space right of the name; icon only when narrow. */}
         <AttendancePill controller={controller} placement="sidebar" shortcut onOpenBoard={() => openView("attendance")} />
       </div>
-      <div data-tauri-drag-region className={cn("col-span-2 flex h-10 items-center gap-2 border-b border-sidebar-edge bg-sidebar pl-3", windowButtons ? "pr-0" : "pr-3")} style={trafficLights ? { height: TITLE_ROW_HEIGHT } : undefined}>
+      <div data-tauri-drag-region className={cn("flex h-10 min-w-0 flex-1 items-center gap-2 border-b border-sidebar-edge bg-sidebar pl-3", windowButtons ? "pr-0" : "pr-3")} style={trafficLights ? { height: TITLE_ROW_HEIGHT } : undefined}>
         {/* M67: back / forward between places, beside the search box as in Slack. */}
         <nav aria-label={t("main.history")} className="flex shrink-0 items-center gap-0.5">
           <IconButton tone="sidebar" label={historyLabels.back} disabled={!canGoBack} onClick={() => goHistory(-1)} className="h-7 w-7 disabled:opacity-40">
@@ -2518,6 +2538,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
         </nav>
         {searchBar}
         {windowButtons && <WindowControls />}
+      </div>
       </div>
       {sidebar}
       {showDeskTabs && (
@@ -2535,7 +2556,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
       )}
       {/* min-h-0: a grid item's default min-height is its content height, which would grow the row past the window. */}
       <main className="relative flex min-h-0 min-w-0 flex-col" style={showDeskTabs ? { gridColumn: 2, gridRow: 3 } : undefined}>
-        <div
+        {!docsRail && <div
           role="separator"
           aria-orientation="vertical"
           aria-label={t("main.sidebarWidth")}
@@ -2546,7 +2567,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
             writeSidebarWidth(SIDEBAR_DEFAULT);
           }}
           className="absolute -left-1 top-0 z-20 h-full w-2 cursor-col-resize transition-colors hover:bg-accent/40 active:bg-accent/60"
-        />
+        />}
         {sidePane && columns.replaceCentre ? <div className="flex min-h-0 flex-1">{sidePane}</div> : centre}
       </main>
       {sidePane && !columns.replaceCentre ? (

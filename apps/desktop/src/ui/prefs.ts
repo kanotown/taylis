@@ -36,6 +36,10 @@ function write(key: string, value: string | null): void {
   }
 }
 
+/** M239: the same guarded storage for prefs kept elsewhere (docsLayout.ts). null removes the key. */
+export const readPref = read;
+export const writePref = write;
+
 const CALENDAR_MODE = "chikuwa.prefs.calendarMode";
 
 /** M51: the calendar's last mode on this device (月 by default). */

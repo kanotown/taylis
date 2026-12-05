@@ -14,7 +14,8 @@
  *   asked for with `range`; a drag writes both dates in one write, with 「元に戻す」. On a narrow screen, an agenda.
  */
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, Eye, EyeOff, FileText, Filter, LayoutTemplate, Loader2, Maximize2, MoreHorizontal, Pencil, Plus, Save, Star, Trash2, X } from "lucide-react";
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { ApiError } from "../api/errors";
 import type { DatabaseOut, DbAggregate, DbCalcFn, DbGroupOut, DbProperty, DbRow, DbRowRef, DbSchemaOp, DbTemplateRef, DbView, DbViewIn, DbViewType } from "../api/types";
@@ -27,9 +28,10 @@ import { BoardEmpty, BoardView, GalleryView, type Grouping, LayoutButton, ListVi
 import { before as valuesBefore, DEFAULT_ZOOM, timelineWindow, type Zoom } from "./dbTimelineLayout";
 import { TimelineAgenda, TimelineView } from "./DbTimeline";
 import { localZone, pageTitle } from "./docsActions";
+import { DocsPaneContext, DocsSidePane } from "./DocsPanes";
 import { useWikiHub } from "./DocsTree";
 import { isImeKeyEvent, isPlainEnter } from "./ime";
-import { Button, cn, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Modal, PopoverAnchor, PopoverContent, PopoverRoot, PopoverTrigger } from "./primitives";
+import { Button, cn, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Modal, PopoverAnchor, PopoverContent, PopoverRoot, PopoverTrigger, useScrollRow } from "./primitives";
 import {
   agenda,
   clampWidth,
@@ -194,6 +196,9 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
   const canDestroy = rights.canDestroy && !locked;
 
   const embedded = embed !== null;
+  // M239: the page's right-hand pane for the row's peek (none: the box beside the view, as before).
+  const paneHost = useContext(DocsPaneContext);
+  const tabRow = useScrollRow<HTMLDivElement>();
   // M222: an embed of a page-only view asks for it by name (the database's own views never list it).
   const embedViewId = embed?.viewId ?? null;
   const loadDatabase = useCallback(async () => {
@@ -555,9 +560,18 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
   } : null;
   const databases = [...(hub?.pages.values() ?? [])].filter((p) => p.kind === "database").map((p) => ({ id: p.id, title: p.title }));
   if (!databases.some((d) => d.id === databaseId)) databases.unshift({ id: databaseId, title: hub?.page(databaseId)?.title ?? "" });
+  const peekBody = (rowId: string) => (
+    <>
+      <div className="flex h-9 shrink-0 items-center justify-end gap-1 border-b border-line px-1.5">
+        <button type="button" aria-label={t("docs.db.openFull")} title={t("docs.db.openFull")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => onOpenRowPage(rowId)}><Maximize2 size={14} /></button>
+        <button type="button" aria-label={t("common.close")} title={t("common.close")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => setPeek(null)}><X size={15} /></button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col">{renderPeek(rowId, () => setPeek(null))}</div>
+    </>
+  );
 
   return (
-    <div className={cn("min-w-0", embed ? "my-3 rounded-xl border border-line px-3 pb-1 pt-2" : "mt-6")} data-database={databaseId} data-embed={embed ? view.id : undefined}>
+    <div className={cn("@container/db min-w-0", embed ? "my-3 rounded-xl border border-line px-3 pb-1 pt-2" : "mt-6")} data-database={databaseId} data-embed={embed ? view.id : undefined}>
       <div className="flex flex-wrap items-center gap-1 border-b border-line pb-1.5">
         {embed ? (
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-sm">
@@ -573,7 +587,8 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
             )}
           </div>
         ) : (
-        <div role="tablist" aria-label={t("docs.db.views")} className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
+        // M239: the views stay on one line and scroll sideways (faded edges) instead of wrapping into rows.
+        <div ref={tabRow} role="tablist" aria-label={t("docs.db.views")} className="scroll-row flex min-w-32 flex-1 basis-0 items-center gap-0.5 overflow-x-auto" data-view-tabs="">
           {database.views.map((v) => (
             <ViewTab key={v.id} view={v} active={v.id === view.id} canShape={canShape} last={database.views.length === 1}
               onPick={() => { setViewId(v.id); remember(server, databaseId, v.id); setDraft(viewBody(v)); lastSaved.current = JSON.stringify(viewBody(v)); setSearch(""); }}
@@ -584,7 +599,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
           {canShape && database.views.length < database.limits.views && (
             <Menu>
               <MenuTrigger asChild>
-                <button type="button" aria-label={t("docs.db.addView")} title={t("docs.db.addView")} className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-ink/6 hover:text-ink"><Plus size={15} /></button>
+                <button type="button" aria-label={t("docs.db.addView")} title={t("docs.db.addView")} className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-ink/6 hover:text-ink"><Plus size={15} /></button>
               </MenuTrigger>
               <MenuContent align="start">
                 {(["table", "board", "list", "gallery", "calendar", "timeline"] as const).map((type) => {
@@ -601,7 +616,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
           )}
         </div>
         )}
-        <div className="flex items-center gap-0.5">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-0.5" data-view-tools="">
           {loading &&<Loader2 size={14} className="mr-1 animate-spin text-muted" />}
           <SearchBox key={view.id} value={search} onSearch={setSearch} />
           <SortButton database={database} draft={draft} onChange={(sort) => setDraft({ ...draft, sort })} />
@@ -721,14 +736,18 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
             <p className="py-6 text-sm text-muted">{t("docs.db.needDateProp")}</p>
           )}
         </div>
-        {peek && !compact && (
+        {peek && !compact && !paneHost?.host && (
           <aside aria-label={t("docs.db.rowPane")} className="flex max-h-[80vh] w-[440px] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-canvas shadow-sm" data-row-peek={peek}>
-            <div className="flex h-9 shrink-0 items-center justify-end gap-1 border-b border-line px-1.5">
-              <button type="button" aria-label={t("docs.db.openFull")} title={t("docs.db.openFull")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => onOpenRowPage(peek)}><Maximize2 size={14} /></button>
-              <button type="button" aria-label={t("common.close")} title={t("common.close")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => setPeek(null)}><X size={15} /></button>
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col">{renderPeek(peek, () => setPeek(null))}</div>
+            {peekBody(peek)}
           </aside>
+        )}
+        {/* M239 (MOBILE_UI.md §34.4): on a page, the row opens in the page's right-hand pane (full height, resizable,
+            over the page when it would be cramped) instead of a box squeezed in beside the view. */}
+        {peek && !compact && paneHost?.host && createPortal(
+          <DocsSidePane kind="peek" area={paneHost.area} reserved={paneHost.reserved} label={t("docs.db.rowPane")} data-row-peek={peek}>
+            {peekBody(peek)}
+          </DocsSidePane>,
+          paneHost.host,
         )}
       </div>
       {embed && (
@@ -818,7 +837,7 @@ export function NewRowMenu({ templates, defaultId, onFrom, onNewTemplate, onEdit
 function ViewTab({ view, active, canShape, last, onPick, onRename, onDelete }: { view: DbView; active: boolean; canShape: boolean; last: boolean; onPick: () => void; onRename: () => void; onDelete: () => void }) {
   const Icon = viewIcon(view.type);
   return (
-    <span className={cn("group inline-flex items-center rounded-md", active ? "bg-panel-2 text-ink" : "text-muted hover:bg-ink/6 hover:text-ink")}>
+    <span className={cn("group inline-flex shrink-0 items-center whitespace-nowrap rounded-md", active ? "bg-panel-2 text-ink" : "text-muted hover:bg-ink/6 hover:text-ink")}>
       <button type="button" role="tab" aria-selected={active} className="inline-flex h-7 items-center gap-1.5 px-2 text-sm font-medium" onClick={onPick}>
         <Icon size={14} /> {viewName(view)}
       </button>
@@ -1326,7 +1345,9 @@ function CalendarView({ ctx, rows, propId, grid, month, onAddOn }: { ctx: DbCtx;
     if (row && value && delta !== 0) void ctx.setCell(row, prop.id, shiftDate(value, delta));
   };
   return (
-    <div className="overflow-hidden rounded-lg border border-line" data-db-calendar>
+    // M239: below 600 px the month keeps its days readable and scrolls sideways inside its block.
+    <div className="overflow-x-auto overscroll-x-contain" data-db-calendar-scroll="">
+    <div className="min-w-[600px] overflow-hidden rounded-lg border border-line" data-db-calendar>
       <div className="grid grid-cols-7 border-b border-line bg-panel/60 text-center text-[11px] font-semibold text-muted">
         {[0, 1, 2, 3, 4, 5, 6].map((d) => <div key={d} className="py-1">{weekdayName(d) /* Monday first, as the calendar screen */}</div>)}
       </div>
@@ -1344,10 +1365,12 @@ function CalendarView({ ctx, rows, propId, grid, month, onAddOn }: { ctx: DbCtx;
                   onDragOver={(event) => { if (dragging) event.preventDefault(); }}
                   onDrop={(event) => { event.preventDefault(); drop(day); }}
                 >
-                  <div className="flex items-center justify-between px-1.5 pt-1">
+                  {/* M239: the row is as tall as the ＋ (20 px) with or without it, and the ＋ only turns visible on hover
+                      (it used to be display:none, so hovering a day grew the row and its number dropped 2 px). */}
+                  <div className="flex h-6 items-center justify-between px-1.5 pt-1" data-day-head="">
                     <span className={cn("text-xs tabular-nums", day === today ? "flex h-5 w-5 items-center justify-center rounded-full bg-accent-solid font-semibold text-white" : inMonth ? "text-ink" : "text-muted")}>{Number(day.slice(8, 10))}</span>
                     {ctx.canEdit && prop.type === "date" && (
-                      <button type="button" aria-label={t("docs.db.addOnDay", { day })} className="hidden h-5 w-5 items-center justify-center rounded text-muted hover:bg-ink/6 hover:text-ink group-hover/day:inline-flex" onClick={() => onAddOn(day)}><Plus size={13} /></button>
+                      <button type="button" aria-label={t("docs.db.addOnDay", { day })} className="invisible inline-flex h-5 w-5 items-center justify-center rounded text-muted hover:bg-ink/6 hover:text-ink group-hover/day:visible" onClick={() => onAddOn(day)}><Plus size={13} /></button>
                     )}
                   </div>
                   {hiddenByDay[col]! > 0 && <div className="absolute bottom-0.5 left-1.5 text-[11px] text-muted">{t("docs.db.moreRows", { count: hiddenByDay[col]! })}</div>}
@@ -1379,6 +1402,7 @@ function CalendarView({ ctx, rows, propId, grid, month, onAddOn }: { ctx: DbCtx;
           </div>
         );
       })}
+    </div>
     </div>
   );
 }

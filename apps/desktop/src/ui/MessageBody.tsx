@@ -148,7 +148,7 @@ export function BlockView({ block, users, options }: { block: Block; users: Map<
     case "table":
       return (
         <div className="my-1 max-w-full overflow-x-auto">
-          <table className="border-collapse text-[13.5px] leading-5">
+          <table className="border-collapse text-[13.5px] leading-5" data-md-table="">
             <thead>
               <tr>
                 {block.header.map((cell, c) => (
