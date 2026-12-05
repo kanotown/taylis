@@ -1,5 +1,5 @@
 {
-  "_comment": "M226 (docs/WIKI.md §34.11): how a page comment's quote is compared with text. The server places and moves anchors (server/app/core/doctext/anchors.py); clients only find the quote in the block that holds line_start to draw its mark. loose(text): the matches of emoji_name removed, then each character on its own NFKC-normalised and lower-cased, and only letters and digits (Unicode general category L or N) kept. visible_line(line, names): what a reader sees of one body line as text (the server; names maps user / group ids to names). locate(text, quote, prefix, suffix): in a block's text as drawn, the shortest stretch whose loose form is loose(quote) — the only hit, else the only one with loose(prefix) right before and loose(suffix) right after it in the loose text, else the first; `found` is the stretch of `text` (null: none). Used by server/tests/test_wiki_comments.py and apps/desktop/tests/commentAnchors.test.ts; the phones (M227) read it too.",
+  "_comment": "M226 (docs/WIKI.md §34.11): how a page comment's quote is compared with text. The server places and moves anchors (server/app/core/doctext/anchors.py); clients only find the quote in the block that holds line_start to draw its mark. loose(text): the matches of emoji_name removed, then each character on its own NFKC-normalised and lower-cased, and only letters and digits (Unicode general category L or N) kept. visible_line(line, names): what a reader sees of one body line as text (the server; names maps user / group ids to names; M230: a text colour's `{name}` and `{/}` and a background's `{name}` left out, as reading_text does, inline-format.json `color`). locate(text, quote, prefix, suffix): in a block's text as drawn, the shortest stretch whose loose form is loose(quote) — the only hit, else the only one with loose(prefix) right before and loose(suffix) right after it in the loose text, else the first; `found` is the stretch of `text` (null: none). Used by server/tests/test_wiki_comments.py and apps/desktop/tests/commentAnchors.test.ts; the phones (M227) read it too.",
   "emoji_name": ":[a-z0-9][a-z0-9_+-]{1,31}:",
   "loose": [
     { "in": "Hello, World!", "out": "helloworld" },
@@ -38,7 +38,8 @@
     },
     { "in": "<@0190a0b0-0000-7000-8000-000000000009> さん", "out": "@ さん" },
     { "in": "| a | **b** |", "out": "| a | **b** |" },
-    { "in": "https://example.com/x の通り", "out": "https://example.com/x の通り" }
+    { "in": "https://example.com/x の通り", "out": "https://example.com/x の通り" },
+    { "in": "- これは{red}**重要**{/}で=={blue}背景==、`{red}x{/}` と {teal}x{/}", "out": "これは**重要**で==背景==、`{red}x{/}` と {teal}x{/}" }
   ],
   "locate": [
     { "text": "研究計画を来週までに提出する。", "quote": "来週までに", "prefix": "", "suffix": "", "found": "来週までに" },
