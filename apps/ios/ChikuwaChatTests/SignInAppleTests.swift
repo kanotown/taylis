@@ -502,13 +502,15 @@ final class SignInAppleTests: XCTestCase {
         let revoker: FakeAppleRevoker
     }
 
+    /// `methodsStatus`: what GET /users/me/sign-in-methods answers when not the list (503, -1: no answer at all).
     private func deletion(identities: String?, credential: @escaping () throws -> AppleCredential, relay: AppleRevocation.Outcome,
-                          deleteStatus: Int = 204) -> Deletion {
+                          deleteStatus: Int = 204, methodsStatus: Int = 200) -> Deletion {
         let requests = Requests()
         StubProtocol.handler = { request in
             _ = requests.record(request)
             switch request.url?.path {
             case "/api/v1/users/me/sign-in-methods":
+                if methodsStatus != 200 { return (methodsStatus, methodsStatus < 0 ? Data() : error("service_unavailable")) }
                 guard let identities else { return (404, json(#"{"detail":"Not Found"}"#)) }
                 return (200, json(#"{"password":{"set":true,"totp":false},"identities":"# + identities + #","reauth_until":null}"#))
             case "/api/v1/users/me/delete-account":
@@ -595,6 +597,78 @@ final class SignInAppleTests: XCTestCase {
         XCTAssertTrue(refused.revoker.codes.isEmpty)
         XCTAssertNil(refused.controller.signInNotice)
         XCTAssertEqual(refused.controller.workspaces.count, 1)
+    }
+
+    // MARK: review v0.1.105-main #2 #3 (SIGN_IN.md §15.6)
+
+    /// #2: the list of sign-in methods not read (503, no answer) is not "no Apple": Apple is not asked (no subject to
+    /// match), the deletion happens, and the guidance follows it. A list without Apple and a server without the list (404)
+    /// stay quiet.
+    func testReviewV0105_2AListThatCouldNotBeReadStillGuides() async {
+        for status in [503, -1] {
+            let run = deletion(identities: appleIdentity, credential: { AppleCredential(user: "001.apple", authorizationCode: "code-1") },
+                               relay: .revoked, methodsStatus: status)
+            let failure = await run.controller.deleteAccount(secret: "pw")
+            XCTAssertNil(failure, "\(status)")
+            XCTAssertTrue(run.apple.requests.isEmpty, "\(status): no Apple ID to match")
+            XCTAssertTrue(run.revoker.codes.isEmpty)
+            XCTAssertTrue(run.requests.paths().contains("POST /api/v1/users/me/delete-account"), "deleted all the same")
+            XCTAssertEqual(run.controller.signInNotice?.title, "Apple との連携を確かめてください", "\(status)")
+            XCTAssertNotNil(run.controller.signInNotice?.message.range(of: "確かめられなかった"))
+            XCTAssertNotNil(run.controller.signInNotice?.message.range(of: "Appleでサインインの使用を停止"))
+            XCTAssertTrue(run.controller.workspaces.isEmpty, "signed out here")
+        }
+        for identities in [#"[]"#, nil] as [String?] {
+            let run = deletion(identities: identities, credential: { AppleCredential(user: "u", authorizationCode: "c") }, relay: .revoked)
+            let failure = await run.controller.deleteAccount(secret: "pw")
+            XCTAssertNil(failure)
+            XCTAssertTrue(run.apple.requests.isEmpty)
+            XCTAssertNil(run.controller.signInNotice, identities ?? "404")
+        }
+        // The list not read and the deletion refused: nothing shown, still signed in.
+        let refused = deletion(identities: appleIdentity, credential: { AppleCredential(user: "001.apple", authorizationCode: "code-1") },
+                               relay: .revoked, deleteStatus: 422, methodsStatus: 503)
+        let failure = await refused.controller.deleteAccount(secret: "wrong")
+        XCTAssertEqual(failure, "現在のパスワードが違います")
+        XCTAssertNil(refused.controller.signInNotice)
+    }
+
+    private let twoAppleIdentities = #"[{"id":"i2","provider":"apple","kind":"personal","email":null,"is_private_email":true,"subject":"001.apple","created_at":"","last_login_at":null,"usable":true},{"id":"i3","provider":"apple","kind":"personal","email":null,"is_private_email":true,"subject":"002.apple","created_at":"","last_login_at":null,"usable":true}]"#
+
+    /// #3: two Apple IDs linked and the device's is the second: its code reaches the relay; the first stays linked, so
+    /// the guidance says so. The first one on the device works the same; an Apple ID linked to neither still never
+    /// reaches the relay.
+    func testReviewV0105_3TheSecondLinkedAppleIDIsRevokedAndTheOtherGuided() async {
+        for (user, code) in [("002.apple", "code-2"), ("001.apple", "code-1")] {
+            let run = deletion(identities: twoAppleIdentities, credential: { AppleCredential(user: user, authorizationCode: code) }, relay: .revoked)
+            let failure = await run.controller.deleteAccount(secret: "pw")
+            XCTAssertNil(failure, user)
+            XCTAssertEqual(run.apple.requests.count, 1)
+            XCTAssertEqual(run.revoker.codes, [code], user)
+            XCTAssertEqual(run.controller.signInNotice?.title, "Apple との連携を止めてください", user)
+            XCTAssertNotNil(run.controller.signInNotice?.message.range(of: "ほかに連携していた Apple ID"), user)
+            XCTAssertNotNil(run.controller.signInNotice?.message.range(of: "Appleでサインインの使用を停止"))
+        }
+        // The relay failed: the general guidance (nothing was revoked).
+        let failed = deletion(identities: twoAppleIdentities, credential: { AppleCredential(user: "002.apple", authorizationCode: "code-2") }, relay: .failed)
+        _ = await failed.controller.deleteAccount(secret: "pw")
+        XCTAssertEqual(failed.revoker.codes, ["code-2"])
+        XCTAssertNotNil(failed.controller.signInNotice?.message.range(of: "自動では解除できませんでした"))
+        XCTAssertNil(failed.controller.signInNotice?.message.range(of: "ほかに連携していた"))
+        // Another Apple ID: never sent.
+        let other = deletion(identities: twoAppleIdentities, credential: { AppleCredential(user: "999.other", authorizationCode: "code-x") }, relay: .revoked)
+        _ = await other.controller.deleteAccount(secret: "pw")
+        XCTAssertTrue(other.revoker.codes.isEmpty)
+        XCTAssertEqual(other.controller.signInNotice?.title, "Apple との連携を止めてください")
+    }
+
+    func testAppleDeletionNoticeForEachStep() {
+        XCTAssertNil(AppController.appleDeletionNotice(.none, revoked: false))
+        XCTAssertNil(AppController.appleDeletionNotice(.code("c", othersLinked: false), revoked: true))
+        XCTAssertNotNil(AppController.appleDeletionNotice(.code("c", othersLinked: true), revoked: true))
+        XCTAssertNotNil(AppController.appleDeletionNotice(.code("c", othersLinked: false), revoked: false))
+        XCTAssertNotNil(AppController.appleDeletionNotice(.unconfirmed, revoked: false))
+        XCTAssertEqual(AppController.appleDeletionNotice(.unknown, revoked: false)?.title, "Apple との連携を確かめてください")
     }
 
     func testTheRelayCallAndItsAnswers() async throws {

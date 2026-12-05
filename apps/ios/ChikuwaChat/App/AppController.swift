@@ -1745,7 +1745,8 @@ final class AppController {
     /// scope), while the session can still say which Apple ID is linked: the device's Apple user must be the linked
     /// `subject`. After the deletion the fresh authorization code goes to the developer's relay, which revokes Apple's
     /// grant. Whatever stops that (the sheet closed, another Apple ID, no relay, the relay failed) the deletion still
-    /// happens, and §6.4's way to stop it by hand is shown.
+    /// happens, and §6.4's way to stop it by hand is shown — also when the list of sign-in methods could not be read
+    /// (review v0.1.105-main #2) and for linked Apple IDs other than the one revoked (#3).
     func deleteAccount(secret: String) async -> String? {
         guard let api, let serverUrl = activeServerUrl else { return tr("ログインしていません") }
         let hasPassword = (store.me ?? me)?.passwordSet ?? true
@@ -1756,34 +1757,65 @@ final class AppController {
             return describe(error)
         }
         var revoked = false
-        if case .code(let code) = apple { revoked = await appleRevoker.revoke(authorizationCode: code) == .revoked }
+        if case .code(let code, _) = apple { revoked = await appleRevoker.revoke(authorizationCode: code) == .revoked }
         await signOutWorkspace(serverUrl)
-        if apple != .none && !revoked {
-            showSignInNotice(SignInNotice(title: tr("Apple との連携を止めてください"),
-                                          message: tr("アカウントは削除しました。Apple でのサインインの連携は自動では解除できませんでした。") + "\n\n" + AppleSignIn.manualStopSteps),
-                             afterScreenChange: true)
-        }
+        if let notice = Self.appleDeletionNotice(apple, revoked: revoked) { showSignInNotice(notice, afterScreenChange: true) }
         return nil
     }
 
     /// §6.2 step ②: what the deletion can do about Apple.
     enum AppleDeletionStep: Equatable {
-        /// No Apple account is linked (or the server is before M214).
+        /// No Apple account is linked: the list says so, or the server is before M214 (no list, 404).
         case none
-        /// Apple confirmed the linked Apple ID: the code for the relay.
-        case code(String)
-        /// Closed, another Apple ID, or Apple failed: the guidance only.
+        /// Apple confirmed one of the linked Apple IDs: its code for the relay. `othersLinked`: more Apple IDs are linked
+        /// to the account, which this device cannot revoke (review v0.1.105-main #3: the guidance for them).
+        case code(String, othersLinked: Bool)
+        /// Closed, an Apple ID that is not linked, or Apple failed: the guidance only.
         case unconfirmed
+        /// The list could not be read (no network, 5xx…): whether Apple is linked is not known, so Apple is not asked
+        /// and the guidance follows the deletion (review v0.1.105-main #2; before, this was taken for "no Apple").
+        case unknown
     }
 
-    /// The linked Apple account (GET /users/me/sign-in-methods), confirmed with Apple's sheet (no scope).
+    /// The linked Apple accounts (GET /users/me/sign-in-methods), the device's Apple ID confirmed with Apple's sheet (no
+    /// scope) and matched against every linked one (review v0.1.105-main #3: not only the first in the list).
     func appleDeletionStep(_ api: ApiClient) async -> AppleDeletionStep {
-        guard let methods = try? await api.signInMethods(),
-              let identity = methods.identities.first(where: { $0.provider == ExternalProvider.apple.rawValue }) else { return .none }
+        let methods: SignInMethodsOut
+        do {
+            methods = try await api.signInMethods()
+        } catch ApiError.api(let status, _, _) where status == 404 {
+            return .none
+        } catch {
+            return .unknown
+        }
+        let linked = methods.identities.filter { $0.provider == ExternalProvider.apple.rawValue }
+        guard !linked.isEmpty else { return .none }
+        let subjects = Set(linked.compactMap(\.subject))
         guard let credential = try? await currentAppleAuthorizer.authorize(nonce: nil, scopes: []),
-              let subject = identity.subject, credential.user == subject,
+              subjects.contains(credential.user),
               let code = credential.authorizationCode, !code.isEmpty else { return .unconfirmed }
-        return .code(code)
+        return .code(code, othersLinked: linked.contains { $0.subject != credential.user })
+    }
+
+    /// What is shown after the deletion about Apple (nil: nothing is left to stop by hand): §6.4's way, worded for what
+    /// is known — nothing revoked, the device's Apple ID revoked but others linked, or not known whether any was linked.
+    static func appleDeletionNotice(_ step: AppleDeletionStep, revoked: Bool) -> SignInNotice? {
+        let title: String, message: String
+        switch step {
+        case .none:
+            return nil
+        case .code(_, let othersLinked) where revoked:
+            guard othersLinked else { return nil }
+            title = tr("Apple との連携を止めてください")
+            message = tr("アカウントは削除しました。この端末の Apple ID の連携は解除しましたが、ほかに連携していた Apple ID は自動では解除できませんでした。")
+        case .code, .unconfirmed:
+            title = tr("Apple との連携を止めてください")
+            message = tr("アカウントは削除しました。Apple でのサインインの連携は自動では解除できませんでした。")
+        case .unknown:
+            title = tr("Apple との連携を確かめてください")
+            message = tr("アカウントは削除しました。Apple でのサインインを連携していたかを確かめられなかったため、連携していた場合は自動では解除されていません。")
+        }
+        return SignInNotice(title: title, message: message + "\n\n" + AppleSignIn.manualStopSteps)
     }
 
     /// Shows `notice` (RootView's alert). `afterScreenChange`: a sheet is going away with the screen under it, so the

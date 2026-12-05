@@ -924,6 +924,22 @@
         }
       }
     },
+    "Apple との連携を確かめてください" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Sign in with Apple"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查通过 Apple 登录的关联"
+          }
+        }
+      }
+    },
     "Apple の連携を解除しました" : {
       "localizations" : {
         "en" : {
@@ -2328,6 +2344,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "账号已删除。无法自动解除通过 Apple 登录的关联。"
+          }
+        }
+      }
+    },
+    "アカウントは削除しました。この端末の Apple ID の連携は解除しましたが、ほかに連携していた Apple ID は自動では解除できませんでした。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account was deleted. Sign in with Apple was stopped for the Apple ID on this device, but the other linked Apple IDs could not be stopped automatically."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "账号已删除。已解除本设备 Apple ID 的关联，但无法自动解除其他已关联的 Apple ID。"
+          }
+        }
+      }
+    },
+    "アカウントは削除しました。Apple でのサインインを連携していたかを確かめられなかったため、連携していた場合は自動では解除されていません。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your account was deleted. Taylis could not check whether Sign in with Apple was linked, so if it was, it has not been stopped automatically."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "账号已删除。无法确认是否关联了通过 Apple 登录，如果曾关联，该关联尚未自动解除。"
           }
         }
       }
