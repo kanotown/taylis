@@ -1108,7 +1108,8 @@ async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
     assert f"\n[People](page:{people_db.id})" in home_page.body
     assert "https://www.youtube.com/watch?v=abc" in home_page.body.split("\n")
     # M230: the colours themselves (before: plain words, and the yellow marker for every background)
-    assert "{red}red words{/} =={blue}blue marked== =={yellow}yellow marked== under" in home_page.body
+    coloured = "{red}red words{/} =={blue}blue marked== =={yellow}yellow marked== under"
+    assert coloured in home_page.body
 
     dropped = _dropped(run)
     expect = {
