@@ -7,7 +7,7 @@ import androidx.compose.runtime.saveable.Saver
 import jp.chikuwachat.android.app.AppController
 
 /**
- * M238 (Android, docs/MOBILE_UI.md §33.8): every page on a tab's stack keeps its state — a timeline's or a thread's
+ * M238 (Android, docs/MOBILE_UI.md §33.9): every page on a tab's stack keeps its state — a timeline's or a thread's
  * place and read marks, a Docs page's reading position, a list's scroll, a drive folder's — while it is on the stack, as
  * a page under a pushed one does on iOS. The phone composes only the page on top (MainScreen, SwipeNavHost), so before,
  * a page coming back (back from a thread, a Docs page, a folder; a tab chosen again) was built anew: the conversation

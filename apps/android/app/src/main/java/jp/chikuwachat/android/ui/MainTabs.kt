@@ -35,7 +35,7 @@ data class TabStacks(
     val selected: MainTab = MainTab.HOME,
     val stacks: Map<MainTab, List<Route>> = emptyMap(),
     /**
-     * M238 (MOBILE_UI.md §33.8): how many times each tab's stack was replaced from outside (a notification, a link, a
+     * M238 (MOBILE_UI.md §33.9): how many times each tab's stack was replaced from outside (a notification, a link, a
      * widget: [MainTabs.land] and the others), so the pages it shows start over ([PageStates]) instead of coming back
      * as they were left.
      */
@@ -125,7 +125,7 @@ object MainTabs {
     fun withStack(state: TabStacks, tab: MainTab, stack: List<Route>): TabStacks = state.copy(stacks = state.stacks + (tab to stack))
 
     /**
-     * M238 (MOBILE_UI.md §33.8): `tab`'s stack replaced from outside (a notification, a link, a widget) and shown. Its
+     * M238 (MOBILE_UI.md §33.9): `tab`'s stack replaced from outside (a notification, a link, a widget) and shown. Its
      * pages start over ([TabStacks.landings], [PageStates]): a conversation it lands on opens as a notification's does
      * (the first unread row, the newest), not where it was left — unless nothing on screen changes (that stack is shown
      * already), which leaves it as it is, as before.

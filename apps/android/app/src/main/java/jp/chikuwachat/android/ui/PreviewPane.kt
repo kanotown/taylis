@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,12 +71,25 @@ fun PreviewPane(controller: AppController, channelId: String, version: Int, onOp
     var olderAttempt by remember(channelId) { mutableIntStateOf(0) }
     // A link's message (or its thread's parent) centred once its rows are there. Keyed on the request, not the id: the
     // same link tapped again after scrolling away shows the message again (2026-11-05, as in a member's conversation).
+    // M238 (MOBILE_UI.md §33.9): once per request, kept with the page (PageStates): back from a thread opened here, or a
+    // rotation, finds the rows where they were instead of the newest ones (or the link's message) again.
+    var placedFor by rememberSaveable(channelId) { mutableStateOf<String?>(null) }
     LaunchedEffect(channelId, focus?.request, items.isEmpty()) {
+        val request = focus?.request ?: PLACED_NEWEST
+        if (placedFor == request) return@LaunchedEffect
         // 「最新の会話へ」 (the focus gone): the newest rows, as in a member's conversation. The list stayed where the
         // linked message had been centred, among the oldest rows (2026-11-05).
-        val id = focus?.let { it.parentId ?: it.messageId } ?: return@LaunchedEffect listState.scrollToItem(0)
+        val id = focus?.let { it.parentId ?: it.messageId }
+        if (id == null) {
+            listState.scrollToItem(0)
+            if (items.isNotEmpty()) placedFor = request
+            return@LaunchedEffect
+        }
         val index = Timeline.indexOf(items, id)
-        if (index >= 0) listState.centerOn(index)
+        if (index >= 0) {
+            listState.centerOn(index)
+            placedFor = request
+        }
     }
     Column(Modifier.fillMaxSize()) {
         if (focus != null) {
@@ -156,9 +170,16 @@ fun PreviewThreadPane(controller: AppController, channelId: String, parentId: St
     }
     // A link to a reply: centred once the replies are there (the parent and the count line come first); again for the same
     // link tapped again (the request).
+    // M238: once per request (kept with the page, PageStates), not again when the thread comes back.
+    var placedFor by rememberSaveable(parentId) { mutableStateOf<String?>(null) }
     LaunchedEffect(parentId, focus?.request, replies == null) {
-        val index = replies?.indexOfFirst { it.id == focus?.messageId } ?: -1
-        if (index >= 0) listState.centerOn(index + 2)
+        val request = focus?.request ?: return@LaunchedEffect
+        if (placedFor == request) return@LaunchedEffect
+        val index = replies?.indexOfFirst { it.id == focus.messageId } ?: -1
+        if (index >= 0) {
+            listState.centerOn(index + 2)
+            placedFor = request
+        }
     }
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
@@ -279,3 +300,6 @@ private fun JoinBar(controller: AppController, channel: ChannelState) {
         }
     }
 }
+
+/** M238: what [PreviewPane] was placed for without a link's message (its newest rows). */
+private const val PLACED_NEWEST = "newest"

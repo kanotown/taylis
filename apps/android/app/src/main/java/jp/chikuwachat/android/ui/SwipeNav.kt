@@ -104,7 +104,7 @@ object SwipeNav {
     }
 
     /**
-     * M238 (MOBILE_UI.md §33.8): whether a swipe (or the system's back gesture, which plays it) from `from` to `to` keeps
+     * M238 (MOBILE_UI.md §33.9): whether a swipe (or the system's back gesture, which plays it) from `from` to `to` keeps
      * the message shown in `focusChannelId`: only back to that same conversation, under the page left on the same tab (a
      * thread over it). Before, every swipe dropped it, so back from a thread opened in a search hit's surroundings
      * landed the conversation again (its newest row), where the back button kept them.

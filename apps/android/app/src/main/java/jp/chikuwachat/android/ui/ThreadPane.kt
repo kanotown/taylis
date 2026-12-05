@@ -88,12 +88,20 @@ object ThreadRows {
     private const val MISSING_KEY = "missing"
 
     /**
-     * M238 (MOBILE_UI.md §33.8): the index a thread opened again starts at — the row it was left at ([ListPlaces.Memory],
+     * M238 (MOBILE_UI.md §33.9): the index a thread opened again starts at — the row it was left at ([ListPlaces.Memory],
      * null when left at its newest reply), while it is among `keys`. A message to show (a link, a search hit, a
      * notification: `focusId`) wins, as on the desktop.
      */
     fun reopenIndex(keys: List<String>, place: ListPlace?, focusId: String?): Int? =
         if (focusId != null || place == null) null else keys.indexOf(place.key).takeIf { it >= 0 }
+
+    /**
+     * Whether a placed thread scrolls to the message in focus (a link in it, a reveal into it while open): a new request
+     * only. M238: the one it was scrolled to already (`centeredFor`, kept with the page) is not scrolled to again when
+     * the thread comes back on screen (back from a page opened from it, a rotation).
+     */
+    fun scrollsToFocus(request: String?, positioned: Boolean, centeredFor: String?): Boolean =
+        request != null && positioned && request != centeredFor
 
     /** The reply at a LazyColumn index. By index, never by key: keys are rowKeys, which no message id equals. */
     fun replyAt(replies: List<MessageState>, header: Int, index: Int): MessageState? = if (index < header) null else replies.getOrNull(index - header)
@@ -212,7 +220,7 @@ fun ThreadPane(controller: AppController, channelId: String, parentId: String, v
     // 「新しい返信」 sits before the first reply from someone else past my read position when the thread was positioned,
     // and stays there for this open (ThreadRows.dividerMark).
     val me = store.me?.id
-    // M238 (MOBILE_UI.md §33.8): the placement and the read marks are saveable, kept with the page's state while it is on
+    // M238 (MOBILE_UI.md §33.9): the placement and the read marks are saveable, kept with the page's state while it is on
     // its stack (PageStates) and across a rotation: before, a rotation placed the thread again (at its newest reply).
     var dividerMark by rememberSaveable(parentId) { mutableStateOf<Int?>(null) }
     val firstUnreadId = dividerMark?.let { ReadGate.firstUnreadRow(replies, it, me)?.id }
@@ -289,6 +297,9 @@ fun ThreadPane(controller: AppController, channelId: String, parentId: String, v
     }
     // The held rows at the bottom (or the focus) at once; the §10.2 position once, when the thread is ready,
     // unless the reader has scrolled meanwhile.
+    // M238: the reveal the thread was last scrolled to (saveable): back on screen (PageStates, a rotation) it is not
+    // scrolled to again — that pulled the reader back to a notification's reply after reading on.
+    var centeredFor by rememberSaveable(parentId) { mutableStateOf<String?>(null) }
     LaunchedEffect(parentId, replies.size, threadReady) {
         if (positioned) return@LaunchedEffect
         // M238: where it was left (not a landing: §10.2 reads the new replies below only once they are on screen).
@@ -306,10 +317,11 @@ fun ThreadPane(controller: AppController, channelId: String, parentId: String, v
             if (at == OpenPosition.Bottom) seenSeq = maxOf(seenSeq, maxSeq)
             scrollTo(at)
             if (at is OpenPosition.Top) anchored = true
+            if (at is OpenPosition.Center) centeredFor = focusRequest
         } else if (!placed && replies.isNotEmpty()) {
             placed = true
             if (back != null && reopened != null) listState.scrollToItem(back, reopened.offset)
-            else scrollTo(ThreadRows.openPosition(replies, header, focusId, null, me))
+            else scrollTo(ThreadRows.openPosition(replies, header, focusId, null, me).also { if (it is OpenPosition.Center) centeredFor = focusRequest })
         }
     }
     // M238: where the thread is left, for opening it again (ListPlaces.Memory); not before it was placed at all.
@@ -326,10 +338,11 @@ fun ThreadPane(controller: AppController, channelId: String, parentId: String, v
     // thread is placed already, so the placement above does nothing more; it scrolls to the message here (the parent is
     // the first row). The highlight is the row's (the focus). User report 2026-10-21.
     LaunchedEffect(parentId, focusRequest) {
-        if (focusRequest == null || !positioned) return@LaunchedEffect
+        if (!ThreadRows.scrollsToFocus(focusRequest, positioned, centeredFor)) return@LaunchedEffect
         val id = focusId ?: return@LaunchedEffect
         val index = ThreadRows.focusIndex(replies, header, parentId, id) ?: return@LaunchedEffect
         listState.centerOn(index)
+        centeredFor = focusRequest
     }
     suspend fun load() {
         try {

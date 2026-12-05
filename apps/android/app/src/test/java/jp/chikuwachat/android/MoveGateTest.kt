@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * M238 (Android, docs/MOBILE_UI.md §33.8 jump 1): a move that waits for the server (a reveal, a permalink, a link) lands
+ * M238 (Android, docs/MOBILE_UI.md §33.9 jump 1): a move that waits for the server (a reveal, a permalink, a link) lands
  * only while it is still the newest thing asked for. The flows below are the shape of AppController.revealMessage and its
  * callers in MainScreen: a ticket, the answer, then the landing only while the ticket is current.
  */

@@ -13,7 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * M238 (Android, docs/MOBILE_UI.md §33.8): a list's place by its items' keys (a timeline, a thread, a Docs page coming
+ * M238 (Android, docs/MOBILE_UI.md §33.9): a list's place by its items' keys (a timeline, a thread, a Docs page coming
  * back), the threads' places for opening them again, and the Docs reader's block keys.
  */
 class ListPlaceTest {
@@ -69,6 +69,16 @@ class ListPlaceTest {
         assertNull(memory.reopen("p")) // left at the newest reply: it lands as before (the first new reply, the newest)
         memory.save("p", null)
         assertEquals(0, memory.size)
+    }
+
+    @Test
+    fun `a thread back on screen is not scrolled to its notification's reply again`() {
+        // Opened at a reply (centred), read on, a page opened from it and back (or a rotation): the same request.
+        assertEquals(false, ThreadRows.scrollsToFocus("r3:7", positioned = true, centeredFor = "r3:7"))
+        // A link in the thread tapped (again): a new request.
+        assertEquals(true, ThreadRows.scrollsToFocus("r3:8", positioned = true, centeredFor = "r3:7"))
+        assertEquals(false, ThreadRows.scrollsToFocus("r3:8", positioned = false, centeredFor = null)) // the placement does it
+        assertEquals(false, ThreadRows.scrollsToFocus(null, positioned = true, centeredFor = "r3:7"))
     }
 
     @Test

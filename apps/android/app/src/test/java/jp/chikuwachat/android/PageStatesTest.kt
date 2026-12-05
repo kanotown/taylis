@@ -20,7 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * M238 (Android, docs/MOBILE_UI.md §33.8): which page keeps its state while it is on a tab's stack (PageStates), how a
+ * M238 (Android, docs/MOBILE_UI.md §33.9): which page keeps its state while it is on a tab's stack (PageStates), how a
  * tab landed on from outside starts over (TabStacks.landings), and the message a tab chosen again gets back.
  */
 class PageStatesTest {

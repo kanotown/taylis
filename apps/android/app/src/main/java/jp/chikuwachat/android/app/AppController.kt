@@ -352,14 +352,14 @@ class AppController(private val app: Application) {
     var composerFocus by mutableStateOf<String?>(null)
 
     /**
-     * M238 (MOBILE_UI.md §33.8 jump 1): the moves that wait for the server (a reveal, a permalink, a /c/ or /d/ link): one
+     * M238 (MOBILE_UI.md §33.9 jump 1): the moves that wait for the server (a reveal, a permalink, a /c/ or /d/ link): one
      * the screen or a later one overtook neither shows its message nor moves the screen. MainScreen notes every move of
      * its tabs here; a workspace switch is one too.
      */
     val moves = MoveGate()
 
     /**
-     * M238 (MOBILE_UI.md §33.8): where each thread was left in this session, per workspace (memory only), for opening it
+     * M238 (MOBILE_UI.md §33.9): where each thread was left in this session, per workspace (memory only), for opening it
      * again there (ThreadPane, desktop M238's thread positions).
      */
     private val threadPlacesByWorkspace = HashMap<String, jp.chikuwachat.android.ui.ListPlaces.Memory>()
@@ -2679,6 +2679,7 @@ class AppController(private val app: Application) {
         } catch (e: Exception) {
             val state = jp.chikuwachat.android.sync.CanvasLinkState.of(e)
             if (state != jp.chikuwachat.android.sync.CanvasLinkState.Failed) canvasLinks[canvasId] = state
+            if (!moves.current(ticket)) return false // M238: nothing said for a tap the screen moved on from
             error = when (state) {
                 jp.chikuwachat.android.sync.CanvasLinkState.Forbidden -> L10n.str(R.string.app_controller_youre_not_a_member_of_this)
                 jp.chikuwachat.android.sync.CanvasLinkState.Missing -> ErrorTexts.code("canvas_not_found") ?: describe(e)

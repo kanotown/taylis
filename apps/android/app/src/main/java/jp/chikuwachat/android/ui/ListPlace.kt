@@ -11,7 +11,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 
 /**
- * M238 (Android, docs/MOBILE_UI.md §33.8): where a list was left — the key of the first item on screen and how far it
+ * M238 (Android, docs/MOBILE_UI.md §33.9): where a list was left — the key of the first item on screen and how far it
  * was scrolled past the list's start edge (a reversed timeline's start is its bottom). [atEnd]: at the list's far end
  * (a thread's newest reply), for the memory of threads ([ListPlaces.Memory]).
  */
@@ -72,6 +72,9 @@ object ListPlaces {
     }
 }
 
+/** The index the list was given back (its saved position), read once without observing it (no recomposition per scroll). */
+private fun LazyListState.savedIndex(): Int = Snapshot.withoutReadObservation { firstVisibleItemIndex }
+
 /** What [KeepListPlace] keeps: the place now (saved with the screen) and the one it was given back, until it is used. */
 private class KeptPlace(var now: ListPlace?, var given: ListPlace?)
 
@@ -92,8 +95,7 @@ fun KeepListPlace(listState: LazyListState, keys: List<String>, vararg inputs: A
     val given = kept.given
     if (given != null && keys.isNotEmpty()) {
         kept.given = null
-        val saved = Snapshot.withoutReadObservation { listState.firstVisibleItemIndex }
-        ListPlaces.restoreIndex(given, keys, saved)?.let { listState.requestScrollToItem(it, given.offset) }
+        ListPlaces.restoreIndex(given, keys, listState.savedIndex())?.let { listState.requestScrollToItem(it, given.offset) }
     }
     val currentKeys by rememberUpdatedState(keys)
     LaunchedEffect(listState, kept) {

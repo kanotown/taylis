@@ -123,7 +123,7 @@ private class SelectedStack(private val tabs: MutableState<TabStacks>) : ReadWri
 }
 
 /**
- * M238 (MOBILE_UI.md §33.8): the tabs as MainScreen keeps them (saved in `saved`). Every change is a move of the screen
+ * M238 (MOBILE_UI.md §33.9): the tabs as MainScreen keeps them (saved in `saved`). Every change is a move of the screen
  * (`moved(before, after)`): a reveal or a link still loading lands nowhere after it (AppController.moves), and a tab
  * chosen again gets back the message it showed (PageStates.focusOnArrival).
  */
@@ -152,7 +152,7 @@ fun MainScreen(controller: AppController) {
     // bottom tab has its own (MainTabs); `stack` is the selected tab's. Saved as one string, so they survive a rotation,
     // and AppRoot keeps them per workspace (M16c).
     val savedTabs = rememberSaveable(stateSaver = TabStacksSaver) { mutableStateOf(MainTabs.initial) }
-    // M238 (MOBILE_UI.md §33.8): the message each tab showed (PageStates.FocusRecord), read as it changes; a tab chosen
+    // M238 (MOBILE_UI.md §33.9): the message each tab showed (PageStates.FocusRecord), read as it changes; a tab chosen
     // again gets its own back, and never another tab's reveal of the same conversation.
     val focusRecords = remember { HashMap<MainTab, PageStates.FocusRecord>() }
     val tabsState = remember(savedTabs) {
@@ -167,7 +167,7 @@ fun MainScreen(controller: AppController) {
     LaunchedEffect(tabsState) {
         snapshotFlow { PageStates.FocusRecord.of(tabsState.value, controller.messageFocus) }.collect { focusRecords[it.tab] = it }
     }
-    // M238 (MOBILE_UI.md §33.8): each page on a tab's stack keeps its state while it is there (PageStates): back from a
+    // M238 (MOBILE_UI.md §33.9): each page on a tab's stack keeps its state while it is there (PageStates): back from a
     // thread, a page or a folder, or a tab chosen again, shows it as it was left. A page that left every stack forgets it.
     val pageStates = rememberSaveableStateHolder()
     val livePages = remember(tabs) { PageStates.live(tabs) }
@@ -250,6 +250,25 @@ fun MainScreen(controller: AppController) {
         AdaptiveLayout.of(size.width.toDp().value, size.height.toDp().value)
     }
     var composing by rememberSaveable { mutableStateOf(false) }
+
+    /**
+     * M238 (MOBILE_UI.md §33.9 jump 9): a notification or a widget lands: what this screen had open over the page it
+     * leaves (a dialog, ✏️'s picker, a menu, a question, the status sheet) closes first, or the page landed on stayed
+     * under it (iOS `ScreenCovers.close`, 2026-11-13). The forms of their own (an event, a task, a workflow) stay.
+     */
+    fun closeCovers() {
+        dialog = null
+        composing = false
+        channelMenuFor = null
+        sectionMenuFor = null
+        sectionForm = null
+        bellOpen = false
+        confirmReadAll = false
+        confirmReadTimes = false
+        confirmLogout = false
+        statusMenu = false
+        confirmCallIn = null
+    }
     // M37 (MOBILE_UI.md §6.2): the conversations last opened on this device, for the jump screen.
     val recentConversationsKey = controller.accountKey?.let { RecentConversations.key(it) }
     var recentConversations by remember(recentConversationsKey) {
@@ -407,12 +426,13 @@ fun MainScreen(controller: AppController) {
         val id = controller.pendingChannelId ?: return@LaunchedEffect
         if (store.channel(id) != null) {
             controller.pendingChannelId = null
+            closeCovers()
             val reply = controller.pendingReply
             controller.pendingReply = null
             // M39: a reaction's notification: the message reacted to (the permalink path lands it, in its thread for a reply).
             val revealId = controller.pendingRevealId
             controller.pendingRevealId = null
-            // M238 (MOBILE_UI.md §33.8 jump 1): the reveal lands only if nothing moved meanwhile (a tap elsewhere while it
+            // M238 (MOBILE_UI.md §33.9 jump 1): the reveal lands only if nothing moved meanwhile (a tap elsewhere while it
             // loads, another notification); without it (offline) the conversation still opens, again only then. The
             // focus shown now stays until the reveal replaces it (PageStates.FocusRecord keeps it for its tab).
             val ticket = controller.moves.begin()
@@ -638,7 +658,7 @@ fun MainScreen(controller: AppController) {
             stack = MainNav.openFromThreadList(stack, channelId, entry.parent.id)
             return
         }
-        // M238 (MOBILE_UI.md §33.8 jump 1): only if nothing moved meanwhile (it went on whichever tab showed by then).
+        // M238 (MOBILE_UI.md §33.9 jump 1): only if nothing moved meanwhile (it went on whichever tab showed by then).
         val ticket = controller.moves.begin()
         scope.launch {
             controller.revealMessage(reply.id, channelId, entry.parent.id, ticket)
@@ -703,6 +723,7 @@ fun MainScreen(controller: AppController) {
         val (channelId, canvasId) = controller.pendingCanvas ?: return@LaunchedEffect
         val channel = store.channel(channelId) ?: return@LaunchedEffect
         controller.pendingCanvas = null
+        closeCovers()
         controller.messageFocus = null
         focusManager.clearFocus()
         tabs = MainTabs.landCanvas(tabs, MainTabs.landingTab(channel), channelId, canvasId)
@@ -711,6 +732,7 @@ fun MainScreen(controller: AppController) {
     LaunchedEffect(controller.pendingPage) {
         val pageId = controller.pendingPage ?: return@LaunchedEffect
         controller.pendingPage = null
+        closeCovers()
         controller.messageFocus = null
         focusManager.clearFocus()
         tabs = MainTabs.landPage(tabs, pageId)
@@ -748,12 +770,14 @@ fun MainScreen(controller: AppController) {
     LaunchedEffect(controller.pendingAttendance) {
         if (!controller.pendingAttendance) return@LaunchedEffect
         controller.pendingAttendance = false
+        closeCovers()
         openAttendanceBoard()
     }
     // The 未読・メンション / 今日の予定・締切 widgets' bodies: the home tab's list, the calendar, or 「タスク」.
     LaunchedEffect(controller.pendingWidgetScreen) {
         val screen = controller.pendingWidgetScreen ?: return@LaunchedEffect
         controller.pendingWidgetScreen = null
+        closeCovers()
         controller.messageFocus = null
         focusManager.clearFocus()
         tabs = when (screen) {
@@ -766,6 +790,7 @@ fun MainScreen(controller: AppController) {
     LaunchedEffect(controller.pendingLending) {
         val target = controller.pendingLending ?: return@LaunchedEffect
         controller.pendingLending = null
+        closeCovers()
         controller.messageFocus = null
         focusManager.clearFocus()
         tabs = MainTabs.landLending(tabs, target.itemId, target.loanId)
@@ -774,6 +799,7 @@ fun MainScreen(controller: AppController) {
     LaunchedEffect(controller.pendingActivity) {
         if (!controller.pendingActivity) return@LaunchedEffect
         controller.pendingActivity = false
+        closeCovers()
         controller.messageFocus = null
         focusManager.clearFocus()
         tabs = MainTabs.landActivity(tabs)
@@ -782,6 +808,7 @@ fun MainScreen(controller: AppController) {
     LaunchedEffect(controller.pendingReservations) {
         if (!controller.pendingReservations) return@LaunchedEffect
         controller.pendingReservations = false
+        closeCovers()
         controller.messageFocus = null
         focusManager.clearFocus()
         tabs = MainTabs.landReservations(tabs)
@@ -794,6 +821,7 @@ fun MainScreen(controller: AppController) {
         val channelId = target.channelId
         if (channelId != null && store.channel(channelId)?.isMember != true) return@LaunchedEffect
         controller.pendingEvent = null
+        closeCovers()
         controller.messageFocus = null
         focusManager.clearFocus()
         if (channelId != null) controller.calendarFilterPreset = channelId
@@ -827,6 +855,7 @@ fun MainScreen(controller: AppController) {
         val channelId = target.channelId
         if (channelId != null && store.channel(channelId)?.isMember != true) return@LaunchedEffect
         controller.pendingTask = null
+        closeCovers()
         controller.messageFocus = null
         focusManager.clearFocus()
         // A DM has no board (L9): its shared tasks show in 「タスク」 (自分の担当 / 自分が依頼した).

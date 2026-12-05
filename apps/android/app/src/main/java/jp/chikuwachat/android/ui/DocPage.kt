@@ -169,7 +169,7 @@ object DocPageText {
     }
 
     /**
-     * M238 (MOBILE_UI.md §33.8): the reader's block keys — a block's own source lines (and how many blocks with the same
+     * M238 (MOBILE_UI.md §33.9): the reader's block keys — a block's own source lines (and how many blocks with the same
      * lines come before it), so a block keeps its key when others are written, removed or ticked above it. The reader
      * was keyed by index: a block added above the one being read (someone else's edit, live) moved the text under the
      * reader by that block.
@@ -411,7 +411,7 @@ private fun DocPageView(
     var backlinks by remember(pageId) { mutableStateOf<List<PageItem>?>(null) }
     LaunchedEffect(pageId, page?.version, controller.engineStatus) { controller.wikiBacklinks(pageId)?.let { backlinks = it } }
     val children = remember(wikiVersion, page, pageId) { DocPageText.children(hub.pages, page, pageId) }
-    // M238 (MOBILE_UI.md §33.8): the reader keyed by its blocks, and its place kept with the page while it is on its stack
+    // M238 (MOBILE_UI.md §33.9): the reader keyed by its blocks, and its place kept with the page while it is on its stack
     // (back from a page, a conversation or a folder opened from it; PageStates) and across a rotation.
     val blockKeys = remember(text, readerSpans) { DocPageText.blockKeys(text, readerSpans) }
     val hasBacklinks = !backlinks.isNullOrEmpty()

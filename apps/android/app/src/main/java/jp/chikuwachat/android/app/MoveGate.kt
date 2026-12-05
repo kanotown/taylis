@@ -1,7 +1,7 @@
 package jp.chikuwachat.android.app
 
 /**
- * M238 (Android, docs/MOBILE_UI.md §33.8 jump 1): a move that waits for the server — a reveal's context, a permalink's
+ * M238 (Android, docs/MOBILE_UI.md §33.9 jump 1): a move that waits for the server — a reveal's context, a permalink's
  * message, a /c/ or /d/ link's lookup, a DM made for a person picked — lands only while it is still the newest thing
  * asked for. Each such move takes a ticket ([begin]); every later ticket, and every other move of the screen ([moved]:
  * MainScreen whenever its tabs change, a workspace switch), makes it stale ([current] false), and then it neither shows
