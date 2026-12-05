@@ -1382,7 +1382,7 @@ struct WikiPageDocument: View {
             // each arrival and departure (another reader opening the page, an entry gone after 45 s) moved the text being
             // read by the row's height. An inset at the bottom moves nothing (the 目次 button stays above it).
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                WikiPresenceRow(controller: controller, pageId: pageId, strip: true)
+                WikiPresenceRow(controller: controller, pageId: pageId)
             }
         }
     }
@@ -1732,23 +1732,18 @@ struct WikiPageCover: View {
 struct WikiPresenceRow: View {
     @Bindable var controller: AppController
     let pageId: String
-    /// A bar of its own under the reader (WikiPageDocument), rather than a line in a header.
-    var strip = false
 
+    /// A bar of its own under the reader (M238: in the body it moved the text being read, WikiPageDocument).
     var body: some View {
         if !controller.store.wikiPeople(pageId).isEmpty {
             TimelineView(.periodic(from: .now, by: 5)) { context in
                 let people = controller.store.wikiPeople(pageId, now: context.date)
                 if !people.isEmpty {
-                    if strip {
-                        VStack(spacing: 0) {
-                            Divider()
-                            row(people).padding(.horizontal, 16).padding(.vertical, 6)
-                        }
-                        .background(.bar)
-                    } else {
-                        row(people)
+                    VStack(spacing: 0) {
+                        Divider()
+                        row(people).padding(.horizontal, 16).padding(.vertical, 6)
                     }
+                    .background(.bar)
                 }
             }
         }

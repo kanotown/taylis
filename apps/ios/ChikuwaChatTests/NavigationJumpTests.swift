@@ -98,6 +98,26 @@ final class NavigationJumpTests: XCTestCase {
         XCTAssertNil(controller.focusLeftByPost) // no focus here: the screen that holds one says so itself
     }
 
+    func testWhatCountsAsAMoveOfThePersons() {
+        var nav = MainNavigation()
+        var next = nav
+        next.paths[.home] = [.channel("c1")]
+        XCTAssertTrue(MainNavigation.isMove(from: nav, to: next)) // a push
+        next = nav
+        next.tab = .dms
+        XCTAssertTrue(MainNavigation.isMove(from: nav, to: next)) // another tab
+        XCTAssertFalse(MainNavigation.isMove(from: nav, to: nav))
+        next = nav
+        next.setLayout(.split, isDm: { _ in false })
+        XCTAssertFalse(MainNavigation.isMove(from: nav, to: next)) // a rotation, the split set up
+        nav.setLayout(.split, isDm: { _ in false })
+        nav.youSheet = true
+        next = nav
+        next.youSheet = false
+        XCTAssertFalse(MainNavigation.isMove(from: nav, to: next)) // 自分 closed (a notification's tap closes covers first)
+        XCTAssertTrue(MainNavigation.isMove(from: next, to: nav)) // … opened: a move
+    }
+
     // MARK: a list read past its first page keeps it when it comes back (§33.8 6.)
 
     func testAListsFirstPageReadAgainKeepsThePagesReadFurther() {
@@ -180,9 +200,13 @@ final class NavigationJumpTests: XCTestCase {
         }
         app = controller
         defer { StubProtocol.handler = nil }
+        // The second row's reveal (started while the first loaded: `startMove` above) answers first …
         let first = await controller.revealMessage(id: "m5", channelId: "c1", parentId: nil)
-        XCTAssertFalse(first) // the caller pushes nothing for it
+        XCTAssertFalse(first) // … and the first, answering after it, pushes nothing and takes no focus
         XCTAssertNil(controller.messageFocus)
+        let second = await controller.revealMessage(id: "m6", channelId: "c1", parentId: nil)
+        XCTAssertTrue(second)
+        XCTAssertEqual(controller.messageFocus?.messageId, "m6")
     }
 
     func testAPermalinkThatAnswersAfterTheScreenMovedOpensNothing() async {

@@ -296,6 +296,17 @@ struct MainNavigation: Equatable {
         return before.count - after.count > 1 || old.first != new.first
     }
 
+    /// M238 (MOBILE_UI.md §33.8): whether a change is a move of the person's, which supersedes a reveal still loading
+    /// (AppController.moveSerial). Not a change of layout (a rotation, the split set up as the screen first comes, after
+    /// a workspace switch), nor 自分's sheet going (a notification's tap closes what covers the screen first, then opens
+    /// its link: that link must not be dropped).
+    static func isMove(from old: MainNavigation, to new: MainNavigation) -> Bool {
+        guard old != new, old.layout == new.layout else { return false }
+        var covered = old
+        covered.youSheet = new.youSheet
+        return !(covered == new && !new.youSheet)
+    }
+
     /// ⌘[ : one screen back (not past the detail column's first screen or a tab's root).
     mutating func back() {
         if layout == .split {

@@ -340,11 +340,11 @@ struct MainView: View {
         .onChange(of: nav.paths) { old, new in
             lastConversations = SwipeNav.noteLeft(lastConversations, previous: old, next: new)
         }
-        // M238 (MOBILE_UI.md §33.8): every move (a tab, a push or a Back, a sheet) supersedes a reveal still loading, and
-        // the reveals made from now on are for the tab in front.
-        .onChange(of: nav) { _, _ in controller.screenMoved() }
-        .onChange(of: sheet) { _, _ in controller.screenMoved() }
-        .onChange(of: jumpShown) { _, _ in controller.screenMoved() }
+        // M238 (MOBILE_UI.md §33.8): every move (a tab, a push or a Back, a sheet coming up) supersedes a reveal still
+        // loading, and the reveals made from now on are for the tab in front (MainNavigation.isMove).
+        .onChange(of: nav) { old, new in if MainNavigation.isMove(from: old, to: new) { controller.screenMoved() } }
+        .onChange(of: sheet) { _, new in if new != nil { controller.screenMoved() } }
+        .onChange(of: jumpShown) { _, shown in if shown { controller.screenMoved() } }
         .onChange(of: revealTabNow, initial: true) { _, tab in controller.revealTab = tab }
         .onChange(of: goneChannel) { _, gone in
             guard gone else { return }
