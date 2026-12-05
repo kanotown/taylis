@@ -698,6 +698,34 @@ final class WikiHubTests: XCTestCase {
         clock.drain()
     }
 
+    /// M238 (MOBILE_UI.md §33.8): a page's screen lets go of the page while another is pushed over it (or another tab
+    /// is in front) and holds it again on its return. The hub may have dropped the idle saver meanwhile; the new one
+    /// starts from the kept copy at once — never `.loading`, which would build the reader again at its top — and asks
+    /// whether it is still current.
+    func testAPageHeldAgainAfterItsScreenWasCoveredStartsFromItsKeptCopy() async throws {
+        let store = Store()
+        let api = FakeWikiApi()
+        let item = page("p", version: 2)
+        api.tree = [item]
+        api.pages["p"] = out(item, body: "長いページの本文")
+        let hub = hub(api, store: store)
+        await hub.bootstrap(WikiBootstrap(changeSeq: 1))
+        let first = try XCTUnwrap(hub.hold("p"))
+        await first.settled()
+        hub.release("p") // a linked page pushed over it
+        await first.settled()
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertNil(hub.current("p")) // idle: dropped
+        let again = try XCTUnwrap(hub.hold("p")) // Back
+        XCTAssertFalse(again === first)
+        XCTAssertEqual(again.status, .saved)
+        XCTAssertEqual(again.text, "長いページの本文")
+        await again.settled()
+        XCTAssertEqual(api.pageEtags.last, .some("\"v2-edit\"")) // still current? (If-None-Match)
+        XCTAssertEqual(again.text, "長いページの本文")
+        hub.release("p")
+    }
+
     func testAPageReadOfflineComesFromTheKeptCopyAndTypingWaitsWithTheSameKey() async throws {
         let clock = ManualCanvasClock()
         let store = Store()

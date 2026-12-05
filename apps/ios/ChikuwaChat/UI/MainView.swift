@@ -102,9 +102,18 @@ struct MainView: View {
     private func push(_ route: MainRoute, on tab: MainTab) { nav.push(route, on: tab) }
 
     /// From a notification, a permalink, a search result, a new DM: a DM on the DM tab, a channel on the home tab, its
-    /// stack replaced (M34 (7)); alone in the detail column in the split.
-    private func land(_ channelId: String, parentId: String? = nil) {
+    /// stack replaced (M34 (7)); alone in the detail column in the split. `revealed`: its message was just revealed
+    /// (a permalink), for the screens of the tab it lands on (M238, FocusHold).
+    private func land(_ channelId: String, parentId: String? = nil, revealed: Bool = false) {
         nav.land(channelId, isDm: isDm(channelId), parentId: isPreview(channelId) ? nil : parentId)
+        if revealed { controller.retargetFocus(channelId, to: revealTabNow) }
+    }
+
+    /// M238 (MOBILE_UI.md §33.8): the tab whose screens a reveal made now is for (`AppController.revealTab`): the
+    /// selected tab, the split's detail column (`.home`), the search's sheet over the split (`.search`).
+    private var revealTabNow: MainTab {
+        if sheet == .search || sheet?.isCanvasSearch == true || sheet?.isPageSearch == true { return .search }
+        return nav.layout == .split ? .home : nav.tab
     }
 
     /// A revealed message (a list row): its conversation on this tab's stack, into its thread if a reply.
@@ -164,6 +173,8 @@ struct MainView: View {
         }
         let fromSearchTab = nav.layout == .tabs && nav.tab == .search
         nav.setLayout(layout, isDm: isDm)
+        // The reveal on screen goes with its conversation into the other layout's screens (M238, FocusHold).
+        controller.retargetFocus(to: revealTabNow)
         // The split has no 検索 tab: its search is the sheet (a new search; the tab's results are not carried).
         if fromSearchTab, nav.layout == .split, sheet == nil { sheet = .search }
     }
@@ -212,9 +223,9 @@ struct MainView: View {
             case .newDm: NewDmView(controller: controller) { id in land(id) }
             case .directory: DirectoryView(controller: controller) { id in land(id) }
             case .newChannel: NewChannelView(controller: controller) { id in land(id) }
-            case .search: SearchView(controller: controller)
-            case .canvasSearch(let params): SearchView(controller: controller, initial: params, initialTab: .canvases)
-            case .pageSearch(let params): SearchView(controller: controller, initial: params, initialTab: .pages)
+            case .search: SearchView(controller: controller).environment(\.screenTab, .search)
+            case .canvasSearch(let params): SearchView(controller: controller, initial: params, initialTab: .canvases).environment(\.screenTab, .search)
+            case .pageSearch(let params): SearchView(controller: controller, initial: params, initialTab: .pages).environment(\.screenTab, .search)
             case .browse: ChannelBrowserView(controller: controller) { id in land(id) }
             case .workspaces: WorkspaceSwitcherSheet(controller: controller)
             case .newSection: SectionFormView(controller: controller, section: nil)
@@ -315,7 +326,7 @@ struct MainView: View {
                 controller.pageLink = nil
                 controller.driveLink = nil
                 previewMessageId = note.userInfo?["messageId"] as? String
-                land(id, parentId: note.userInfo?["parentId"] as? String)
+                land(id, parentId: note.userInfo?["parentId"] as? String, revealed: note.userInfo?["revealed"] as? Bool == true)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .chikuwaCloseConversation)) { note in
@@ -329,6 +340,12 @@ struct MainView: View {
         .onChange(of: nav.paths) { old, new in
             lastConversations = SwipeNav.noteLeft(lastConversations, previous: old, next: new)
         }
+        // M238 (MOBILE_UI.md §33.8): every move (a tab, a push or a Back, a sheet) supersedes a reveal still loading, and
+        // the reveals made from now on are for the tab in front.
+        .onChange(of: nav) { _, _ in controller.screenMoved() }
+        .onChange(of: sheet) { _, _ in controller.screenMoved() }
+        .onChange(of: jumpShown) { _, _ in controller.screenMoved() }
+        .onChange(of: revealTabNow, initial: true) { _, tab in controller.revealTab = tab }
         .onChange(of: goneChannel) { _, gone in
             guard gone else { return }
             nav.dropChannels { store.channel($0) == nil }
@@ -438,6 +455,7 @@ struct MainView: View {
             // 2026-10-27 (MOBILE_UI.md §6.2): the message search as a tab, on a stack of its own. Not `Tab(role:
             // .search)`: iOS 26 draws that one apart at the bar's end, and the order is ホーム・DM・アクティビティ・検索・自分.
             SearchTabView(controller: controller, path: $nav.searchPath, command: nav.searchCommand)
+                .environment(\.screenTab, .search) // M238 (FocusHold)
                 .tabItem { Label("検索", systemImage: "magnifyingglass") }
                 .tag(MainTab.search)
             YouView(controller: controller, path: $youPath, onOpenAttendance: openAttendance)
@@ -834,6 +852,7 @@ struct MainView: View {
                 Divider()
                 ThreadView(controller: controller, channelId: thread.channelId, parentId: thread.parentId, onClose: { nav.openThread = nil })
             }
+            .environment(\.screenTab, .home) // the detail column's (M238)
             .id(thread.parentId)
             .inspectorColumnWidth(min: 340, ideal: 400, max: 520)
         }
@@ -843,6 +862,7 @@ struct MainView: View {
     /// without the tab bar (`MainRoute.hidesTabBar`).
     private func screen(_ route: MainRoute, on tab: MainTab) -> some View {
         screenContent(route, on: tab).modifier(HidesTabBar(when: route.hidesTabBar))
+            .environment(\.screenTab, tab) // M238: the reveals for this tab's screens (FocusHold)
     }
 
     @ViewBuilder

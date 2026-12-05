@@ -1269,6 +1269,7 @@ struct SearchStackScreen: View {
 
     var body: some View {
         content.modifier(HidesTabBar(when: route.hidesTabBar))
+            .environment(\.screenTab, .search) // M238: the search's reveals are for its own screens (FocusHold)
     }
 
     @ViewBuilder

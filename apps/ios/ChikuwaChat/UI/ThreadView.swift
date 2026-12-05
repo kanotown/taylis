@@ -67,22 +67,31 @@ struct ThreadView: View {
     @State private var jumpTask: Task<Void, Never>?
     /// THREADS.md: the root deleted while the thread is shown closes it; opened already deleted, it says so.
     @State private var rootWatch = ThreadRootWatch()
+    /// M238 (MOBILE_UI.md §33.8): the reveal into this thread it shows, kept while it stays on its stack (FocusHold),
+    /// and the tab it is on.
+    @State private var focusHold = FocusHold()
+    @Environment(\.screenTab) private var screenTab
+    private var heldFocus: AppController.MessageFocus? { focusHold.current(controller.messageFocus, tab: screenTab, matches: showsHere) }
+    private func showsHere(_ focus: AppController.MessageFocus) -> Bool { focus.channelId == channelId && focus.parentId == parentId }
     private var rootDeleted: Bool { controller.store.deletedThreadRoots.contains(parentId) }
     private var entry: ThreadEntry? { controller.store.threads[parentId] }
     /// Every reply fetched and my read position loaded: only then is 「最初の未読返信」 known.
     private var threadReady: Bool { (controller.engine?.threadComplete(parentId) ?? false) && entry != nil }
     /// The reply (or the parent) to show: a search hit, a permalink, a link tapped in this thread (PermalinkJump.thread).
-    private var focusReplyId: String? { controller.messageFocus.flatMap { $0.parentId == parentId ? $0.messageId : nil } }
+    private var focusReplyId: String? { heldFocus?.messageId }
     /// Changes with every reveal into this thread, also of the message already in focus (a link tapped again).
-    private var focusRequest: String? { controller.messageFocus.flatMap { $0.parentId == parentId ? $0.request : nil } }
-    /// A reveal in this conversation of a message outside this thread (PermalinkJump.revealsElsewhere).
+    private var focusRequest: String? { heldFocus?.request }
+    /// A reveal in this conversation of a message outside this thread (PermalinkJump.revealsElsewhere), on this tab:
+    /// another tab's reveal into the conversation leaves this thread open (M238).
     private var elsewhereRequest: String? {
-        controller.messageFocus.flatMap { PermalinkJump.revealsElsewhere($0, channelId: channelId, threadParentId: parentId) ? $0.request : nil }
+        controller.messageFocus.flatMap {
+            FocusHold.forTab($0, tab: screenTab) && PermalinkJump.revealsElsewhere($0, channelId: channelId, threadParentId: parentId) ? $0.request : nil
+        }
     }
     private var parent: MessageState? {
         controller.store.message(channelId, id: parentId)
             ?? entry.map { MessageState($0.parent) }
-            ?? controller.messageFocus?.context.first { $0.id == parentId }
+            ?? (heldFocus ?? controller.messageFocus)?.context.first { $0.id == parentId }
             ?? controller.timesFeed.parent(parentId).map { MessageState($0) } // opened from the Times feed (review #8)
     }
     private var replies: [MessageState] { controller.store.replies(channelId, parentId: parentId) }
@@ -140,6 +149,7 @@ struct ThreadView: View {
                     .onUserScroll {
                         if provisional && !positioned { userScrolled = true }
                         if anchor.landing != nil { landingInterrupted = true }
+                        jumpTask?.cancel() // M238: a revealed reply is not scrolled to again under the reader's finger
                     }
                     .background(CoverProbe.Marker(probe: cover))
                     .onPreferenceChange(VisibleReplyFrames.self) { visible in
@@ -191,6 +201,10 @@ struct ThreadView: View {
                 // A link in this thread to another of its messages (PermalinkJump.thread), or a reveal into it while it is
                 // open: the thread is placed already, so `position` does nothing more; it scrolls to the message here.
                 .onChange(of: focusRequest) { _, request in if request != nil { jumpToFocus(proxy) } }
+                // M238: the reveals as this thread sees them (FocusHold).
+                .onChange(of: controller.messageFocus?.request, initial: true) { _, _ in
+                    focusHold.see(controller.messageFocus, tab: screenTab, matches: showsHere)
+                }
                 .onChange(of: elsewhereRequest) { _, request in if request != nil { onRevealElsewhere?() } }
             }
             if let channel = controller.store.channel(channelId), channel.isMember, !channel.channel.archived, parent != nil {
@@ -464,10 +478,11 @@ struct ThreadView: View {
     /// A focus reply in the middle; again while the lazy rows' estimated heights leave it off screen (ChannelView).
     private func center(_ key: String, rowId: String?, _ proxy: ScrollViewProxy) {
         proxy.scrollTo(key, anchor: .center)
-        Task {
+        jumpTask?.cancel()
+        jumpTask = Task {
             for _ in 0..<3 {
                 try? await Task.sleep(nanoseconds: 200_000_000)
-                guard let rowId, visibleFrames[rowId].map({ $0.maxY > 0 && $0.minY < viewportHeight }) != true else { return }
+                guard !Task.isCancelled, let rowId, visibleFrames[rowId].map({ $0.maxY > 0 && $0.minY < viewportHeight }) != true else { return }
                 proxy.scrollTo(key, anchor: .center)
             }
         }

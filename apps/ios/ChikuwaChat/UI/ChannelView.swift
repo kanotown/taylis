@@ -67,6 +67,12 @@ struct ChannelView: View {
     private static let margin: CGFloat = 12
     /// What the other layout's view of this conversation had (LayoutCarry): its place in the list, taken by `position`.
     @State private var carriedRowId: String?
+    /// M238 (MOBILE_UI.md §33.8): the reveal this conversation shows, kept while it stays on its stack (another tab in
+    /// front lets go of `AppController.messageFocus`, not of this), and the tab it is on.
+    @State private var focusHold = FocusHold()
+    @Environment(\.screenTab) private var screenTab
+    /// The scrolls that bring a revealed message into view again (LazyVStack's estimates): the reader's finger stops them.
+    @State private var focusScroll: Task<Void, Never>?
 
     enum ChannelSheet: Identifiable {
         case addMember
@@ -76,8 +82,15 @@ struct ChannelView: View {
 
     private var channel: ChannelState? { controller.store.channel(channelId) }
     /// A message of this conversation to show in the timeline; not one shown in its open thread only (a link between
-    /// replies of that thread, PermalinkJump.thread), which leaves the timeline as it is.
-    private var focus: AppController.MessageFocus? { controller.messageFocus.flatMap { $0.channelId == channelId && !$0.threadOnly ? $0 : nil } }
+    /// replies of that thread, PermalinkJump.thread), which leaves the timeline as it is. The one this screen took
+    /// (FocusHold).
+    private var focus: AppController.MessageFocus? { focusHold.current(controller.messageFocus, tab: screenTab, matches: showsHere) }
+    private func showsHere(_ focus: AppController.MessageFocus) -> Bool { focus.channelId == channelId && !focus.threadOnly }
+    /// 「最新の会話へ」: back to the conversation's own rows (the reveal let go here too, so no screen takes it again).
+    private func leaveFocus() {
+        if let held = focusHold.focus, controller.messageFocus?.request == held.request { controller.messageFocus = nil }
+        focusHold.leave()
+    }
     private var messages: [MessageState] {
         if let focus {
             return focus.context.map { message in
@@ -216,12 +229,14 @@ struct ChannelView: View {
         case .center(let key):
             proxy.scrollTo(key, anchor: .center)
             // LazyVStack places by estimated heights, so one scroll can stop short of a row far up (a pin or search
-            // result revealed in a long context): again while it is not on screen, as the landing does.
+            // result revealed in a long context): again while it is not on screen, as the landing does — not after the
+            // reader has taken the list (M238: it was pulled back from under the finger).
             let id = messages.first { $0.rowKey == key }?.id
-            Task {
+            focusScroll?.cancel()
+            focusScroll = Task {
                 for _ in 0..<3 {
                     try? await Task.sleep(nanoseconds: 200_000_000)
-                    guard focus != nil, let id, visibleFrames[id].map(partlyShown) != true else { return }
+                    guard !Task.isCancelled, focus != nil, let id, visibleFrames[id].map(partlyShown) != true else { return }
                     proxy.scrollTo(key, anchor: .center)
                 }
             }
@@ -458,7 +473,7 @@ struct ChannelView: View {
                     HStack {
                         Text("検索位置の前後の会話").font(.caption)
                         Spacer()
-                        Button("最新の会話へ") { controller.messageFocus = nil }
+                        Button("最新の会話へ") { leaveFocus() }
                     }.padding(10)
                 }
                 if let banner = unreadBanner, let channel {
@@ -544,6 +559,7 @@ struct ChannelView: View {
                             if !positioned && !messages.isEmpty { userScrolled = true }
                             if anchor.landing != nil { landingInterrupted = true } // never pull the list from under a finger
                             newRowsJump?.cancel()
+                            focusScroll?.cancel()
                             olderStalled = false // M25: the reader scrolled: the top row may try again
                         }
                         .onScrollMotion { moving in
@@ -774,6 +790,19 @@ struct ChannelView: View {
         .onChange(of: (thread == nil || threadInPane) && !showInfo) { _, back in if back { sheetClosed() } }
         .onChange(of: tab) { _, tab in
             if tab == .messages { sheetClosed() } else { KeyboardBehavior.dismiss() } // the input is under the pins / files
+            controller.screenMoved() // M238: a reveal still loading (a pin, a file) does not take the screen back
+        }
+        .onChange(of: showInfo) { _, _ in controller.screenMoved() }
+        // M238: the reveals as this screen sees them (FocusHold): taken when new and for it, kept when let go elsewhere.
+        .onChange(of: controller.messageFocus?.request, initial: true) { _, _ in
+            focusHold.see(controller.messageFocus, tab: screenTab, matches: showsHere)
+        }
+        .onChange(of: controller.postLeave) { _, leave in
+            // A post of mine from here leaves the message's surroundings for the newest rows (SYNC_PROTOCOL.md §10.1 4.),
+            // also when the reveal here was let go elsewhere already (another tab in front meanwhile).
+            guard focusHold.leftByPost(leave, channelId: channelId, tab: screenTab) else { return }
+            controller.focusLeftByPost = channelId
+            focusHold.leave()
         }
         .messageSheets(controller, sheet: $messageSheet, openThread: { thread = ThreadTarget(id: $0.parentId ?? $0.id) },
                        markUnread: markUnreadAction, onClosed: sheetClosed)

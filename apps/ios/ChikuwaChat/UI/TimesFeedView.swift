@@ -110,9 +110,11 @@ struct TimesFeedView: View {
     private func openThread(channelId: String, id: String, parentId: String?) {
         let target = FeedThread(channelId: channelId, parentId: parentId ?? id)
         guard parentId != nil else { thread = target; return }
+        let ticket = controller.startMove()
         Task {
             await controller.loadTimesFeedParent(channelId: target.channelId, parentId: target.parentId)
-            thread = target
+            // M238: not over wherever the person went while the parent loaded.
+            if controller.stillCurrent(ticket) { thread = target }
         }
     }
 

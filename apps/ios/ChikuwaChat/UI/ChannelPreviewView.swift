@@ -238,7 +238,11 @@ struct ChannelPreviewView: View {
     private var refused: Bool { PreviewJoin.refused(previewBeforeJoin: previewBeforeJoin, refusedByServer: model.refusedByServer) }
     private var messages: [MessageState] { model.messages }
     /// A link's message in this preview (AppController.openPermalink): highlighted, scrolled to, a reply's thread opened.
-    private var focus: AppController.MessageFocus? { controller.messageFocus.flatMap { $0.channelId == channelId && !$0.threadOnly ? $0 : nil } }
+    /// M238: a reveal for another tab's screens leaves this one as it is (FocusHold.forTab); this view keeps its rows.
+    private var focus: AppController.MessageFocus? {
+        controller.messageFocus.flatMap { $0.channelId == channelId && !$0.threadOnly && FocusHold.forTab($0, tab: screenTab) ? $0 : nil }
+    }
+    @Environment(\.screenTab) private var screenTab
     /// The focus request this view has shown (a view coming back on screen does not move again).
     @State private var shownRequest: String?
     /// The row to bring to the middle once the rows are there.

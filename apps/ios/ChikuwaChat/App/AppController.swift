@@ -27,18 +27,61 @@ final class AppController {
         /// New for every reveal, so a reveal of the message already in focus (the same link tapped again after scrolling
         /// away) scrolls to it again.
         var serial = 0
+        /// M238 (MOBILE_UI.md §33.8): the phone's tab whose screens show it (`revealTab` as it was revealed, the landing
+        /// tab once MainView lands it); nil: any screen (the split, a sheet). A conversation open on another tab keeps
+        /// its own place (FocusHold).
+        var tab: MainTab?
         /// What the screens watch to scroll to the message again.
         var request: String { "\(messageId):\(serial)" }
     }
+    /// The latest reveal. The conversation and thread screens take it once (FocusHold) and keep it while they stay on
+    /// their stack; MainView lets go of it here when the front conversation changes, so a screen opened later does not
+    /// take an old one.
     var messageFocus: MessageFocus?
     @ObservationIgnored private var focusSerial = 0
     private func nextFocusSerial() -> Int {
         focusSerial += 1
         return focusSerial
     }
+    /// M238: the tab the screen in front is on (MainView keeps it; `.search` while the search sheet is up in the split),
+    /// written into each reveal (`MessageFocus.tab`).
+    @ObservationIgnored var revealTab: MainTab?
+    /// M238: the reveal of `channelId` now belongs to `tab`'s screens (MainView landed it there, or the layout changed).
+    func retargetFocus(_ channelId: String? = nil, to tab: MainTab?) {
+        guard var focus = messageFocus, channelId == nil || focus.channelId == channelId, focus.tab != tab else { return }
+        focus.tab = tab
+        messageFocus = focus
+    }
+
+    // MARK: moves while something loads (M238, MOBILE_UI.md §33.8)
+
+    /// The screen's moves (a tab, a push or a Back, a sheet), counted. A reveal waits for the server before it shows
+    /// its message and moves the screen; one that started before the latest move (or before another reveal) does
+    /// nothing when it answers: it pulled the screen back to a conversation, or pushed a second copy of it, after the
+    /// person had moved on (the desktop's §33.3 1. on the phone).
+    @ObservationIgnored private(set) var moveSerial = 0
+    /// MainView and the screens call it whenever what is in front changes.
+    func screenMoved() { moveSerial += 1 }
+    /// A load that will move the screen starts: it supersedes the ones under way. Check it with `stillCurrent`.
+    func startMove() -> Int {
+        moveSerial += 1
+        return moveSerial
+    }
+    /// Nothing moved and nothing else started since `ticket`.
+    func stillCurrent(_ ticket: Int) -> Bool { moveSerial == ticket }
+
     /// The conversation whose message focus a post sent from this device just left (postedFromHere): ChannelView lands
     /// at its newest row, where the post is, instead of where a fresh open would (the unread divider). Taken once.
     var focusLeftByPost: String?
+    /// M238: every top-level post of mine sent from here, by conversation: a screen that keeps a reveal of that
+    /// conversation (FocusHold) lets it go, though the focus here was let go already (another tab came in front).
+    struct PostLeave: Equatable {
+        let channelId: String
+        let serial: Int
+        /// The tab it was sent on (`revealTab`).
+        var tab: MainTab?
+    }
+    var postLeave: PostLeave?
     /// M45: a canvas link (`<server>/c/<id>`) tapped in a message: its screen shows over everything (MainView).
     var canvasLink: CanvasLinkTarget?
     /// An event link (`<server>/e/<id>`) tapped in a message or a canvas: its form shows over everything (MainView).
@@ -90,6 +133,7 @@ final class AppController {
     /// the message never shows the post (user report 2026-10-10: sent from a pinned message's surroundings, the post did
     /// not appear until 「最新の会話へ」), and the highlight goes. SYNC_PROTOCOL.md §10.1 4.
     func postedFromHere(in channelId: String) {
+        postLeave = PostLeave(channelId: channelId, serial: nextFocusSerial(), tab: revealTab)
         guard messageFocus?.channelId == channelId else { return }
         focusLeftByPost = channelId
         messageFocus = nil
@@ -98,6 +142,10 @@ final class AppController {
     func revealMessage(_ message: MessageOut) async -> Bool {
         await revealMessage(id: message.id, channelId: message.channelId, parentId: message.parentId)
     }
+
+    /// What a reveal came to: shown, failed (its error is shown), or superseded by a move or another reveal while it
+    /// loaded (M238): nothing is to happen for it then.
+    enum RevealOutcome: Equatable { case shown, failed, superseded }
 
     /// A conversation the store does not hold yet (a public channel I have not joined that is archived, so not among the
     /// browsable ones; the list not loaded yet): asked for, and kept as browsable when I am not a member, so its preview
@@ -109,9 +157,16 @@ final class AppController {
         store.upsertChannel(channel, isMember: false)
     }
 
-    /// Focus a message known only by its ids (M11i files list): the context comes from the server.
-    func revealMessage(id: String, channelId: String, parentId: String?) async -> Bool {
-        guard let api else { return false }
+    /// Focus a message known only by its ids (M11i files list): the context comes from the server. False also when the
+    /// screen moved (or another reveal started) while it loaded (`reveal`).
+    func revealMessage(id: String, channelId: String, parentId: String?, ticket: Int? = nil) async -> Bool {
+        await reveal(id: id, channelId: channelId, parentId: parentId, ticket: ticket) == .shown
+    }
+
+    /// `ticket`: the move a caller started before loading something else first (openPermalink); else this starts one.
+    func reveal(id: String, channelId: String, parentId: String?, ticket: Int? = nil) async -> RevealOutcome {
+        guard let api else { return .failed }
+        let ticket = ticket ?? startMove()
         do {
             await ensureChannel(channelId)
             let context = try await api.messageContext(id)
@@ -123,25 +178,31 @@ final class AppController {
                     store.threadRootDeleted(channelId, parentId)
                 }
             }
+            guard stillCurrent(ticket) else { return .superseded }
             messageFocus = MessageFocus(channelId: channelId, messageId: id, parentId: parentId, context: context.map(MessageState.init),
-                                        serial: nextFocusSerial())
-            return true
-        } catch { self.error = describe(error); return false }
+                                        serial: nextFocusSerial(), tab: revealTab)
+            return .shown
+        } catch {
+            self.error = describe(error)
+            return .failed
+        }
     }
 
     /// A link to a message of the thread it was tapped in (PermalinkJump.thread): the thread's replies fetched again (a
     /// reply newer than the ones held), then the message focused there only. Nothing navigates: the open thread scrolls
     /// to it (ThreadView.jump).
-    func revealInThread(id: String, channelId: String, parentId: String) async -> Bool {
+    func revealInThread(id: String, channelId: String, parentId: String, ticket: Int? = nil) async -> Bool {
         guard let api else { return false }
+        let ticket = ticket ?? startMove()
         do {
             for reply in try await api.replies(messageId: parentId) { store.upsertMessage(reply) }
         } catch let error as ApiError where error.code == "message_not_found" {
             store.threadRootDeleted(channelId, parentId)
             return false
         } catch { self.error = describe(error); return false }
+        guard stillCurrent(ticket) else { return false }
         messageFocus = MessageFocus(channelId: channelId, messageId: id, parentId: parentId, context: [], threadOnly: true,
-                                    serial: nextFocusSerial())
+                                    serial: nextFocusSerial(), tab: revealTab)
         return true
     }
 
@@ -1556,6 +1617,8 @@ final class AppController {
     /// left an open thread as it was, already positioned, so a link to another reply of it did not move it.
     func openPermalink(_ messageId: String, from context: MessageLinkContext? = nil) async {
         guard let api else { return }
+        // M238: a move (or another link) while the message loads: this one does nothing when it answers.
+        let ticket = startMove()
         do {
             let message = try await api.message(id: messageId)
             // Not held yet (archived, or the browsable list not loaded): it would show 「会話が見つかりません」.
@@ -1565,24 +1628,25 @@ final class AppController {
             // the same preview moves it (it loaded once and stayed where it was).
             if store.channel(message.channelId)?.isMember == false {
                 let context = try await api.messageContext(message.id)
+                guard stillCurrent(ticket) else { return }
                 messageFocus = MessageFocus(channelId: message.channelId, messageId: message.id, parentId: message.parentId,
-                                            context: context.map(MessageState.init), serial: nextFocusSerial())
+                                            context: context.map(MessageState.init), serial: nextFocusSerial(), tab: revealTab)
                 NotificationCenter.default.post(name: .chikuwaOpenChannel, object: nil,
-                                                userInfo: ["id": message.channelId, "messageId": message.id])
+                                                userInfo: ["id": message.channelId, "messageId": message.id, "revealed": true])
                 return
             }
             switch PermalinkJump.of(channelId: message.channelId, messageId: message.id, parentId: message.parentId, from: context) {
             case .thread(let parentId):
-                _ = await revealInThread(id: message.id, channelId: message.channelId, parentId: parentId)
+                _ = await revealInThread(id: message.id, channelId: message.channelId, parentId: parentId, ticket: ticket)
                 return
             case .timeline:
-                _ = await revealMessage(id: message.id, channelId: message.channelId, parentId: nil)
+                _ = await revealMessage(id: message.id, channelId: message.channelId, parentId: nil, ticket: ticket)
                 return
             case .open: break
             }
-            if await revealMessage(message) {
+            if await revealMessage(id: message.id, channelId: message.channelId, parentId: message.parentId, ticket: ticket) {
                 NotificationCenter.default.post(name: .chikuwaOpenChannel, object: nil,
-                                                userInfo: ["id": message.channelId, "parentId": message.parentId as Any])
+                                                userInfo: ["id": message.channelId, "parentId": message.parentId as Any, "revealed": true])
             }
         } catch { self.error = describe(error) }
     }

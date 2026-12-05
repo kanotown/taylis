@@ -27,11 +27,12 @@ struct ThreadsListView: View {
 
     /// A reply under a card: its thread, landing on the reply (the thread view scrolls to and marks the focused reply).
     /// The focus comes first, as an activity reply's does; the thread opens at its usual place when it cannot be had.
+    /// Not when the screen moved (another reply tapped, Back) while it loaded (M238): the thread came up over wherever
+    /// the person had gone.
     private func openReply(_ reply: MessageState, of entry: ThreadEntry) {
         let open = Target(id: entry.parent.id, channelId: entry.state.channelId)
         Task {
-            _ = await controller.revealMessage(id: reply.id, channelId: reply.channelId, parentId: entry.parent.id)
-            target = open
+            if await controller.reveal(id: reply.id, channelId: reply.channelId, parentId: entry.parent.id) != .superseded { target = open }
         }
     }
 

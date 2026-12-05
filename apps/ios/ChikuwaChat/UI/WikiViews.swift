@@ -642,7 +642,10 @@ struct WikiPageScreen: View {
     let pageId: String
     /// A page link, a breadcrumb or a child page tapped here.
     let onOpenPage: (String) -> Void
-    @State private var saver: CanvasSaver?
+    /// M238 (MOBILE_UI.md §33.8): the page's saver, kept while a page is pushed over this one or another tab is in front
+    /// (SaverHold): back here, the page is where it was read, not built again at its top.
+    @State private var hold = SaverHold<CanvasSaver>()
+    private var saver: CanvasSaver? { hold.saver }
 
     var body: some View {
         Group {
@@ -657,15 +660,8 @@ struct WikiPageScreen: View {
                 ProgressView("読み込み中…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .onAppear {
-            if saver == nil { saver = controller.wiki?.hold(pageId) }
-        }
-        .onDisappear {
-            if saver != nil {
-                controller.wiki?.release(pageId)
-                saver = nil
-            }
-        }
+        .onAppear { hold.appeared { controller.wiki?.hold(pageId) } }
+        .onDisappear { hold.disappeared { controller.wiki?.release(pageId) } }
     }
 }
 
@@ -839,7 +835,9 @@ struct WikiPageDocument: View {
                               onOpenPage: onOpenPage)
         }
         .onChange(of: wysiwygEnabled) { _, _ in warmUpEditor() }
-        .onDisappear { editorSession = nil }
+        // A page pushed over this one (a link in the body), another tab: the reading view's warm editor goes, made again
+        // as it comes back (`warmUpEditor`). The editor in use stays, the page kept as it was (M238, SaverHold).
+        .onDisappear { if mode == .view { editorSession = nil } }
         .sheet(item: $section) { target in
             CanvasSectionSheet(controller: controller, saver: saver, line: target.line, isPage: true)
         }

@@ -122,26 +122,21 @@ struct CanvasScreen: View {
     var onTrashed: () -> Void = {}
     /// M58: 「コメント」 (nil: not offered here).
     var onOpenThread: ((String) -> Void)? = nil
-    @State private var saver: CanvasSaver?
+    /// M238 (MOBILE_UI.md §33.8): the canvas's saver, kept while a comment's thread is pushed over it or another tab is
+    /// in front (SaverHold): back here, the canvas is where it was read, not built again at its top.
+    @State private var hold = SaverHold<CanvasSaver>()
 
     var body: some View {
         Group {
-            if let saver {
+            if let saver = hold.saver {
                 CanvasDocument(controller: controller, channel: channel, saver: saver, onOpenList: onOpenList, onTrashed: onTrashed,
                                onOpenThread: onOpenThread)
             } else {
                 ProgressView("読み込み中…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .onAppear {
-            if saver == nil { saver = controller.engine?.canvases.hold(canvasId, channelId: channel.id) }
-        }
-        .onDisappear {
-            if saver != nil {
-                controller.engine?.canvases.release(canvasId)
-                saver = nil
-            }
-        }
+        .onAppear { hold.appeared { controller.engine?.canvases.hold(canvasId, channelId: channel.id) } }
+        .onDisappear { hold.disappeared { controller.engine?.canvases.release(canvasId) } }
     }
 }
 
