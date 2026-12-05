@@ -1303,3 +1303,237 @@ async def test_m229_rollups_ids_files_and_statuses_from_notion(
         )
     ).scalar_one()
     assert (carol.props or {})[no_id] == 3  # Ann 1, Bob 2
+
+
+# --- REVIEW-v0.1.105-main: what Taylis keeps of a synced database ------------------------------
+
+
+async def _schema_of(client: AsyncClient, database_id: Any) -> dict[str, Any]:
+    response = await client.get(f"{API}/wiki/databases/{database_id}")
+    assert response.status_code == 200, response.text
+    out: dict[str, Any] = response.json()
+    return out
+
+
+async def _change_schema(
+    client: AsyncClient, database_id: Any, *ops: dict[str, Any]
+) -> dict[str, Any]:
+    current = await _schema_of(client, database_id)
+    response = await client.patch(
+        f"{API}/wiki/databases/{database_id}/schema",
+        json={"base_schema_version": current["schema_version"], "ops": list(ops)},
+    )
+    assert response.status_code == 200, response.text
+    out: dict[str, Any] = response.json()
+    return out
+
+
+def _prop_id(schema: dict[str, Any], name: str) -> str:
+    return str(next(p["id"] for p in schema["properties"] if p["name"] == name))
+
+
+async def _cells(db: AsyncSession, database_id: Any, prop_id: str) -> dict[str, Any]:
+    """Each row's value of a property, by title."""
+    rows = await db.execute(
+        select(WikiPage.title, WikiPage.props).where(WikiPage.parent_id == database_id)
+    )
+    return {title: (props or {}).get(prop_id) for title, props in rows.all()}
+
+
+def _notion_source(fake: FakeNotion, database_id: str) -> dict[str, Any]:
+    dsid = fake.databases[database_id]["data_sources"][0]["id"]
+    source: dict[str, Any] = fake.sources[dsid]
+    return source
+
+
+async def test_review_v0_1_105_p1_a_resync_keeps_the_numbers_given_in_taylis(
+    app: FastAPI, db: AsyncSession, client: AsyncClient, as_user: Actor
+) -> None:
+    """P1: an ID added in Taylis numbers the synced rows; a run with nothing changed on either
+    side keeps the numbers and writes nothing, and a row changed in Notion keeps its number."""
+    w = world()
+    await _setup(app, db, client, as_user, w.fake)
+    await _sync(app, client)
+    people_id = (await _page(db, w.people)).id
+    schema = await _change_schema(
+        client, people_id, {"op": "add", "name": "No", "type": "unique_id"}
+    )
+    no_id = _prop_id(schema, "No")
+    assert await _cells(db, people_id, no_id) == {"Ann": 1, "Bob": 2}
+    revisions = await _count(db, WikiPageRevision)
+    versions = {p.title: p.version for p in [await _page(db, w.ann), await _page(db, w.bob)]}
+
+    again = await _sync(app, client)
+    assert again["status"] == "done" and again["updated"] == 0 and again["items"] == [], again
+    assert await _cells(db, people_id, no_id) == {"Ann": 1, "Bob": 2}
+    assert await _count(db, WikiPageRevision) == revisions
+    assert {
+        p.title: p.version for p in [await _page(db, w.ann), await _page(db, w.bob)]
+    } == versions
+    assert (await _schema_of(client, people_id))["schema_version"] == schema["schema_version"]
+
+    # Changed in Notion: the synced values are Notion's, the number stays.
+    w.fake.pages[w.ann]["properties"]["Name"]["title"] = [rt("Ann Smith")]
+    w.fake.touch(w.ann)
+    later = await _sync(app, client)
+    assert _results(later) == {"Ann Smith": "updated"}, later
+    assert await _cells(db, people_id, no_id) == {"Ann Smith": 1, "Bob": 2}
+    assert (await _page(db, w.bob)).version == versions["Bob"]
+
+
+async def test_review_v0_1_105_p1_values_of_columns_the_sync_does_not_fill_stay(
+    app: FastAPI, db: AsyncSession, client: AsyncClient, as_user: Actor
+) -> None:
+    """P1: a text column added in Taylis keeps its values when Notion's content overwrites the
+    row (N14), and a column Notion renamed keeps the values it had (N10: nothing is deleted)."""
+    w = world()
+    await _setup(app, db, client, as_user, w.fake)
+    await _sync(app, client)
+    people_id = (await _page(db, w.people)).id
+    schema = await _change_schema(
+        client,
+        people_id,
+        {"op": "add", "name": "LocalNote", "type": "text"},
+        {"op": "add", "name": "No", "type": "unique_id"},
+    )
+    note_id, no_id = _prop_id(schema, "LocalNote"), _prop_id(schema, "No")
+    ann = await _page(db, w.ann)
+    response = await client.patch(
+        f"{API}/wiki/rows/{ann.id}/props",
+        json={"set": {note_id: "met at the workshop"}, "client_op_id": key()},
+    )
+    assert response.status_code == 200, response.text
+    w.fake.pages[w.ann]["properties"]["Name"]["title"] = [rt("Ann Smith")]
+    w.fake.touch(w.ann)
+    run = await _sync(app, client)
+    assert _results(run)["Ann Smith"] == "skipped_edited"  # N2: changed in Taylis, left
+
+    done = await client.post(f"{SYNC}/overwrite", json={"page_id": str(ann.id)})
+    assert done.status_code == 200 and done.json()["result"] == "updated", done.text
+    ann = await _page(db, w.ann)
+    assert ann.title == "Ann Smith"
+    assert (ann.props or {}) == {note_id: "met at the workshop", no_id: 1}
+
+    # A column renamed in Notion: a new property; the one it was keeps its values.
+    papers_id = (await _page(db, w.papers)).id
+    note = _prop_id(await _schema_of(client, papers_id), "Note")
+    source = _notion_source(w.fake, w.papers)
+    source["properties"]["Memo"] = {**source["properties"].pop("Note"), "name": "Memo"}
+    for row in (w.alpha, w.beta, w.gamma):
+        props = w.fake.pages[row]["properties"]
+        if "Note" in props:
+            props["Memo"] = props.pop("Note")
+    await _sync(app, client)
+    memo = _prop_id(await _schema_of(client, papers_id), "Memo")
+    assert (await _cells(db, papers_id, note))["Alpha"] == "first one"
+    assert (await _cells(db, papers_id, memo))["Alpha"] == "first one"
+
+
+async def test_review_v0_1_105_p2_p3_a_row_and_a_column_made_while_the_sync_plans(
+    app: FastAPI,
+    db: AsyncSession,
+    client: AsyncClient,
+    as_user: Actor,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P2: a row made in Taylis between the sync's plan and its write takes the next number;
+    the row the sync makes takes the one after (numbered under the database's lock). P3: a
+    column added meanwhile stays."""
+    w = world()
+    await _setup(app, db, client, as_user, w.fake)
+    await _sync(app, client)
+    people_id = (await _page(db, w.people)).id
+    no_id = _prop_id(
+        await _change_schema(client, people_id, {"op": "add", "name": "No", "type": "unique_id"}),
+        "No",
+    )
+    w.fake.add_row(w.people, "Carol", {})
+    real = notion_sync.NotionSync._write_pages
+
+    async def taylis_first(job: notion_sync.NotionSync) -> None:
+        response = await client.post(
+            f"{API}/wiki/databases/{people_id}/rows",
+            json={"title": "Dave", "client_save_id": key()},
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["row"]["props"][no_id] == 3
+        await _change_schema(client, people_id, {"op": "add", "name": "LocalNote", "type": "text"})
+        await real(job)
+
+    monkeypatch.setattr(notion_sync.NotionSync, "_write_pages", taylis_first)
+    run = await _sync(app, client)
+    assert run["status"] == "done" and _results(run) == {"Carol": "added"}, run
+    assert await _cells(db, people_id, no_id) == {"Ann": 1, "Bob": 2, "Dave": 3, "Carol": 4}
+    schema = await _schema_of(client, people_id)
+    assert [p["name"] for p in schema["properties"]] == ["Name", "Papers", "No", "LocalNote"]
+    numbered = next(p for p in schema["properties"] if p["id"] == no_id)
+    assert numbered["unique_id"]["next"] == 5
+
+    # The next row made in Taylis goes on from there.
+    monkeypatch.setattr(notion_sync.NotionSync, "_write_pages", real)
+    response = await client.post(
+        f"{API}/wiki/databases/{people_id}/rows", json={"title": "Erin", "client_save_id": key()}
+    )
+    assert response.json()["row"]["props"][no_id] == 5
+
+
+async def test_review_v0_1_105_p3_the_sync_s_changes_go_onto_taylis_latest_properties(
+    app: FastAPI,
+    db: AsyncSession,
+    client: AsyncClient,
+    as_user: Actor,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P3: Notion adds a column and an option while Taylis adds a column, places it, adds an
+    option to the same property and recolours another: both sides' changes are there."""
+    w = world()
+    await _setup(app, db, client, as_user, w.fake)
+    await _sync(app, client)
+    papers_id = (await _page(db, w.papers)).id
+    source = _notion_source(w.fake, w.papers)
+    source["properties"]["Tags"]["multi_select"]["options"].append(
+        {"name": "robotics", "color": "green"}
+    )
+    source["properties"]["Venue"] = {
+        "id": "ven",
+        "name": "Venue",
+        "type": "rich_text",
+        "rich_text": {},
+    }
+    w.fake.add_row(w.papers, "Delta", {"Tags": [{"name": "robotics"}], "Venue": [rt("CVPR")]})
+    real = notion_sync.NotionSync._write_pages
+    taylis: dict[str, Any] = {}
+
+    async def taylis_first(job: notion_sync.NotionSync) -> None:
+        current = await _schema_of(client, papers_id)
+        tags = next(p for p in current["properties"] if p["name"] == "Tags")
+        options = [
+            {"id": o["id"], "name": o["name"], "color": "red" if o["name"] == "ml" else o["color"]}
+            for o in tags["options"]
+        ]
+        taylis["schema"] = await _change_schema(
+            client,
+            papers_id,
+            {"op": "update", "id": tags["id"], "options": [*options, {"name": "theory"}]},
+            {"op": "add", "name": "LocalNote", "type": "text", "after_id": "title"},
+        )
+        await real(job)
+
+    monkeypatch.setattr(notion_sync.NotionSync, "_write_pages", taylis_first)
+    run = await _sync(app, client)
+    assert run["status"] == "done" and _results(run) == {"Delta": "added"}, run
+    schema = await _schema_of(client, papers_id)
+    assert schema["schema_version"] == taylis["schema"]["schema_version"] + 1
+    names = [p["name"] for p in schema["properties"]]
+    assert names[:2] == ["Name", "LocalNote"] and names[-1] == "Venue"
+    assert names[:-1] == [p["name"] for p in taylis["schema"]["properties"]]
+    tags = next(p for p in schema["properties"] if p["name"] == "Tags")
+    assert [(o["name"], o["color"]) for o in tags["options"]] == [
+        ("ml", "red"),
+        ("vision", "red"),
+        ("theory", "gray"),
+        ("robotics", "green"),
+    ]
+    robotics = next(o["id"] for o in tags["options"] if o["name"] == "robotics")
+    assert (await _cells(db, papers_id, tags["id"]))["Delta"] == [robotics]
+    assert (await _cells(db, papers_id, _prop_id(schema, "Venue")))["Delta"] == "CVPR"

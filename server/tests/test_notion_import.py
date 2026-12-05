@@ -746,6 +746,69 @@ async def test_run_again_adds_new_overwrites_unchanged_leaves_edited(
     assert (await access.verify(db)) == []
 
 
+async def test_review_v0_1_105_run_again_keeps_what_taylis_added_to_a_database(
+    app: FastAPI, db: AsyncSession, tmp_path: Path, client: AsyncClient, as_user: Actor
+) -> None:
+    """REVIEW-v0.1.105-main P1 / P3 for the zip: a unique ID and a column added in Taylis stay
+    with their values when the import runs again (nothing rewritten when nothing changed); a row
+    the import adds takes the next number."""
+    people = await _people(db)
+    path = write_zip(tmp_path / "e.zip", export_files())
+    await run_import(app, db, path)
+    papers = await _page(db, "Papers", "database")
+    as_user(people["admin"])
+    current = (await client.get(f"{API}/wiki/databases/{papers.id}")).json()
+    response = await client.patch(
+        f"{API}/wiki/databases/{papers.id}/schema",
+        json={
+            "base_schema_version": current["schema_version"],
+            "ops": [
+                {"op": "add", "name": "No", "type": "unique_id"},
+                {"op": "add", "name": "LocalNote", "type": "text", "after_id": "title"},
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    added = {p["name"]: p["id"] for p in response.json()["properties"]}
+
+    async def numbers() -> dict[str, Any]:
+        rows = await db.execute(
+            select(WikiPage.title, WikiPage.props).where(
+                WikiPage.parent_id == papers.id, WikiPage.is_template.is_(False)
+            )
+        )
+        return {title: (props or {}).get(added["No"]) for title, props in rows.all()}
+
+    before = await numbers()
+    assert sorted(before.values()) == [1, 2, 3]
+    revisions = await _count(db, WikiPageRevision)
+    again = await run_import(app, db, path)
+    assert again.counts["rows: same"] == 6 and "rows: update" not in again.counts
+    assert await numbers() == before and await _count(db, WikiPageRevision) == revisions
+
+    changed = export_files()
+    rows = list(csv.reader(io.StringIO(str(changed[f"Home/Papers {PAPERS}_all.csv"]))))
+    rows[0].append("Extra")
+    rows[1].append("x")
+    rows[1][rows[0].index("Note")] = "first one, revised"
+    for row in rows[2:]:
+        row.append("")
+    rows.append(["Delta", "No", "", "", "", "", "", "", "draft", "", "", "", ""])
+    changed[f"Home/Papers {PAPERS}_all.csv"] = csv_text(rows)
+    report = await run_import(app, db, write_zip(tmp_path / "newer.zip", changed))
+    assert report.counts["rows: update"] == 1 and report.counts["rows: new"] == 1
+    assert await numbers() == {**before, "Delta": 4}
+    record = await db.get(WikiDatabase, papers.id)
+    assert record is not None
+    await db.refresh(record)
+    names = [p["name"] for p in record.schema_doc["properties"]]
+    assert names[:2] == ["Name", "LocalNote"] and "No" in names and names[-1] == "Extra"
+    alpha = await _page(db, "Alpha", "row")
+    note = next(p["id"] for p in record.schema_doc["properties"] if p["name"] == "Note")
+    assert (alpha.props or {})[note] == "first one, revised"
+    assert (alpha.props or {})[added["No"]] == before["Alpha"]
+
+
 async def test_bad_input(app: FastAPI, db: AsyncSession, tmp_path: Path) -> None:
     await _people(db)
     not_zip = tmp_path / "x.zip"

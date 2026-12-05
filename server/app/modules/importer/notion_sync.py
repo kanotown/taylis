@@ -1355,7 +1355,9 @@ class NotionSync(NotionImport):
 
     def _plan_unique_ids(self) -> None:
         """M229: a unique ID keeps Notion's numbers; the next a Taylis row takes is past the
-        highest (never back: rows made in Taylis since keep theirs, `_write_database`)."""
+        highest (never back: rows made in Taylis since keep theirs, `rebase_schema`). A unique
+        ID added in Taylis (not Notion's) gives the rows the run makes its next numbers when they
+        are written, under the database's lock (REVIEW-v0.1.105-main P2: `_row_values`)."""
         for dbp in self.databases.values():
             for column in dbp.columns:
                 prop = column.prop
@@ -1367,19 +1369,6 @@ class NotionSync(NotionImport):
                 if top + 1 > int(cfg.get("next") or 1):
                     cfg["next"] = top + 1
                     dbp.schema_changed = True
-            # A unique ID added in Taylis (not Notion's): the rows the run makes take the next
-            # numbers, as a row made in Taylis does.
-            synced = {id(c.prop) for c in dbp.columns if c.prop is not None}
-            for prop in dbp.schema.get("properties", []):
-                if prop.get("type") != "unique_id" or id(prop) in synced:
-                    continue
-                cfg = prop.setdefault("unique_id", {"prefix": "", "next": 1})
-                for row in dbp.rows:
-                    if row.state == "new" and prop["id"] not in row.props:
-                        number = int(cfg.get("next") or 1)
-                        row.props = {**row.props, prop["id"]: number}
-                        cfg["next"] = number + 1
-                        dbp.schema_changed = True
 
     async def _plan_cell_files(self) -> None:
         """M229: each row's files cells: Notion's own files, fetched as the row's attachments (a
@@ -1416,26 +1405,17 @@ class NotionSync(NotionImport):
                         self.cell_files[(plan.key, column.name)] = ids[:MAX_CELL_FILES]
 
     async def _write_database(self, plan: Plan) -> None:
-        """The database as the zip import writes it.
+        """The database as the zip import writes it: under its lock (taken for the batch), the
+        plan's changes put onto the properties it has now (REVIEW-v0.1.105-main P3:
+        `rebase_schema`; M229's unique ID `next` never goes back there, so rows made in Taylis
+        during the run keep theirs).
 
-        Before that (M229): a unique ID's next number never goes back (rows made in Taylis
-        during the run keep theirs), and the views of a database whose value columns became
-        rollups / unique IDs lose the filters, sorts and calculations those no longer take.
-        After it (M222): its views from Notion, merged under its lock into what it has now
-        (notion_views.merge), and what the sync made remembered (import_refs `view`,
-        `linked`)."""
+        Before that (M229): the views of a database whose value columns became rollups / unique
+        IDs lose the filters, sorts and calculations those no longer take. After it (M222): its
+        views from Notion, merged under its lock into what it has now (notion_views.merge), and
+        what the sync made remembered (import_refs `view`, `linked`)."""
         dbp = self.databases[plan.key]
         record = await self.db.get(WikiDatabase, plan.target, with_for_update=True)
-        if record is not None and dbp.schema_changed:
-            stored = ds.props_by_id(record.schema_doc)
-            for prop in dbp.schema.get("properties", []):
-                before = stored.get(prop["id"]) or {}
-                if prop["type"] == "unique_id" and before.get("type") == "unique_id":
-                    cfg = prop.setdefault("unique_id", {"prefix": "", "next": 1})
-                    cfg["next"] = max(
-                        int(cfg.get("next") or 1),
-                        int((before.get("unique_id") or {}).get("next") or 1),
-                    )
         adopted = self.adopted_props.get(plan.key)
         if record is not None and adopted:
             props = ds.props_by_id(dbp.schema)

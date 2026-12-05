@@ -20,7 +20,7 @@ import re
 import secrets
 import statistics
 import unicodedata
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any, get_args
@@ -1620,15 +1620,18 @@ def number_rows(
     return changed
 
 
-def take_numbers(schema: Mapping[str, Any], props: dict[str, Any]) -> dict[str, Any] | None:
+def take_numbers(
+    schema: Mapping[str, Any], props: dict[str, Any], *, skip: Collection[str] = ()
+) -> dict[str, Any] | None:
     """A new row's unique IDs (each property's `next`, then one more). Returns the new schema
-    (None: the database has no unique ID). The database's record must be locked FOR UPDATE."""
-    ids = unique_props(schema)
+    (None: the database has no unique ID). The database's record must be locked FOR UPDATE.
+    `skip`: unique IDs the row has its own number of (the Notion sync's: Notion's numbers)."""
+    ids = [p for p in unique_props(schema) if p["id"] not in skip]
     if not ids:
         return None
     out = {**schema, "properties": [dict(p) for p in schema.get("properties", [])]}
     for prop in out["properties"]:
-        if prop["type"] != "unique_id":
+        if prop["type"] != "unique_id" or prop["id"] in skip:
             continue
         cfg = dict(prop.get("unique_id") or {})
         number = max(int(cfg.get("next") or 1), 1)

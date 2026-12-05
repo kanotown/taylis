@@ -39,7 +39,7 @@ import shutil
 import tempfile
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -237,6 +237,9 @@ class DatabasePlan:
     existing: bool = False
     schema_changed: bool = False
     line: DatabaseLine | None = None
+    # REVIEW-v0.1.105-main: the properties whose values the import writes (its columns'), by id,
+    # with the type planned; a row keeps its values of the others (_plan_places_and_values).
+    managed: dict[str, str] = field(default_factory=dict)
 
 
 def _sha(text_: str | bytes, n: int = 24) -> str:
@@ -255,6 +258,76 @@ def _sha256(path: Path) -> bytes:
         for chunk in iter(lambda: fh.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.digest()
+
+
+def _copy(value: Any) -> Any:
+    return json.loads(json.dumps(value))
+
+
+def rebase_schema(
+    base: Mapping[str, Any], planned: Mapping[str, Any], now: Mapping[str, Any]
+) -> dict[str, Any]:
+    """REVIEW-v0.1.105-main P3: an import's changes to a database's properties (planned from
+    `base`, the properties when it was planned) put onto `now` (what it has when written, under
+    its lock), in `now`'s order. A property the plan did not change is as `now` has it (added,
+    renamed, reordered, retyped or deleted in Taylis since: as Taylis has it); one it changed gets
+    those changes, key by key (`_rebase_prop`); the plan's new properties go at the end. With
+    nothing changed since the plan this is the plan (a unique ID's `next` at least the stored)."""
+    before = ds.props_by_id(base)
+    mine = ds.props_by_id(planned)
+    out: list[dict[str, Any]] = []
+    for prop in now.get("properties", []):
+        new, old = mine.get(prop["id"]), before.get(prop["id"])
+        if new is not None and old is not None and new != old:
+            prop = _rebase_prop(old, new, prop)
+        out.append(prop)
+    have = {p["id"] for p in out}
+    out += [
+        _copy(p)
+        for p in planned.get("properties", [])
+        if p["id"] not in before and p["id"] not in have
+    ]
+    return {**now, "properties": out}
+
+
+def _rebase_prop(old: dict[str, Any], new: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
+    """One property the plan changed (`old` → `new`) as Taylis has it now: each key the plan
+    changed and Taylis did not is the plan's; a key both changed is Taylis', but options get the
+    plan's new ones (rows hold their ids) and a unique ID's `next` is the higher (never back,
+    M229). Retyped in Taylis: Taylis' (the plan's changes were for the old type)."""
+    if now.get("type") != old.get("type"):
+        return now
+    out: dict[str, Any] = _copy(now)
+    for key in sorted(set(old) | set(new)):
+        mine, was, theirs = new.get(key), old.get(key), now.get(key)
+        if mine == was or key == "id":
+            continue
+        if key == "unique_id":
+            cfg = dict(theirs or {})
+            if cfg.get("prefix") == (was or {}).get("prefix"):
+                cfg["prefix"] = (mine or {}).get("prefix", "")
+            cfg["next"] = max(int((mine or {}).get("next") or 1), int(cfg.get("next") or 1))
+            out[key] = cfg
+        elif theirs == was:
+            if mine is None:
+                out.pop(key, None)
+            else:
+                out[key] = _copy(mine)
+        elif key == "options":
+            known = {o["id"] for o in [*(theirs or []), *(was or [])]}
+            names = {o["name"] for o in theirs or []}
+            options = out["options"] = _copy(theirs or [])
+            for option in mine or []:
+                if len(options) >= ds.MAX_OPTIONS:
+                    break
+                if option["id"] not in known and option["name"] not in names:
+                    options.append(_copy(option))
+                    names.add(option["name"])
+    if ds.is_status(out):
+        out["options"] = ds.status_options(out.get("options") or [])
+    elif "options" in out:
+        out["options"] = [{k: v for k, v in o.items() if k != "group"} for o in out["options"]]
+    return out
 
 
 class NotionImport:
@@ -289,6 +362,9 @@ class NotionImport:
         self.names: dict[str, str] = {}  # user id → display name (the search text of rows)
         self._existing_schema: dict[uuid.UUID, dict[str, Any]] = {}
         self._existing_views: dict[uuid.UUID, list[dict[str, Any]]] = {}
+        # REVIEW-v0.1.105-main P3: each database's properties as they were when planned (a copy;
+        # the plan's changes go onto what it has when written, `_write_database`).
+        self._loaded_schema: dict[uuid.UUID, dict[str, Any]] = {}
         self.mention = re.compile(r"(?!)")
         self.linked_files: set[str] = set()
         self.parent: WikiPage | None = None
@@ -856,12 +932,28 @@ class NotionImport:
     # ---- schema, values, places --------------------------------------------------------------
 
     def _plan_places_and_values(self) -> None:
+        """REVIEW-v0.1.105-main P1: a row the import wrote before gets new values for the import's
+        columns only (by property id); its values of the other properties (added in Taylis: a
+        unique ID's numbers, a text…; or a column gone from the export) stay as they are, so a row
+        nothing changed for is not written again."""
         for dbp in self.databases.values():
             self._schema(dbp)
         for dbp in self.databases.values():
             self._views(dbp)
+            dbp.managed = {
+                c.prop["id"]: c.prop["type"]
+                for c in dbp.columns
+                if c.prop is not None and "id" in c.prop
+            }
             for row in dbp.rows:
-                row.props = self._values(dbp, row)
+                values = self._values(dbp, row)
+                kept = row.current[2] if row.current is not None else None
+                if kept:
+                    values = {
+                        **{k: v for k, v in kept.items() if k not in dbp.managed},
+                        **values,
+                    }
+                row.props = values
         for plan in self.plans:
             if plan.state == "same" and plan.current is not None:
                 title, body, props = plan.current
@@ -1164,15 +1256,19 @@ class NotionImport:
         ).scalars():
             self._existing_schema[record.page_id] = record.schema_doc
             self._existing_views[record.page_id] = record.views
+            self._loaded_schema[record.page_id] = json.loads(json.dumps(record.schema_doc))
 
     async def _write_pages(self) -> None:
-        order = [p for p in self.plans if p.writes]
+        # A database renamed in Taylis (edited) keeps its name; its new columns and choices still
+        # come (REVIEW-v0.1.105-main: in its place, before its rows, as any database's).
+        order = [p for p in self.plans if p.writes or self._schema_only(p)]
         siblings: dict[uuid.UUID | None, str | None] = {}
-        total_files = sum(len(p.files) for p in order)
+        total_files = sum(len(p.files) for p in order if p.writes)
         files_done = 0
         for start in range(0, len(order), BATCH):
             batch = order[start : start + BATCH]
             await access.lock_tree(self.db)
+            await self._lock_databases(batch)
             seq = await repo.next_seq(self.db)
             made: set[uuid.UUID] = set()
             for plan in batch:
@@ -1187,8 +1283,7 @@ class NotionImport:
                         self._restate(plan, await access.load_page(self.db, plan.target))
                     elif plan.state == "update":
                         await self._overwrite(plan, page)
-                if plan.kind == "database" and plan.writes:
-                    # Before its rows' locks: a cell's save takes the database, then the row.
+                if plan.kind == "database" and (plan.writes or self._schema_only(plan)):
                     await self.db.flush()
                     await self._write_database(plan)
             await self.db.flush()
@@ -1212,11 +1307,33 @@ class NotionImport:
                 await events.emit_changed(self.db, seq)
             await self.db.commit()
             self._progress(f"pages {min(start + BATCH, len(order))}/{len(order)}")
-        # A database renamed in Taylis keeps its name; its new columns and choices still come.
-        for dbp in self.databases.values():
-            if dbp.plan.state == "edited":
-                await self._write_database(dbp.plan)
-        await self.db.commit()
+
+    @staticmethod
+    def _schema_only(plan: Plan) -> bool:
+        """A database changed in Taylis: not overwritten, but its schema is written."""
+        return plan.kind == "database" and plan.state == "edited"
+
+    async def _lock_databases(self, batch: list[Plan]) -> None:
+        """REVIEW-v0.1.105-main: the records of the databases a batch writes, locked after the
+        tree and before any page (in id order, read again), to the batch's commit: FOR UPDATE when
+        it writes the schema or makes rows (they take unique IDs' numbers, as a row made in Taylis
+        does), else FOR SHARE (the rows' values are checked against the properties, as a cell's
+        save does)."""
+        update: dict[uuid.UUID, bool] = {}
+        for plan in batch:
+            if plan.kind == "database" and plan.state != "new":
+                update[plan.target] = True
+            elif plan.kind == "row" and plan.database is not None:
+                if plan.state in ("new", "update"):
+                    target = plan.database.plan.target
+                    update[target] = update.get(target, False) or plan.state == "new"
+        for target in sorted(update):
+            await self.db.execute(
+                select(WikiDatabase)
+                .where(WikiDatabase.page_id == target)
+                .with_for_update(read=not update[target])
+                .execution_options(populate_existing=True)
+            )
 
     async def _after_files(self, plan: Plan, seq: int) -> bool:
         """After a written page's files are stored (in its batch's transaction): the Notion
@@ -1256,11 +1373,11 @@ class NotionImport:
         siblings[parent_id] = plan.position
         revision_id = uuid7()
         total, done = doc.count_tasks(plan.body)
-        row = plan.kind == "row" and plan.database is not None
         # Rows only: an explicit None would be JSON null, not SQL NULL (the kind's CHECK).
-        values: dict[str, Any] = (
-            {"props": plan.props, "props_text": self._props_text(plan)} if row else {}
-        )
+        values: dict[str, Any] = {}
+        if plan.kind == "row" and plan.database is not None:
+            schema = await self._row_values(plan, new=True)
+            values = {"props": plan.props, "props_text": self._props_text(plan, schema)}
         page = WikiPage(
             **values,
             id=plan.target,
@@ -1301,9 +1418,42 @@ class NotionImport:
                 await repo.replace_own_grants(self.db, plan.target, grants, self.actor.id)
         return True
 
-    def _props_text(self, plan: Plan) -> str:
-        assert plan.database is not None
-        return ds.search_text(plan.database.schema, plan.props, self.names)
+    def _props_text(self, plan: Plan, schema: Mapping[str, Any]) -> str:
+        return ds.search_text(schema, plan.props, self.names)
+
+    async def _row_values(self, plan: Plan, *, new: bool) -> Mapping[str, Any]:
+        """REVIEW-v0.1.105-main: a row's values against its database as it is when written (its
+        record locked for the batch, `_lock_databases`). A value of the import's columns whose
+        property was deleted or retyped in Taylis since the plan is left out (the next run writes
+        it again); a new row (not a template) takes the next number of each unique ID the import
+        does not fill (added in Taylis) there and then, as a row made in Taylis does (P2: never a
+        number another row took). Returns the properties it is written with."""
+        dbp = plan.database
+        assert dbp is not None
+        record = await self.db.get(WikiDatabase, dbp.plan.target)
+        if record is None:
+            return dbp.schema
+        schema: dict[str, Any] = record.schema_doc
+        props = ds.props_by_id(schema)
+        values: dict[str, Any] = {}
+        for key, value in plan.props.items():
+            if key in dbp.managed:
+                prop = props.get(key)
+                if prop is None or prop["type"] != dbp.managed[key]:
+                    continue
+                try:
+                    value = ds.normalize_value(prop, value, known_users=None)
+                except ds.InvalidValue:
+                    continue
+                if value is None:
+                    continue
+            values[key] = value
+        if new and not plan.template:
+            numbered = ds.take_numbers(schema, values, skip=dbp.managed)
+            if numbered is not None:
+                record.schema_doc = schema = numbered  # `next`, as a row made in Taylis
+        plan.props = values
+        return schema
 
     def _root_grants(self) -> list[tuple[str, uuid.UUID | None, str]]:
         """WIKI.md §6.4: the imported top pages get --access, the rest inherit. At the top
@@ -1364,8 +1514,9 @@ class NotionImport:
         page.updated_by = self.actor.id
         page.updated_at = utcnow()
         if plan.kind == "row" and plan.database is not None:
+            schema = await self._row_values(plan, new=False)
             page.props = plan.props
-            page.props_text = self._props_text(plan)
+            page.props_text = self._props_text(plan, schema)
         # M226 (WIKI.md §34.11): the page's open comment threads follow their words.
         await self.db.flush()
         await comment_anchors.after_body_change(self.db, page, before)
@@ -1375,11 +1526,18 @@ class NotionImport:
         plan.seen = self._seen(page, revision_id)
 
     async def _write_database(self, plan: Plan) -> None:
+        """The database's record (locked for the batch, `_lock_databases`). REVIEW-v0.1.105-main
+        P3: an existing one gets the plan's changes put onto the properties it has now
+        (`rebase_schema`), so what Taylis changed since the plan (a property added, renamed,
+        reordered, retyped, deleted; options; numbers taken) stays."""
         dbp = self.databases[plan.key]
         record = await self.db.get(WikiDatabase, plan.target, with_for_update=True)
         if record is None:
             self.db.add(WikiDatabase(page_id=plan.target, schema_doc=dbp.schema, views=dbp.views))
         elif dbp.schema_changed:
+            loaded = self._loaded_schema.get(plan.target)
+            if loaded is not None:
+                dbp.schema = rebase_schema(loaded, dbp.schema, record.schema_doc)
             record.schema_doc = dbp.schema
             record.schema_version += 1
         await self.db.flush()
