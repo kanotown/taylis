@@ -672,6 +672,85 @@ async def test_the_page_bar_knows_a_page_is_public(
     assert plain["link"]["id"]
 
 
+async def test_the_page_bar_follows_the_links_path_rule(
+    app: FastAPI, client: AsyncClient, db: AsyncSession, as_user: Actor
+) -> None:
+    """REVIEW-v0.1.105-main (P3): a page below a `subtree` link is 「公開」 only when the public
+    side shows it — the creator has full access to every page down to it — not when the creator
+    has full access to the page alone (parent full, child view, grandchild full: the link stops at
+    the child, so the grandchild is not public). The page's own link still counts, paused too."""
+    alice = await make_user(db, "alice")
+    bob = await make_user(db, "bob")
+    as_user(alice)
+    parent = await create_page(client, title="Parent")
+    child = await create_page(client, title="Child", parent_id=parent["id"])
+    grandchild = await create_page(client, title="Grandchild", parent_id=child["id"])
+    everyone = ("workspace", None, "view")
+    await set_access(
+        client, parent["id"], [everyone, ("user", str(alice.id), "full")], inherit=False
+    )
+    await set_access(
+        client,
+        grandchild["id"],
+        [everyone, ("user", str(alice.id), "full"), ("user", str(bob.id), "full")],
+        inherit=False,
+    )
+    await set_access(
+        client,
+        child["id"],
+        [everyone, ("user", str(alice.id), "full"), ("user", str(bob.id), "full")],
+        inherit=False,
+    )
+    as_user(bob)  # Bob leaves Alice only view access to the child
+    await set_access(
+        client,
+        child["id"],
+        [everyone, ("user", str(alice.id), "view"), ("user", str(bob.id), "full")],
+        inherit=False,
+    )
+    as_user(alice)
+    token = token_of(await make_link(client, parent["id"], subtree=True))
+
+    async def badges() -> list[bool]:
+        return [
+            bool((await page_of(client, page["id"]))["public_link"])
+            for page in (parent, child, grandchild)
+        ]
+
+    assert await badges() == [True, False, False]
+    async with visitor_client(app) as visitor:
+        assert (await read(visitor, token, grandchild["id"])).status_code == 404
+    # Full access along the whole path again: the link reaches the grandchild, and the badge says
+    # so.
+    as_user(bob)
+    await set_access(
+        client,
+        child["id"],
+        [everyone, ("user", str(alice.id), "full"), ("user", str(bob.id), "full")],
+        inherit=False,
+    )
+    as_user(alice)
+    assert await badges() == [True, True, True]
+    async with visitor_client(app) as visitor:
+        assert (await read(visitor, token, grandchild["id"])).status_code == 200
+    # Cut again; Bob's own link on the grandchild marks it, also while it is paused (Bob no longer
+    # has full access to the grandchild: it works again when he does).
+    as_user(bob)
+    await set_access(
+        client,
+        child["id"],
+        [everyone, ("user", str(alice.id), "view"), ("user", str(bob.id), "full")],
+        inherit=False,
+    )
+    await make_link(client, grandchild["id"])
+    as_user(alice)
+    assert await badges() == [True, False, True]
+    await set_access(
+        client, grandchild["id"], [everyone, ("user", str(alice.id), "full")], inherit=False
+    )
+    assert await badges() == [True, False, True]
+
+
 async def test_full_access_people_manage_the_links_and_admins_see_all(
     app: FastAPI, client: AsyncClient, db: AsyncSession, as_user: Actor
 ) -> None:

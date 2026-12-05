@@ -585,9 +585,16 @@ async def link_events(
 
 async def is_public(db: AsyncSession, page: WikiPage) -> bool:
     """Whether a link that is not revoked or expired shows the page: one of its own, or one of a
-    page above it with `subtree` whose creator has full access to it (PageOut.public_link, for
-    everyone who reads the page: what is written here can be read outside). A paused link of its
-    own counts (it works again by itself); nothing counts while the workspace's switch is off."""
+    page above it with `subtree` that reaches it — the public side's own rule (`covered`): its
+    creator is a person with full access to every page from the one under the link's page down to
+    this one, each a live page (PageOut.public_link, for everyone who reads the page: what is
+    written here can be read outside). A paused link of its own counts (it works again by itself),
+    as does a paused one above whose path reaches the page; nothing counts while the workspace's
+    switch is off.
+
+    Review v0.1.105-main (P3): only the page itself was checked for the creator's full access, so
+    a grandchild below a child the creator may only view showed 「公開」 though the link stops at
+    the child."""
     if not shareable(page) or not (await policy(db)).enabled:
         return False
     now = utcnow()
@@ -600,21 +607,29 @@ async def is_public(db: AsyncSession, page: WikiPage) -> bool:
     rows = list(
         (
             await db.execute(
-                select(WikiShareLink.page_id, WikiShareLink.created_by).where(
+                select(WikiShareLink)
+                .where(
                     WikiShareLink.revoked_at.is_(None),
                     or_(WikiShareLink.expires_at.is_(None), WikiShareLink.expires_at > now),
                     reaches,
                 )
+                .order_by(WikiShareLink.id)
             )
-        ).all()
+        ).scalars()
     )
-    if any(row[0] == page.id for row in rows):
+    if any(row.page_id == page.id for row in rows):
         return True
-    for creator_id in {row[1] for row in rows}:
-        creator = await db.get(User, creator_id)
-        if creator is not None and is_person(creator):
-            if await access.level_of(db, creator, page.id) >= FULL:
-                return True
+    seen: set[tuple[uuid.UUID, uuid.UUID]] = set()
+    for row in rows:
+        if (row.page_id, row.created_by) in seen:
+            continue
+        seen.add((row.page_id, row.created_by))
+        creator = await db.get(User, row.created_by)
+        root = await access.load_page(db, row.page_id)
+        if creator is None or not is_person(creator) or root is None:
+            continue
+        if page.id in await covered(db, row, root, creator, [page.id]):
+            return True
     return False
 
 
