@@ -18,6 +18,8 @@ struct FilesView: View {
     @State private var query = ""
     @State private var items: [FileItem]?
     @State private var cursor: String?
+    /// The scope and words of the rows held (M238: a first page read again for them keeps the pages read further).
+    @State private var loadedPlace: String?
 
     private var channels: [ChannelState] {
         controller.store.channels.values.filter(\.isMember).sorted { channelTitle($0, store: controller.store) < channelTitle($1, store: controller.store) }
@@ -87,9 +89,19 @@ struct FilesView: View {
     private func load(more: Bool) async {
         guard let api = controller.api else { return }
         do {
+            let place = "\((embedded ? channelId : scope) ?? "")|\(query.trimmingCharacters(in: .whitespaces))"
             let page = try await api.listFiles(channelId: embedded ? channelId : scope, query: query.trimmingCharacters(in: .whitespaces), cursor: more ? cursor : nil)
-            items = more ? (items ?? []) + page.items : page.items
-            cursor = page.nextCursor
+            if more {
+                items = (items ?? []) + page.items
+                cursor = page.nextCursor
+                return
+            }
+            // Back from a file's message (the same scope and words): the pages read further stay (M238, FirstPage).
+            let next = FirstPage.refreshed(loadedPlace == place ? items : nil, heldCursor: cursor, page: page.items,
+                                           pageCursor: page.nextCursor, id: \.id)
+            loadedPlace = place
+            items = next.items
+            cursor = next.cursor
         } catch {
             // A load replaced by the next one (a new filter, the scope set as the view appears) is no error.
             if !Task.isCancelled { controller.error = controller.describe(error) }

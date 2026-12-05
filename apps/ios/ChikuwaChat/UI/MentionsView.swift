@@ -43,9 +43,17 @@ struct MentionsView: View {
         guard let api = controller.api else { return }
         do {
             let page = try await api.listMentions(cursor: more ? cursor : nil)
-            items = more ? (items ?? []) + page.items : page.items
-            cursor = page.nextCursor
-            hasMore = page.items.count >= 50
+            if more {
+                items = (items ?? []) + page.items
+                cursor = page.nextCursor
+                hasMore = page.items.count >= 50
+                return
+            }
+            // Back from a mention: the pages read further stay (M238, FirstPage).
+            let next = FirstPage.refreshed(items, heldCursor: cursor, page: page.items, pageCursor: page.nextCursor, id: \.id)
+            items = next.items
+            cursor = next.cursor
+            if !next.kept { hasMore = page.items.count >= 50 }
         } catch { controller.error = controller.describe(error) }
     }
 }

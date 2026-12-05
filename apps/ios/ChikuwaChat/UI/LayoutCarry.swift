@@ -58,6 +58,21 @@ final class LayoutCarry {
         live[Key(channelId: channelId, parentId: parentId)] = nil
     }
 
+    /// A view opened afresh (not from a hand-over). M238 (MOBILE_UI.md §33.8, the desktop's §33.2): a thread opened
+    /// again in the split's pane (`keepsPlace`: another thread in between, the pane closed and opened) goes back to the
+    /// reply it was left at — the row that was at the screen's bottom —, unless it was left at its newest reply (then it
+    /// lands as before: the first unread reply, else the newest). The phone's thread covers the screen and starts afresh,
+    /// as the desktop's narrow layout; so does a conversation. Returns the row to go back to.
+    func openedAfresh(_ channelId: String, thread parentId: String?, keepsPlace: Bool) -> String? {
+        let key = Key(channelId: channelId, parentId: parentId)
+        if keepsPlace, parentId != nil, let row = live[key]?.keptRowId, row != UpsideDown.newest {
+            live[key] = ConversationCarry(keptRowId: row)
+            return row
+        }
+        live[key] = nil
+        return nil
+    }
+
     /// The layout is about to change: the front conversation and its open thread hand over what they have.
     func layoutChanging(channelId: String?, parentId: String?, now: Date = Date()) {
         handed = [:]
@@ -95,6 +110,7 @@ struct ConversationCarrier: ViewModifier {
     /// Where the list is to be put back (the view's `position` takes it).
     @Binding var carriedRowId: String?
     @State private var took = false
+    @Environment(\.threadInPane) private var threadInPane
 
     /// `AppController.composerFocus` of a conversation's input (its id) or a thread's.
     static func focusKey(_ channelId: String, thread parentId: String?) -> String {
@@ -110,7 +126,8 @@ struct ConversationCarrier: ViewModifier {
                 guard !took else { return }
                 took = true
                 guard let handed = carry.take(channelId, thread: parentId) else {
-                    carry.reset(channelId, thread: parentId)
+                    // M238: the split's pane takes a thread back to where it was left (a reveal into it wins: ThreadView).
+                    if let row = carry.openedAfresh(channelId, thread: parentId, keepsPlace: threadInPane) { carriedRowId = row }
                     return
                 }
                 carry.update(channelId, thread: parentId) { $0 = handed }

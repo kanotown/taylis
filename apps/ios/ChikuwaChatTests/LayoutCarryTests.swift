@@ -67,6 +67,26 @@ final class LayoutCarryTests: XCTestCase {
         XCTAssertNil(carry.take("general"))
     }
 
+    /// M238 (MOBILE_UI.md §33.8): the split's thread pane opens a thread again where it was left; the phone's thread
+    /// and a conversation start afresh; a thread left at its newest reply lands as before.
+    func testTheSplitsPaneReopensAThreadWhereItWasLeft() {
+        let carry = LayoutCarry()
+        carry.update("general", thread: "p-1") { $0.keptRowId = "r-12"; $0.messageSheet = nil }
+        XCTAssertEqual(carry.openedAfresh("general", thread: "p-1", keepsPlace: true), "r-12")
+        XCTAssertEqual(carry.current("general", thread: "p-1")?.keptRowId, "r-12") // kept for the next time
+        XCTAssertEqual(carry.openedAfresh("general", thread: "p-1", keepsPlace: true), "r-12")
+        // The phone's (the thread covers the screen): afresh, and forgotten.
+        XCTAssertNil(carry.openedAfresh("general", thread: "p-1", keepsPlace: false))
+        XCTAssertNil(carry.current("general", thread: "p-1"))
+        // Left at the newest reply: lands as before.
+        carry.update("general", thread: "p-2") { $0.keptRowId = UpsideDown.newest }
+        XCTAssertNil(carry.openedAfresh("general", thread: "p-2", keepsPlace: true))
+        // A conversation: afresh.
+        carry.update("general") { $0.keptRowId = "m-40" }
+        XCTAssertNil(carry.openedAfresh("general", thread: nil, keepsPlace: true))
+        XCTAssertNil(carry.current("general"))
+    }
+
     func testFocusKeysOfAConversationAndAThread() {
         XCTAssertEqual(ConversationCarrier.focusKey("general", thread: nil), "general")
         XCTAssertEqual(ConversationCarrier.focusKey("general", thread: "p-1"), "general/p-1")

@@ -536,6 +536,7 @@ struct MainView: View {
                 .background(forwardProbe(.home))
                 .navigationDestination(for: MainRoute.self) { route in screen(route, on: .home) }
         }
+        .environment(\.screenTab, .home) // also for what the screens push themselves (a thread over its conversation)
     }
 
     /// The home's list: the home tab's first screen, or the split's sidebar.
@@ -658,6 +659,7 @@ struct MainView: View {
                 .background(forwardProbe(.dms))
                 .navigationDestination(for: MainRoute.self) { route in screen(route, on: .dms) }
         }
+        .environment(\.screenTab, .dms)
     }
 
     private func dmList(on tab: MainTab) -> some View {
@@ -670,6 +672,7 @@ struct MainView: View {
                 .background(forwardProbe(.activity))
                 .navigationDestination(for: MainRoute.self) { route in screen(route, on: .activity) }
         }
+        .environment(\.screenTab, .activity)
     }
 
     private func activityList(on tab: MainTab) -> some View {
@@ -743,6 +746,7 @@ struct MainView: View {
             }
             .id(splitStackGeneration)
             .environment(\.threadInPane, true)
+            .environment(\.screenTab, .home)
             // The front conversation's thread, in a pane beside it (Slack's right panel); the conversation stays read.
             // Not shown while the window is compact (a fold, a narrower window, before the layout follows): a compact
             // inspector is a sheet, which stayed over the screens, empty, after the layout changed (iPhone Duo, MOBILE_UI.md

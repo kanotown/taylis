@@ -98,6 +98,30 @@ final class NavigationJumpTests: XCTestCase {
         XCTAssertNil(controller.focusLeftByPost) // no focus here: the screen that holds one says so itself
     }
 
+    // MARK: a list read past its first page keeps it when it comes back (§33.8 6.)
+
+    func testAListsFirstPageReadAgainKeepsThePagesReadFurther() {
+        let held = (1...120).map { "a\($0)" } // three pages read (a1 newest)
+        // Back from a row: the first page again, two new items on top.
+        let page = ["n2", "n1"] + (1...48).map { "a\($0)" }
+        let next = FirstPage.refreshed(held, heldCursor: "c120", page: page, pageCursor: "c48", id: { $0 })
+        XCTAssertTrue(next.kept)
+        XCTAssertEqual(next.items.count, 122)
+        XCTAssertEqual(next.items.last, "a120")
+        XCTAssertEqual(next.cursor, "c120") // 「さらに読み込む」 goes on after the rows held
+        // Rows let go of meanwhile (a bookmark removed) leave the part kept.
+        let saved = FirstPage.refreshed(held, heldCursor: "c120", page: Array(held.prefix(50)), pageCursor: "c50", id: { $0 },
+                                        keep: { $0 != "a99" })
+        XCTAssertEqual(saved.items.count, 119)
+        XCTAssertFalse(saved.items.contains("a99"))
+        // Only the first page held, the whole list in one page, or a page that does not reach the rows held: replaced.
+        XCTAssertFalse(FirstPage.refreshed(Array(held.prefix(50)), heldCursor: "c50", page: Array(held.prefix(50)), pageCursor: "c50", id: { $0 }).kept)
+        XCTAssertEqual(FirstPage.refreshed(held, heldCursor: "c120", page: ["a1", "a2"], pageCursor: nil, id: { $0 }).items, ["a1", "a2"])
+        let flood = (1...50).map { "z\($0)" }
+        XCTAssertEqual(FirstPage.refreshed(held, heldCursor: "c120", page: flood, pageCursor: "z50", id: { $0 }).items, flood)
+        XCTAssertEqual(FirstPage.refreshed(nil as [String]?, heldCursor: nil, page: flood, pageCursor: "z50", id: { $0 }).cursor, "z50")
+    }
+
     // MARK: a reveal that answers after a move (§33.8 1.)
 
     private func message(_ id: String, seq: Int, parent: String? = nil) -> MessageOut {

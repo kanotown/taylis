@@ -170,9 +170,17 @@ struct ActivityFeedView: View {
             let page = try await api.listActivity(filter: which, cursor: cursor, limit: Self.pageSize)
             guard requests[which] == request else { return } // a newer load of this list answers instead
             failed = false
-            let held = more ? lists[which]?.items ?? [] : []
             let items = ActivityRules.markingServerReads(page.items, readAt: page.readAt)
-            lists[which] = Page(items: ActivityRules.append(held, items), cursor: page.nextCursor, loading: false)
+            if more {
+                lists[which] = Page(items: ActivityRules.append(lists[which]?.items ?? [], items), cursor: page.nextCursor, loading: false)
+            } else {
+                // The list back on screen (Back from a row it opened), new activity: the pages read further stay (M238,
+                // FirstPage); it shrank back to its first page under the reader.
+                let held = lists[which]
+                let next = FirstPage.refreshed(held?.items, heldCursor: held?.cursor, page: ActivityRules.append([], items),
+                                               pageCursor: page.nextCursor, id: \.id)
+                lists[which] = Page(items: next.items, cursor: next.cursor, loading: false)
+            }
         } catch {
             guard requests[which] == request else { return }
             lists[which, default: Page()].loading = false

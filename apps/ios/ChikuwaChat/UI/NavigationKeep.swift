@@ -92,3 +92,21 @@ struct SaverHold<Saver: AnyObject> {
         release()
     }
 }
+
+/// A list's first page read again over the rows it holds (the list back on screen from a row it opened — its `.task`
+/// runs again —, a reconnect, new activity): the rows held after the page's last one stay, with the cursor after
+/// them, so a list read past its first page keeps its length and the place in it. It used to shrink back to its first
+/// page, and the list under the reader jumped (to the end of that page). A first page that does not reach the rows held
+/// (much that is new), or that is the whole list (no cursor), replaces them.
+enum FirstPage {
+    /// `kept`: the tail held was kept (the list's 「さらに読み込む」 state is the held one's).
+    static func refreshed<Item, ID: Hashable>(_ held: [Item]?, heldCursor: String?, page: [Item], pageCursor: String?,
+                                               id: (Item) -> ID, keep: (Item) -> Bool = { _ in true })
+        -> (items: [Item], cursor: String?, kept: Bool) {
+        guard let held, pageCursor != nil, let last = page.last.map(id),
+              let index = held.firstIndex(where: { id($0) == last }), index + 1 < held.count else { return (page, pageCursor, false) }
+        let shown = Set(page.map(id))
+        let tail = held[(index + 1)...].filter { !shown.contains(id($0)) && keep($0) }
+        return (page + tail, heldCursor, true)
+    }
+}

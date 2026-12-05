@@ -42,9 +42,19 @@ struct SavedView: View {
         guard let api = controller.api else { return }
         do {
             let page = try await api.listBookmarks(cursor: more ? cursor : nil)
-            items = more ? (items ?? []) + page.items : page.items
-            cursor = page.nextCursor
-            hasMore = page.items.count >= 50
+            if more {
+                items = (items ?? []) + page.items
+                cursor = page.nextCursor
+                hasMore = page.items.count >= 50
+                return
+            }
+            // Back from a saved message: the pages read further stay (M238, FirstPage); one let go of meanwhile goes.
+            let bookmarks = controller.store.bookmarks
+            let next = FirstPage.refreshed(items, heldCursor: cursor, page: page.items, pageCursor: page.nextCursor, id: \.message.id,
+                                           keep: { bookmarks.contains($0.message.id) })
+            items = next.items
+            cursor = next.cursor
+            if !next.kept { hasMore = page.items.count >= 50 }
         } catch { controller.error = controller.describe(error) }
     }
 }

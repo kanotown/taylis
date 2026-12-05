@@ -1301,7 +1301,6 @@ struct WikiPageDocument: View {
                             }
                         }
                         if let item { byline(item) }
-                        WikiPresenceRow(controller: controller, pageId: pageId)
                         if let item, item.locked { lockBanner(item) }
                         if item?.kind == "row" {
                             WikiRowPropertiesView(controller: controller, hub: hub, rowId: pageId, refresh: rowRefresh, onOpenPage: onOpenPage)
@@ -1378,6 +1377,12 @@ struct WikiPageDocument: View {
                     }
                     .padding(16)
                 }
+            }
+            // M157: who else is on the page, in a strip under it (M238, MOBILE_UI.md §33.8): in the body under the byline,
+            // each arrival and departure (another reader opening the page, an entry gone after 45 s) moved the text being
+            // read by the row's height. An inset at the bottom moves nothing (the 目次 button stays above it).
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                WikiPresenceRow(controller: controller, pageId: pageId, strip: true)
             }
         }
     }
@@ -1727,12 +1732,24 @@ struct WikiPageCover: View {
 struct WikiPresenceRow: View {
     @Bindable var controller: AppController
     let pageId: String
+    /// A bar of its own under the reader (WikiPageDocument), rather than a line in a header.
+    var strip = false
 
     var body: some View {
         if !controller.store.wikiPeople(pageId).isEmpty {
             TimelineView(.periodic(from: .now, by: 5)) { context in
                 let people = controller.store.wikiPeople(pageId, now: context.date)
-                if !people.isEmpty { row(people) }
+                if !people.isEmpty {
+                    if strip {
+                        VStack(spacing: 0) {
+                            Divider()
+                            row(people).padding(.horizontal, 16).padding(.vertical, 6)
+                        }
+                        .background(.bar)
+                    } else {
+                        row(people)
+                    }
+                }
             }
         }
     }
