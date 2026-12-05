@@ -17,6 +17,11 @@ M233 (WIKI.md §34.24, inline-format.json `date_mention`): a date mention (``<@d
 ``<@date:2026-12-04T15:00+09:00>``) reads as ``2026-12-04`` / ``2026-12-04 15:00`` (dates.py); the
 search indexes keep its date and time without ``<@date:``, the offset and ``>``.
 
+M230 (WIKI.md §34.26, inline-format.json `color`): a text colour ``{red}text{/}`` reads as its text
+and a background colour ``=={red}text==`` as ``text`` (the colour's name is never a word of the
+reading); the search indexes drop every ``{name}`` and ``{/}`` (migration 0151), so "red" does not
+find a page for its red text.
+
 Pure functions, no imports from the modules (as markers.py).
 """
 
@@ -42,6 +47,11 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 # `==` need not go: PGroonga's tokenizer reads the text between them as words of its own.
 # M233 (migration 0148): a date mention's `<@date:`, its offset and its `>` (the date and the time
 # stay, so "2026-12-04" finds it and "date" does not). Capturing groups again for text().
+# M230 (migration 0151): a colour's `{name}` (a text colour's opener, a background's name after its
+# `==`) and a text colour's closer `{/}`, wherever they are (a pair is not looked for: a stray one
+# is no word either).
+COLOR_NAMES = "gray|brown|orange|yellow|green|blue|purple|pink|red"
+COLOR_SQL = rf"\{{({COLOR_NAMES})\}}|\{{/\}}"
 CONTAINER_SQL = (
     r"^:::[ \t]*(callout|toggle)(?=[ \t]|$)|^:::[ \t]*$"
     r"|(?<=^:::[ \t]*callout[^\n]*)[ \t]+tone=[a-z]+(?=[ \t]*$)"
@@ -51,6 +61,7 @@ CONTAINER_SQL = (
     r"|<@date:(?=[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2})?>)"
     r"|(?<=<@date:[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2})[+-][0-9]{2}:[0-9]{2}(?=>)"
     r"|(?<=<@date:[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2})?)>"
+    f"|{COLOR_SQL}"
 )
 # The task markers and the dialect's signs in one pattern (flags 'gn').
 BODY_SQL = f"{markers.MARKER_SQL}|{CONTAINER_SQL}"
@@ -63,11 +74,49 @@ TOC_LINE = re.compile(r"^\[\[toc\]\][ \t]*$")
 IMAGE_FRAGMENT = re.compile(r"(\(attachment:[0-9a-fA-F-]{36})#[^)\s]*(?=\))")
 HIGHLIGHT = re.compile(r"==(?![\s=])((?:\\.|[^=\n\\])*?(?:\\.|[^\s=\\]))==")
 CODE_SPAN = re.compile(r"((`+)(?:(?!\2).)+?\2)")
+# M230 (inline-format.json `color`): a text colour's span (the shared unrolled pattern; a backslash
+# right before its `{` makes it text, a `==` a background's name) and a background's name at the
+# start of a highlight's text.
+COLOR_SPAN = re.compile(
+    rf"(?<!\\)(?<!==)\{{(?:{COLOR_NAMES})\}}(?!\{{/\}})"
+    rf"[^\\\n{{]*(?:(?:\\.|\{{(?!(?:{COLOR_NAMES}|/)\}}))[^\\\n{{]*)*\{{/\}}"
+)
+COLOR_OPENER = re.compile(rf"\{{(?:{COLOR_NAMES})\}}")
+BACKGROUND_NAME = re.compile(rf"\{{(?:{COLOR_NAMES})\}}(?=\S)")
+
+
+def _without_colors(line: str) -> str:
+    """M230: a line without its text colours' `{name}` and `{/}` (code spans are never read for
+    them; a span may hold one)."""
+    masked = CODE_SPAN.sub(lambda m: "\0" * len(m[0]), line)
+    cut: list[tuple[int, int]] = []
+    for m in COLOR_SPAN.finditer(masked):
+        opener = COLOR_OPENER.match(masked, m.start())
+        assert opener is not None
+        cut.append((m.start(), opener.end()))
+        cut.append((m.end() - 3, m.end()))
+    if not cut:
+        return line
+    out: list[str] = []
+    last = 0
+    for start, end in cut:
+        out.append(line[last:start])
+        last = end
+    out.append(line[last:])
+    return "".join(out)
+
+
+def _highlight_text(m: re.Match[str]) -> str:
+    """A highlight's text (M230: a background's `{name}` left out)."""
+    named = BACKGROUND_NAME.match(m[1])
+    return m[1][named.end() :] if named else m[1]
 
 
 def _inline_signs(line: str) -> str:
     """M156: a line without its images' fragments and its highlights' `==` (code spans kept).
-    M233: its date mentions as their readings."""
+    M233: its date mentions as their readings. M230: its colours' signs."""
+    if "{" in line:
+        line = _without_colors(line)
     if "==" not in line and "attachment:" not in line and "<@date:" not in line:
         return line
     parts = CODE_SPAN.split(line)
@@ -78,7 +127,7 @@ def _inline_signs(line: str) -> str:
             piece = IMAGE_FRAGMENT.sub(r"\1", parts[k])
             if "<@date:" in piece:
                 piece = dates.DATE_MENTION.sub(lambda m: dates.reading(m[1]) or m[0], piece)
-            out.append(HIGHLIGHT.sub(r"\1", piece) if "==" in piece else piece)
+            out.append(HIGHLIGHT.sub(_highlight_text, piece) if "==" in piece else piece)
             k += 1
         else:
             out.append(parts[k])
@@ -99,13 +148,15 @@ def strip_container_markers(text: str) -> str:
     """The text without the container lines: an opener becomes its icon or title (or goes when
     it has none), a close goes. M156: without a `[[toc]]` line, a callout's colour word, a toggle
     heading's #s, an image's fragment and a highlight's `==`. M233: date mentions as their
-    readings. Lines in fenced code are kept as they are."""
+    readings. M230: text colours as their text, a background's name left out. Lines in fenced
+    code are kept as they are."""
     if (
         ":::" not in text
         and "[[toc]]" not in text
         and "==" not in text
         and "attachment:" not in text
         and "<@date:" not in text
+        and "{" not in text
     ):
         return text
     out: list[str] = []

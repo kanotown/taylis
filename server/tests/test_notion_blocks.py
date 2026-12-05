@@ -98,7 +98,7 @@ def test_headings_paragraphs_and_inline_forms() -> None:
     assert body == (
         "# One\n\n## Two\n\n### Three\n\n"
         "Plain **bold** *it* ~~gone~~ `` x = `y` `` [site](https://example.com) and $E=mc^2$\n\n"
-        "under\n\nline one\nline two\n"
+        "{red}under{/}\n\nline one\nline two\n"  # M230: a text colour
     )
 
 
@@ -484,14 +484,13 @@ def test_m156_colours_toggle_headings_bookmarks_highlights() -> None:
         "- item\n    # In a list\n\n    x\n\n"
         "https://example.com/paper\n\n[https://example.com/end.](https://example.com/end.)\n\n"
         "https://github.com/org/repo/pull/1\n\n"
-        "a ==marked== and **bold marked** and a=b and red text\n"
+        "a =={yellow}marked== and **bold marked** and a=b and {red}red text{/}\n"
     )
     assert rendered.unsupported["目次（リストの中）"] == 1
-    # M220: what the Docs could not hold is counted
+    # M220: what the Docs could not hold is counted (M230: a text colour no longer)
     assert rendered.dropped == {
         "background:yellow": 1,  # on bold text: no highlight
         "background:blue": 1,  # holds "=": no highlight
-        "text_color:red": 1,
         "toc_in_list": 1,
         "nested_toggle": 1,  # the toggle heading in a list item
     }
@@ -578,7 +577,7 @@ def test_m220_inline_databases_embeds_dates_and_what_is_counted() -> None:
         "[https://img.example/x.png](https://img.example/x.png)\n\n"
         "Due <@date:2026-12-03>, call <@date:2026-12-03T15:00+09:00>, trip <@date:2026-12-24> "
         "@Today\n\n"
-        "red block\n\n## Tinted\n\n::: callout tone=green\ntoned\n:::\n\n"
+        "{red}red block{/}\n\n## =={blue}Tinted==\n\n::: callout tone=green\ntoned\n:::\n\n"
         "a\n\nb\n\ncopied\n"
     )
     assert rendered.dropped == {
@@ -590,8 +589,6 @@ def test_m220_inline_databases_embeds_dates_and_what_is_counted() -> None:
         "external_file:image": 1,
         "date_range": 1,
         "template_mention": 1,
-        "block_color:red": 1,
-        "block_background:blue": 1,
         "columns": 1,
         "underline": 1,
         "synced_block": 1,

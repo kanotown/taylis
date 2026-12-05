@@ -23,8 +23,15 @@ and M149), so a page looks the same whichever way it came in:
   the Taylis page); synced blocks are copied, columns are one after another;
 - inline: ``**bold**``, ``*italic*``, ``~~strike~~``, `` `code` ``, links, ``$inline math$``;
   people through the person hook (``<@uuid>`` or ``@name``); links to pages and databases
-  through the page hook (the Notion URL stays when the page is not synced). Underline and text
-  colours have no Markdown and go (M156: a background colour is a highlight, see above).
+  through the page hook (the Notion URL stays when the page is not synced). Underline has no
+  Markdown and goes (M156: a background colour is a highlight, see above);
+- M230 (docs/WIKI.md §34.26): a text colour (``annotations.color`` ``red``) is ``{red}…{/}``
+  over its run, marks, links, mentions and chips inside, on each line; a background colour
+  (``red_background``) ``=={red}text==`` on plain text (on text with marks, a link or a mention
+  it cannot be one and is counted); a block's own colour (a paragraph's, a heading's, a list
+  item's, a quote's, a toggle's) is the colour of its text's items of the default colour; braces
+  typed as text that would read as a colour are written ``\\{``. A comment (the message dialect)
+  and a text property (plain text) get no colours.
 
 What has no place in the Docs (WIKI.md §6.5: buttons, AI blocks, breadcrumbs, meeting notes,
 templates, blocks the API does not support) is counted, not written.
@@ -43,9 +50,10 @@ a date mention is the Docs' date chip ``<@date:2026-12-03>`` / ``<@date:2026-12-
 (the time in the lab's zone; a range keeps its start and is counted ``date_range``; a chip holds
 no bold or italic); a comment (the message dialect) keeps the readable text. And every form
 the Docs cannot hold is counted by a short code in `Rendered.dropped` (the run's report,
-NOTION_SYNC.md §4.9): text colours (``text_color:<colour>``), background colours that are not the
-one highlight (``background:<colour>``: another colour, or one on text that cannot be ``==…==``),
-underline, block colours (``block_color:<colour>`` / ``block_background:<colour>``), columns,
+NOTION_SYNC.md §4.9): background colours on text that cannot be ``==…==`` (``background:<colour>``;
+M230: text colours, other background colours and block colours are written now — before, they
+were ``text_color:<colour>``, ``background:<colour>`` and ``block_color:<colour>`` /
+``block_background:<colour>``, which only a comment's rich text still counts), underline, columns,
 synced blocks, embeds by host (``embed:<host>``; M223: not an allowed provider's URL on its line,
 which the Docs now show as its click-to-load embed, app/core/embeds.py), files kept elsewhere
 (``external_file:<kind>``),
@@ -310,20 +318,55 @@ def _code_span(text: str) -> str:
     return f"{ticks}{pad}{text}{pad}{ticks}"
 
 
-def _wrap(text: str, marker: str) -> str:
-    """`text` between `marker`s, with its surrounding white space left outside."""
+def _wrap(text: str, marker: str, closer: str | None = None) -> str:
+    """`text` between `marker`s (M230: or `marker` and `closer`), with its surrounding white space
+    left outside."""
     if not text.strip():
         return text
     lead = text[: len(text) - len(text.lstrip())]
     trail = text[len(text.rstrip()) :]
-    return f"{lead}{marker}{text.strip()}{marker}{trail}"
+    return f"{lead}{marker}{text.strip()}{marker if closer is None else closer}{trail}"
+
+
+# M230: the `{` a text would open or close a colour with (written `\{`, a literal brace).
+COLOR_BRACE = re.compile(r"\{(?=(?:" + "|".join(CALLOUT_TONES) + r"|/)\})")
+
+
+def colour_of(value: Any) -> tuple[str, str]:
+    """M230: a Notion colour (``red``, ``red_background``, ``default``) as (text colour,
+    background colour), each one of the nine or ""."""
+    name = str(value or "")
+    if name.endswith("_background"):
+        base = name.removesuffix("_background")
+        return ("", base) if base in CALLOUT_TONES else ("", "")
+    return (name, "") if name in CALLOUT_TONES else ("", "")
+
+
+def _paint(text: str, colour: str) -> str:
+    """M230: `text` in a text colour, `{red}…{/}` on each of its lines (a span is one line), the
+    white space at each line's ends outside it; a line that ends in a backslash (it would escape
+    the closer) stays without."""
+    out = []
+    for line in text.split("\n"):
+        core = line.strip()
+        if not core or core.endswith("\\"):
+            out.append(line)
+            continue
+        lead = line[: len(line) - len(line.lstrip())]
+        out.append(f"{lead}{{{colour}}}{core}{{/}}{line[len(line.rstrip()) :]}")
+    return "\n".join(out)
 
 
 class _Renderer:
-    def __init__(self, hooks: Hooks, zone: tzinfo = LAB_ZONE, *, highlight: bool = True) -> None:
+    def __init__(
+        self, hooks: Hooks, zone: tzinfo = LAB_ZONE, *, highlight: bool = True, colors: bool = True
+    ) -> None:
         self.hooks = hooks
         self.zone = zone
         self.highlight = highlight  # M227: a comment (the message dialect) has no ==highlight==
+        # M230: colours `{red}…{/}` / `=={red}…==` (the canvas dialect; not in a comment, nor in a
+        # text property, which the Docs show as plain text).
+        self.colors = colors and highlight
         self.out = Rendered("")
 
     # ---- inline ------------------------------------------------------------------------------
@@ -337,25 +380,35 @@ class _Renderer:
             self.out.unresolved.append(url)
         return linked
 
-    def _segment(self, item: dict[str, Any]) -> tuple[str, tuple[Any, ...], bool]:
-        """(Markdown, its form, already a whole token) of one rich-text item."""
+    def _segment(
+        self, item: dict[str, Any], tint: str | None = None
+    ) -> tuple[str, tuple[Any, ...], bool]:
+        """(Markdown, its form, already a whole token) of one rich-text item. M230: the form ends
+        with the item's background and text colour ("" for none; an item of the default colour
+        takes its block's, `tint`)."""
         kind = item.get("type")
         plain = str(item.get("plain_text", ""))
         notes = item.get("annotations") if isinstance(item.get("annotations"), dict) else {}
         assert isinstance(notes, dict)
         color = str(notes.get("color") or "")
+        if color in ("", "default") and tint:
+            color = tint
+        text_colour, background = colour_of(color)
+        if not self.colors:
+            if text_colour and plain.strip():
+                self.out.dropped[f"text_color:{text_colour}"] += 1
+            text_colour = ""
         form = (
             bool(notes.get("bold")),
             bool(notes.get("italic")),
             bool(notes.get("strikethrough")),
             bool(notes.get("code")),
-            color.endswith("_background"),
+            background,
+            text_colour,
         )
         # M220: what the Docs cannot hold (a background colour is counted with its run, inline()).
         if notes.get("underline") and plain.strip():
             self.out.dropped["underline"] += 1
-        if color and color != "default" and not form[4] and plain.strip():
-            self.out.dropped[f"text_color:{color}"] += 1
         if kind == "mention":
             mention = item.get("mention") if isinstance(item.get("mention"), dict) else {}
             assert isinstance(mention, dict)
@@ -382,7 +435,8 @@ class _Renderer:
                 value, ranged = chip
                 if ranged:
                     self.out.dropped["date_range"] += 1
-                return dates.mention(value), (False, False, False, False, False), True
+                # M230: a chip keeps its text colour (`{red}<@date:…>{/}` is still a chip).
+                return dates.mention(value), (False, False, False, False, "", form[5]), True
             if what == "template_mention":
                 self.out.dropped["template_mention"] += 1
             return plain, form, False
@@ -401,53 +455,67 @@ class _Renderer:
             if linked is not None:
                 return linked, form, True
             return f"[{label}]({link})", form, True
+        if self.colors and not form[3] and "{" in text:
+            text = COLOR_BRACE.sub(r"\\{", text)  # M230: braces typed as text stay text
         return text, form, form[3]
 
-    def inline(self, items: Any) -> str:
-        """A rich-text array as Markdown (line breaks kept as \\n)."""
+    def inline(self, items: Any, tint: str | None = None) -> str:
+        """A rich-text array as Markdown (line breaks kept as \\n). M230: `tint`, the block's own
+        colour (``red``, ``red_background``), on the items of the default colour."""
         if not isinstance(items, list):
             return ""
         runs: list[tuple[str, tuple[Any, ...], bool]] = []
-        shades: list[set[str]] = []  # M220: the background colours of each run
         for item in items:
             if not isinstance(item, dict):
                 continue
-            text, form, whole = self._segment(item)
-            notes = item.get("annotations")
-            color = str(notes.get("color") or "") if isinstance(notes, dict) else ""
-            shade = {color.removesuffix("_background")} if form[4] and text.strip() else set()
+            text, form, whole = self._segment(item, tint)
             if runs and not whole and not runs[-1][2] and runs[-1][1] == form and not form[3]:
                 runs[-1] = (runs[-1][0] + text, form, False)
-                shades[-1] |= shade
             else:
                 runs.append((text, form, whole))
-                shades.append(shade)
-        pieces = []
-        for (text, (bold, italic, strike, code, marked), whole), shade in zip(
-            runs, shades, strict=True
-        ):
-            # M156: a background colour on plain text is a highlight (`==text==`); with another
-            # form, on a link or a mention, or holding `=` or a line break it cannot be one.
-            highlighted = False
-            if marked and self.highlight and not (bold or italic or strike or code or whole):
-                if "=" not in text and "\n" not in text.strip() and text.strip():
-                    text = _wrap(text, "==")
-                    highlighted = True
-            for name in sorted(shade):
-                # M220: the one highlight is yellow; another colour, or none, is counted.
-                if not highlighted or name != "yellow":
-                    self.out.dropped[f"background:{name}"] += 1
+        pieces: list[tuple[str, str]] = []
+        for text, (bold, italic, strike, code, background, colour), whole in runs:
+            # M156: a background colour on plain text is a highlight; with another form, on a
+            # link or a mention, or holding `=` or a line break it cannot be one (counted, M220).
+            # M230: with its colour, `=={red}text==` (M156 wrote the yellow `==text==` for all).
+            if background and text.strip():
+                plain = not (bold or italic or strike or code or whole)
+                if plain and self.colors and "=" not in text and "\n" not in text.strip():
+                    text = _wrap(text, f"=={{{background}}}", "==")
+                else:
+                    self.out.dropped[f"background:{background}"] += 1
             if strike:
                 text = _wrap(text, "~~")
             if italic:
                 text = _wrap(text, "*")
             if bold:
                 text = _wrap(text, "**")
-            pieces.append(text)
-        return "".join(pieces)
+            pieces.append((text, colour))
+        # M230: a text colour over each run of one colour (its marks, links, mentions, chips
+        # inside it), `{red}…{/}` on each of its lines.
+        out: list[str] = []
+        k = 0
+        while k < len(pieces):
+            colour = pieces[k][1]
+            end = k + 1
+            while end < len(pieces) and pieces[end][1] == colour:
+                end += 1
+            text = "".join(text for text, _ in pieces[k:end])
+            out.append(_paint(text, colour) if colour else text)
+            k = end
+        return "".join(out)
 
-    def one_line(self, items: Any) -> str:
-        return " ".join(self.inline(items).split("\n")).strip()
+    def one_line(self, items: Any, tint: str | None = None) -> str:
+        return " ".join(self.inline(items, tint).split("\n")).strip()
+
+    def plain_line(self, items: Any) -> str:
+        """M230: a caption or a label (an image's alt, a link's label): no colours in it."""
+        keep = self.colors
+        self.colors = False
+        try:
+            return self.one_line(items)
+        finally:
+            self.colors = keep
 
     # ---- blocks ------------------------------------------------------------------------------
 
@@ -479,7 +547,7 @@ class _Renderer:
         return [_owned(f"{prefix}{line}" if line else "", _owners(line)) for line in lines]
 
     def _item(self, marker: str, block: Block, depth: int) -> list[str]:
-        text = self.inline(block.value.get("rich_text")).split("\n")
+        text = self.inline(block.value.get("rich_text"), self._tint(block)).split("\n")
         lines = [
             f"{marker}{text[0]}".rstrip() if text[0] else marker.rstrip(),
             *self._indent(text[1:]),
@@ -552,7 +620,7 @@ class _Renderer:
 
     def _file(self, block: Block) -> list[str]:
         value = block.value
-        caption = self.one_line(value.get("caption"))
+        caption = self.plain_line(value.get("caption"))
         line = self.hooks.file(block) if value.get("type") == "file" else None
         if line is not None:
             return [line]
@@ -578,7 +646,7 @@ class _Renderer:
         url = str(block.value.get("url", "")).strip()
         if not url:
             return []
-        caption = self.one_line(block.value.get("caption"))
+        caption = self.plain_line(block.value.get("caption"))
         linked = self._page_url(url, caption or url)
         if linked is not None:
             return [linked]
@@ -606,24 +674,33 @@ class _Renderer:
         self.out.unresolved.append(f"https://www.notion.so/{notion_id}")
         return [label]
 
+    def _tint(self, block: Block) -> str | None:
+        """M230: a block's own colour (a paragraph's, a heading's, a list item's, a quote's, a
+        toggle's; a callout's is its tone=) for the items of its text in the default colour: a
+        text colour over them, a background as their highlight (a run that cannot be one is
+        counted ``background:<colour>``). Before M230 it was counted ``block_color:<colour>`` /
+        ``block_background:<colour>`` and dropped."""
+        color = block.value.get("color")
+        if block.type == "callout" or not isinstance(color, str) or colour_of(color) == ("", ""):
+            return None
+        if not self.colors:
+            name = color.removesuffix("_background")
+            kind = "block_background" if color.endswith("_background") else "block_color"
+            self.out.dropped[f"{kind}:{name}"] += 1
+            return None
+        return color
+
     def block(self, block: Block, depth: int, flat: bool, number: int) -> list[str]:
         kind = block.type
         value = block.value
-        color = value.get("color")
-        if kind != "callout" and isinstance(color, str) and color not in ("", "default"):
-            # M220: a block's colour (a callout's is its tone=) has no place in the Docs.
-            if color.endswith("_background"):
-                self.out.dropped[f"block_background:{color.removesuffix('_background')}"] += 1
-            else:
-                self.out.dropped[f"block_color:{color}"] += 1
         if kind == "paragraph":
-            text = self.inline(value.get("rich_text"))
+            text = self.inline(value.get("rich_text"), self._tint(block))
             lines = text.split("\n") if text.strip() else []
             children = self._children(block, depth, flat)
             return [*lines, *([""] if lines and children else []), *children]
         if kind in ("heading_1", "heading_2", "heading_3", "heading_4"):
             level = int(kind[-1])
-            text = self.one_line(value.get("rich_text"))
+            text = self.one_line(value.get("rich_text"), self._tint(block))
             if (
                 value.get("is_toggleable")
                 and level <= 3
@@ -645,11 +722,13 @@ class _Renderer:
         if kind == "to_do":
             return self._item("- [x] " if value.get("checked") else "- [ ] ", block, depth)
         if kind == "toggle":
-            return self._toggle(self.one_line(value.get("rich_text")), block, depth, flat)
+            return self._toggle(
+                self.one_line(value.get("rich_text"), self._tint(block)), block, depth, flat
+            )
         if kind == "callout":
             return self._callout(block, depth, flat)
         if kind == "quote":
-            quoted = self.inline(value.get("rich_text")).split("\n")
+            quoted = self.inline(value.get("rich_text"), self._tint(block)).split("\n")
             children = self._children(block, depth, True)
             return self._quoted([*quoted, *(["", *children] if children else [])])
         if kind == "code":
@@ -719,9 +798,10 @@ def render(blocks: list[Block], hooks: Hooks, zone: tzinfo = LAB_ZONE) -> Render
     return renderer.out
 
 
-def inline_text(items: Any, hooks: Hooks, zone: tzinfo = LAB_ZONE) -> str:
-    """A rich-text value (a row's text property) as one-line Markdown."""
-    return _Renderer(hooks, zone).one_line(items)
+def inline_text(items: Any, hooks: Hooks, zone: tzinfo = LAB_ZONE, *, colors: bool = True) -> str:
+    """A rich-text value (a row's text property, a database's description) as one-line Markdown.
+    M230: `colors` False for a text property (the Docs show its value as plain text)."""
+    return _Renderer(hooks, zone, colors=colors).one_line(items)
 
 
 def comment_text(items: Any, hooks: Hooks, zone: tzinfo = LAB_ZONE) -> str:

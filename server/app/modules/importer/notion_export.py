@@ -849,17 +849,34 @@ _STRIP_TAGS = re.compile(
 )
 _BR = re.compile(r"<br\s*/?>", re.I)
 _IMG = re.compile(r"<img\s[^<>]*?src=\"(?P<src>[^\"]+)\"[^<>]*>", re.I)
-_MARK = re.compile(r"<mark\s+class=\"highlight-[a-z]+_background\">(?P<text>[^<>\n]*)</mark>", re.I)
+_MARK = re.compile(
+    r"<(?P<tag>mark|span)\s+class=\"highlight-(?P<color>[a-z]+?)(?P<background>_background)?\">"
+    r"(?P<text>[^<>\n]*)</(?P=tag)>",
+    re.I,
+)
+# M230 (docs/WIKI.md §34.26, apps/shared/inline-format.json `color`): Notion's nine colours, and the
+# `{` that a text would otherwise open or close a colour with (written `\{`).
+COLOR_NAMES = ("gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red")
+COLOR_BRACE = re.compile(r"\{(?=(?:" + "|".join(COLOR_NAMES) + r"|/)\})")
 
 
 def _highlight(m: re.Match[str]) -> str:
-    """M156: `==text==` for a marked run of plain text (no `=`; its spaces outside the marks)."""
+    """M156: `==text==` for a marked run of plain text (no `=`; its spaces outside the marks).
+    M230: Notion's colour with it: a background `=={red}text==`, a text colour `{red}text{/}`
+    (`default`, an unknown name, or a background on text the highlight cannot hold: the text)."""
     text = m["text"]
     core = text.strip()
-    if not core or "=" in core or "`" in core:
+    name = m["color"].lower()
+    if not core or name not in COLOR_NAMES:
         return text
     lead = text[: len(text) - len(text.lstrip())]
-    return f"{lead}=={core}=={text[len(text.rstrip()) :]}"
+    trail = text[len(text.rstrip()) :]
+    if not m["background"]:
+        inner = COLOR_BRACE.sub(r"\\{", core)
+        return f"{lead}{{{name}}}{inner}{{/}}{trail}"
+    if "=" in core or "`" in core:
+        return text
+    return f"{lead}=={{{name}}}{core}=={trail}"
 
 
 @dataclass
@@ -1092,7 +1109,8 @@ def _rewrite_text(text: str, link_fn: LinkFn, bare_fn: Callable[[str], str], out
     if "<" in text:
         text = _IMG.sub(lambda m: f"![]({m['src']})", text)
         # M156 (WIKI.md §32): a background colour on text (Notion's `<mark class="highlight-
-        # yellow_background">`) is a highlight `==text==` when it holds plain text; else its text.
+        # yellow_background">`) is a highlight when it holds plain text; else its text. M230
+        # (§34.26): with its colour `=={yellow}text==`, and a text colour `{red}text{/}`.
         text = _MARK.sub(_highlight, text)
         text, n = _BR.subn(" ", text) if text.lstrip().startswith("|") else _BR.subn("\n", text)
         if n:

@@ -1107,12 +1107,11 @@ async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
     people_db = await _page(db, w.people)
     assert f"\n[People](page:{people_db.id})" in home_page.body
     assert "https://www.youtube.com/watch?v=abc" in home_page.body.split("\n")
-    assert "red words ==blue marked== ==yellow marked== under" in home_page.body
+    # M230: the colours themselves (before: plain words, and the yellow marker for every background)
+    assert "{red}red words{/} =={blue}blue marked== =={yellow}yellow marked== under" in home_page.body
 
     dropped = _dropped(run)
     expect = {
-        "text_color:red": (1, 1),
-        "background:blue": (1, 1),
         "underline": (1, 1),
         "columns": (1, 1),
         "synced_block": (1, 1),
@@ -1131,12 +1130,13 @@ async def test_m220_icons_covers_inline_databases_and_what_is_dropped(
     }
     for kind, (count, pages) in expect.items():
         assert (dropped[kind]["count"], dropped[kind]["pages"]) == (count, pages), kind
-    assert "background:yellow" not in dropped and "formula_fn:prop" not in dropped
+    assert "formula_fn:prop" not in dropped
+    assert not any(k.startswith(("text_color:", "background:", "block_")) for k in dropped)  # M230
     for kept in ("status:select", "unique_id:unique_id", "files:files", "rollup:rollup"):
         assert f"property:{kept}" not in dropped  # M229
     assert "rollup_fn:count" not in dropped
     assert "icon:custom_emoji" not in dropped
-    example = dropped["text_color:red"]["examples"][0]
+    example = dropped["underline"]["examples"][0]
     assert example == {"title": "Home", "notion_id": compact(w.home), "page_id": str(home_page.id)}
     assert dropped["columns"]["examples"][0]["title"] == "Guide"
     assert not any(k.startswith("view") for k in dropped)  # M222 brings the 4 views over

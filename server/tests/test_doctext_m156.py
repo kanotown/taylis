@@ -98,6 +98,8 @@ async def test_canvas_search_leaves_out_the_signs_too(
 
 
 def test_zip_import_writes_background_colours_as_highlights() -> None:
+    # M230 (WIKI.md §34.26): with their colours, and text colours as `{red}…{/}` (M156 wrote the
+    # yellow marker for every background and dropped text colours).
     out = convert_markdown(
         'a <mark class="highlight-yellow_background">重要</mark> b '
         '<mark class="highlight-red">赤い文字</mark> '
@@ -106,4 +108,4 @@ def test_zip_import_writes_background_colours_as_highlights() -> None:
         bare_fn=str,
         mention_fn=str,
     )
-    assert out.body == "a ==重要== b 赤い文字  x=1 \n"
+    assert out.body == "a =={yellow}重要== b {red}赤い文字{/}  x=1 \n"

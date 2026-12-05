@@ -146,8 +146,9 @@ MAX_ITEMS = 1000
 # M220: the converter's version, remembered with each page's last_edited_time (`stamp`): when the
 # conversion changes, every page is read once more and gets the new form. M229: "3" (a row's
 # files are its files cell now, no longer links at the end of its body). M227: "4" (every page
-# is read once more for its comments). M233: "5" (date mentions are date chips).
-CONVERTER = "5"
+# is read once more for its comments). M233: "5" (date mentions are date chips). M230: "6" (text
+# and background colours, a block's colour on its text; text properties without highlights).
+CONVERTER = "6"
 # M220: the `dropped` report: at most this many kinds, each with this many pages as examples.
 MAX_DROPPED_KINDS = 80
 DROPPED_EXAMPLES = 5
@@ -1747,7 +1748,7 @@ class NotionSync(NotionImport):
                 return self._value_text(value) or None
         if kind == "text":
             if notion_kind in ("rich_text", "title"):
-                return inline_text(inner, _Hooks(self, {})) or None
+                return inline_text(inner, _Hooks(self, {}), colors=False) or None
             if notion_kind == "unique_id" and isinstance(inner, dict):
                 number = inner.get("number")
                 if number is None:

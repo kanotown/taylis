@@ -71,6 +71,8 @@ _PREFIX = re.compile(
 )
 # A link or an image: its label (an image's caption) is what a reader sees, never the target.
 _LINK = re.compile(r"!?\[([^\[\]\n]*)\]\([^)\s]*\)")
+# M230: a background colour's name after its `==` (`=={red}text==`).
+_BACKGROUND_NAME = re.compile(rf"==\{{(?:{blocks.COLOR_NAMES})\}}(?=\S)")
 
 
 def split_lines(body: str) -> list[str]:
@@ -114,6 +116,9 @@ def visible_line(line: str, names: Mapping[str, str] | None = None) -> str:
         line = _MENTION.sub(lambda m: "@" + known.get(m.group(2).lower(), ""), line)
     if "<!" in line:
         line = _MENTION_ALL.sub(lambda m: "@" + m.group(1), line)
+    if "{" in line:
+        # M230: a text colour's `{name}` / `{/}` and a background's name (never the reader's words).
+        line = _BACKGROUND_NAME.sub("==", blocks._without_colors(line))
     # M233: a date chip as its reading (what the phones quote; `2026-12-04`, `2026-12-04 15:00`).
     return dates.readable_line(line)
 
