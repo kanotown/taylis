@@ -345,6 +345,10 @@ sequenceDiagram
   → ③ `POST /users/me/delete-account` → ④中継。②を閉じた、`credential.user` が結び付いた `subject` と違う、アプリに中継の URL が
   無い、④が失敗した → 削除は終えて §6.4 の案内を出す。②を③の前に置くのは、削除の後ではセッションが無く、何の Apple ID かを
   確かめられないため。
+- **一覧を読めないとき・Apple が 2 つ以上のとき**（レビュー v0.1.105-main #2・#3、§15.6）：一覧が 404（M214 より前のサーバ）なら
+  Apple は無いものとする。それ以外の失敗（通信・5xx）は「分からない」で、照らす `subject` が無いので②を開かず、削除の後に §6.4 の
+  案内を出す。結び付いた Apple が複数なら `credential.user` をその `subject` の集合と照らし、一致したものの code を中継へ送る。
+  ほかの Apple が残るなら、それを手で止める案内を出す。
 - **中継**（PUSH_RELAY.md の中継と同じ Taylis サーバで、設定でオン）：
 
 | 項目 | 内容 |
@@ -985,7 +989,8 @@ Google の結び付け（`linked_via = recovery`）。
   （scope なし）で `credential.user` と `subject` を比べる → ③ `POST /users/me/delete-account` → ④ 同じ Apple ID で code があれば
   中継へ `{client_id: <bundle ID>, authorization_code}`。②を閉じた・別の Apple ID・code が無い・中継が無い（`TaylisAppleRevokeURL` が
   空か https でない）・`revoked` 以外の答え（`invalid_code`・`failed`・429・404・届かない）は、削除は終えて §6.4 の案内（アラート）を
-  出す。③が失敗したら中継に何も送らない。削除の画面には Apple が結び付いているとき §9.4 の文を出す。
+  出す。③が失敗したら中継に何も送らない。削除の画面には Apple が結び付いているとき §9.4 の文を出す。一覧を読めなかったとき
+  （404 以外）と、Apple が 2 つ以上結び付いているときは §15.6。
 - **端末での失効**（§6.5）：起動・前面に来たとき・`credentialRevokedNotification` で、Apple の user ID を覚えているワークスペースの
   `credentialState(forUserID:)` を見て、`.revoked` なら `POST /auth/logout` と端末の資格情報の削除（一覧にはサインアウトの状態で残す）、
   「Apple でのサインインが取り消されました」。`.notFound`・`.authorized`・分からないときは何もしない。
@@ -1035,3 +1040,26 @@ Google の結び付け（`linked_via = recovery`）。
   シート）、削除で中継が `revoked` を返し、iPhone の 設定 →「Appleでサインイン」から Taylis が消えること、設定で「使用を停止」した後に
   アプリを前面に戻すとログアウトと知らせが出ること、§6.4 の文の iOS 26 の表記、個人の Google が `apple_shown=1` で通り、古い版
   （build 153 まで）が `app_update_required` になること。
+
+### 15.6 レビュー v0.1.105-main の対応（2026-12-05）
+
+v0.1.102 から 84e55ed2 までのレビュー（`REVIEW-v0.1.105-main.md`）の iOS の 2 件（どちらも P2、配布済み）。
+
+- **#2：ログイン方法の取得だけが失敗すると、Apple の取り消し案内も消える**。原因：`appleDeletionStep` は
+  `GET /users/me/sign-in-methods` を `try?` で読み、一時的な失敗（通信・5xx）を「Apple は結び付いていない」と同じにしていた。
+  Apple に確かめず、中継も呼ばず、削除の後の §6.4 の案内も出なかった（Apple 側の連携が残りうることが本人に伝わらない）。
+  直し：404（M214 より前のサーバ。一覧が無い）だけを「Apple なし」とし、ほかの失敗は `AppleDeletionStep.unknown`。照らす
+  `subject` が無いので Apple のシートは開かず（どの Apple ID かを確かめずに中継へ送ると、結び付いていない Apple ID の許可を
+  消しうる）、削除が成功したら「Apple との連携を確かめてください」「アカウントは削除しました。Apple でのサインインを連携していたかを
+  確かめられなかったため、連携していた場合は自動では解除されていません。」と §6.4 の道筋を出す。削除が失敗したら何も出さない。
+- **#3：2 件目の連携済み Apple ID を照合できない**。原因：`first(where:)` で一覧の最初の Apple だけを照らしていたので、端末の
+  Apple ID が 2 件目だと「別の Apple ID」になり、中継を呼ばずに案内だけになった。直し：`credential.user` を結び付いた Apple の
+  `subject` の集合と照らし、一致すればその code を中継へ送る（`AppleDeletionStep.code(_, othersLinked:)`）。ほかの Apple が残るとき
+  （`subject` が `credential.user` と違うものがある）は、取り消せても「アカウントは削除しました。この端末の Apple ID の連携は
+  解除しましたが、ほかに連携していた Apple ID は自動では解除できませんでした。」と §6.4 の道筋を出す（ほかの Apple ID の許可は
+  その Apple ID の端末か account.apple.com から止める）。取り消せなかったときは今までの文。
+- 案内の選び方は `AppController.appleDeletionNotice(_:revoked:)` にまとめた。新しい文言 3 つ（en・zh-Hans。`i18n_check.py missing`
+  は 0）。
+- テスト（`SignInAppleTests`、30 → 33）：一覧が 503・応答なし（Apple に聞かない・中継なし・削除はする・「確かめてください」の
+  案内・ログアウト）、Apple の無い一覧と 404 は案内なし、一覧が読めず削除も失敗したら何も出さない。Apple が 2 つで端末のものが
+  2 件目（と 1 件目）：その code が中継へ、ほかの Apple の案内。中継の失敗は今までの文、別の Apple ID は送らない。手順ごとの案内。
