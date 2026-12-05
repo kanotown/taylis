@@ -95,14 +95,34 @@ export function clampPaneWidth(width: number, kind: DocsPaneKind = "comments"): 
   return Math.round(Math.max(DOCS_PANE_MIN, Math.min(DOCS_PANE_MAX, value)));
 }
 
-export function readDocsPaneWidth(kind: DocsPaneKind): number {
-  const value = Number(readPref(PANE_KEYS[kind]));
-  return Number.isFinite(value) && value >= DOCS_PANE_MIN && value <= DOCS_PANE_MAX ? Math.round(value) : DOCS_PANE_DEFAULT[kind];
+/** The width I dragged a pane to (null: never, or reset: its default, below). */
+export function storedDocsPaneWidth(kind: DocsPaneKind): number | null {
+  const raw = readPref(PANE_KEYS[kind]);
+  if (raw === null) return null;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= DOCS_PANE_MIN && value <= DOCS_PANE_MAX ? Math.round(value) : null;
 }
 
-export function writeDocsPaneWidth(kind: DocsPaneKind, width: number): void {
-  const value = clampPaneWidth(width, kind);
-  writePref(PANE_KEYS[kind], value === DOCS_PANE_DEFAULT[kind] ? null : String(value));
+/**
+ * A pane's width until I drag it: the comments 340 px; a row's peek 40 % of the page, 400–560 px (480 before the page
+ * is measured), as Notion's side peek grows with the window.
+ */
+export function defaultDocsPaneWidth(kind: DocsPaneKind, area = 0): number {
+  if (kind === "comments" || !(area > 0)) return DOCS_PANE_DEFAULT[kind];
+  return Math.round(Math.max(PEEK_DEFAULT_MIN, Math.min(PEEK_DEFAULT_MAX, area * PEEK_DEFAULT_SHARE)));
+}
+
+const PEEK_DEFAULT_SHARE = 0.4;
+const PEEK_DEFAULT_MIN = 400;
+const PEEK_DEFAULT_MAX = 560;
+
+export function readDocsPaneWidth(kind: DocsPaneKind, area = 0): number {
+  return storedDocsPaneWidth(kind) ?? defaultDocsPaneWidth(kind, area);
+}
+
+/** Keeps a dragged width (null: back to the default, which then follows the page again). */
+export function writeDocsPaneWidth(kind: DocsPaneKind, width: number | null): void {
+  writePref(PANE_KEYS[kind], width === null ? null : String(clampPaneWidth(width, kind)));
 }
 
 export type DocsPaneMode = "side" | "overlay";

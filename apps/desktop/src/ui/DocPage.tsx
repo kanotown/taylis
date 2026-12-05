@@ -67,10 +67,13 @@ import { t } from "../i18n";
 
 type Mode = "view" | "edit";
 
+/** M239: a page bar narrower than this folds the breadcrumbs' ancestors into one 「…」 menu. */
+const CRUMBS_FOLD_BELOW = 640;
+
 /** M150: the 見たまま editor, its own chunk (TipTap with it): loaded the first time a page is edited that way. */
 const LazyPageEditor = lazy(() => import("./PageEditor"));
 
-export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing = false, onShare, onMoveTo, onTrash, onAddChild, embedded = false, onClosed, onUseTemplate, leading = null }: {
+export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing = false, onShare, onMoveTo, onTrash, onAddChild, embedded = false, onClosed, onUseTemplate, leading = null, trailing = null }: {
   controller: AppController;
   pageId: string;
   onOpenPage: (pageId: string) => void;
@@ -91,6 +94,8 @@ export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing =
   onUseTemplate?: (templateId: string) => void;
   /** M239: first in the page's bar (DocsView's 「サイドバーを開く」 while the tree is folded away). */
   leading?: ReactNode;
+  /** M239: last in the page's bar (a database row's peek: ⤢ and ×, so the pane has one bar). */
+  trailing?: ReactNode;
 }) {
   const hub = useWikiHub(controller);
   const [saver, setSaver] = useState<PageSaver | null>(null);
@@ -101,14 +106,14 @@ export function DocPage({ controller, pageId, onOpenPage, onBack, startEditing =
     return held.release;
   }, [hub, pageId]);
   if (!hub || !saver) return <Centre><Loader2 size={22} className="animate-spin text-muted" /></Centre>;
-  return <PageView key={pageId} controller={controller} saver={saver} pageId={pageId} onOpenPage={onOpenPage} onBack={onBack ?? null} startEditing={startEditing} onShare={onShare} onMoveTo={onMoveTo} onTrash={onTrash} onAddChild={onAddChild} embedded={embedded} onClosed={onClosed} onUseTemplate={onUseTemplate} leading={leading} />;
+  return <PageView key={pageId} controller={controller} saver={saver} pageId={pageId} onOpenPage={onOpenPage} onBack={onBack ?? null} startEditing={startEditing} onShare={onShare} onMoveTo={onMoveTo} onTrash={onTrash} onAddChild={onAddChild} embedded={embedded} onClosed={onClosed} onUseTemplate={onUseTemplate} leading={leading} trailing={trailing} />;
 }
 
 function Centre({ children }: { children: ReactNode }) {
   return <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center text-sm text-muted">{children}</div>;
 }
 
-function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing, onShare, onMoveTo, onTrash, onAddChild, embedded, onClosed, onUseTemplate, leading }: {
+function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing, onShare, onMoveTo, onTrash, onAddChild, embedded, onClosed, onUseTemplate, leading, trailing }: {
   controller: AppController;
   saver: PageSaver;
   pageId: string;
@@ -123,6 +128,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   onClosed?: () => void;
   onUseTemplate?: (templateId: string) => void;
   leading: ReactNode;
+  trailing: ReactNode;
 }) {
   const hub = useWikiHub(controller)!;
   const compact = useCompact() || embedded;
@@ -130,6 +136,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   // column's (the outline only where the reading width stays), and where a database row's peek goes.
   const [areaRef, area] = useWidth<HTMLDivElement>();
   const [columnRef, column] = useWidth<HTMLDivElement>();
+  const [barRef, barWidth] = useWidth<HTMLDivElement>();
   const [paneHost, setPaneHost] = useState<HTMLElement | null>(null);
   useSyncExternalStore((listener) => saver.subscribe(listener), () => saver.revision);
   useEffect(() => {
@@ -474,14 +481,14 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
   return (
     <section ref={sectionRef} aria-label={t("docs.pageWithTitle", { title })} className="relative flex min-h-0 flex-1 flex-col" data-doc-page={pageId}>
       {finding && <PageFindBar section={sectionRef} handle={find} onClose={() => setFinding(false)} className="absolute right-3 top-12 z-20" />}
-      <div className="@container/bar flex h-11 shrink-0 items-center gap-1.5 border-b border-line px-2" data-page-bar="">
+      <div ref={barRef} className="@container/bar flex h-11 shrink-0 items-center gap-1.5 border-b border-line px-2" data-page-bar="">
         {leading}
         {onBack && (
           <button type="button" aria-label={t("common.back")} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg hover:bg-ink/6" onClick={onBack}>
             <ChevronRight size={18} className="rotate-180" />
           </button>
         )}
-        <Breadcrumbs controller={controller} crumbs={crumbs} title={title} icon={meta?.icon ?? null} onOpenPage={onOpenPage} />
+        <Breadcrumbs controller={controller} crumbs={crumbs} title={title} icon={meta?.icon ?? null} onOpenPage={onOpenPage} collapse={barWidth > 0 && barWidth < CRUMBS_FOLD_BELOW} />
         {locked && (
           <span className="inline-flex shrink-0 items-center text-muted" title={lockText ?? undefined} aria-label={t("docs.lock.badge")} data-page-locked="">
             <Lock size={14} />
@@ -598,6 +605,7 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
             </MenuContent>
           </Menu>
         )}
+        {trailing}
       </div>
       {notice && (
         <div className={cn("flex shrink-0 items-center gap-2 border-b border-line px-4 py-1.5 text-xs", notice.tone === "warn" ? "bg-warning/10 text-ink" : "bg-panel text-muted")}>
@@ -682,8 +690,8 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
               )}
               {kind === "database" && (
                 <DatabaseView controller={controller} databaseId={pageId} compact={compact} onOpenRowPage={onOpenPage}
-                  renderPeek={(rowId, close) => (
-                    <DocPage key={rowId} controller={controller} pageId={rowId} onOpenPage={onOpenPage} onShare={onShare} onTrash={onTrash} onAddChild={onAddChild} embedded onClosed={close} />
+                  renderPeek={(rowId, close, actions) => (
+                    <DocPage key={rowId} controller={controller} pageId={rowId} onOpenPage={onOpenPage} onShare={onShare} onTrash={onTrash} onAddChild={onAddChild} embedded onClosed={close} trailing={actions} />
                   )}
                 />
               )}
@@ -764,12 +772,45 @@ function PageView({ controller, saver, pageId, onOpenPage, onBack, startEditing,
 }
 
 /** Root first; an ancestor I cannot read is 「…」 (no title, no link: WIKI.md §4.6). */
-function Breadcrumbs({ controller, crumbs, title, icon, onOpenPage }: { controller: AppController; crumbs: PageOut["breadcrumbs"]; title: string; icon: string | null; onOpenPage: (id: string) => void }) {
+function Breadcrumbs({ controller, crumbs, title, icon, onOpenPage, collapse = false }: { controller: AppController; crumbs: PageOut["breadcrumbs"]; title: string; icon: string | null; onOpenPage: (id: string) => void; collapse?: boolean }) {
+  // M239: the whole path in the tooltip (an ancestor I cannot read stays 「…」, never its name).
+  const path = [...crumbs.map((crumb) => (crumb.readable ? crumb.title || t("docs.untitled") : "…")), title].join(" / ");
+  const current = (
+    <span className="flex min-w-0 items-center gap-1 px-1 font-semibold" title={path} data-crumb-current="">
+      <PageIcon controller={controller} icon={icon} size={14} />
+      <span className="truncate">{title}</span>
+    </span>
+  );
+  // M239: a narrow bar (a row's peek, a cramped page) folds the ancestors into one 「…」 menu, so the page's own name
+  // keeps the room instead of every crumb shrinking to its icon.
+  if (collapse && crumbs.length > 0) {
+    return (
+      <nav aria-label={t("docs.breadcrumbs")} className="flex min-w-0 items-center gap-0.5 overflow-hidden text-sm" data-crumbs-collapsed="">
+        <Menu>
+          <MenuTrigger asChild>
+            <button type="button" aria-label={t("docs.crumbsMore")} title={path} className="inline-flex h-7 shrink-0 items-center rounded px-1.5 text-muted hover:bg-ink/6 hover:text-ink" data-crumb-menu="">…</button>
+          </MenuTrigger>
+          <MenuContent align="start" className="max-w-80">
+            {crumbs.map((crumb, index) => (crumb.readable && crumb.id ? (
+              <MenuItem key={crumb.id} onSelect={() => onOpenPage(crumb.id!)} data-crumb={crumb.id}>
+                <PageIcon controller={controller} icon={crumb.icon} size={14} />
+                <span className="truncate">{crumb.title || t("docs.untitled")}</span>
+              </MenuItem>
+            ) : (
+              <MenuItem key={"hidden-" + index} disabled data-crumb="hidden">{t("docs.hiddenAncestor")}</MenuItem>
+            )))}
+          </MenuContent>
+        </Menu>
+        <ChevronRight size={13} className="shrink-0 text-muted/70" />
+        {current}
+      </nav>
+    );
+  }
   return (
     <nav aria-label={t("docs.breadcrumbs")} className="flex min-w-0 items-center gap-0.5 overflow-hidden text-sm">
       {crumbs.map((crumb, index) => (
         // M239: an ancestor takes at most 10rem (its full name in the tooltip), so the open page's own title keeps the room.
-        <span key={crumb.id ?? `hidden-${index}`} className="flex min-w-[2.75rem] max-w-40 shrink-[4] items-center gap-0.5">
+        <span key={crumb.id ?? "hidden-" + index} className="flex min-w-[2.75rem] max-w-40 shrink-[4] items-center gap-0.5">
           {crumb.readable && crumb.id ? (
             <button type="button" title={crumb.title || t("docs.untitled")} className="flex min-w-0 items-center gap-1 truncate rounded px-1.5 py-0.5 text-muted hover:bg-ink/6 hover:text-ink" onClick={() => onOpenPage(crumb.id!)} data-crumb={crumb.id}>
               <PageIcon controller={controller} icon={crumb.icon} size={13} />
@@ -781,10 +822,7 @@ function Breadcrumbs({ controller, crumbs, title, icon, onOpenPage }: { controll
           <ChevronRight size={13} className="shrink-0 text-muted/70" />
         </span>
       ))}
-      <span className="flex min-w-0 items-center gap-1 px-1 font-semibold" title={title}>
-        <PageIcon controller={controller} icon={icon} size={14} />
-        <span className="truncate">{title}</span>
-      </span>
+      {current}
     </nav>
   );
 }

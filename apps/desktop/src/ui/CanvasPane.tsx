@@ -488,7 +488,7 @@ export function SaveState({ saver, onOpenConflict }: { saver: CanvasSaver<SavedD
   const content = (
     <>
       {state.icon}
-      <span className="max-md:sr-only">{state.label}</span>
+      <span className="max-md:sr-only @max-[560px]/bar:sr-only">{state.label}</span>
     </>
   );
   if (saver.status === "conflict" || saver.status === "expired") {

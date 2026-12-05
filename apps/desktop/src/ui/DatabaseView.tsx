@@ -13,7 +13,7 @@
  * - timeline (M231, WIKI.md §34.3-12, DbTimeline.tsx): bars across days to quarters, the window around the shown days
  *   asked for with `range`; a drag writes both dates in one write, with 「元に戻す」. On a narrow screen, an agenda.
  */
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, Eye, EyeOff, FileText, Filter, LayoutTemplate, Loader2, Maximize2, MoreHorizontal, Pencil, Plus, Save, Star, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, Eye, EyeOff, FileText, Filter, LayoutTemplate, Loader2, Maximize2, MoreHorizontal, Pencil, Plus, Save, Star, Trash2, X } from "lucide-react";
 import { memo, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -154,7 +154,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
   databaseId: string;
   compact: boolean;
   /** The row beside the table (a wide screen); a narrow one opens the row as its page. */
-  renderPeek: (rowId: string, close: () => void) => ReactNode;
+  renderPeek: (rowId: string, close: () => void, actions: ReactNode | null) => ReactNode;
   onOpenRowPage: (rowId: string) => void;
   embed?: DbEmbed | null;
 }) {
@@ -560,13 +560,23 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
   } : null;
   const databases = [...(hub?.pages.values() ?? [])].filter((p) => p.kind === "database").map((p) => ({ id: p.id, title: p.title }));
   if (!databases.some((d) => d.id === databaseId)) databases.unshift({ id: databaseId, title: hub?.page(databaseId)?.title ?? "" });
-  const peekBody = (rowId: string) => (
+  // M239: in the page's pane the row's own bar carries ⤢ and × (`actions`, one bar as Notion's side peek); the box
+  // beside the view (no pane host: a test's harness) keeps its row of them above.
+  const peekActions = (rowId: string) => (
+    <span className="flex shrink-0 items-center gap-0.5 border-l border-line pl-1" data-peek-actions="">
+      <button type="button" aria-label={t("docs.db.openFull")} title={t("docs.db.openFull")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-ink/6" onClick={() => onOpenRowPage(rowId)}><Maximize2 size={14} /></button>
+      <button type="button" aria-label={t("common.close")} title={t("common.close")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-ink/6" onClick={() => setPeek(null)}><X size={15} /></button>
+    </span>
+  );
+  const peekBody = (rowId: string, inPane: boolean) => (
     <>
-      <div className="flex h-9 shrink-0 items-center justify-end gap-1 border-b border-line px-1.5">
-        <button type="button" aria-label={t("docs.db.openFull")} title={t("docs.db.openFull")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => onOpenRowPage(rowId)}><Maximize2 size={14} /></button>
-        <button type="button" aria-label={t("common.close")} title={t("common.close")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => setPeek(null)}><X size={15} /></button>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col">{renderPeek(rowId, () => setPeek(null))}</div>
+      {!inPane && (
+        <div className="flex h-9 shrink-0 items-center justify-end gap-1 border-b border-line px-1.5">
+          <button type="button" aria-label={t("docs.db.openFull")} title={t("docs.db.openFull")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => onOpenRowPage(rowId)}><Maximize2 size={14} /></button>
+          <button type="button" aria-label={t("common.close")} title={t("common.close")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => setPeek(null)}><X size={15} /></button>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1 flex-col">{renderPeek(rowId, () => setPeek(null), inPane ? peekActions(rowId) : null)}</div>
     </>
   );
 
@@ -738,14 +748,14 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
         </div>
         {peek && !compact && !paneHost?.host && (
           <aside aria-label={t("docs.db.rowPane")} className="flex max-h-[80vh] w-[440px] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-canvas shadow-sm" data-row-peek={peek}>
-            {peekBody(peek)}
+            {peekBody(peek, false)}
           </aside>
         )}
         {/* M239 (MOBILE_UI.md §34.4): on a page, the row opens in the page's right-hand pane (full height, resizable,
             over the page when it would be cramped) instead of a box squeezed in beside the view. */}
         {peek && !compact && paneHost?.host && createPortal(
           <DocsSidePane kind="peek" area={paneHost.area} reserved={paneHost.reserved} label={t("docs.db.rowPane")} data-row-peek={peek}>
-            {peekBody(peek)}
+            {peekBody(peek, true)}
           </DocsSidePane>,
           paneHost.host,
         )}
@@ -1314,10 +1324,12 @@ function CalendarBar({ database, propId, month, onMonth, onProp }: { database: D
       <button type="button" aria-label={t("docs.db.prevMonth")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => step(-1)}><ChevronLeft size={16} /></button>
       <Button size="sm" variant="secondary" onClick={() => { const now = new Date(); onMonth({ year: now.getFullYear(), month: now.getMonth() }); }}>{t("docs.db.today")}</Button>
       <button type="button" aria-label={t("docs.db.nextMonth")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => step(1)}><ChevronRight size={16} /></button>
-      {dateProps.length > 0 && (
-        <label className="ml-auto flex items-center gap-1.5 text-xs text-muted">
-          {t("docs.db.calendarBy")}
-          <select aria-label={t("docs.db.calendarBy")} className={selectClass} value={propId ?? ""} onChange={(event) => onProp(event.target.value)}>
+      {/* M239: the choice only when there is one (two date properties or more), as the property's own name beside a
+          calendar icon — 「日付 [日付 ▾]」 said the same thing twice. */}
+      {dateProps.length > 1 && (
+        <label className="ml-auto flex min-w-0 items-center gap-1 text-xs text-muted" title={t("docs.db.calendarBy")}>
+          <CalendarDays size={14} className="shrink-0" aria-hidden="true" />
+          <select aria-label={t("docs.db.calendarBy")} className={cn(selectClass, "min-w-0 max-w-40 truncate")} value={propId ?? ""} onChange={(event) => onProp(event.target.value)}>
             {dateProps.map((p) => <option key={p.id} value={p.id}>{propName(p)}</option>)}
           </select>
         </label>

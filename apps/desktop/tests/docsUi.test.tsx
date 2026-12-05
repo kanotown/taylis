@@ -173,6 +173,19 @@ describe("a page", () => {
     expect(crumbs.textContent).not.toMatch(/undefined|null/);
   });
 
+  it("M239: a narrow bar folds the ancestors into one 「…」 menu; the page's name keeps the room, the path in its tooltip", async () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, top: 0, left: 0, right: 480, bottom: 44, width: 480, height: 44, toJSON: () => ({}) });
+    await openPage("full");
+    const crumbs = screen.getByRole("navigation", { name: "ページの場所" });
+    expect(crumbs.hasAttribute("data-crumbs-collapsed")).toBe(true);
+    // The unreadable ancestor stays 「…」 in the path; the readable one is in the menu, not in the bar.
+    const more = within(crumbs).getByRole("button", { name: "上位のページ" });
+    expect(more.getAttribute("title")).toBe("… / 見える親 / 子のページ");
+    expect(within(crumbs).queryByRole("button", { name: /見える親/ })).toBeNull();
+    expect(crumbs.querySelector("[data-crumb-current]")?.textContent).toContain("子のページ");
+    vi.restoreAllMocks();
+  });
+
   it("view access: read only (no 編集 tab, no title box), with the note", async () => {
     await openPage("view");
     expect(screen.queryByRole("tab", { name: "編集" })).toBeNull();

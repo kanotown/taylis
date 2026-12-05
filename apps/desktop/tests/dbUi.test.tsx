@@ -15,6 +15,7 @@ import { Store } from "../src/sync/store";
 import { COMPACT_QUERY } from "../src/ui/compact";
 import { DatabaseView } from "../src/ui/DatabaseView";
 import { type DbCtx, PropertyDialog, RelationPicker } from "../src/ui/DbCells";
+import { DocsPaneContext } from "../src/ui/DocsPanes";
 import { cellDomKey, cellFromDomKey, cellSelector } from "../src/ui/dbTableNav";
 import { RowProperties } from "../src/ui/RowProperties";
 
@@ -461,6 +462,65 @@ describe("the calendar", () => {
     expect(bars).toHaveLength(2); // 10/05-10/11 and 10/12-10/13
     expect((bars[0] as HTMLElement).closest("[data-week]")?.getAttribute("data-week")).toBe("2026-10-05");
     expect((bars[1] as HTMLElement).closest("[data-week]")?.getAttribute("data-week")).toBe("2026-10-12");
+  });
+
+  it("M239: hovering a day moves nothing — the day's ＋ is always laid out (only its visibility changes) in a fixed row", async () => {
+    vi.setSystemTime(new Date(2026, 9, 7, 12));
+    const { api: fake } = api(CALENDAR);
+    const { controller } = fakeController(fake);
+    render(<DatabaseView controller={controller} databaseId="db" compact={false} renderPeek={() => null} onOpenRowPage={() => {}} />);
+    await settle();
+    const day = document.querySelector("[data-db-calendar] [data-day='2026-10-08']") as HTMLElement;
+    const head = day.querySelector("[data-day-head]") as HTMLElement;
+    expect(head.className).toContain("h-6");
+    const plus = within(day).getByRole("button", { name: "2026-10-08 に行を追加", hidden: true });
+    // Hidden with visibility (keeps its 20 px), shown on the day's hover; never display:none ↔ inline-flex.
+    expect(plus.className).toMatch(/(^| )invisible( |$)/);
+    expect(plus.className).toContain("group-hover/day:visible");
+    expect(plus.className).not.toMatch(/(^| )hidden( |$)/);
+    expect(plus.className).not.toContain("group-hover/day:inline-flex");
+    // Below 600 px the month scrolls sideways inside its block.
+    expect(document.querySelector("[data-db-calendar-scroll]")?.className).toContain("overflow-x-auto");
+    expect(document.querySelector("[data-db-calendar]")?.className).toContain("min-w-[600px]");
+  });
+
+  it("M239: on a page, a row opens in the page's right-hand pane (its host), resizable, beside or over the page", async () => {
+    vi.setSystemTime(new Date(2026, 9, 7, 12));
+    const { api: fake } = api(CALENDAR);
+    const { controller } = fakeController(fake);
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const Harness = ({ area }: { area: number }) => (
+      <DocsPaneContext.Provider value={{ host, area, reserved: 0 }}>
+        <DatabaseView controller={controller} databaseId="db" compact={false} renderPeek={(id, _close, actions) => <div><p>ページ {id}</p>{actions}</div>} onOpenRowPage={() => {}} />
+      </DocsPaneContext.Provider>
+    );
+    const view = render(<Harness area={1400} />);
+    await settle();
+    fireEvent.click(document.querySelectorAll("[data-bar='r1']")[0] as HTMLElement);
+    await settle(20);
+    const pane = host.querySelector("[data-row-peek='r1']") as HTMLElement;
+    expect(pane).toBeTruthy();
+    expect(pane.getAttribute("data-docs-pane")).toBe("peek");
+    expect(pane.getAttribute("data-pane-mode")).toBe("side");
+    // Its default follows the page: 40 % of it, 400–560 px.
+    expect(pane.style.width).toBe("560px");
+    // ⤢ and × go into the row page's own bar (`actions`): no second bar above it.
+    expect(pane.querySelector("[data-peek-actions]")?.closest("div")?.textContent).toContain("ページ r1");
+    expect(within(pane).getByText("ページ r1")).toBeTruthy();
+    expect(within(pane).getByRole("separator", { name: "パネルの幅" })).toBeTruthy();
+    // Nothing squeezed in beside the view any more.
+    expect(document.querySelector("[data-database] [data-row-peek]")).toBeNull();
+    view.rerender(<Harness area={900} />);
+    const floating = host.querySelector("[data-row-peek='r1']") as HTMLElement;
+    expect(floating.getAttribute("data-pane-mode")).toBe("overlay");
+    expect(floating.style.width).toBe("400px"); // 40 % of 900 is under the 400 px floor
+    view.rerender(<Harness area={1000} />);
+    expect((host.querySelector("[data-row-peek='r1']") as HTMLElement).style.width).toBe("400px");
+    fireEvent.click(within(host).getByRole("button", { name: "閉じる" }));
+    await settle(20);
+    expect(host.querySelector("[data-row-peek]")).toBeNull();
+    host.remove();
   });
 
   it("a narrow screen shows the month as an agenda", async () => {

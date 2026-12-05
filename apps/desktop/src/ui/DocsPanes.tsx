@@ -6,7 +6,7 @@
 import { createContext, type HTMLAttributes, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { t } from "../i18n";
-import { clampPaneWidth, DOCS_PANE_DEFAULT, DOCS_PANE_MAX, DOCS_PANE_MIN, docsOverlayWidth, docsPaneMode, type DocsPaneKind, readDocsPaneWidth, writeDocsPaneWidth } from "./docsLayout";
+import { clampPaneWidth, defaultDocsPaneWidth, DOCS_PANE_MAX, DOCS_PANE_MIN, docsOverlayWidth, docsPaneMode, type DocsPaneKind, storedDocsPaneWidth, writeDocsPaneWidth } from "./docsLayout";
 import { cn } from "./primitives";
 
 /**
@@ -81,12 +81,14 @@ export function DocsSidePane({ kind, area, reserved = 0, label, children, classN
   label: string;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, "children">) {
-  const [width, setWidth] = useState(() => readDocsPaneWidth(kind));
+  // The width I dragged it to, else its default (a peek's follows the page: defaultDocsPaneWidth).
+  const [stored, setStored] = useState(() => storedDocsPaneWidth(kind));
+  const width = stored ?? defaultDocsPaneWidth(kind, area);
   const mode = docsPaneMode(area, width, reserved);
   const shown = mode === "overlay" ? docsOverlayWidth(area, width) : width;
-  const save = (value: number) => {
-    const next = clampPaneWidth(value, kind);
-    setWidth(next);
+  const save = (value: number | null) => {
+    const next = value === null ? null : clampPaneWidth(value, kind);
+    setStored(next);
     writeDocsPaneWidth(kind, next);
   };
   return (
@@ -111,8 +113,8 @@ export function DocsSidePane({ kind, area, reserved = 0, label, children, classN
         aria-valuenow={width}
         tabIndex={0}
         title={t("main.resizeHint")}
-        onPointerDown={(event) => startWidthDrag(event, shown, -1, (value) => clampPaneWidth(value, kind), setWidth, save)}
-        onDoubleClick={() => save(DOCS_PANE_DEFAULT[kind])}
+        onPointerDown={(event) => startWidthDrag(event, shown, -1, (value) => clampPaneWidth(value, kind), setStored, save)}
+        onDoubleClick={() => save(null)}
         onKeyDown={(event) => {
           const next = separatorStep(event, width, DOCS_PANE_MIN, DOCS_PANE_MAX, -1);
           if (next === null) return;
