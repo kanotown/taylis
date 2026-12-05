@@ -81,18 +81,23 @@ async def _events(db: AsyncSession, kind: str) -> list[OutboxEvent]:
 
 
 def test_shared_cases_read_the_same_values() -> None:
-    """The values the shared cases make chips of are the ones `values_in` finds, and the
-    readings are the cases' (the server's reading_text)."""
-    for case in SHARED["cases"]:
+    """The values the shared cases make chips of are the ones `values_in` finds — also inside a
+    code span, emphasis, a highlight or a link, which hold text (review v0.1.105-main: the
+    server's reading skipped those cases and followed a date made bold) — and the readings are the
+    cases' (the server's reading_text)."""
+    highlights = json.loads(
+        (Path(__file__).resolve().parents[2] / "apps" / "shared" / "inline-format.json").read_text()
+    )["highlight"]["cases"]
+    checked = 0
+    for case in [*SHARED["cases"], *highlights]:
         if case.get("canvas", True) is False:
             continue
-        chips = [value for kind, value in case["tokens"] if kind == "date"]
-        if all(kind != "code" for kind, _ in case["tokens"]) and not any(
-            kind in ("bold", "highlight") for kind, _ in case["tokens"]
-        ):
-            assert dates.values_in(case["line"]) == chips, case["name"]
+        chips = [token[1] for token in case["tokens"] if token[0] == "date"]
+        assert dates.values_in(case["line"]) == chips, case["name"]
+        checked += 1
         if "reading" in case:
             assert reading_text(case["line"]) == case["reading"], case["name"]
+    assert checked >= 25
 
 
 def test_values_and_readings() -> None:

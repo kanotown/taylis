@@ -7,6 +7,8 @@ reminder per date however the requests come.
 - P2: a push about a page (a comment, a page's reminder) queued while the recipient could read it
   is skipped when sent, on a retry too, once they cannot (`page_unreadable`).
 - P2: the same page reminder asked for twice at once is made once.
+- P3: a date made bold (or struck, highlighted, a link's label…) is no chip: its reminder is
+  orphaned, and the preview of a date's line shows no formatting marks.
 """
 
 import asyncio
@@ -20,6 +22,7 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.doctext import dates
 from app.core.settings import Settings
 from app.core.time import utcnow
 from app.events.models import OutboxEvent
@@ -339,3 +342,61 @@ async def test_the_same_page_reminder_asked_twice_at_once_is_made_once(
     assert statuses[0].json()["id"] == statuses[1].json()["id"]
     rows = (await db.execute(select(Reminder).where(Reminder.user_id == alice.id))).scalars().all()
     assert len(rows) == 1
+
+
+# --- P3: a date made bold is no chip ------------------------------------------------------------
+
+
+def test_only_chips_are_dates_of_a_page() -> None:
+    """The renderers' inline precedence (apps/shared/inline-format.json `date_mention`): a date
+    inside emphasis, a highlight, code, a link or math is the text it was."""
+    held = (
+        "**<@date:2026-12-01>** *<@date:2026-12-02>* _<@date:2026-12-03>_ ~~<@date:2026-12-04>~~ "
+        "==<@date:2026-12-05>== `<@date:2026-12-06>` [<@date:2026-12-07>](https://example.com) "
+        "[x](https://example.com/<@date:2026-12-08>) $a <@date:2026-12-09>$"
+    )
+    assert dates.values_in(held) == []
+    assert dates.line_of(held, "2026-12-01") is None
+    # Beside them, and where `_` or `*` opens nothing, a date is a chip.
+    shown = (
+        "x_<@date:2026-12-10>_ \\*<@date:2026-12-11>\\* https://example.com/<@date:2026-12-12>\n"
+        "* 項目 <@date:2026-12-13>*\n"
+        "| **a | <@date:2026-12-14>** |\n"
+    )
+    assert dates.values_in(shown) == [
+        "2026-12-10",
+        "2026-12-11",
+        "2026-12-12",
+        "2026-12-13",
+        "2026-12-14",
+    ]
+
+
+async def test_a_date_made_bold_orphans_its_reminder_and_the_preview_has_no_marks(
+    client: AsyncClient, db: AsyncSession, as_user: Actor
+) -> None:
+    alice = await make_user(db, "alice")
+    as_user(alice)
+    page = await create_page(client, title="参考文献", body="参考：<@date:2026-12-10>\n")
+    made = await _remind(client, page["id"], "2026-12-10", utcnow() + timedelta(days=2))
+    assert made.status_code == 201 and made.json()["preview"] == "参考：2026-12-10"
+
+    async def mine() -> dict[str, Any]:
+        listed = await client.get(f"{API}/reminders", params={"include": "page"})
+        [row] = listed.json()
+        return dict(row)
+
+    await _edit(client, page["id"], "参考：**<@date:2026-12-10>**\n")
+    row = await mine()
+    assert (row["mention_state"], row["preview"], row["mention"]) == ("orphaned", "", "2026-12-10")
+    # A chip again (the bold elsewhere on its line): ok, and the line without the marks.
+    await _edit(
+        client, page["id"], "**参考**：<@date:2026-12-10> `isbn` [本](https://example.com)\n"
+    )
+    row = await mine()
+    assert (row["mention_state"], row["preview"]) == ("ok", "参考：2026-12-10 isbn 本")
+    # Nor can a reminder be set on a date that is no chip.
+    await _edit(client, page["id"], "参考：~~<@date:2026-12-10>~~\n")
+    refused = await _remind(client, page["id"], "2026-12-10", utcnow() + timedelta(days=3))
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "date_mention_not_found"

@@ -40,6 +40,7 @@ from app.core.doctext import blocks as doc_blocks
 from app.core.doctext import dates
 from app.core.time import utcnow
 from app.events.outbox import write_outbox
+from app.modules.messages.mentions import inline_plain
 from app.modules.reminders.events import PAGE_REMINDER_UPDATED, ReminderUpdatedData
 from app.modules.reminders.models import Reminder
 from app.modules.reminders.schemas import ReminderOut
@@ -50,11 +51,13 @@ PREVIEW_LENGTH = 200
 
 
 def page_preview(body: str, mention: str) -> str:
-    """The line of the page that holds the date mention, as a reader reads it ("" without)."""
+    """The line of the page that shows the date mention as a chip, as a reader reads it ("" when
+    none does): the dates as their readings, emphasis, code and links without their marks (review
+    v0.1.105-main: `**` stayed in the preview)."""
     line = dates.line_of(body, mention)
     if line is None:
         return ""
-    text = doc_blocks.reading_text(line).strip()
+    text = inline_plain(doc_blocks.reading_text(line)).strip()
     return " ".join(text.split())[:PREVIEW_LENGTH]
 
 

@@ -95,6 +95,13 @@ def _inline_text(match: re.Match[str]) -> str:
     return match.group(0)
 
 
+def inline_plain(text: str) -> str:
+    """notification_text's inline step alone: emphasis and code without their markers, a link's
+    label, an escape's character; mention tokens and line markers stay (M233's page reminder
+    preview, review v0.1.105-main: the line of a date without `**`)."""
+    return _INLINE.sub(_inline_text, text)
+
+
 _WHITESPACE = re.compile(r"\s*\n+\s*")
 # M15g: a table's separator rows vanish and each row becomes its cells joined by spaces.
 _TABLE_SEPARATOR = re.compile(

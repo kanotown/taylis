@@ -10,6 +10,13 @@ readings) is ``2026-12-04``, with a time ``2026-12-04 15:00`` in the offset it w
 Reminders on a page keep the mention's value as their anchor (reminders/page_anchors.py): the
 values a body holds outside code are ``values_in``.
 
+Review v0.1.105-main (P3): which ``<@date:…>`` are chips follows the renderers' inline precedence
+(apps/desktop markdown.ts INLINE_CANVAS, the phones' BodyTokenizer): the date is tried after every
+other inline construct, so one inside emphasis (``**…**``, ``*…*``, ``_…_``, ``~~…~~``), a
+highlight, a code span, a link's label or URL, or math is the text it was, not a chip. Before, a
+date made bold (``**<@date:2026-12-10>**``) still held its reminder (`ok`) and the preview showed
+the ``**``; now the reminder is `orphaned`, as for a deleted date.
+
 Pure functions, no imports from the modules (as markers.py).
 """
 
@@ -29,6 +36,30 @@ _VALUE = re.compile(
 )
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _CODE_SPAN = re.compile(r"((`+)(?:(?!\2).)+?\2)")
+# The canvas dialect's inline constructs in the renderers' order (markdown.ts INLINE_CANVAS; the
+# `_` rule as the server's messages/mentions.py _INLINE, `\w` for `[\p{L}\p{N}_]`): the leftmost
+# match wins, and at one place the first alternative. Only the last group (a date mention) is a
+# chip; everything before it holds its text. A bare URL stops at `<`, so it never holds one.
+_INLINE_CANVAS = re.compile(
+    r"\*\*(?:\\.|[^*\n\\])+?\*\*"
+    r"|``(?!`)(?:[^`\n]|`(?!`))+?``(?!`)|`[^`\n]+`"
+    r"|\*(?:\\.|[^*\n\\])+\*"
+    r"|(?<!\w)_(?![\s\u3000_])(?:\\.|[^\n\\_]|(?<=[^\W_])_)*?(?:\\.|[^\s\u3000_\\])_(?!\w)"
+    r"|~~(?:\\.|[^~\n\\])+~~"
+    r"|\[[^\[\]\n]+\]\((?:https?://[^\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\)"
+    r"|<@group:[0-9a-f-]{36}>|<@[0-9a-f-]{36}>|<!(?:channel|here)>"
+    r"|https?://[^\s<>\u3000-\u303f\uff00-\uffef]+"
+    r"|\\[_*~`$=]"
+    r"|[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}|¯\\_\(ツ\)_/¯"
+    r"|\$\$(?:\\.|[^$\n\\])+?\$\$"
+    r"|\$(?![\s$])(?:\\.|[^$\n\\])*?(?:\\.|[^\s$\\])\$(?![0-9A-Za-z])"
+    r"|==(?![\s=])(?:\\.|[^=\n\\])*?(?:\\.|[^\s=\\])=="
+    r"|(<@date:([0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2})?)>)"
+)
+# A list item's bullet `* ` is not an emphasis' opener (markdown.ts BULLET); a table row's cells
+# are read one by one (splitTableRow: `\|` is a literal pipe).
+_STAR_BULLET = re.compile(r"^\s*\*\s+")
+_CELL_SEPARATOR = re.compile(r"(?<!\\)\|")
 # The longest value: 2026-12-04T15:00+09:00.
 MAX_VALUE_LENGTH = 22
 
@@ -126,30 +157,40 @@ def _lines_outside_fences(body: str) -> list[tuple[int, str]]:
     return found
 
 
+def chips_in_line(line: str) -> list[str]:
+    """The values of the date mentions one line (not in fenced code) shows as chips, in order:
+    a real date not held by another inline construct (code, emphasis, a highlight, a link, math)."""
+    if "<@date:" not in line:
+        return []
+    line = _STAR_BULLET.sub("", line, count=1)
+    pieces = _CELL_SEPARATOR.split(line) if line.lstrip().startswith("|") else [line]
+    values: list[str] = []
+    for piece in pieces:
+        if "<@date:" not in piece:
+            continue
+        for m in _INLINE_CANVAS.finditer(piece):
+            if m[2] is not None and parse(m[2]) is not None:
+                values.append(m[2])
+    return values
+
+
 def values_in(body: str) -> list[str]:
-    """The values of the date mentions a body holds (outside code), in order, repeats kept."""
+    """The values of the date mentions a body shows as chips (outside code and the other inline
+    constructs), in order, repeats kept."""
     if "<@date:" not in body:
         return []
     values: list[str] = []
     for _, line in _lines_outside_fences(body):
-        if "<@date:" not in line:
-            continue
-        parts = _CODE_SPAN.split(line)
-        for k in range(0, len(parts), 3):
-            values.extend(m[1] for m in DATE_MENTION.finditer(parts[k]) if parse(m[1]) is not None)
+        values.extend(chips_in_line(line))
     return values
 
 
 def line_of(body: str, value: str) -> str | None:
-    """The first line (outside code) that holds the date mention `value`, or None."""
-    token = mention(value)
-    if token not in body:
+    """The first line that shows the date mention `value` as a chip, or None."""
+    if mention(value) not in body:
         return None
     for _, line in _lines_outside_fences(body):
-        if token not in line:
-            continue
-        parts = _CODE_SPAN.split(line)
-        if any(token in parts[k] for k in range(0, len(parts), 3)):
+        if value in chips_in_line(line):
             return line
     return None
 
