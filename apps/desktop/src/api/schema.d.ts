@@ -1294,7 +1294,9 @@ export interface paths {
         /**
          * Admin Remove Identity
          * @description Remove someone's external account, even the last one (the screen warns and suggests a
-         *     recovery link). The person gets a DM; audited as admin.identity_removed.
+         *     recovery link). The person gets a DM; audited as admin.identity_removed. A removed Google
+         *     account is not linked again by its address at its next sign-in (SIGN_IN.md §5.4): the person
+         *     links it again from 「ログイン方法」 or a recovery link.
          */
         delete: operations["admin_remove_identity_api_v1_admin_users__user_id__identities__identity_id__delete"];
         options?: never;
@@ -7485,7 +7487,9 @@ export interface paths {
         /**
          * Unlink Identity
          * @description Unlink one of my external accounts (Apple's grant itself is not revoked: SIGN_IN.md §6.3).
-         *     403 reauth_required, 409 last_sign_in_method, 404 identity_not_found.
+         *     An unlinked Google account is not linked again by its address at a later sign-in (that answers
+         *     sso_error identity_not_linked) until I link it here again (SIGN_IN.md §5.4). 403
+         *     reauth_required, 409 last_sign_in_method, 404 identity_not_found.
          */
         delete: operations["unlink_identity_api_v1_users_me_identities__identity_id__delete"];
         options?: never;

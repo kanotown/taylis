@@ -38394,7 +38394,7 @@
     },
     "/api/v1/admin/users/{user_id}/identities/{identity_id}": {
       "delete": {
-        "description": "Remove someone's external account, even the last one (the screen warns and suggests a\nrecovery link). The person gets a DM; audited as admin.identity_removed.",
+        "description": "Remove someone's external account, even the last one (the screen warns and suggests a\nrecovery link). The person gets a DM; audited as admin.identity_removed. A removed Google\naccount is not linked again by its address at its next sign-in (SIGN_IN.md §5.4): the person\nlinks it again from 「ログイン方法」 or a recovery link.",
         "operationId": "admin_remove_identity_api_v1_admin_users__user_id__identities__identity_id__delete",
         "parameters": [
           {
@@ -58084,7 +58084,7 @@
     },
     "/api/v1/users/me/identities/{identity_id}": {
       "delete": {
-        "description": "Unlink one of my external accounts (Apple's grant itself is not revoked: SIGN_IN.md §6.3).\n403 reauth_required, 409 last_sign_in_method, 404 identity_not_found.",
+        "description": "Unlink one of my external accounts (Apple's grant itself is not revoked: SIGN_IN.md §6.3).\nAn unlinked Google account is not linked again by its address at a later sign-in (that answers\nsso_error identity_not_linked) until I link it here again (SIGN_IN.md §5.4). 403\nreauth_required, 409 last_sign_in_method, 404 identity_not_found.",
         "operationId": "unlink_identity_api_v1_users_me_identities__identity_id__delete",
         "parameters": [
           {

@@ -329,7 +329,9 @@ async def unlink_identity(
     identity_id: UUID, user: CurrentUser, context: CurrentSession, request: Request, db: Db
 ) -> None:
     """Unlink one of my external accounts (Apple's grant itself is not revoked: SIGN_IN.md §6.3).
-    403 reauth_required, 409 last_sign_in_method, 404 identity_not_found."""
+    An unlinked Google account is not linked again by its address at a later sign-in (that answers
+    sso_error identity_not_linked) until I link it here again (SIGN_IN.md §5.4). 403
+    reauth_required, 409 last_sign_in_method, 404 identity_not_found."""
     _limit(request, "sign_in_methods", str(user.id))
     await methods.unlink(db, context, identity_id, _config(request))
 
@@ -362,7 +364,9 @@ async def admin_remove_identity(
     user_id: UUID, identity_id: UUID, actor: UsersManager, db: Db
 ) -> None:
     """Remove someone's external account, even the last one (the screen warns and suggests a
-    recovery link). The person gets a DM; audited as admin.identity_removed."""
+    recovery link). The person gets a DM; audited as admin.identity_removed. A removed Google
+    account is not linked again by its address at its next sign-in (SIGN_IN.md §5.4): the person
+    links it again from 「ログイン方法」 or a recovery link."""
     await methods.admin_remove(db, actor, user_id, identity_id)
 
 
