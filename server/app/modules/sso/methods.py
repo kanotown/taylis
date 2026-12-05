@@ -9,6 +9,8 @@
 - Every change is audited and noticed to the person by DM (notices.py) after the commit.
 - The administrator (users.manage) sees anyone's methods and may remove an external account,
   even the last one; never link one (that needs the person's own sign-in).
+- An unlinked Google account stays unlinked (review v0.1.105-main): its address no longer links
+  it at sign-in (sso_link_exclusions) until the person links it here or through a recovery link.
 """
 
 import logging
@@ -157,6 +159,24 @@ async def overview(
     )
 
 
+async def _exclude(db: AsyncSession, identity: UserIdentity, *, actor_id: uuid.UUID) -> None:
+    """Review v0.1.105-main (SIGN_IN.md §5.4): an unlinked Google account is not linked again by
+    its address at its next sign-in (an organisation's account was, which undid the unlink). Any
+    Google account: one that gains a Workspace later would be matched by its address too. Apple
+    and personal accounts are never linked by address anyway."""
+    if identity.provider != "google":
+        return
+    await repo.exclude_link(
+        db,
+        identity.user_id,
+        identity.provider,
+        identity.subject,
+        identity.email,
+        actor_id=actor_id,
+        now=utcnow(),
+    )
+
+
 # --- the person ---------------------------------------------------------------------------------
 
 
@@ -241,6 +261,7 @@ async def unlink(
         identity.is_private_email,
         identity.kind,
     )
+    await _exclude(db, identity, actor_id=user.id)
     await db.delete(identity)
     await audit.record_in_tx(
         db,
@@ -379,6 +400,7 @@ async def admin_remove(
         identity.is_private_email,
         identity.kind,
     )
+    await _exclude(db, identity, actor_id=actor.id)
     await db.delete(identity)
     await audit.record_in_tx(
         db,

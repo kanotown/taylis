@@ -57,6 +57,41 @@ class UserIdentity(Base):
     )
 
 
+class SsoLinkExclusion(Base):
+    """Review v0.1.105-main (docs/SIGN_IN.md §5.4): a Google account its person or an
+    administrator unlinked from them. An organisation's account is otherwise linked again by its
+    address at its next sign-in (§5.4 2), which undid the unlink; while this row is here it is
+    not, and the sign-in answers identity_not_linked. Only an explicit link (「ログイン方法」, a
+    recovery link) takes it away (claims.link_in_tx)."""
+
+    __tablename__ = "sso_link_exclusions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(String(16))  # google
+    subject: Mapped[str] = mapped_column(String(255))
+    # The account's address when it was unlinked: another account with the same address (made
+    # again in the Workspace) is not linked by it either.
+    email: Mapped[str | None] = mapped_column(CITEXT)
+    # Who unlinked it: the person, or the administrator (None once they are deleted).
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index(
+            "sso_link_exclusions_user_provider_subject_uniq",
+            "user_id",
+            "provider",
+            "subject",
+            unique=True,
+        ),
+    )
+
+
 class SsoRequest(Base):
     """One started sign-in: what the callback needs, bound to the browser by the state cookie
     (Google), or the nonce an iOS app hands to Apple (M214; `state` is the request id)."""

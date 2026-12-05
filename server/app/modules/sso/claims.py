@@ -161,6 +161,8 @@ async def link_in_tx(
     )
     db.add(identity)
     await db.flush()
+    # Review v0.1.105-main: an explicit link undoes an earlier unlink of the account.
+    await repo.clear_link_exclusions(db, user.id, claim.provider, claim.subject, claim.email)
     await audit.record_in_tx(
         db,
         actor_id=actor_id or user.id,

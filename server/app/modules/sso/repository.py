@@ -2,10 +2,11 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import ColumnElement, delete, func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.sso.models import SsoRequest, SsoTicket, UserIdentity
+from app.modules.sso.models import SsoLinkExclusion, SsoRequest, SsoTicket, UserIdentity
 from app.modules.users.models import User
 
 
@@ -108,3 +109,59 @@ async def forget_user_in_tx(db: AsyncSession, user_id: uuid.UUID) -> None:
     """An anonymized account (admin): its external accounts and open tickets go too."""
     await db.execute(delete(UserIdentity).where(UserIdentity.user_id == user_id))
     await db.execute(delete(SsoTicket).where(SsoTicket.user_id == user_id))
+
+
+# --- review v0.1.105-main: an unlinked Google account stays unlinked ----------------------------
+
+
+async def exclude_link(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    provider: str,
+    subject: str,
+    email: str | None,
+    *,
+    actor_id: uuid.UUID | None,
+    now: datetime,
+) -> None:
+    """The account is not linked to the person by its address any more (SIGN_IN.md §5.4)."""
+    stmt = insert(SsoLinkExclusion).values(
+        user_id=user_id,
+        provider=provider,
+        subject=subject,
+        email=email,
+        created_by=actor_id,
+        created_at=now,
+    )
+    await db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["user_id", "provider", "subject"],
+            set_={"email": email, "created_by": actor_id, "created_at": now},
+        )
+    )
+
+
+def _exclusion_matches(
+    user_id: uuid.UUID, provider: str, subject: str, email: str | None
+) -> list[ColumnElement[bool]]:
+    same = SsoLinkExclusion.subject == subject
+    if email:
+        same = or_(same, SsoLinkExclusion.email == email)
+    return [SsoLinkExclusion.user_id == user_id, SsoLinkExclusion.provider == provider, same]
+
+
+async def link_excluded(
+    db: AsyncSession, user_id: uuid.UUID, provider: str, subject: str, email: str | None
+) -> bool:
+    """This account (its `sub`, or its address) was unlinked from the person explicitly."""
+    stmt = select(SsoLinkExclusion.id).where(*_exclusion_matches(user_id, provider, subject, email))
+    return (await db.execute(stmt.limit(1))).first() is not None
+
+
+async def clear_link_exclusions(
+    db: AsyncSession, user_id: uuid.UUID, provider: str, subject: str, email: str | None
+) -> None:
+    """An explicit link of the account (its `sub` or its address) to the person."""
+    await db.execute(
+        delete(SsoLinkExclusion).where(*_exclusion_matches(user_id, provider, subject, email))
+    )

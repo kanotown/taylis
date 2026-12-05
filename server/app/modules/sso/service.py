@@ -407,7 +407,9 @@ async def _resolve_user(
     now: datetime,
 ) -> User:
     """§4 (SIGN_IN.md §5.4): the linked account; for an organisation's account the account with
-    that address, else a new one (option B); a personal account only when linked."""
+    that address (unless the person or an administrator unlinked this account from it: review
+    v0.1.105-main, identity_not_linked), else a new one (option B); a personal account only when
+    linked."""
     assert claims.email is not None
     if account.kind == "personal" and pending.platform == "ios" and not pending.apple_shown:
         # App Store guideline 4.8 (SIGN_IN.md §8): an iOS app that does not offer Sign in with
@@ -424,6 +426,10 @@ async def _resolve_user(
     if user is not None:
         if not user.is_active or user.role == "bot":
             raise SsoFailure("account_disabled")
+        if await repo.link_excluded(db, user.id, provider, account.subject, claims.email):
+            # Review v0.1.105-main: the person or an administrator unlinked this account; it
+            # stays unlinked until it is linked explicitly (「ログイン方法」, a recovery link).
+            raise SsoFailure("identity_not_linked")
         await _link(db, user, account, now)
         if user.must_change_password:
             # The administrator's temporary password was never the person's own: Google replaces
