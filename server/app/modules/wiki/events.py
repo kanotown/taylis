@@ -4,7 +4,10 @@ wiki.changed goes to everyone with only the change feed's number (what changed d
 person). wiki.page.updated has the audience `page`: the relay resolves it when it sends, from the
 effective access at that moment, so someone who can no longer read the page never gets it.
 wiki.mentioned and wiki.shared go to one person each and are checked the same way when sent
-(M226 wiki.commented and M228 wiki.edited too).
+(M226 wiki.commented and M228 wiki.edited too). Review v0.1.105-main (P1): so is M233's
+wiki.reminder.updated when it names the page's text (its title, the line of the date), which an
+edit by someone else may have changed; one without them (the reminder cancelled once its owner
+could no longer read the page) still goes, so their devices drop it.
 """
 
 import uuid
@@ -16,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.events.envelope import Audience
 from app.events.models import OutboxEvent
 from app.events.outbox import AudienceResolver, write_outbox
+from app.modules.reminders.events import PAGE_REMINDER_UPDATED
 from app.modules.wiki.comment_schemas import WikiCommentedData, WikiCommentsChangedData
 from app.modules.wiki.db_schemas import WikiRowsChangedData
 from app.modules.wiki.models import WikiPage
@@ -189,10 +193,31 @@ async def emit_comments_changed(
     )
 
 
+def _names_page_text(reminder: dict[str, object]) -> bool:
+    """A page reminder's payload (ReminderOut) carries something of the page: its title, the line
+    of the date or the date's value (reminders/page_anchors.page_out with the page)."""
+    return (
+        reminder.get("page_title") is not None
+        or bool(reminder.get("preview"))
+        or reminder.get("mention") is not None
+    )
+
+
 async def resolve_page_audience(db: AsyncSession, event: OutboxEvent) -> Audience | None:
     """The audience of a wiki event, or None when it is not one (the caller resolves it)."""
     if event.audience_type == "page" and event.audience_id is not None:
         return Audience(kind="users", ids=tuple(await readers(db, event.audience_id)))
+    if (
+        event.event_type == PAGE_REMINDER_UPDATED
+        and event.audience_type == "user"
+        and event.audience_id is not None
+    ):
+        reminder = event.payload.get("reminder") or {}
+        page_id = reminder.get("page_id")
+        if page_id and _names_page_text(reminder):
+            allowed = await readers(db, uuid.UUID(str(page_id)), [event.audience_id])
+            return Audience(kind="users", ids=tuple(allowed))
+        return Audience(kind="users", ids=(event.audience_id,))
     if (
         event.event_type in _PERSONAL
         and event.audience_type == "user"

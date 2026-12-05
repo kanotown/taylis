@@ -178,7 +178,7 @@ async def create_for_page(
     """M233 (docs/WIKI.md §34.24): 「リマインダー」 on a date chip — a reminder only I see, about
     the date mention `data.mention` on a page I can read (its head must hold it: the client saves
     first). The same pending reminder again (same page, date and time) is the one there (False:
-    not made now)."""
+    not made now), also when the two requests come at once (page_anchors.lock_owner_page)."""
     page = await wiki_access.load_page(db, page_id)
     if page is None or page.is_deleted or await wiki_access.level_of(db, actor, page_id) < 1:
         raise wiki_access.page_not_found()
@@ -191,6 +191,8 @@ async def create_for_page(
         raise bad_request("remind_at_too_soon", "Pick a time at least a minute ahead")
     if data.remind_at > now + MAX_LEAD:
         raise bad_request("remind_at_too_far", "Pick a time within a year")
+    # Review v0.1.105-main (P2): two requests at once both found no row and made two.
+    await page_anchors.lock_owner_page(db, actor.id, page.id)
     for row in await page_anchors.open_on_page(db, actor.id, page.id):
         same = row.mention == data.mention and row.remind_at == data.remind_at
         if row.status == "pending" and same:

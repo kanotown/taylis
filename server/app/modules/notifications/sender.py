@@ -77,6 +77,12 @@ class PushSender:
                 # 2026-10-09: deleted while the push waited (a retry's backoff): its text never
                 # goes out, and the app's counts already leave it out (SYNC_PROTOCOL.md §10.6).
                 delivery.status, delivery.last_error = "skipped", "message_deleted"
+            elif await self._page_unreadable(session, device.user_id, delivery):
+                # Review v0.1.105-main (P2): a push about a Docs page (a mention, a share, a
+                # comment, a page's reminder) holds the page's title and a piece of it from when
+                # it was planned; someone who can no longer read the page (unshared, the page in
+                # the trash) gets none of it, on a retry neither (PUSH_NOTIFICATIONS.md §6).
+                delivery.status, delivery.last_error = "skipped", "page_unreadable"
             else:
                 provider = self.providers.get(device.push_provider)
                 if provider is None:
@@ -134,6 +140,23 @@ class PushSender:
             return False
         message = await messages.get_message(session, delivery.message_id)
         return message is not None and message.deleted_at is not None
+
+    @staticmethod
+    async def _page_unreadable(session: AsyncSession, user_id: uuid.UUID, delivery: object) -> bool:
+        """The push names a Docs page (`page_id`) its recipient cannot read now (WIKI.md §10:
+        the same check as the relay's for wiki.mentioned and the other events for one person)."""
+        from app.modules.notifications.models import PushDelivery
+        from app.modules.wiki import events as wiki_events
+
+        assert isinstance(delivery, PushDelivery)
+        raw = delivery.payload.get("page_id")
+        if not raw:
+            return False
+        try:
+            page_id = uuid.UUID(str(raw))
+        except ValueError:
+            return True  # never sent with a page we cannot check
+        return not await wiki_events.readers(session, page_id, [user_id])
 
     def apply(self, delivery: object, device: object, result: object, now: datetime) -> None:
         from app.modules.auth.models import Device

@@ -17,13 +17,23 @@ comments' (M226): a value is the anchor, not a place.
   and can cancel it.
 
 Only pending reminders move (a fired one has done its work). A changed row goes to its owner as
-wiki.reminder.updated. No imports of the wiki's services (they call this).
+wiki.reminder.updated while they can read the page. No imports of the wiki's services (they call
+this).
+
+Review v0.1.105-main (P1): the event carries the page's title and the line of the date, so it is
+checked twice against the owner's access to the page, as wiki.mentioned and the other events for
+one person that name a page: here, when it is written (an owner who no longer reads the page gets
+no event about the edit at all; their list leaves the reminder out and the worker cancels it when
+due), and by the relay when it is sent (wiki/events.py: a row that names the page's text goes to
+an owner who can read it then). A row without the page (`page_out(row, None)`: no title, no line,
+no date value) still goes out, so a cancelled reminder leaves the owner's devices.
 """
 
+import hashlib
 import uuid
 from collections import Counter
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.doctext import blocks as doc_blocks
@@ -33,6 +43,7 @@ from app.events.outbox import write_outbox
 from app.modules.reminders.events import PAGE_REMINDER_UPDATED, ReminderUpdatedData
 from app.modules.reminders.models import Reminder
 from app.modules.reminders.schemas import ReminderOut
+from app.modules.wiki import events as wiki_events
 from app.modules.wiki.models import WikiPage
 
 PREVIEW_LENGTH = 200
@@ -49,7 +60,7 @@ def page_preview(body: str, mention: str) -> str:
 
 def page_out(row: Reminder, page: WikiPage | None) -> ReminderOut:
     """A page's reminder as its owner sees it; `page` None once they cannot read it (no title, no
-    text)."""
+    text, and no date value: the date may have moved by an edit they could not read)."""
     readable = page is not None and not page.is_deleted
     return ReminderOut(
         id=row.id,
@@ -64,7 +75,7 @@ def page_out(row: Reminder, page: WikiPage | None) -> ReminderOut:
         kind="personal",
         page_id=row.page_id,
         page_title=(page.title if readable and page else None),
-        mention=row.mention,
+        mention=row.mention if readable else None,
         mention_state=row.mention_state,  # type: ignore[arg-type]
     )
 
@@ -125,11 +136,26 @@ async def after_body_change(db: AsyncSession, page: WikiPage, before: str) -> No
     old = Counter(dates.values_in(before))
     new = Counter(dates.values_in(page.body))
     now = utcnow()
+    readers: set[uuid.UUID] | None = None
     for row in rows:
         if follow(row, old, new):
             row.updated_at = now
-            await emit_page(db, row, page)
+            if readers is None:
+                owners = {r.user_id for r in rows}
+                readers = set(await wiki_events.readers(db, page.id, owners))
+            if row.user_id in readers:
+                await emit_page(db, row, page)
     await db.flush()
+
+
+async def lock_owner_page(db: AsyncSession, user_id: uuid.UUID, page_id: uuid.UUID) -> None:
+    """Review v0.1.105-main (P2): one person's reminders on one page are made one at a time (a
+    transaction-scoped advisory lock), so the second of two requests at once (two devices, a
+    retry) finds the first's row and answers with it instead of making another. The first row has
+    nothing to lock yet, hence no FOR UPDATE."""
+    digest = hashlib.sha256(b"page_reminder:" + user_id.bytes + page_id.bytes).digest()
+    key = int.from_bytes(digest[:8], "big") - (1 << 63)
+    await db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": key})
 
 
 async def open_on_page(db: AsyncSession, user_id: uuid.UUID, page_id: uuid.UUID) -> list[Reminder]:
