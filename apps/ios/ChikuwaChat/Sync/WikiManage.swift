@@ -188,6 +188,7 @@ enum WikiPageText {
                 case .mentionGroup(let id): "@" + (group(id) ?? tr("グループ"))
                 case .mentionAll(let target): "@" + target
                 case .math: ""
+                case .color(_, let inner): text(inner) // M230: its words (mentions by name), without the braces
                 default: BodyTokenizer.inlineText(token)
                 }
             }.joined()

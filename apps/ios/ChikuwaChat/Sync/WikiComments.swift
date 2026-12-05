@@ -204,6 +204,7 @@ enum CommentBlocks {
                 case .mentionGroup(let id): "@" + (group(id) ?? "")
                 case .mentionAll(let target): "@" + target
                 case .math(let tex, _): tex
+                case .color(_, let inner): inline(inner) // M230: its words (mentions by name), without the braces
                 case .text(let s) where s.contains("]("):
                     writtenLink.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "$1")
                 default: BodyTokenizer.inlineText(token)

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import ChikuwaChat
 
@@ -50,8 +51,10 @@ final class InlineFormatFixtureTests: XCTestCase {
             case .mentionAll(let target): return ["mention_all", target]
             case .math(let tex, let display): return display ? ["math", tex, "display"] : ["math", tex]
             case .newline: return ["newline"]
-            case .highlight(let text): return ["highlight", text]
+            case .highlight(let text, let color): return color.map { ["highlight", text, $0] } ?? ["highlight", text]
             case .date(let value): return ["date", value]
+            // M230: the inner tokens as written in the shared cases (`shape` compares them as they are nested there).
+            case .color(let name, let inner): return ["color", name] + simple(inner).map { $0.joined(separator: "|") }
             }
         }
     }
@@ -77,6 +80,175 @@ final class InlineFormatFixtureTests: XCTestCase {
         let started = Date()
         _ = BodyTokenizer.tokenizeInline(String(repeating: "==a ", count: 5000), canvas: true)
         XCTAssertLessThan(Date().timeIntervalSince(started), 1.0)
+    }
+
+    // MARK: M230 colours (`color`)
+
+    /// A token as the shared cases write it: strings, and a text colour's tokens as a list in it.
+    private indirect enum CaseToken: Decodable, Equatable, CustomStringConvertible {
+        case string(String)
+        case list([CaseToken])
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let value = try? container.decode(String.self) { self = .string(value) } else { self = .list(try container.decode([CaseToken].self)) }
+        }
+
+        var description: String {
+            switch self {
+            case .string(let value): "\"\(value)\""
+            case .list(let items): "[" + items.map(\.description).joined(separator: ", ") + "]"
+            }
+        }
+    }
+
+    private func shape(_ tokens: [BodyToken]) -> [CaseToken] {
+        tokens.map { token in
+            if case .color(let name, let inner) = token { return .list([.string("color"), .string(name), .list(shape(inner))]) }
+            return .list(simple([token])[0].map(CaseToken.string))
+        }
+    }
+
+    private struct Colours: Decodable {
+        struct Case: Decodable { let name: String; let line: String; let tokens: [CaseToken]; let canvas: Bool? }
+        struct Timing: Decodable {
+            let name: String
+            let unit: String
+            let count: Int
+            let max_ms: Double
+            enum CodingKeys: String, CodingKey { case name, unit, count = "repeat", max_ms }
+        }
+        struct Pair: Decodable { let light: String; let dark: String }
+        struct Colour: Decodable { let text: Pair; let background: Pair }
+        struct Section: Decodable { let names: [String]; let palette: [String: Colour]; let cases: [Case]; let timing: [Timing] }
+        let color: Section
+    }
+
+    private func colours() throws -> Colours.Section {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/inline-format.json")
+        return try JSONDecoder().decode(Colours.self, from: Data(contentsOf: url)).color
+    }
+
+    /// M230 (`color`): `{red}text{/}` is a text colour holding the canvas dialect's tokens, `=={red}text==` a background
+    /// colour, `\{` before a name or `/}` a literal `{` — in canvases and Docs pages only; messages keep them as text.
+    func testColours() throws {
+        let fixture = try colours()
+        XCTAssertEqual(fixture.names, TextColors.names)
+        XCTAssertEqual(fixture.names, CalloutTone.allCases.map(\.rawValue))  // the callouts' `tone=` names
+        XCTAssertGreaterThanOrEqual(fixture.cases.count, 21)
+        for c in fixture.cases {
+            XCTAssertEqual(shape(BodyTokenizer.tokenizeInline(c.line, canvas: c.canvas ?? true)), c.tokens, c.name)
+        }
+        // A message's whole body never reads one.
+        XCTAssertEqual(simple(BodyTokenizer.tokenize("{red}x{/} =={red}y== \\{red}")), [["text", "{red}x{/} =={red}y== \\{red}"]])
+        // A page's blocks do (a heading, a list item, a table cell, a toggle's title); their words are the span's.
+        let blocks = BodyTokenizer.parseLinedBlocks("# 見出し{red}赤{/}\n- {blue}**青**{/}\n\n| a |\n| - |\n| =={green}緑== |\n\n::: toggle {pink}桃{/}\n中\n:::",
+                                                   canvas: true).map(\.block).filter { if case .paragraph = $0 { false } else { true } }
+        guard blocks.count == 4, case .heading(1, let heading) = blocks[0], case .list(_, _, let items) = blocks[1],
+              case .table(_, _, let rows) = blocks[2], case .toggle(let title, _, _) = blocks[3] else {
+            return XCTFail("blocks: \(blocks)")
+        }
+        XCTAssertEqual(heading, [.text("見出し"), .color("red", [.text("赤")])])
+        XCTAssertEqual(items.first?.tokens, [.color("blue", [.bold("青")])])
+        XCTAssertEqual(rows.first?.first, [.highlight("緑", color: "green")])
+        XCTAssertEqual(title, [.color("pink", [.text("桃")])])
+        XCTAssertEqual(CanvasText.visibleText(heading), "見出し赤")
+        XCTAssertEqual(CanvasText.outline("## {red}重要{/}な話").map(\.text), ["重要な話"])
+        // 「ページ内を検索」 and a comment's quote read its words, a mention inside by its name.
+        let body = "{red}確認 <@0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b>{/} と =={blue}背景=="
+        XCTAssertEqual(WikiPageText.pieces(body, user: { _ in "山田" }, group: { _ in nil }).map(\.text), ["確認 @山田 と 背景"])
+        XCTAssertEqual(CommentBlocks.blocks(body, user: { _ in "山田" }, group: { _ in nil }).first?.text, "確認 @山田 と 背景")
+    }
+
+    /// M230 (`color.timing`): `unit` repeated is read within `max_ms` in a page, a page's blocks and a message (the best
+    /// of three runs).
+    func testColourTiming() throws {
+        let timing = try colours().timing
+        XCTAssertFalse(timing.isEmpty)
+        func best(_ run: () -> Void) -> Double {
+            (0..<3).map { _ in
+                let start = Date()
+                run()
+                return Date().timeIntervalSince(start) * 1000
+            }.min() ?? .infinity
+        }
+        for c in timing {
+            let line = String(repeating: c.unit, count: c.count)
+            let canvas = best { _ = BodyTokenizer.tokenizeInline(line, canvas: true) }
+            XCTAssertLessThan(canvas, c.max_ms, "\(c.name): tokenizeInline(canvas) took \(Int(canvas)) ms")
+            let blocks = best { _ = BodyTokenizer.parseBlocks(line, canvas: true) }
+            XCTAssertLessThan(blocks, c.max_ms, "\(c.name): parseBlocks(canvas) took \(Int(blocks)) ms")
+            let message = best { _ = BodyTokenizer.tokenizeInline(line) }
+            XCTAssertLessThan(message, c.max_ms, "\(c.name): tokenizeInline took \(Int(message)) ms")
+        }
+    }
+
+    /// M230 (`color.palette`): the colours drawn, text and background, light and dark, are the JSON's.
+    func testColourPalette() throws {
+        let fixture = try colours()
+        XCTAssertEqual(Set(fixture.palette.keys), Set(TextColors.names))
+        XCTAssertEqual(Set(TextColors.palette.keys), Set(TextColors.names))
+        func hex(_ value: String) throws -> UInt32 {
+            XCTAssertTrue(value.hasPrefix("#") && value.count == 7, value)
+            return try XCTUnwrap(UInt32(value.dropFirst(), radix: 16), value)
+        }
+        func rgb(_ color: Color, _ style: UIUserInterfaceStyle) -> UInt32 {
+            let resolved = UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            resolved.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return UInt32((r * 255).rounded()) << 16 | UInt32((g * 255).rounded()) << 8 | UInt32((b * 255).rounded())
+        }
+        for name in TextColors.names {
+            let json = try XCTUnwrap(fixture.palette[name], name)
+            let expected = TextColors.Entry(textLight: try hex(json.text.light), textDark: try hex(json.text.dark),
+                                            backgroundLight: try hex(json.background.light), backgroundDark: try hex(json.background.dark))
+            XCTAssertEqual(TextColors.palette[name], expected, name)
+            // The Colors the reader draws with resolve to them in each appearance.
+            let text = try XCTUnwrap(TextColors.text(name), name), background = try XCTUnwrap(TextColors.background(name), name)
+            XCTAssertEqual(rgb(text, .light), expected.textLight, "\(name) text light")
+            XCTAssertEqual(rgb(text, .dark), expected.textDark, "\(name) text dark")
+            XCTAssertEqual(rgb(background, .light), expected.backgroundLight, "\(name) background light")
+            XCTAssertEqual(rgb(background, .dark), expected.backgroundDark, "\(name) background dark")
+        }
+        XCTAssertNil(TextColors.text("teal"))
+        XCTAssertNil(TextColors.background("Red"))
+    }
+
+    /// M230: a page draws a text colour in the palette's text colour and a background colour behind its text, in the
+    /// light and the dark appearance (`==text==` keeps the marker's yellow).
+    @MainActor
+    func testThePageDrawsTheColours() throws {
+        func count(_ body: String, _ scheme: ColorScheme, _ rgb: UInt32) throws -> Int {
+            let view = MessageBodyView(text: "", users: [:], preparsed: BodyTokenizer.parseBlocks(body, canvas: true))
+                .frame(width: 240).environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            let image = try XCTUnwrap(renderer.cgImage, body)
+            let (width, height) = (image.width, image.height)
+            var data = [UInt8](repeating: 0, count: width * height * 4)
+            let drawn = data.withUnsafeMutableBytes { bytes -> Bool in
+                guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                else { return false }
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return true
+            }
+            XCTAssertTrue(drawn, body)
+            let want: [Int] = [Int((rgb >> 16) & 0xff), Int((rgb >> 8) & 0xff), Int(rgb & 0xff)]
+            func near(_ i: Int) -> Bool {
+                guard data[i + 3] == 255 else { return false }
+                return (0..<3).allSatisfy { (k: Int) -> Bool in abs(Int(data[i + k]) - want[k]) <= 2 }
+            }
+            return stride(from: 0, to: data.count, by: 4).filter(near).count
+        }
+        let red = try XCTUnwrap(TextColors.palette["red"]), blue = try XCTUnwrap(TextColors.palette["blue"])
+        for (scheme, dark) in [(ColorScheme.light, false), (.dark, true)] {
+            XCTAssertGreaterThan(try count("{red}████{/}", scheme, dark ? red.textDark : red.textLight), 40, "text colour \(scheme)")
+            XCTAssertEqual(try count("████", scheme, dark ? red.textDark : red.textLight), 0, "no colour \(scheme)")
+            XCTAssertGreaterThan(try count("=={blue}背景の色==", scheme, dark ? blue.backgroundDark : blue.backgroundLight), 40, "background \(scheme)")
+            XCTAssertEqual(try count("==背景の色==", scheme, dark ? blue.backgroundDark : blue.backgroundLight), 0, "marker \(scheme)")
+        }
     }
 
     private struct DateMentions: Decodable {
@@ -502,8 +674,9 @@ final class MathFixtureTests: XCTestCase {
             case .mentionGroup(let id): return ["mention_group", id]
             case .mentionAll(let target): return ["mention_all", target]
             case .newline: return ["newline"]
-            case .highlight(let text): return ["highlight", text]
+            case .highlight(let text, let color): return color.map { ["highlight", text, $0] } ?? ["highlight", text]
             case .date(let value): return ["date", value]
+            case .color(let name, let inner): return ["color", name] + simple(inner).map { $0.joined(separator: "|") }
             }
         }
     }

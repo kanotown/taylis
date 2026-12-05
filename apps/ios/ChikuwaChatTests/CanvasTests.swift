@@ -19,7 +19,7 @@ final class CanvasMarkdownFixtureTests: XCTestCase {
     static func plain(_ tokens: [BodyToken]) -> String {
         tokens.map { token -> String in
             switch token {
-            case .text(let s), .bold(let s), .italic(let s), .strike(let s), .code(let s), .highlight(let s): return s
+            case .text(let s), .bold(let s), .italic(let s), .strike(let s), .code(let s), .highlight(let s, _): return s
             case .codeBlock(let s, _): return s
             case .link(let url, let label): return label ?? url
             case .mention(let id): return "@" + id
@@ -28,6 +28,7 @@ final class CanvasMarkdownFixtureTests: XCTestCase {
             case .math(let tex, _): return tex
             case .newline: return "\n"
             case .date(let value): return DateMention.reading(value) ?? value
+            case .color(_, let inner): return plain(inner)
             }
         }.joined()
     }

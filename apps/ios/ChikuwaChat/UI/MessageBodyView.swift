@@ -17,10 +17,62 @@ enum BodyToken: Equatable {
     case newline
     /// M156 (apps/shared/inline-format.json `highlight`): `==text==`, one marker colour, in the canvas dialect only
     /// (canvases and Docs pages); its text as written (marks inside stay text, mentions are drawn as mentions).
-    case highlight(String)
+    /// M230 (`color`): `=={red}text==` is a background colour, a name of `TextColors.names` (nil: the marker).
+    case highlight(String, color: String? = nil)
     /// M233 (WIKI.md §34.24, apps/shared/inline-format.json `date_mention`): `<@date:2026-12-04>` /
     /// `<@date:2026-12-04T15:00+09:00>`, a real date (DateMention.parse), in the canvas dialect only; the value as written.
     case date(String)
+    /// M230 (WIKI.md §34.26, apps/shared/inline-format.json `color`): `{red}text{/}`, a text colour (a name of
+    /// `TextColors.names`) in the canvas dialect only; the text between read again as a line of that dialect (marks,
+    /// links, mentions, dates, math and highlights inside, drawn in the colour). Colours never nest.
+    indirect case color(String, [BodyToken])
+}
+
+/// M230 (apps/shared/inline-format.json `color.palette`): Notion's nine colours of the canvas dialect, as text (on the
+/// page's background) and as a background (behind the page's text), each for the light and the dark appearance — the
+/// desktop's app.css and Android's TextColors have the same values (InlineFormatFixtureTests compares them with the JSON).
+enum TextColors {
+    /// The names, lower case, in the menus' order (the callouts' `tone=` names, CalloutTone).
+    static let names = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]
+
+    /// One colour's values (0xRRGGBB).
+    struct Entry: Equatable {
+        let textLight: UInt32
+        let textDark: UInt32
+        let backgroundLight: UInt32
+        let backgroundDark: UInt32
+    }
+
+    static let palette: [String: Entry] = [
+        "gray": Entry(textLight: 0x73726E, textDark: 0x9B9B9B, backgroundLight: 0xEEEEEC, backgroundDark: 0x2F2F2F),
+        "brown": Entry(textLight: 0x966450, textDark: 0xBA856F, backgroundLight: 0xF3EAE6, backgroundDark: 0x4A3228),
+        "orange": Entry(textLight: 0xB35B05, textDark: 0xC77D48, backgroundLight: 0xFBE7D4, backgroundDark: 0x5C3B23),
+        "yellow": Entry(textLight: 0x966A08, textDark: 0xCA9849, backgroundLight: 0xFAEFC8, backgroundDark: 0x564328),
+        "green": Entry(textLight: 0x3D7B59, textDark: 0x529E72, backgroundLight: 0xE3F0E2, backgroundDark: 0x243D30),
+        "blue": Entry(textLight: 0x2E75A0, textDark: 0x379AD3, backgroundLight: 0xDDEDF6, backgroundDark: 0x143A4E),
+        "purple": Entry(textLight: 0x8659A9, textDark: 0xA673D9, backgroundLight: 0xEEE6F6, backgroundDark: 0x3C2D49),
+        "pink": Entry(textLight: 0xB24280, textDark: 0xD15796, backgroundLight: 0xF8E4EE, backgroundDark: 0x4E2C3C),
+        "red": Entry(textLight: 0xC23E39, textDark: 0xE2605D, backgroundLight: 0xFBE1E0, backgroundDark: 0x522E2A),
+    ]
+
+    /// A name's text colour, light and dark in one (nil: not a name).
+    static func text(_ name: String) -> Color? { colors[name]?.text }
+    /// A name's background colour, light and dark in one (nil: not a name).
+    static func background(_ name: String) -> Color? { colors[name]?.background }
+
+    private static let colors: [String: (text: Color, background: Color)] = palette.mapValues { entry in
+        (dynamic(light: entry.textLight, dark: entry.textDark), dynamic(light: entry.backgroundLight, dark: entry.backgroundDark))
+    }
+
+    /// The UIColor of 0xRRGGBB.
+    static func uiColor(_ hex: UInt32) -> UIColor {
+        UIColor(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: 1)
+    }
+
+    private static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        let lightColor = uiColor(light), darkColor = uiColor(dark)
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? darkColor : lightColor })
+    }
 }
 
 /// One list item (apps/shared/lists.json): its level (0–2), its kind, its number (0 for a bullet) and the marker drawn.
@@ -152,10 +204,20 @@ enum BodyTokenizer {
     /// every other construct, so the leftmost one wins as everywhere) and `\=` as a literal `=`. Messages keep both as text.
     /// M233 (`date_mention`): and a date mention `<@date:…>` (groups 30–31, the last alternative: only `<@group:`, `<@id>`
     /// and `<!…>` also start with `<`, and none of them reads it); a value that is not a real date stays text.
-    private static let inlineCanvas = inline.replacingOccurrences(of: #"(\\([_*~`$]))"#, with: #"(\\([_*~`$=]))"#)
+    /// M230 (`color`): and a text colour `{red}text{/}` (groups 32–34, the last alternative: only it starts with `{`), and
+    /// `\{` before a name and `}` or before `/}` as a literal `{` (the escape's group 22 then holds the `{`). The text
+    /// between is read for anything but an opener, so the search for its closer stops at an opener (linear time; colours
+    /// never nest).
+    private static let colorNames = TextColors.names.joined(separator: "|")
+    private static let colorEscape = #"\{(?=(?:"# + colorNames + #"|/)\})"#
+    private static let inlineCanvas = inline.replacingOccurrences(of: #"(\\([_*~`$]))"#, with: #"(\\([_*~`$=]|"# + colorEscape + "))")
         + #"|(==(?![\s=])((?:\\.|[^=\n\\])*?(?:\\.|[^\s=\\]))==)"#
         + "|(<@date:(" + DateMention.valuePattern + ")>)"
-    private static let escapedCanvas = try! NSRegularExpression(pattern: #"\\([_*~`$=])"#)
+        + #"|(\{("# + colorNames + #")\}(?!\{/\})([^\\\n{]*(?:(?:\\.|\{(?!(?:"# + colorNames + #"|/)\}))[^\\\n{]*)*)\{/\})"#
+    private static let escapedCanvas = try! NSRegularExpression(pattern: #"\\([_*~`$=]|"# + colorEscape + ")")
+    /// M230: a highlight's text (as written) that starts with a name and then something that is not white space: that
+    /// background colour behind the rest.
+    private static let backgroundName = try! NSRegularExpression(pattern: #"^\{("# + colorNames + #")\}(?=\S)"#)
     /// The mention tokens, as the inline pattern reads them (groups 14–19 there).
     private static let mentionTokens = try! NSRegularExpression(pattern: #"<@group:([0-9a-f-]{36})>|<@([0-9a-f-]{36})>|<!(channel|here)>"#)
 
@@ -253,7 +315,8 @@ enum BodyTokenizer {
     /// Whole-body tokens (inline markup, fenced code and newlines); kept for the search highlighter and tests.
     static func tokenize(_ body: String) -> [BodyToken] { scan(body, pattern: fullPattern, withBlocks: true) }
 
-    /// Inline tokens of a single line. `canvas`: the canvas dialect (M156: `==highlight==` and `\=`).
+    /// Inline tokens of a single line. `canvas`: the canvas dialect (M156: `==highlight==` and `\=`; M233 date mentions;
+    /// M230 `{red}text{/}`, `=={red}text==` and `\{`).
     static func tokenizeInline(_ line: String, canvas: Bool = false) -> [BodyToken] {
         scan(line, pattern: canvas ? inlineCanvasPattern : inlinePattern, withBlocks: false, canvas: canvas)
     }
@@ -318,10 +381,22 @@ enum BodyTokenizer {
                     tokens.append(.math(tex, display: display))
                 }
             }
-            else if canvas, group(28) != nil { tokens.append(.highlight(unescape(group(29) ?? ""))) }
+            else if canvas, group(28) != nil {
+                // M230: `=={red}text==` is the background colour behind `text`; else the marker on the whole text.
+                let written = (group(29) ?? "") as NSString
+                if let name = backgroundName.firstMatch(in: written as String, range: NSRange(location: 0, length: written.length)) {
+                    tokens.append(.highlight(unescape(written.substring(from: name.range.length)), color: written.substring(with: name.range(at: 1))))
+                } else {
+                    tokens.append(.highlight(unescape(written as String)))
+                }
+            }
             else if canvas, let whole = group(30) {
                 // M233: not a real date (2026-02-30, 24:00, +15:00 …): the text it was.
                 if let value = group(31), DateMention.parse(value) != nil { tokens.append(.date(value)) } else { text(whole) }
+            }
+            else if canvas, group(32) != nil {
+                // M230: the text between, read again as a line of the canvas dialect (it holds no opener: no colour).
+                tokens.append(.color(group(33) ?? "", tokenizeInline(group(34) ?? "", canvas: true)))
             }
             else { tokens.append(.newline) }
             last = match.range.location + match.range.length
@@ -358,7 +433,7 @@ enum BodyTokenizer {
     /// What a reader sees of an inline token as text; mention tokens stay as they are (callers name them first).
     static func inlineText(_ token: BodyToken) -> String {
         switch token {
-        case .text(let text), .bold(let text), .italic(let text), .strike(let text), .code(let text), .highlight(let text): return text
+        case .text(let text), .bold(let text), .italic(let text), .strike(let text), .code(let text), .highlight(let text, _): return text
         case .codeBlock(let text, _): return text
         case .link(let url, let label): return label ?? url
         case .mention(let id): return "<@\(id)>"
@@ -367,6 +442,7 @@ enum BodyTokenizer {
         case .math(let tex, let display): return display ? "$$\(tex)$$" : "$\(tex)$" // the source as written
         case .newline: return "\n"
         case .date(let value): return DateMention.reading(value) ?? "<@date:\(value)>"  // M233: 2026-12-04 (15:00)
+        case .color(_, let inner): return inner.map(inlineText).joined()  // M230: its words, without the braces
         }
     }
 
@@ -1240,11 +1316,11 @@ struct MessageBodyView: View {
     })
 
     /// M156: a highlight's text on the marker colour; mentions in it are drawn as mentions (as in emphasis), custom emoji
-    /// as their images (without the colour behind them).
-    private func highlighted(_ text: String, textSize: CGFloat) -> Text {
+    /// as their images (without the colour behind them). M230: `background`, a background colour's (`=={red}text==`).
+    private func highlighted(_ text: String, background: Color = Self.markColor, textSize: CGFloat) -> Text {
         func marked(_ run: String, tinted: Bool = false) -> Text {
             var attributed = AttributedString(run)
-            attributed.backgroundColor = Self.markColor
+            attributed.backgroundColor = background
             if tinted { attributed.foregroundColor = Color.accentColor }
             return Text(attributed)
         }
@@ -1343,8 +1419,16 @@ struct MessageBodyView: View {
         case .mentionAll(let target): return Text("@" + target).foregroundStyle(Color.accentColor)
         case .math(let tex, let display): return MathRender.inlineText(tex, display: display)
         case .newline: return Text("\n")
-        case .highlight(let text): return highlighted(text, textSize: textSize)
+        case .highlight(let text, let color):
+            // M230: a background colour's own (light / dark); `==text==` keeps the marker's yellow.
+            return highlighted(text, background: color.flatMap(TextColors.background) ?? Self.markColor, textSize: textSize)
         case .date(let value): return Self.dateChip(value)
+        case .color(let name, let inner):
+            // M230: what is inside drawn as everywhere (marks, links, mentions, chips, math…) in the text colour; a
+            // segment with a colour of its own (a mention, a keyword, a date chip) keeps it.
+            let drawn = inner.reduce(Text(verbatim: "")) { $0 + render($1, textSize: textSize) }
+            guard let color = TextColors.text(name) else { return drawn }
+            return drawn.foregroundStyle(color)
         }
     }
 
