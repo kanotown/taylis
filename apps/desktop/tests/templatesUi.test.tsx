@@ -301,7 +301,7 @@ describe("the table's 「新規 ▾」", () => {
     fireEvent.click(within(openMenu()).getByRole("button", { name: /新しいテンプレート/ }));
     await settle();
     expect(createWikiRow).toHaveBeenLastCalledWith("db", expect.objectContaining({ is_template: true }));
-    expect(peek).toHaveBeenLastCalledWith("t3", expect.any(Function));
+    expect(peek).toHaveBeenLastCalledWith("t3", expect.any(Function), null); // M239: no pane host here: no ⤢ × for its bar
     expect(document.querySelector("[data-row='t3']")).toBeNull(); // a template is not a row of the table
     fireEvent.click(within(openMenu()).getByRole("button", { name: "既定を外す" }));
     await settle();

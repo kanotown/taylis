@@ -991,7 +991,7 @@ function TitleRow({ controller, pageId, title, icon, editable, compact = false, 
 /** M157 (audit row D): 「最終更新」 in the bar while the editor hides the byline. */
 function LastEdited({ controller, page }: { controller: AppController; page: PageItem | PageContent }) {
   const who = controller.store.users.get(page.updated_by)?.display_name ?? t("common.member");
-  return <span className="shrink truncate px-1 text-xs text-muted" data-last-edited="">{t("canvas.lastUpdated", { who, when: sinceLabel(page.updated_at) })}</span>;
+  return <span className="shrink truncate px-1 text-xs text-muted @max-[900px]/bar:hidden" data-last-edited="">{t("canvas.lastUpdated", { who, when: sinceLabel(page.updated_at) })}</span>;
 }
 
 function Byline({ controller, page }: { controller: AppController; page: PageItem | PageContent }) {

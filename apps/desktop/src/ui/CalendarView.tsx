@@ -163,13 +163,15 @@ export function CalendarView({ controller, initialFilter }: {
   const note = windowNote(win);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // M239: `@container/cal` — a narrow screen (the sidebar beside it, a 1024 px window) drops the 「カレンダー」 heading and
+    // 「予定を追加」's words before the month (the range) would be cut short.
+    <div className="@container/cal flex min-h-0 flex-1 flex-col">
       {/* A phone: the range on the first row, the modes, the filter and 「＋」 on the second. */}
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line px-4 md:h-[52px] md:flex-nowrap max-md:px-2 max-md:py-1.5">
         <BackButton />
-        <span className="text-muted max-md:hidden"><CalendarDays size={18} /></span>
-        <strong className="shrink-0 whitespace-nowrap text-[15px] max-md:hidden">{t("nav.calendar")}</strong>
-        <div className="ml-2 flex min-w-0 items-center gap-1 max-md:ml-0 max-md:flex-1">
+        <span className="text-muted max-md:hidden @max-[860px]/cal:hidden"><CalendarDays size={18} /></span>
+        <strong className="shrink-0 whitespace-nowrap text-[15px] max-md:hidden @max-[860px]/cal:hidden">{t("nav.calendar")}</strong>
+        <div className="ml-2 flex min-w-0 items-center gap-1 max-md:ml-0 max-md:flex-1 @max-[860px]/cal:ml-0">
           <Button variant="secondary" size="sm" onClick={() => setAnchor(now)}>{t("common.today")}</Button>
           <button type="button" aria-label={t("calendar.previous")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => step(-1)}>
             <ChevronLeft size={16} />
@@ -177,9 +179,9 @@ export function CalendarView({ controller, initialFilter }: {
           <button type="button" aria-label={t("calendar.next")} className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-ink/6" onClick={() => step(1)}>
             <ChevronRight size={16} />
           </button>
-          <span data-range-title className="min-w-0 truncate text-sm font-semibold">{rangeTitle(mode, anchor)}</span>
+          <span data-range-title title={rangeTitle(mode, anchor)} className="min-w-0 truncate whitespace-nowrap text-sm font-semibold md:shrink-0">{rangeTitle(mode, anchor)}</span>
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2 max-md:w-full">
+        <div className="ml-auto flex min-w-0 items-center gap-2 max-md:w-full">
           <div role="tablist" aria-label={t("canvas.mode")} className="flex rounded-lg bg-panel-2 p-0.5 text-xs font-medium">
             {([["month", t("calendar.month")], ["week", t("calendar.week")], ["list", t("calendar.list")]] as const).map(([value, label]) => (
               <button
@@ -198,7 +200,7 @@ export function CalendarView({ controller, initialFilter }: {
             aria-label={t("admin.users.filterLabel")}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            className="h-7 max-w-[160px] rounded-md border border-line bg-canvas px-1.5 text-xs max-md:min-w-0 max-md:max-w-none max-md:flex-1"
+            className="h-7 min-w-20 max-w-[160px] shrink rounded-md border border-line bg-canvas px-1.5 text-xs max-md:min-w-0 max-md:max-w-none max-md:flex-1"
           >
             <option value="all">{t("admin.users.filter.all")}</option>
             <option value="me">{t("calendar.me")}</option>
@@ -216,7 +218,7 @@ export function CalendarView({ controller, initialFilter }: {
             <Rss size={15} />
           </button>
           <Button size="sm" onClick={() => create(start <= now && now < end ? now : mode === "month" ? `${anchor.slice(0, 7)}-01` : start)} aria-label={t("calendar.addEvent")}>
-            <Plus size={14} /> <span className="max-md:hidden">{t("calendar.addEvent")}</span>
+            <Plus size={14} /> <span className="max-md:hidden @max-[760px]/cal:hidden">{t("calendar.addEvent")}</span>
           </Button>
         </div>
       </header>
