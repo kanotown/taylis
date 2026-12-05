@@ -45,9 +45,15 @@ final class MobileEditorSession {
     var selection: EditorSelection?
     @ObservationIgnored private var theme: EditorTheme = .light
     @ObservationIgnored private var readOnly = false
+    /// A `requestBody` waiting for its answer: the saver it was asked for, and `commit` waiting on it (resumed once the
+    /// answer is in that saver, or there is none).
+    private struct BodyWaiter {
+        let saver: CanvasSaver
+        let continuation: CheckedContinuation<Void, Never>
+    }
     /// The `requestBody`s waiting for their answer, by id (an answer to another id — one from before a reload — is not
     /// theirs).
-    @ObservationIgnored private var bodyWaiters: [Int: CheckedContinuation<EditorWebMessage?, Never>] = [:]
+    @ObservationIgnored private var bodyWaiters: [Int: BodyWaiter] = [:]
     @ObservationIgnored private var lastRequestId = 0
     /// The page's web process ended (review v0.1.49 #2): the page is read again and has no editor until the next
     /// `ready`, when the body (the saver's text) is loaded again. Until then nothing is asked of it.
@@ -130,6 +136,11 @@ final class MobileEditorSession {
     /// app going inactive. Waits for the editor's answer (`bodyRequested` with this request's id) up to `timeout`;
     /// without one (the page is gone), with a page that has no editor (`loaded: false`) or while the page is being read
     /// again after its process ended, the saver keeps what it has — never an empty body for a missing one.
+    ///
+    /// Review v0.1.105-main #1: the answer goes into the saver where it arrives (`receive`), in the order of the editor's
+    /// messages, not here after the wait — a `changed` the editor sent after answering (the next keystroke, a
+    /// composition ending) can reach the app before this task runs again, and putting the older answer in after it took
+    /// that text away (and saved it so on 完了).
     @discardableResult
     func commit(timeout: TimeInterval = 1.5) async -> Int? {
         guard let saver else { return caretLine }
@@ -146,19 +157,13 @@ final class MobileEditorSession {
         lastRequestId += 1
         let id = lastRequestId
         MobileEditorTrace.log("requestBody id=\(id)")
-        let answer = await withCheckedContinuation { (continuation: CheckedContinuation<EditorWebMessage?, Never>) in
-            bodyWaiters[id] = continuation
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            bodyWaiters[id] = BodyWaiter(saver: saver, continuation: continuation)
             transport.send(.requestBody(id: id))
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-                self?.answerWaiter(id, with: nil)
+                self?.answerWaiter(id)
             }
-        }
-        if case .bodyRequested(let body, _, let line, let baseGen, _, let seq)? = answer, self.saver === saver {
-            caretLine = line
-            // The editor's text is the saver's from here: a `replace` from now on is computed with it.
-            if let seq { editorSeq = seq }
-            saver.edit(body, basedOn: baseGen)
         }
         return caretLine
     }
@@ -173,21 +178,32 @@ final class MobileEditorSession {
         await saver.flush()
     }
 
-    private func answerWaiter(_ id: Int, with answer: EditorWebMessage?) {
-        bodyWaiters.removeValue(forKey: id)?.resume(returning: answer)
+    private func answerWaiter(_ id: Int) {
+        bodyWaiters.removeValue(forKey: id)?.continuation.resume()
     }
 
-    private func answerAllWaiters(with answer: EditorWebMessage?) {
+    private func answerAllWaiters() {
         let waiters = bodyWaiters
         bodyWaiters = [:]
-        for waiter in waiters.values { waiter.resume(returning: answer) }
+        for waiter in waiters.values { waiter.continuation.resume() }
+    }
+
+    /// One text the editor handed over (`changed`, or the answer to a `requestBody`) into the saver, where it arrives.
+    /// Review v0.1.105-main #1: the bridge brings the editor's messages in the order it sent them, so taking each one as
+    /// it comes leaves the saver with the editor's latest text, with `seq` or without (a bundle before M153b). Not by
+    /// comparing `seq`: a `load` takes the previous editor down, and it writes a text still waiting (the 300 ms) with
+    /// its own count after the app started counting again — a lower `seq` there is the new editor's newer text.
+    private func take(_ body: String, baseGen: Int?, seq: Int?, into saver: CanvasSaver) {
+        // The editor's text is the saver's from here: a `replace` from now on is computed with it.
+        if let seq { editorSeq = seq }
+        saver.edit(body, basedOn: baseGen)
     }
 
     /// The web process ended (MobileEditorController reads the page again): what was asked of it will not be answered,
     /// and the page has no editor until its `ready`, when the body is loaded again.
     private func lostPage() {
         pageLost = true
-        answerAllWaiters(with: nil)
+        answerAllWaiters()
         onLog?("[warn] the editor's page ended; it is read again and the body loaded again")
     }
 
@@ -233,20 +249,23 @@ final class MobileEditorSession {
             if let saver { sendLoad(saver) }
         case .changed(let body, let dirty, let baseGen, let seq):
             MobileEditorTrace.log("changed chars=\(body.count) dirty=\(dirty) baseGen=\(baseGen.map(String.init) ?? "nil") seq=\(seq.map(String.init) ?? "nil")")
-            if let seq { editorSeq = seq }
-            saver?.edit(body, basedOn: baseGen)
+            if let saver { take(body, baseGen: baseGen, seq: seq, into: saver) }
         case .bodyRequested(let body, let dirty, let line, let baseGen, let id, let seq):
             MobileEditorTrace.log("bodyRequested chars=\(body.count) dirty=\(dirty) caretLine=\(line) baseGen=\(baseGen.map(String.init) ?? "nil") id=\(id.map(String.init) ?? "nil") seq=\(seq.map(String.init) ?? "nil")")
-            // `seq` is taken by `commit` as it puts the text into the saver (until then a `replace` lacks the text).
-            if let id {
-                answerWaiter(id, with: message) // an id no one waits for (asked before a reload, given up): ignored
-            } else {
-                answerAllWaiters(with: message)
+            // An id no one waits for (asked before a reload, given up) is ignored; a bundle without ids answers them all.
+            let asked = id.map { bodyWaiters[$0].map { [$0] } ?? [] } ?? Array(bodyWaiters.values)
+            guard !asked.isEmpty else { break }
+            // Taken now, before any later message of the editor (review v0.1.105-main #1), into the saver it was asked
+            // for if that is still this session's (`attach` may have moved on while it was on its way).
+            if let saver, asked.contains(where: { $0.saver === saver }) {
+                caretLine = line
+                take(body, baseGen: baseGen, seq: seq, into: saver)
             }
+            if let id { answerWaiter(id) } else { answerAllWaiters() }
         case .bodyUnavailable(let id):
             // A page without an editor: no body (never an empty one); the saver keeps its text.
             onLog?("[warn] requestBody answered by a page without an editor")
-            if let id { answerWaiter(id, with: nil) } else { answerAllWaiters(with: nil) }
+            if let id { answerWaiter(id) } else { answerAllWaiters() }
             if let saver, !pageLost { sendLoad(saver) } // it should have one: the body goes in again
         case .caret(let line):
             caretLine = line

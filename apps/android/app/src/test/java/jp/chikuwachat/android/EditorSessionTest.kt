@@ -501,6 +501,34 @@ class EditorSessionTest {
         assertEquals("ax", h.saver.text)
     }
 
+    /**
+     * Review v0.1.105-main #1 (an iOS finding, docs/WIKI.md §30.7): the answer to `requestBody` (`baseA`, seq 1) and
+     * right after it the editor's next `changed` (`baseAB`, seq 2). iOS put the answer into the loop only after its
+     * wait, over `baseAB`. Here the answer is taken where it arrives, so `baseAB` stays and is saved — leaving and the
+     * background (flush) and the switch to Markdown (no flush), with a bundle that counts its texts and one without.
+     */
+    @Test fun aChangedRightAfterTheAnswerIsNotRolledBack() {
+        for (flush in listOf(true, false)) for (counted in listOf(true, false)) {
+            val case = "flush=$flush counted=$counted"
+            val h = harness("a\n")
+            h.session.onWeb(WebMessage.Ready(EDITOR_BRIDGE_VERSION))
+            var carried: Int? = null
+            h.session.requestBody(flush = flush) { carried = it }
+            val asked = (h.sent.last() as NativeMessage.RequestBody).id!!
+            h.session.onWeb(
+                WebMessage.BodyRequested("a\nA", dirty = true, caretLine = 1, baseGen = 1, id = if (counted) asked else null, seq = if (counted) 1 else null),
+            )
+            h.session.onWeb(WebMessage.Changed("a\nAB", dirty = true, baseGen = 1, seq = if (counted) 2 else null))
+            assertEquals(case, 1, carried)
+            assertFalse(case, h.session.awaitingBody)
+            assertEquals(case, "a\nAB", h.saver.text)
+            assertEquals(case, if (counted) 2 else 0, h.session.takenSeq)
+            h.timers.advance(3_000)
+            assertEquals(case, "a\nAB", h.server.body)
+            assertFalse(case, h.saver.unsaved)
+        }
+    }
+
     @Test fun theCaretLineHelpersAgreeWithEachOther() {
         val text = "# 手順\n\n最初の行\n次"
         assertEquals(0, EditorCaretLink.lineOf(text, 0))

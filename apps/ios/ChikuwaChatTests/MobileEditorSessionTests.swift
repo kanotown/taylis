@@ -730,6 +730,84 @@ final class MobileEditorSessionTests: XCTestCase {
         XCTAssertEqual(h.saver.text, Self.body + "x")
     }
 
+    // MARK: review v0.1.105-main #1 (docs/WIKI.md §30.6): the answer and a later `changed`
+
+    private static let baseA = body + "A"
+    private static let baseAB = body + "AB"
+
+    /// The reviewer's order: closing asks the body back; its answer (`baseA`, seq 1) and then the editor's next `changed`
+    /// (`baseAB`, seq 2) both arrive before the waiting `detach` runs again. The answer used to go into the saver after
+    /// the wait, over `baseAB`, and `baseA` was saved.
+    @MainActor
+    func testReviewV0105_1ALaterChangedIsKeptWhenTheEditorCloses() async {
+        let h = await harness()
+        async let done: Void = h.session.detach()
+        await asked(h)
+        h.transport.web(.bodyRequested(body: Self.baseA, dirty: true, caretLine: 1, baseGen: 1, id: 1, seq: 1))
+        h.transport.web(.changed(body: Self.baseAB, dirty: true, baseGen: 1, seq: 2))
+        XCTAssertEqual(h.saver.text, Self.baseAB)
+        await done
+        XCTAssertEqual(h.head.body, Self.baseAB, "saved with the last keystroke")
+        XCTAssertEqual(h.saver.text, Self.baseAB)
+        XCTAssertFalse(h.saver.unsaved)
+        XCTAssertEqual(h.session.editorSeq, 2)
+        XCTAssertEqual(h.session.caretLine, 1)
+    }
+
+    /// The same order on the Markdown switch / the app going inactive (`commit` alone): the saver keeps `baseAB`, and a
+    /// `replace` from then on carries seq 2.
+    @MainActor
+    func testReviewV0105_1ALaterChangedIsKeptWhenTheBodyIsAskedBack() async {
+        let h = await harness()
+        async let line = h.session.commit(timeout: 5)
+        await asked(h)
+        h.transport.web(.bodyRequested(body: Self.baseA, dirty: true, caretLine: 4, baseGen: 1, id: 1, seq: 1))
+        h.transport.web(.changed(body: Self.baseAB, dirty: true, baseGen: 1, seq: 2))
+        let got = await line
+        XCTAssertEqual(got, 4)
+        XCTAssertEqual(h.saver.text, Self.baseAB)
+        XCTAssertEqual(h.session.editorSeq, 2)
+        h.saver.edit(Self.baseAB + "!", external: true)
+        await settle()
+        XCTAssertEqual(h.transport.sent.last, .replace(body: Self.baseAB + "!", gen: h.saver.textLineage, seq: 2))
+    }
+
+    /// A bundle without `seq` (nor ids): the editor's texts go in in the order they arrive, the answer included.
+    @MainActor
+    func testReviewV0105_1ABundleWithoutSeqKeepsTheOrderOfArrival() async {
+        let h = await harness()
+        async let done: Void = h.session.detach()
+        await asked(h)
+        h.transport.web(.bodyRequested(body: Self.baseA, dirty: true, caretLine: 1))
+        h.transport.web(.changed(body: Self.baseAB, dirty: true))
+        await done
+        XCTAssertEqual(h.head.body, Self.baseAB)
+        XCTAssertNil(h.session.editorSeq)
+    }
+
+    /// The order is the order of arrival, not of `seq`: a `load` takes the previous editor down and it writes a text
+    /// still waiting with its own count (PageEditor's cleanup) after the app started counting again; the new editor's
+    /// texts (seq 1, 2…) come after it and are newer. An answer no one waits for is still not taken.
+    @MainActor
+    func testReviewV0105_1TheOrderIsTheOrderOfArrivalAcrossALoad() async {
+        let h = await harness()
+        h.transport.web(.changed(body: Self.baseA, dirty: true, baseGen: 1, seq: 2))
+        h.session.attach(saver: h.saver, caretLine: nil, theme: .light) // a new editor in the same page
+        XCTAssertNil(h.session.editorSeq)
+        h.transport.web(.changed(body: Self.baseAB, dirty: true, baseGen: 1, seq: 3)) // the previous editor's last text
+        h.transport.web(.changed(body: Self.baseAB + "C", dirty: true, baseGen: 1, seq: 1)) // the new editor's first
+        XCTAssertEqual(h.saver.text, Self.baseAB + "C")
+        XCTAssertEqual(h.session.editorSeq, 1)
+        async let line = h.session.commit(timeout: 5)
+        await asked(h)
+        h.transport.web(.bodyRequested(body: "", dirty: true, caretLine: 0, baseGen: 1, id: 7, seq: 9)) // asked by no one
+        h.transport.web(.bodyRequested(body: Self.baseAB + "CD", dirty: true, caretLine: 3, baseGen: 1, id: 1, seq: 2))
+        let got = await line
+        XCTAssertEqual(got, 3)
+        XCTAssertEqual(h.saver.text, Self.baseAB + "CD")
+        XCTAssertEqual(h.session.editorSeq, 2)
+    }
+
     /// The reviewer's `testReloadedRealWebViewCanSaveEmptyBody` with the real bundle, WKWebView, controller, session and
     /// saver: after the web process's end (the product's callback, the page read again for real) the body is loaded
     /// again and 完了 keeps it; a page that has no editor answers `loaded: false`.
