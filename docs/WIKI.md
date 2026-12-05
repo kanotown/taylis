@@ -6060,7 +6060,8 @@ OpenAPI と Desktop の型を作り直した。依存は増やしていない（
   でなければ**全体を文字のまま**。`Z`・秒・オフセットの無い時刻・範囲（`/`）・大文字・空白は文字。
 - **キャンバスの方言だけ**（キャンバスとドキュメントのページ）。メッセージは文字のまま（`canvas: false` のケース）。
 - 強調（`**…**` など）とハイライト（`==…==`）の中は文字（チップにしない）。エディタはチップに飾りを付けず、Notion の飾りも落とす。
-  見出し・リスト・タスク・表のマス・トグルの題・コールアウトの中ではチップ。
+  見出し・リスト・タスク・表のマス・トグルの題・コールアウトの中ではチップ。サーバの `values_in`・`line_of`（リマインダーが追う日付）も
+  同じ優先順で読む（レビュー v0.1.105-main、§34.24.8）。
 - **チップの言葉**（`labels` の 27 ケース。`now`・`zone`・`locale` を与える純粋な関数）：読む人の日で「昨日・今日・明日」（en
   Yesterday / Today / Tomorrow、zh-Hans 昨天 / 今天 / 明天）、ほかは「12月25日（金）」（en `Fri, Dec 25`、zh-Hans 「12月25日（周五）」）、
   今年でなければ年を前（en は後ろ）に。時刻は `H:mm`（相対の言葉の後と英語は空白、全角の「）」の後は空白なし）。ほかの言語は日本語。
@@ -6086,7 +6087,7 @@ OpenAPI と Desktop の型を作り直した。依存は増やしていない（
 
 | メソッド | パス | 要求 | 応答 | 権限・エラー |
 | --- | --- | --- | --- | --- |
-| POST | `/wiki/pages/{id}/reminders` | `PageReminderCreate {mention, remind_at, note?}` | `ReminderOut`（201。同じ日付・時刻の pending があればそれを 200） | 読める人（ゲストも名前で共有されたページなら）。読めない・ゴミ箱・無いページは 404 `page_not_found`、日付でない値は 400 `invalid_date_mention`、head にその日付が無ければ 409 `date_mention_not_found`（端末は先に保存する）、1 分より前・1 年より先は 400 `remind_at_too_soon` / `remind_at_too_far`、開いたものが 200 件を超えれば 409 `too_many_reminders` |
+| POST | `/wiki/pages/{id}/reminders` | `PageReminderCreate {mention, remind_at, note?}` | `ReminderOut`（201。同じ日付・時刻の pending があればそれを 200。同時の 2 件でも 1 件：§34.24.8） | 読める人（ゲストも名前で共有されたページなら）。読めない・ゴミ箱・無いページは 404 `page_not_found`、日付でない値は 400 `invalid_date_mention`、head にその日付が無ければ 409 `date_mention_not_found`（端末は先に保存する）、1 分より前・1 年より先は 400 `remind_at_too_soon` / `remind_at_too_far`、開いたものが 200 件を超えれば 409 `too_many_reminders` |
 | GET | `/reminders?include=page` | `include=page` を送る端末だけページのものも | `[ReminderOut]` | 本人のもの。ページを読めないものは出さない |
 | DELETE | `/reminders/{id}` | — | 204 | 今までどおり（ページのものも） |
 
@@ -6095,6 +6096,7 @@ OpenAPI と Desktop の型を作り直した。依存は増やしていない（
 - イベントは **`wiki.reminder.updated`**（形は `reminder.updated` と同じ。audience user）。`reminder.updated` にしなかったのは、M233
   より前の 3 端末が `message_id`・`channel_id` を必ずあるものとして読むため（iOS の Codable と Android の kotlinx は 1 行で一覧全体の
   読み込みが失敗する）。同じ理由で一覧も `include=page` のときだけ。
+  題名・日付の行・日付の値が載るので、**持ち主が今そのページを読めるときだけ**届く（書く時と送る時の 2 回。§34.24.8）。
 - **日付に付いて動く**（`reminders/page_anchors.py`。M226 のコメントの位置の考え方を軽くしたもの：位置ではなく値が錨）：ページの head
   が変わるすべての所（`wiki/service._set_body`：保存・マージ・版の復元・テンプレートの適用、Notion の取り込みと同期の上書き）で、同じ
   トランザクションで pending のものを：①新しい head に同じ値があればそのまま（orphaned なら ok に戻す。元に戻す・版の復元）、②ちょうど
@@ -6211,6 +6213,37 @@ ja / en / zh-Hans。スマホに同梱するエディタ（`npm run build:mobile
 `visible_line` は日付を読む文字にした：`comment-anchors.json` に 1 ケース）。Mac / Windows のアプリとブラウザでの目視（チップ・`@` の
 日付・パネル）は jsdom のテストまで。MCP の道具はページのリマインダーを扱わない。
 
+#### 34.24.8 レビュー v0.1.105-main（2026-12-05）
+
+- **P1（未確認の経路）`wiki.reminder.updated` に閲覧権限の確かめが無かった**：原因は、本文が変わって日付に付いて動いたとき、pending の
+  リマインダーの持ち主ごとに今のページ（題名・日付の行の 200 字）でイベントを作り、そのイベントが Wiki の個人宛ての送る時点の確かめ
+  （`wiki.mentioned` など）の外だったこと。共有を外された後の編集の中身が、前に読めた人に届き得た。直し：書く時（`page_anchors.
+  after_body_change`）は今そのページを読める持ち主にだけ書き（`wiki/events.readers`。読めない人のリマインダーも日付には付いて動く。
+  一覧に出ず、時刻になれば取り消される）、送る時（`wiki/events.resolve_page_audience`）も、題名・行・日付の値のどれかが載るものは
+  持ち主が読めるときだけ。ページの中身の無い行（`page_out(row, None)`：題名 null・`preview` ""・`mention` null。読めなくなったものの
+  取り消し）はそのまま届けて、端末の一覧から消えるようにした。クライアントは変えていない（3 端末とも `mention` を省略可として読み、
+  取り消しは一覧から消す）。
+- **P2（未確認の経路）キューに入ったページのプッシュに、送る時の閲覧権限の確かめが無かった**（M226 のコメント・M233 のリマインダー）：
+  原因は、計画の時点では読めるかを確かめるが、配信の行（題名とコメントの一部・日付の行）を作った後の送信と再試行では端末とセッション
+  しか見ていなかったこと。直し：`page_id` のあるプッシュは送る直前（再試行のたびにも）に宛先の人が今そのページを読めるかを確かめ、
+  読めなければ `skipped`（`last_error = page_unreadable`）。PUSH_NOTIFICATIONS.md §6。
+- **P2 同じリマインダーの同時の登録で 2 件**：原因は、既存の pending を探してから作るまでの間に、同じ人の同じページへの要求が並ぶと
+  両方が「無い」と見たこと。直し：人とページの組ごとのトランザクションの advisory lock（`page_anchors.lock_owner_page`）を取ってから
+  探す。一意の索引は付けていない（日付に付いて動いた結果、別の 2 件が同じ時刻になることは今までどおりあり得る）。
+- **P3 太字にした日付をリマインダーが追い続けた**：原因は、サーバの `dates.values_in`・`line_of` がコードの外の `<@date:…>` をすべて
+  チップとして読み、強調・ハイライト・リンク・数式の中を区別しなかったこと（共通のケースの強調のものはサーバのテストが飛ばしていた）。
+  `参考：**<@date:2026-12-10>**` にしても `ok` のまま、プレビューに `**` が残った。直し：1 行を描画側（markdown.ts の `INLINE_CANVAS`・
+  BodyTokenizer）と同じ順の行内の正規表現で読み、最後の選択肢（日付）に当たったものだけをチップとする（`* ` の箇条は強調にしない、
+  表はマスごと）。こう変えると `orphaned` になり、チップでない日付にはリマインダーを作れない（409 `date_mention_not_found`）。プレビューの
+  行は強調・コード・リンクの記号を外す（`messages/mentions.inline_plain`）。`inline-format.json` の `date_mention` に 1 ケース（斜体・
+  打ち消し・リンクの名前の中は文字、最後だけチップ）、サーバの共通ケースのテストは `date_mention` と `highlight` のキャンバスのケースを
+  すべて確かめる。
+- テスト：`tests/test_review_v0105_access.py`（読めなくなった持ち主に書く時・送る時のどちらでも中身が届かない、取り消しは中身なしで届く、
+  読める持ち主には今までどおり、プッシュの送信直前の確かめ（コメント・再試行・ゴミ箱のページのリマインダー）、同時の 2 件、チップの
+  読み方、太字で orphaned とプレビュー）。直す前のコードでは 4 件が落ちることを確かめた。Desktop の vitest（`dateMentions`・
+  `m233DateMentions`）と Android の `InlineFormatTest` は新しいケースで通る。iOS の `testDateMentions` は字句解析が同じ形（斜体の
+  lookbehind も同じ）なので通るはずだが、シミュレータを使わない約束のため走らせていない。
+
 ### 34.25 M236 の実装（公開リンク：サーバ・Desktop / Web、2026-12-04）
 
 §34.3-17 と U5（2026-12-03「作る。ドライブの外部共有リンクと同じ守り方」）のとおり。移行 0149（M233 の 0148 の次）、方言の変更なし。スマホは変えていない（`PageOut.public_link` を読めば 🌐 を
@@ -6266,7 +6299,8 @@ ja / en / zh-Hans。スマホに同梱するエディタ（`npm run build:mobile
 | GET / PATCH | `/admin/wiki/link-settings` | `docs.admin`：`{links_enabled, link_max_days, link_password_required}`（監査 `workspace.settings_updated`） |
 
 `PageOut.public_link`：取り消し・期限切れでないリンクがこのページを見せている（自分のリンク、または上のページの `subtree` のリンクで
-その作った人がこのページにフルを持つ）。**読めるすべての人に**出す（ここに書くことが外から読めると、書く人が知っているべき。ドライブの
+公開側の `covered` と同じく、リンクのページの下からこのページまでのすべてに作った人がフルを持つ。レビュー v0.1.105-main：以前は
+このページだけを見ていたので、親 full・子 view・孫 full の孫にも付いた）。**読めるすべての人に**出す（ここに書くことが外から読めると、書く人が知っているべき。ドライブの
 `link_count` と同じ考え）。スイッチが切れていれば false。ETag の末尾に `-p`。
 
 公開側（認証なし。ログインの cookie が送られても読まない）：
@@ -6363,3 +6397,8 @@ ja / en / zh-Hans。スマホに同梱するエディタ（`npm run build:mobile
   サブページ・日付の欄を本文の列に揃えた。
 - **確かめていないこと**：Caddy の CSP の下（本番の構成）、Safari・Firefox・実機のスマホのブラウザ、Tauri のアプリでのダイアログ（Web と
   同じ部品）。
+- **レビュー v0.1.105-main（P3）**：祖先の公開リンクから届かない孫にも 🌐 が付いた。原因は `shares.is_public` が上のページの
+  `subtree` のリンクについて、作った人がこのページにフルを持つかだけを見ていたこと（公開側の `covered` は途中のすべてを見る）。直し：
+  上のページのリンクごとに `covered` を使う（取り消し・期限切れでない、止まっているリンクも今までどおり数える。ページ自身のリンクは
+  そのまま）。テスト `test_the_page_bar_follows_the_links_path_rule`（親 full・子 view・孫 full で順に true・false・false、子を full に
+  戻すと孫も true、孫自身のリンクは止まっていても true）。

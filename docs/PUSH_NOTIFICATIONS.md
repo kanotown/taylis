@@ -38,6 +38,7 @@ PushSender (asyncio ループ。1 秒ごと、または Planner からの起床�
    - SELECT pending AND next_attempt_at <= now() FOR UPDATE SKIP LOCKED LIMIT 50
    - 行ごとにリース (attempts += 1, next_attempt_at = now() + 60s) して COMMIT   ← ネットワーク I/O 中に行ロックを持たない
    - 送信直前の再判定: expires_at 超過 → skipped / 既読済み (last_read_seq >= message_seq) → skipped
+     / ページのプッシュ (page_id あり) で宛先の人がそのページを今読めない → skipped (page_unreadable。レビュー v0.1.105-main)
    - provider.send(device, payload) を並列 10 まで
    - 結果で status を更新 (sent / pending+backoff / failed / トークン無効化)
    |
@@ -119,7 +120,7 @@ times がまとめて `all` になる（あとから作られた times も同じ
 | 本文に本人の `notify_keywords` のどれかが含まれる (大文字小文字を区別しない部分一致、送信者自身は除く、M12g) | `messages.keyword_user_ids` に入り、`level = mentions` でも通知され、未読の mention_count と `GET /mentions` にも数えられる。この列はクライアントに送らない (他のメンバーに本人のキーワードが分かってしまうため。M16a)。PushPlanner は行から読む | M12g / M16a |
 | `reaction.added` (M39、自分の投稿へのリアクション) | 本人が `notify_reactions` をオンにしているときだけ `kind = reaction` (タイトル「〇〇 がリアクションしました」、サブタイトルはチャンネル、本文は絵文字と投稿の抜粋。ラベルのあるカスタム絵文字 (テキスト絵文字・パック絵文字) は `:name:` ではなく「【ラベル】」、`channel_id` / `message_id` でその投稿を開く)。その会話の level が none・ミュート中・DND・別端末でアクティブなら出さない。既読の再判定はしない (seq が無い) | M39 |
 | `reminder.updated` (status=fired、M12e) | 本人の端末へ `kind = reminder` (タイトル「リマインダー」、本文はメモ + 設定時の本文、`channel_id` / `message_id` で該当メッセージを開く)。DND 中は出さない | M12e |
-| `wiki.reminder.updated` (status=fired、M233) | 本人の端末へ `kind = page`（タイトル「リマインダー」、本文「（メモ — ）「題名」：日付のある行」（行が無ければ日付の値）、`page_id` でページを開く。古いアプリもページを開く）。`collapse_key = reminder:<id>`。送る時点でページを読めなければ出さない。DND 中は出さない（ほかの端末でアクティブでも出す：アラームと同じ）。`PUSH_INCLUDE_CONTENT=false` なら「リマインダーの時間です」 | M233 |
+| `wiki.reminder.updated` (status=fired、M233) | 本人の端末へ `kind = page`（タイトル「リマインダー」、本文「（メモ — ）「題名」：日付のある行」（行が無ければ日付の値）、`page_id` でページを開く。古いアプリもページを開く）。`collapse_key = reminder:<id>`。計画の時点と送る直前（§6）にページを読めなければ出さない。DND 中は出さない（ほかの端末でアクティブでも出す：アラームと同じ）。`PUSH_INCLUDE_CONTENT=false` なら「リマインダーの時間です」 | M233 |
 | `calendar.alarm.updated` (alarm.status=fired、M51) | 本人の端末へ `kind = calendar` (タイトル「予定」、本文「14:00 ゼミ (#m2-進捗)」、終日は「終日 学会 (#…)」、前日の通知は先頭に「明日 」(2 日以上前なら「10/3 」)、自分用はチャンネル名なし。時刻は通知を付けた端末の `tz` で書く)。`channel_id` (自分用は null) と `event_id` で予定を開く。`collapse_key = calendar:<event_id>`。本文は送る時点の予定から作る。DND 中は出さない (リマインダーと同じく、後で送り直さない)。`PUSH_INCLUDE_CONTENT=false` なら本文は「予定の時間です」 | M51 |
 | `task.assigned` (M55、ほかの人が自分をタスクの担当に加えた) | 本人の `notify_tasks` (既定オン) がオンのときだけ `kind = task` (タイトル「タスク」、本文「〇〇 がタスクを割り当てました: 題名 (#チャンネル)」)。`channel_id` と `task_id` でそのタスクを開く。`collapse_key = task:<task_id>`。リアクションと同じく、その会話の level が none・ミュート中・DND・別端末でアクティブなら出さない。計画の時点でタスクが消えている・完了していれば出さない。自分で自分を加えたときはイベント自体が無い | M55 |
 | `task.due` (M55、担当のタスクの期限の日の 8:00) | `notify_tasks` がオンのときだけ本人の端末へ `kind = task` (タイトル「タスク」、本文「今日が期限: 題名 (#チャンネル)」、自分用はチャンネル名なし)。worker (リマインダー・予定と同じループ) が `task_due_alarms` の時刻 (期限の日の 8:00、本人のゾーン: 変更した端末の `tz` → おやすみ時間のゾーン → Asia/Tokyo) に 1 回だけ発火する。予定の通知と同じく、会話の level・ミュートは見ず、DND 中は出さない (後で送り直さない)。未完了・担当のまま・メンバーのまま・アーカイブされていないことを送る直前に確かめる。`PUSH_INCLUDE_CONTENT=false` なら本文は「タスクが割り当てられました」/「今日が期限のタスクがあります」。M81: 時刻付きの期限 (`due_at`) はその時刻に 1 回、本文「14:00 が期限: 題名」(時刻は通知の行のゾーン、隠すときは「期限のタスクがあります」) | M55 |
@@ -239,7 +240,7 @@ v1 では使わない (§12)。
 | 有効期限 | 計画時刻 + 10 分 (`PUSH_ALERT_TTL_SECONDS`)。過ぎたら `skipped`。10 分後に届く通知は役に立たない |
 | 再試行間隔 | 30 秒 → 2 分 → 10 分 (有効期限に収まる範囲で)。それ以上は `failed` |
 | 同時送信数 | 10 |
-| 送信前の再判定 | 既読済み (返信はスレッドの既読位置) ならスキップ。端末が無効 / トークン無し、有効なセッションが無い (`session_expired`) ならスキップ |
+| 送信前の再判定 | 既読済み (返信はスレッドの既読位置) ならスキップ。端末が無効 / トークン無し、有効なセッションが無い (`session_expired`) ならスキップ。`page_id` のあるプッシュ（ページのメンション・共有・コメント・ページのリマインダー）は、宛先の人が今そのページを読めなければスキップ（`page_unreadable`。再試行のたびにも。レビュー v0.1.105-main：計画の時点の題名と抜粋が、共有を外された・ゴミ箱に入った後に端末に出ていた）。判定は Wiki の個人宛てのイベントと同じ `wiki/events.readers` |
 
 ## 7. 重複・欠落・遅延への対応
 

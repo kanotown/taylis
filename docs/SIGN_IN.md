@@ -115,6 +115,26 @@ ALTER TABLE sessions
   期限切れは今の 1 時間ごとの掃除で消える。
 - 匿名化（`anonymize_in_tx`）は今の `user_identities` と未使用のチケットに加え、その人の未使用の復帰リンクを取り消す。
 - M219 の `device_login_requests` は別の移行（0144 の次、§7.2）。
+- **0144 を戻して進め直すとき**（レビュー v0.1.105-main）：戻すと `user_identities` の `kind`・`hosted_domain`・`is_private_email`・
+  `linked_via` が消える。戻すときにこの 4 つを `user_identities_0144_kept`（古いサーバは読まない）に残し、進め直すときに残っている行へ
+  戻してから表を消す。原因：以前は進め直しで全行を最初の移行と同じに分類し直したため、招待した個人の Google が `organization`
+  （`hosted_domain` はアドレスのドメイン）になり、組織の許可ドメインで判定された（Apple は非公開アドレスの印を失った）。戻している間に
+  古いサーバが作った行は最初の移行と同じに分類する（古いサーバが結び付けるのは組織のアカウントだけ）。
+- **外した Google の記録**（移行 0150、レビュー v0.1.105-main、§5.4 の 2）：
+
+```sql
+CREATE TABLE sso_link_exclusions (                -- 本人・管理者が外した Google のアカウント
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider varchar(16) NOT NULL,                  -- google
+  subject varchar(255) NOT NULL,
+  email citext,                                   -- 外したときのアドレス（同じアドレスの別のアカウントも結び付けない）
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,  -- 外した人（本人か管理者）
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, provider, subject));
+```
+
+  戻すと表を消す（古いサーバは、外したアカウントもアドレスで結び付け直す）。
 
 **監査ログ**（チケット・トークン・code は載せない）：
 
@@ -184,7 +204,7 @@ sequenceDiagram
 - `POST /auth/sso/apple/nonce`：`sso_requests` に `provider = 'apple'` の行（`state` 列 = `request_id`、10 分・1 回）。Cookie は使わない
   （ブラウザを通らない）。Apple が無効なら 404 `apple_sign_in_disabled`。
 - `POST /auth/sso/apple/verify`：行を使用済みにして commit してから（今の callback と同じ）、ID トークンを確かめる：署名（Apple の JWKS、
-  RS256、`PyJWKClient` で 1 時間キャッシュ）、`iss = https://appleid.apple.com`、`aud ∈ SSO_APPLE_AUDIENCES`、`exp`・`iat`、`sub`、
+  RS256、`PyJWKClient` で鍵の集合を 1 時間キャッシュ。鍵ごとの期限の無いキャッシュ（`cache_keys`）は使わない：レビュー v0.1.105-main、§14.11）、`iss = https://appleid.apple.com`、`aud ∈ SSO_APPLE_AUDIENCES`、`exp`・`iat`、`sub`、
   `nonce = hex(SHA-256("taylis-apple-v1|" + PUBLIC_BASE_URL（末尾の / なし）+ "|" + 行の nonce))`。どれかが違えば
   `401 apple_token_invalid`。`email`・`is_private_email` は記録用（文字列の `"true"` も受ける）。
 - **発行元との結び付け**：悪意のあるサーバ A が別のサーバ B の nonce をアプリに渡しても、アプリは raw に A の URL を入れるので、A が
@@ -204,7 +224,10 @@ sequenceDiagram
    - 個人の Google で `platform = ios` かつ `apple_shown` が無い → `app_update_required`（§8）。
    - 無効化された人・ボット → `account_disabled`（今と同じ）。
    - `last_login_at` と（Google は）`hosted_domain`・`kind` を更新する（同じ `sub` の Workspace が外れた等）。
-2. 組織の Google：メールアドレスでの結び付け、自動作成、`not_registered`（今と同じ）。
+2. 組織の Google：メールアドレスでの結び付け、自動作成、`not_registered`（今と同じ）。ただし、本人か管理者がこのアカウント（同じ
+   `sub`、または同じアドレス）を外した人には結び付けず `identity_not_linked`（`sso_link_exclusions`。自動作成もしない）。結び付け直す
+   のは本人の「ログイン方法」からの連携か復帰リンクだけで、そのとき記録を消す（レビュー v0.1.105-main：以前は外しても次のログインで
+   アドレスから結び付け直され、「外す」が次のログインまでしか効かなかった）。
 3. 個人：`identity_not_linked`（メールでも探さず、`SSO_AUTO_PROVISION` があっても作らない）。
 
 2 要素認証（TOTP）は今までどおり外部アカウントのログインでは求めない（§12 の 3）。
@@ -278,7 +301,7 @@ sequenceDiagram
 | API | 再確認 | 内容 |
 |---|---|---|
 | `POST /users/me/identities {ticket, verifier}` | 要 | claim チケットの外部アカウントを結び付ける（`linked_via = settings`）。ほかの人 → `409 identity_in_use`、6 つ目 → `409 too_many_identities`。個人の Google は `personal = invite` のときだけ |
-| `DELETE /users/me/identities/{id}` | 要 | 外す。使えるログイン方法が残らなくなるなら `409 last_sign_in_method` |
+| `DELETE /users/me/identities/{id}` | 要 | 外す。使えるログイン方法が残らなくなるなら `409 last_sign_in_method`。外した Google はアドレスでは結び付け直さない（§5.4 の 2。もう一度使うにはここから連携する） |
 | `PUT /users/me/password` | パスワードのある人は今までどおり `current_password`。無い人は再確認 | 無い人は `{new_password}` で設定する（今の `409 password_not_set` をやめる）。ほかのセッションは失効させない（漏れの後始末ではないため） |
 | `DELETE /users/me/password {current_password, totp_code?}` | パスワード自体で確かめる | パスワードを消し、2 要素認証も外す。最後の 1 つなら `409 last_sign_in_method` |
 | `POST /auth/reauth` | Bearer | `{password, totp_code?}` か `{sso: {ticket, verifier}}`。sso は自分に結び付いた外部アカウントだけ（違えば `422 identity_not_linked`）。パスワード・コードの誤りは今の `422 invalid_password` / `invalid_totp` |
@@ -296,7 +319,7 @@ sequenceDiagram
 - `GET /admin/users` の行に `sign_in_methods`（`password` / `google_organization` / `google_personal` / `apple` の並び）と `can_sign_in`
   （使えるログイン方法があるか）。`users.manage` の人にだけ返す（運営には出さない：個人のアドレスにつながるため）。
 - `GET /admin/users/{id}/sign-in-methods`（本人の一覧と同じ形、`subject` 抜き）、`DELETE /admin/users/{id}/identities/{identity_id}`
-  （最後の 1 つでも外せる。画面で注意し、復帰リンクを勧める）。復帰リンクの作成（§5.6）。
+  （最後の 1 つでも外せる。画面で注意し、復帰リンクを勧める。外した Google はアドレスでは結び付け直さない：§5.4 の 2。画面の「@… はこのアカウントでログインできなくなります」はこれで正しくなった）。復帰リンクの作成（§5.6）。
 - 管理者ができないこと：ほかの人の外部アカウントを結び付ける（本人のログインが要る）、チケット・トークンを見る。
 - **卒業前の案内**（年度更新、LAB.md L7）：年度更新の確かめの応答に `graduates_org_only`（卒業する人のうち、使えるログイン方法が組織の
   Google だけの人）を足し、画面に人数・名前と「ログイン方法を追加するよう DM で知らせる」ボタン（モデレーションのボットから 1 人 1 通、
@@ -942,6 +965,30 @@ Google の結び付け（`linked_via = recovery`）。
 **残り（本物の Google・実機）**：本物の Google（個人の Gmail と組織の Workspace、同意画面が「外部」「本番環境」のクライアント）での claim の
 往復とアカウントの選択、Chrome 以外の既定のブラウザ（Custom Tabs の無い端末）での戻り、M214 より前のサーバでの「ログイン方法」（404 → 今の画面。
 古いサーバの項目の既定値は単体テストで確かめたが、画面は動かしていない）、iOS（M216）で連携した本物の Apple の行を Android で見て外す。
+
+### 14.11 レビュー v0.1.105-main（2026-12-05）
+
+1. **0144 をまたぐ戻しと進め直しで、招待した個人の Google が組織のアカウントになった（P2）**：原因は §4 のとおり、進め直しが既存の行を
+   すべて組織の Google として分類し直したこと。直し：戻すときに 4 つの列を `user_identities_0144_kept` に残し、進め直すときに戻す（§4）。
+   テスト：0149（今は 0150）→ 0137 → head を、個人の Google（`invite`）・Apple（非公開アドレス、`settings`）・組織（`recovery`）の連携と、
+   戻している間に古いサーバが作った行で確かめる。
+2. **Apple と組織の Google の署名の鍵が、配られなくなっても使われ続けうる（P2、Google は以前から）**：原因は `PyJWKClient(cache_keys=True)`。
+   PyJWT 2.15 では鍵の集合のキャッシュ（1 時間）に加えて、鍵 ID ごとの LRU（16 件）が付き、こちらには期限が無い。一度使った鍵は
+   プロセスが動く限り受け入れていた。直し：`oidc.jwks_client`（Google と Apple の共通）で `cache_keys=False`。鍵の集合だけを 1 時間
+   （`JWKS_LIFESPAN_SECONDS`）持ち、知らない `kid` で取り直す。配られなくなった鍵は、集合を取り直した後（遅くとも 1 時間後）は断る。
+   テスト：本物の `PyJWKClient` に配る鍵の集合だけを差し替え（ネットワークなし）、集合の時刻を 1 時間戻して、消えた鍵の ID トークンが
+   `OIDCError`（Apple は `apple_token_invalid`）になり、新しい鍵では通ることを Apple と Google で確かめる。
+3. **組織の Google の連携の解除が、メールの自動連携で取り消されうる（P2、仕様）**：原因は、解除で連携の行を消すだけで、組織の Google の
+   ログインは連携の行が無ければ同じアドレスの人に結び付けていたこと（§5.4 の 2）。**決定**（オーナーのアシスタント、保守的に）：本人・
+   管理者の明示の解除は続く。直し：Google のアカウントを外すと `sso_link_exclusions` に（人・`sub`・アドレス）を残し、アドレスでの結び
+   付けはその人に対しては `identity_not_linked`（クライアントの文言「…ログインした後で 設定 → ログイン方法 から連携してください」が
+   そのまま合う）。本人の「ログイン方法」からの連携と復帰リンク（`claims.link_in_tx`）で記録を消す。ほかの人の初回の結び付けは今まで
+   どおり。本人・管理者の画面の文言（「外すと、この Google アカウントではこのサーバにログインできなくなります。あとからもう一度
+   連携できます」「@… はこのアカウントでログインできなくなります」）は、これで実際の動きと合ったので変えていない。DM の文言も同じ。
+   テスト：本人の解除の後の組織の Google のログイン（同じ `sub`、同じアドレスの別の `sub`）が `identity_not_linked` で連携の行が
+   できない、「ログイン方法」からの連携で記録が消えてログインできる、管理者の解除も同じ、ほかの人の初回の結び付けは変わらない。
+
+いずれも `server/tests/test_review_v0105_sign_in.py`（5）。直す前のコードでは 4 件が落ちることを確かめた。
 
 ## 15. 実装（M216 iOS / iPadOS、2026-12-03）
 

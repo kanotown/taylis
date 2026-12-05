@@ -531,7 +531,9 @@ CREATE INDEX reminders_page_idx ON reminders (page_id, status) WHERE page_id IS 
   時刻があれば時刻の差、ほかは日の差）、それ以外は `orphaned`（消さず、時刻になれば発火する）。読めなくなったページ（ゴミ箱・共有を
   外された）のものは一覧に出さず、時刻に `cancelled`。ページを完全に消すと CASCADE。一覧は `GET /reminders?include=page` のときだけ
   （M233 より前の端末は `message_id` を必ずあるものとして読むため）、イベントは `wiki.reminder.updated`（同じ形）、プッシュは
-  `kind = page`。上限 200 件・バッジの数え方はメッセージのものと同じ。
+  `kind = page`。上限 200 件・バッジの数え方はメッセージのものと同じ。レビュー v0.1.105-main：イベントは持ち主が読めるときだけ題名と
+  行を載せて届き（書く時と送る時）、作成は人とページごとの advisory lock の下で既存の pending を探す（同時の 2 件で 2 行にならない）。
+  追う日付は描画と同じ行内の優先順のチップだけ（強調・リンクなどの中の `<@date:…>` は文字）。WIKI.md §34.24.8。
 
 - 個人データ。時刻になるとワーカー (予約送信と同じループ) が `fired` にして `reminder.updated` (audience=user)
   を書き、PushPlanner がその行から本人の端末へ `kind = reminder` のプッシュを作る (DND 中は出さない)。
@@ -1022,7 +1024,28 @@ ALTER TABLE sso_tickets                      -- claim チケットは人に結�
 - 1 人に外部のアカウントは 5 つまで（`409 too_many_identities`）。同じ外部のアカウントは 1 人にだけ（今の一意の索引）。
 - login チケットにも `kind` を入れる（交換の監査 `auth.sso_login` の `provider`・`kind`）。
 - 移行を戻すと、claim チケットと Apple の要求を消し、未使用の復帰リンクを取り消す（`target_user_id` が無いと、ふつうの招待に
-  見えて新しいアカウントを作れてしまうため）。
+  見えて新しいアカウントを作れてしまうため）。レビュー v0.1.105-main：戻すときに `user_identities` の 4 つの列を
+  `user_identities_0144_kept (identity_id, kind, hosted_domain, is_private_email, linked_via)` に残し、進め直すときに残っている行へ
+  戻して表を消す（以前は進め直しで全行が組織の Google になった。SIGN_IN.md §4）。
+
+**外した Google の記録（移行 0150、レビュー v0.1.105-main、SIGN_IN.md §5.4 の 2）**：
+
+```sql
+CREATE TABLE sso_link_exclusions (           -- 本人・管理者が外した Google のアカウント：アドレスでは結び付け直さない
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider varchar(16) NOT NULL,             -- google
+  subject varchar(255) NOT NULL,
+  email citext,                              -- 外したときのアドレス（同じアドレスの別の sub も結び付けない）
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,  -- 外した人（本人か管理者）
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX sso_link_exclusions_user_provider_subject_uniq
+  ON sso_link_exclusions (user_id, provider, subject);
+```
+
+- 本人の解除（`DELETE /users/me/identities/{id}`）・管理者の解除で書き（同じ `sub` ならアドレスと時刻を上書き）、本人の「ログイン方法」
+  からの連携・復帰リンクでの結び付け（`claims.link_in_tx`）で消す。人を消せば CASCADE。
 
 ### user_groups / user_group_members (ユーザーグループ、M12k)
 
