@@ -103,6 +103,19 @@ object SwipeNav {
         return MainTabs.withStack(state, state.selected, MainNav.openConversation(stack, id))
     }
 
+    /**
+     * M238 (MOBILE_UI.md §33.8): whether a swipe (or the system's back gesture, which plays it) from `from` to `to` keeps
+     * the message shown in `focusChannelId`: only back to that same conversation, under the page left on the same tab (a
+     * thread over it). Before, every swipe dropped it, so back from a thread opened in a search hit's surroundings
+     * landed the conversation again (its newest row), where the back button kept them.
+     */
+    fun keepsFocus(focusChannelId: String?, from: TabStacks, to: TabStacks): Boolean {
+        if (focusChannelId == null || to.selected != from.selected) return false
+        val left = MainTabs.stack(from)
+        val under = MainTabs.stack(to)
+        return under.size < left.size && left.take(under.size) == under && MainTabs.openConversation(to)?.id == focusChannelId
+    }
+
     /** The conversations left on each tab (closed, back to a list): a tab's that closed is its newest. */
     fun noteLeft(last: Map<MainTab, String>, previous: TabStacks, next: TabStacks): Map<MainTab, String> {
         var result = last

@@ -167,6 +167,31 @@ object DocPageText {
         if (fromTree.isNotEmpty() || pages.containsKey(pageId)) return fromTree.sortedWith(WikiTree.order)
         return page?.children.orEmpty().sortedWith(WikiTree.order)
     }
+
+    /**
+     * M238 (MOBILE_UI.md §33.8): the reader's block keys — a block's own source lines (and how many blocks with the same
+     * lines come before it), so a block keeps its key when others are written, removed or ticked above it. The reader
+     * was keyed by index: a block added above the one being read (someone else's edit, live) moved the text under the
+     * reader by that block.
+     */
+    fun blockKeys(text: String, spans: List<BlockSpan>): List<String> {
+        val lines = text.replace("\r\n", "\n").replace('\r', '\n').split("\n")
+        val seen = HashMap<String, Int>()
+        return spans.map { span ->
+            val source = lines.subList(span.start.coerceIn(0, lines.size), span.end.coerceIn(span.start.coerceIn(0, lines.size), lines.size)).joinToString("\n")
+            val base = "b:${source.length}:${source.hashCode()}"
+            val n = seen.merge(base, 1, Int::plus)!! - 1
+            if (n == 0) base else "$base#$n"
+        }
+    }
+
+    /** M238: the reader list's keys in its order (the title, the blocks, the subpages and the backlinks; not what follows). */
+    fun readerKeys(blockKeys: List<String>, children: Boolean, backlinks: Boolean): List<String> =
+        listOf(TITLE_KEY) + blockKeys + listOfNotNull(CHILDREN_KEY.takeIf { children }, BACKLINKS_KEY.takeIf { backlinks })
+
+    const val TITLE_KEY = "title"
+    const val CHILDREN_KEY = "children"
+    const val BACKLINKS_KEY = "backlinks"
 }
 
 /** Holds the page's save loop while it is on screen; letting go saves what is typed. */
@@ -386,6 +411,12 @@ private fun DocPageView(
     var backlinks by remember(pageId) { mutableStateOf<List<PageItem>?>(null) }
     LaunchedEffect(pageId, page?.version, controller.engineStatus) { controller.wikiBacklinks(pageId)?.let { backlinks = it } }
     val children = remember(wikiVersion, page, pageId) { DocPageText.children(hub.pages, page, pageId) }
+    // M238 (MOBILE_UI.md §33.8): the reader keyed by its blocks, and its place kept with the page while it is on its stack
+    // (back from a page, a conversation or a folder opened from it; PageStates) and across a rotation.
+    val blockKeys = remember(text, readerSpans) { DocPageText.blockKeys(text, readerSpans) }
+    val hasBacklinks = !backlinks.isNullOrEmpty()
+    val readerKeys = remember(blockKeys, children.isNotEmpty(), hasBacklinks) { DocPageText.readerKeys(blockKeys, children.isNotEmpty(), hasBacklinks) }
+    KeepListPlace(listState, readerKeys, pageId)
     val crumbs = remember(page?.breadcrumbs) { DocPageText.crumbs(page?.breadcrumbs.orEmpty()) }
     // M227: the reader's comment units — a long press offers 「コメント」, an open thread's 💬 sits at its unit.
     val commentUnits = remember(readerSpans) { CommentBlocks.units(readerSpans) }
@@ -547,7 +578,7 @@ private fun DocPageView(
                             { databaseItems(controller, session, dbVersion, version, selectedRow.takeIf { sideBySide }, openRow) { addingRow = true } }
                         },
                         onRefresh = onRefresh, refreshing = refreshing, navigator = navigator,
-                        find = find.takeIf { it.open }, spans = readerSpans, commentHost = commentHost,
+                        find = find.takeIf { it.open }, spans = readerSpans, commentHost = commentHost, blockKeys = blockKeys,
                     )
                     if (addingRow && dbSession != null) {
                         NewRowDialog(
@@ -783,6 +814,8 @@ private fun PageReader(
     find: PageFindState? = null,
     /** M227: the comment units' long press and 💬 (null: none — the editor's preview, no comments on this server). */
     commentHost: CommentUnitHost? = null,
+    /** M238: the blocks' keys ([DocPageText.blockKeys], one per block of [spans]); null: by index (the editor's preview). */
+    blockKeys: List<String>? = null,
 ) {
     val revision by saver.revision.collectAsState()
     val text = remember(revision) { saver.text }
@@ -827,7 +860,7 @@ private fun PageReader(
         listModifier.semantics { contentDescription = if (preview) L10n.str(R.string.docs_page_preview) else L10n.str(R.string.docs_page_content) },
         state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        item(key = "title") { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        item(key = DocPageText.TITLE_KEY) { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             // M157: the cover, edge to edge over the list's padding (it scrolls with the page).
             val cover = look?.coverAttachmentId?.takeIf { !preview }
             if (cover != null) PageCover(controller, cover, look.coverOffset, Modifier.bleed(LIST_SIDE, LIST_TOP).padding(bottom = 16.dp))
@@ -860,7 +893,8 @@ private fun PageReader(
                 }
             }
         } }
-        itemsIndexed(blocks) { index, block ->
+        val keyOf = blockKeys?.takeIf { it.size == blocks.size }?.let { keys -> { index: Int, _: BodyBlock -> keys[index] } }
+        itemsIndexed(blocks, key = keyOf) { index, block ->
             Box(column.padding(vertical = 1.dp)) {
                 val blockSpan = spans?.getOrNull(index)
                 CanvasBlockView(
@@ -870,12 +904,12 @@ private fun PageReader(
             }
         }
         if (!preview && children.isNotEmpty()) {
-            item(key = "children") {
+            item(key = DocPageText.CHILDREN_KEY) {
                 PageList(controller, version, stringResource(R.string.docs_subpages), children, onOpenPage)
             }
         }
         if (!preview && !backlinks.isNullOrEmpty()) {
-            item(key = "backlinks") {
+            item(key = DocPageText.BACKLINKS_KEY) {
                 PageList(controller, version, stringResource(R.string.docs_backlinks), backlinks, onOpenPage)
             }
         }

@@ -75,8 +75,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -119,6 +122,25 @@ private class SelectedStack(private val tabs: MutableState<TabStacks>) : ReadWri
     }
 }
 
+/**
+ * M238 (MOBILE_UI.md §33.8): the tabs as MainScreen keeps them (saved in `saved`). Every change is a move of the screen
+ * (`moved(before, after)`): a reveal or a link still loading lands nowhere after it (AppController.moves), and a tab
+ * chosen again gets back the message it showed (PageStates.focusOnArrival).
+ */
+private class MovingTabs(private val saved: MutableState<TabStacks>, private val moved: (TabStacks, TabStacks) -> Unit) : MutableState<TabStacks> {
+    override var value: TabStacks
+        get() = saved.value
+        set(next) {
+            val before = saved.value
+            saved.value = next
+            if (next != before) moved(before, next)
+        }
+
+    override fun component1(): TabStacks = value
+
+    override fun component2(): (TabStacks) -> Unit = { value = it }
+}
+
 /** Channel list first; a selected channel opens as its own page (compact-width layout, like the iOS app). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,8 +151,32 @@ fun MainScreen(controller: AppController) {
     // M33: the screen is a back stack of routes (MainNav): the channel list at the bottom, what shows on top. M34: each
     // bottom tab has its own (MainTabs); `stack` is the selected tab's. Saved as one string, so they survive a rotation,
     // and AppRoot keeps them per workspace (M16c).
-    val tabsState = rememberSaveable(stateSaver = TabStacksSaver) { mutableStateOf(MainTabs.initial) }
+    val savedTabs = rememberSaveable(stateSaver = TabStacksSaver) { mutableStateOf(MainTabs.initial) }
+    // M238 (MOBILE_UI.md §33.8): the message each tab showed (PageStates.FocusRecord), read as it changes; a tab chosen
+    // again gets its own back, and never another tab's reveal of the same conversation.
+    val focusRecords = remember { HashMap<MainTab, PageStates.FocusRecord>() }
+    val tabsState = remember(savedTabs) {
+        MovingTabs(savedTabs) { before, after ->
+            controller.moves.moved()
+            if (after.selected != before.selected) {
+                PageStates.focusOnArrival(focusRecords[after.selected], after)?.let { controller.messageFocus = it.focus }
+            }
+        }
+    }
     var tabs by tabsState
+    LaunchedEffect(tabsState) {
+        snapshotFlow { PageStates.FocusRecord.of(tabsState.value, controller.messageFocus) }.collect { focusRecords[it.tab] = it }
+    }
+    // M238 (MOBILE_UI.md §33.8): each page on a tab's stack keeps its state while it is there (PageStates): back from a
+    // thread, a page or a folder, or a tab chosen again, shows it as it was left. A page that left every stack forgets it.
+    val pageStates = rememberSaveableStateHolder()
+    val livePages = remember(tabs) { PageStates.live(tabs) }
+    val currentLivePages by rememberUpdatedState(livePages)
+    var keptPages by rememberSaveable(stateSaver = PageStates.KeysSaver) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(livePages) {
+        (keptPages - livePages).forEach { pageStates.removeState(it) }
+        keptPages = livePages
+    }
     val selectedStack = remember(tabsState) { SelectedStack(tabsState) }
     var stack by selectedStack
     val top = MainNav.top(stack)
@@ -366,11 +412,22 @@ fun MainScreen(controller: AppController) {
             // M39: a reaction's notification: the message reacted to (the permalink path lands it, in its thread for a reply).
             val revealId = controller.pendingRevealId
             controller.pendingRevealId = null
-            controller.messageFocus = null
+            // M238 (MOBILE_UI.md §33.8 jump 1): the reveal lands only if nothing moved meanwhile (a tap elsewhere while it
+            // loads, another notification); without it (offline) the conversation still opens, again only then. The
+            // focus shown now stays until the reveal replaces it (PageStates.FocusRecord keeps it for its tab).
+            val ticket = controller.moves.begin()
+            fun fallBack() {
+                if (!controller.moves.current(ticket)) return
+                controller.messageFocus = null
+                land(id)
+            }
             when {
-                reply != null -> scope.launch { if (controller.revealMessage(reply.first, id, reply.second)) land(id, reply.second) else land(id) }
-                revealId != null -> scope.launch { if (!controller.openPermalink(revealId)) land(id) }
-                else -> land(id)
+                reply != null -> scope.launch { if (controller.revealMessage(reply.first, id, reply.second, ticket)) land(id, reply.second) else fallBack() }
+                revealId != null -> scope.launch { if (!controller.openPermalink(revealId, ticket = ticket)) fallBack() }
+                else -> {
+                    controller.messageFocus = null
+                    land(id)
+                }
             }
         }
     }
@@ -519,8 +576,9 @@ fun MainScreen(controller: AppController) {
     val swipeForward = if (swipeOn && !sheetOpen) SwipeNav.forwardTarget(tabs, lastConversations) { store.channel(it) != null } else null
     fun commitSwipe(target: TabStacks) {
         focusManager.clearFocus()
-        // A focused message belongs to the conversation it was revealed in.
-        controller.messageFocus = null
+        // A focused message belongs to the conversation it was revealed in. M238: a back swipe from a thread to the
+        // conversation under it keeps the conversation's (its timeline comes back as it was left, PageStates).
+        if (!SwipeNav.keepsFocus(controller.messageFocus?.channelId, tabs, target)) controller.messageFocus = null
         tabs = target
     }
     PredictiveBackHandler(enabled = slideBack != null) { events ->
@@ -580,18 +638,21 @@ fun MainScreen(controller: AppController) {
             stack = MainNav.openFromThreadList(stack, channelId, entry.parent.id)
             return
         }
+        // M238 (MOBILE_UI.md §33.8 jump 1): only if nothing moved meanwhile (it went on whichever tab showed by then).
+        val ticket = controller.moves.begin()
         scope.launch {
-            controller.revealMessage(reply.id, channelId, entry.parent.id)
-            stack = MainNav.openFromThreadList(stack, channelId, entry.parent.id)
+            controller.revealMessage(reply.id, channelId, entry.parent.id, ticket)
+            if (controller.moves.current(ticket)) stack = MainNav.openFromThreadList(stack, channelId, entry.parent.id)
         }
     }
 
     fun openThreadConversation(entry: jp.chikuwachat.android.sync.ThreadEntry) {
         val channelId = entry.state.channelId
         controller.messageFocus = null
+        val ticket = controller.moves.begin()
         scope.launch {
-            controller.revealMessage(entry.parent.id, channelId, null)
-            stack = MainNav.openConversationFromThreadList(stack, channelId)
+            controller.revealMessage(entry.parent.id, channelId, null, ticket)
+            if (controller.moves.current(ticket)) stack = MainNav.openConversationFromThreadList(stack, channelId)
         }
     }
 
@@ -820,7 +881,11 @@ fun MainScreen(controller: AppController) {
                     recent = RecentConversations.shown(recentConversations) { store.channel(it) },
                     onOpenConversation = { openJumpPick(it) },
                     // Made when there is none; a failure is the app's error (openDmWith sets it).
-                    onOpenPerson = { userId -> scope.launch { controller.openDmWith(userId)?.let { openJumpPick(it) } } },
+                    // M238: the DM opens only if nothing moved while it was being made.
+                    onOpenPerson = { userId ->
+                        val ticket = controller.moves.begin()
+                        scope.launch { controller.openDmWith(userId)?.let { if (controller.moves.current(ticket)) openJumpPick(it) } }
+                    },
                     aiBotIds = controller.aiBotIds,
                     wiki = controller.wiki,
                     onOpenPage = ::openJumpPage,
@@ -1448,8 +1513,10 @@ fun MainScreen(controller: AppController) {
                         onTimesFeed = { stack = AdaptiveLayout.openFromList(stack, Route.TimesFeed, layout) },
                         onAllDms = { selectMainTab(MainTab.DM) },
                         onCreateTimes = {
+                            val ticket = controller.moves.begin()
                             scope.launch {
                                 val id = controller.ensureTimes() ?: return@launch
+                                if (!controller.moves.current(ticket)) return@launch // M238: moved on meanwhile
                                 controller.messageFocus = null
                                 openConversation(id)
                             }
@@ -1485,6 +1552,7 @@ fun MainScreen(controller: AppController) {
             val viewTop = MainNav.top(view)
             // A page under the swipe shows its own conversation (the one a left swipe brings back is not open yet).
             val open = MainNav.conversation(view)?.id?.let { id -> if (id == selection) openChannel else store.channel(id) }
+            PageState(pageStates, PageStates.keyOf(state), { currentLivePages }) {
             Scaffold(
                 snackbarHost = { if (isCurrent) SnackbarHost(snackbar) },
                 // M34: the bottom tabs, on the roots and the lists pushed on them; hidden in a conversation, a thread or details.
@@ -1507,6 +1575,7 @@ fun MainScreen(controller: AppController) {
                 // navigation bar a second time and left a blank band of its height between the composer and the keyboard.
                 Page(view, Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), open = open)
             }
+            }
         }
     } else {
         // T1 (MOBILE_UI.md §12): the rail, the tab's list, the page opened from it and (three panes) the thread. The
@@ -1523,7 +1592,10 @@ fun MainScreen(controller: AppController) {
                     val root = listOf(MainNav.rootOf(stack))
                     Column(Modifier.width(listWidth.dp).fillMaxHeight()) {
                         Bar(root, back = null, barWidth = listWidth)
-                        Page(root, Modifier.weight(1f).fillMaxWidth(), banner = false)
+                        // M238: each pane's page keeps its state while it is on the stack (PageStates), as on the phone.
+                        PageState(pageStates, PageStates.keyOf(tabs, stack = root), { currentLivePages }) {
+                            Page(root, Modifier.weight(1f).fillMaxWidth(), banner = false)
+                        }
                     }
                     VerticalDivider()
                 }
@@ -1539,7 +1611,9 @@ fun MainScreen(controller: AppController) {
                             else -> null
                         }
                         Bar(view, back = back, barWidth = mainWidth)
-                        Page(view, Modifier.weight(1f).fillMaxWidth())
+                        PageState(pageStates, PageStates.keyOf(tabs, stack = view), { currentLivePages }) {
+                            Page(view, Modifier.weight(1f).fillMaxWidth())
+                        }
                     }
                 }
                 if (threadRoute != null && openChannel != null) {
@@ -1547,8 +1621,10 @@ fun MainScreen(controller: AppController) {
                     Column(Modifier.width(AdaptiveLayout.THREAD_WIDTH.dp).fillMaxHeight()) {
                         Bar(stack, back = { focusManager.clearFocus(); stack = AdaptiveLayout.closeThread(stack) }, barWidth = AdaptiveLayout.THREAD_WIDTH, closes = true)
                         Box(Modifier.weight(1f).fillMaxWidth()) {
-                            if (openChannel.isMember) ThreadPane(controller, openChannel.id, threadRoute.parentId, version)
-                            else PreviewThreadPane(controller, openChannel.id, threadRoute.parentId, version)
+                            PageState(pageStates, PageStates.keyOf(tabs), { currentLivePages }) {
+                                if (openChannel.isMember) ThreadPane(controller, openChannel.id, threadRoute.parentId, version)
+                                else PreviewThreadPane(controller, openChannel.id, threadRoute.parentId, version)
+                            }
                         }
                     }
                 }

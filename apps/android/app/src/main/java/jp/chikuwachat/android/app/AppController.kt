@@ -350,16 +350,33 @@ class AppController(private val app: Application) {
      * composer clears it. Another conversation opening first clears it too (MainScreen).
      */
     var composerFocus by mutableStateOf<String?>(null)
-    suspend fun revealMessage(message: jp.chikuwachat.android.api.MessageOut): Boolean =
-        revealMessage(message.id, message.channelId, message.parentId)
+
+    /**
+     * M238 (MOBILE_UI.md §33.8 jump 1): the moves that wait for the server (a reveal, a permalink, a /c/ or /d/ link): one
+     * the screen or a later one overtook neither shows its message nor moves the screen. MainScreen notes every move of
+     * its tabs here; a workspace switch is one too.
+     */
+    val moves = MoveGate()
+
+    /**
+     * M238 (MOBILE_UI.md §33.8): where each thread was left in this session, per workspace (memory only), for opening it
+     * again there (ThreadPane, desktop M238's thread positions).
+     */
+    private val threadPlacesByWorkspace = HashMap<String, jp.chikuwachat.android.ui.ListPlaces.Memory>()
+    val threadPlaces: jp.chikuwachat.android.ui.ListPlaces.Memory
+        get() = threadPlacesByWorkspace.getOrPut(workspaceKey ?: "") { jp.chikuwachat.android.ui.ListPlaces.Memory() }
+
+    suspend fun revealMessage(message: jp.chikuwachat.android.api.MessageOut, ticket: Int = moves.begin()): Boolean =
+        revealMessage(message.id, message.channelId, message.parentId, ticket)
 
     /**
      * Focus a message known only by its ids (M11i files list): the context comes from the server. M27: a link into a
      * public channel I have not joined opens its preview (SYNC_PROTOCOL.md §7.6.1): the channel joins the list as
      * browsable when it was not there (an archived one), and its rows stay out of the store (the preview's thread pane
-     * fetches the replies itself).
+     * fetches the replies itself). False when it cannot be shown, or (M238) when the screen moved on before the answer
+     * came (`ticket`, [moves]): the focus is left as it is then.
      */
-    suspend fun revealMessage(messageId: String, channelId: String, parentId: String?): Boolean {
+    suspend fun revealMessage(messageId: String, channelId: String, parentId: String?, ticket: Int = moves.begin()): Boolean {
         val api = api ?: return false
         return try {
             val context = api.messageContext(messageId)
@@ -373,9 +390,13 @@ class AppController(private val app: Application) {
                     store.dropDeletedRoot(channelId, parent)
                 }
             }
+            if (!moves.current(ticket)) return false
             messageFocus = MessageFocus(channelId, messageId, parentId, context.map { MessageState.from(it) }, serial = nextFocusSerial())
             true
-        } catch (e: Exception) { report(e); false }
+        } catch (e: Exception) {
+            if (moves.current(ticket)) report(e)
+            false
+        }
     }
 
     /**
@@ -383,16 +404,21 @@ class AppController(private val app: Application) {
      * reply newer than the ones held), then the message focused there only. Nothing navigates: the open thread scrolls
      * to it (ThreadPane).
      */
-    suspend fun revealInThread(messageId: String, channelId: String, parentId: String): Boolean {
+    suspend fun revealInThread(messageId: String, channelId: String, parentId: String, ticket: Int = moves.begin()): Boolean {
         val api = api ?: return false
         return try {
             api.replies(parentId).forEach { store.upsertMessage(it) }
+            // M238: the thread was left meanwhile: no focus waits for it there.
+            if (!moves.current(ticket)) return false
             messageFocus = MessageFocus(channelId, messageId, parentId, emptyList(), threadOnly = true, serial = nextFocusSerial())
             true
         } catch (e: ApiException.Api) {
-            if (e.isRootGone()) store.dropDeletedRoot(channelId, parentId) else report(e)
+            if (e.isRootGone()) store.dropDeletedRoot(channelId, parentId) else if (moves.current(ticket)) report(e)
             false
-        } catch (e: Exception) { report(e); false }
+        } catch (e: Exception) {
+            if (moves.current(ticket)) report(e)
+            false
+        }
     }
     /**
      * What the login form starts from: the workspace it signs in to, else the last server and user. Empty on a fresh
@@ -812,6 +838,7 @@ class AppController(private val app: Application) {
         aiAskTarget = null
         aiAskShown = false
         messageFocus = null
+        moves.moved() // M238: a reveal of the workspace that goes never lands in the next one
         pendingReveal = null
         pendingCanvas = null
         pendingPage = null
@@ -2605,7 +2632,9 @@ class AppController(private val app: Application) {
      * A permalink tapped in a body: fetch the message (membership is checked there) and hand it to the screen. M39: also
      * a reaction's notification. Whether it will show.
      */
-    suspend fun openPermalink(messageId: String, from: jp.chikuwachat.android.ui.MessageLinkContext? = null): Boolean {
+    suspend fun openPermalink(
+        messageId: String, from: jp.chikuwachat.android.ui.MessageLinkContext? = null, ticket: Int = moves.begin(),
+    ): Boolean {
         val api = api ?: return false
         return try {
             val message = api.message(messageId)
@@ -2613,12 +2642,15 @@ class AppController(private val app: Application) {
             // report 2026-10-21): landing the conversation again left an open thread where it was, already positioned.
             val member = store.channel(message.channelId)?.isMember == true
             when (val jump = jp.chikuwachat.android.ui.PermalinkJump.of(message.channelId, message.id, message.parentId, from)) {
-                is jp.chikuwachat.android.ui.PermalinkJump.Thread -> if (member) return revealInThread(message.id, message.channelId, jump.parentId)
-                jp.chikuwachat.android.ui.PermalinkJump.Timeline -> if (member) return revealMessage(message.id, message.channelId, null)
+                is jp.chikuwachat.android.ui.PermalinkJump.Thread -> if (member) return revealInThread(message.id, message.channelId, jump.parentId, ticket)
+                jp.chikuwachat.android.ui.PermalinkJump.Timeline -> if (member) return revealMessage(message.id, message.channelId, null, ticket)
                 jp.chikuwachat.android.ui.PermalinkJump.Open -> Unit
             }
-            revealMessage(message).also { if (it) pendingReveal = message }
-        } catch (e: Exception) { report(e); false }
+            revealMessage(message, ticket).also { if (it) pendingReveal = message }
+        } catch (e: Exception) {
+            if (moves.current(ticket)) report(e)
+            false
+        }
     }
 
     // --- canvases (M46, CANVAS.md §4.5) ---------------------------------------------------------
@@ -2630,11 +2662,12 @@ class AppController(private val app: Application) {
      * A `/c/<id>` link (CANVAS.md §4.13): the canvas opens in its conversation's 「キャンバス」 tab. Someone outside the
      * conversation is told so (403 not_a_member), a canvas in the trash or gone as not found.
      */
-    suspend fun openCanvasLink(canvasId: String): Boolean {
+    suspend fun openCanvasLink(canvasId: String, ticket: Int = moves.begin()): Boolean {
         val api = api ?: return false
         return try {
             val canvas = api.getCanvas(canvasId, null) ?: return false
             canvasLinks[canvasId] = jp.chikuwachat.android.sync.CanvasLinkState.Ok(canvas.meta) // a tap asks again (joined since, restored)
+            if (!moves.current(ticket)) return false // M238: the screen moved on meanwhile
             if (store.channel(canvas.channelId)?.isMember != true) {
                 error = L10n.str(R.string.app_controller_youre_not_a_member_of_this)
                 return false
@@ -3657,9 +3690,11 @@ class AppController(private val app: Application) {
      * A `/d/<id>` link (§13.1): a folder opens in 「ドライブ」, a file at its folder with its details. Whoever cannot read
      * it (404, the trash too) is told so without its name; a failure says why.
      */
-    suspend fun openDriveLink(itemId: String, force: Boolean = true): Boolean {
+    suspend fun openDriveLink(itemId: String, force: Boolean = true, ticket: Int = moves.begin()): Boolean {
         val hub = drive ?: return false
-        return when (val state = hub.link(itemId, force)) {
+        val state = hub.link(itemId, force)
+        if (!moves.current(ticket)) return false // M238: the screen moved on meanwhile
+        return when (state) {
             is jp.chikuwachat.android.sync.DriveLinkState.Ok -> {
                 val item = state.detail.item
                 val folder = if (item.isFolder) item.id else item.parentId ?: state.detail.path.lastOrNull()?.id ?: return false

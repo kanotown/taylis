@@ -36,6 +36,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -76,6 +78,22 @@ object ThreadRows {
             ?: focus?.firstOrNull { it.id == parentId }
             ?: feed.firstOrNull { it.id == parentId && it.channelId == channelId }?.let { MessageState.from(it) }
             ?: fetched?.takeIf { it.id == parentId && it.channelId == channelId }
+
+    /** M238: the list's item keys, in its order: the parent and the reply count line (or the 「not found」 row), the replies. */
+    fun keys(hasParent: Boolean, replies: List<MessageState>): List<String> =
+        (if (hasParent) listOf(PARENT_KEY, DIVIDER_KEY) else listOf(MISSING_KEY)) + replies.map { it.rowKey }
+
+    const val PARENT_KEY = "parent"
+    const val DIVIDER_KEY = "divider"
+    private const val MISSING_KEY = "missing"
+
+    /**
+     * M238 (MOBILE_UI.md §33.8): the index a thread opened again starts at — the row it was left at ([ListPlaces.Memory],
+     * null when left at its newest reply), while it is among `keys`. A message to show (a link, a search hit, a
+     * notification: `focusId`) wins, as on the desktop.
+     */
+    fun reopenIndex(keys: List<String>, place: ListPlace?, focusId: String?): Int? =
+        if (focusId != null || place == null) null else keys.indexOf(place.key).takeIf { it >= 0 }
 
     /** The reply at a LazyColumn index. By index, never by key: keys are rowKeys, which no message id equals. */
     fun replyAt(replies: List<MessageState>, header: Int, index: Int): MessageState? = if (index < header) null else replies.getOrNull(index - header)
@@ -194,7 +212,9 @@ fun ThreadPane(controller: AppController, channelId: String, parentId: String, v
     // 「新しい返信」 sits before the first reply from someone else past my read position when the thread was positioned,
     // and stays there for this open (ThreadRows.dividerMark).
     val me = store.me?.id
-    var dividerMark by remember(parentId) { mutableStateOf<Int?>(null) }
+    // M238 (MOBILE_UI.md §33.8): the placement and the read marks are saveable, kept with the page's state while it is on
+    // its stack (PageStates) and across a rotation: before, a rotation placed the thread again (at its newest reply).
+    var dividerMark by rememberSaveable(parentId) { mutableStateOf<Int?>(null) }
     val firstUnreadId = dividerMark?.let { ReadGate.firstUnreadRow(replies, it, me)?.id }
     val grouping = controller.groupPosts
     val compactKeys = remember(replies, firstUnreadId, grouping) { ThreadRows.compactKeys(replies, firstUnreadId, grouping) }
@@ -205,14 +225,20 @@ fun ThreadPane(controller: AppController, channelId: String, parentId: String, v
     // position is known; before that the held replies may be only the new ones that arrived live.
     val complete = shown.complete
     val threadReady = loads > 0 && complete && shown.lastReadSeq != null
-    var placed by remember(parentId) { mutableStateOf(false) }
-    var positioned by remember(parentId) { mutableStateOf(false) }
-    var userScrolled by remember(parentId) { mutableStateOf(false) }
-    var anchored by remember(parentId) { mutableStateOf(false) }
-    var seenSeq by remember(parentId) { mutableIntStateOf(0) }
+    var placed by rememberSaveable(parentId) { mutableStateOf(false) }
+    var positioned by rememberSaveable(parentId) { mutableStateOf(false) }
+    var userScrolled by rememberSaveable(parentId) { mutableStateOf(false) }
+    var anchored by rememberSaveable(parentId) { mutableStateOf(false) }
+    var seenSeq by rememberSaveable(parentId) { mutableIntStateOf(0) }
     val maxSeq = replies.maxOfOrNull { it.seq ?: 0 } ?: 0
     // The keyboard and the input growing: the newest reply (or the one read last) stays above the input.
     KeepBottomOnResize(listState, enabled = placed || positioned)
+    // M238: the list's place by its rows' keys (replies that came meanwhile moved the saved index), and where the thread
+    // was left when it was opened before in this session (desktop parity, MOBILE_UI.md §33.2): opened again without a
+    // message to show, it starts there instead of at its first new reply or its newest one.
+    val keys = remember(parent != null, replies) { ThreadRows.keys(parent != null, replies) }
+    KeepListPlace(listState, keys, parentId)
+    val reopened = remember(parentId) { controller.threadPlaces.reopen(parentId) }
 
     suspend fun scrollTo(at: OpenPosition) {
         when (at) {
@@ -265,18 +291,35 @@ fun ThreadPane(controller: AppController, channelId: String, parentId: String, v
     // unless the reader has scrolled meanwhile.
     LaunchedEffect(parentId, replies.size, threadReady) {
         if (positioned) return@LaunchedEffect
+        // M238: where it was left (not a landing: §10.2 reads the new replies below only once they are on screen).
+        val back = ThreadRows.reopenIndex(keys, reopened, focusId)
         if (threadReady) {
             positioned = true
             dividerMark = ThreadRows.dividerMark(replies, shown.lastReadSeq, me)
             seenSeq = shown.lastReadSeq ?: 0
             if (userScrolled) return@LaunchedEffect
+            if (back != null && reopened != null) {
+                listState.scrollToItem(back, reopened.offset)
+                return@LaunchedEffect
+            }
             val at = ThreadRows.openPosition(replies, header, focusId, shown.lastReadSeq, me)
             if (at == OpenPosition.Bottom) seenSeq = maxOf(seenSeq, maxSeq)
             scrollTo(at)
             if (at is OpenPosition.Top) anchored = true
         } else if (!placed && replies.isNotEmpty()) {
             placed = true
-            scrollTo(ThreadRows.openPosition(replies, header, focusId, null, me))
+            if (back != null && reopened != null) listState.scrollToItem(back, reopened.offset)
+            else scrollTo(ThreadRows.openPosition(replies, header, focusId, null, me))
+        }
+    }
+    // M238: where the thread is left, for opening it again (ListPlaces.Memory); not before it was placed at all.
+    val currentKeys by rememberUpdatedState(keys)
+    DisposableEffect(parentId) {
+        onDispose {
+            if (placed || positioned) {
+                val atEndNow = listState.layoutInfo.atThreadEnd(edgeSlop)
+                controller.threadPlaces.save(parentId, ListPlaces.of(currentKeys, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, atEndNow))
+            }
         }
     }
     // A link in this thread to another of its messages (PermalinkJump.Thread), or a reveal into it while it is open: the
@@ -348,8 +391,8 @@ fun ThreadPane(controller: AppController, channelId: String, parentId: String, v
                     contentPadding = PaddingValues(vertical = 8.dp),
                 ) {
                     if (parent != null) {
-                        item(key = "parent") { ThreadMessage(parent, store, controller, version, isRoot = true) }
-                        item(key = "divider") {
+                        item(key = ThreadRows.PARENT_KEY) { ThreadMessage(parent, store, controller, version, isRoot = true) }
+                        item(key = ThreadRows.DIVIDER_KEY) {
                             Text(
                                 if (replies.isEmpty()) stringResource(R.string.common_no_replies_yet) else pluralStringResource(R.plurals.common_replies_count, replies.size, replies.size),
                                 style = MaterialTheme.typography.labelMedium,

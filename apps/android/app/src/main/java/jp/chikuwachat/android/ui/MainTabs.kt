@@ -31,7 +31,16 @@ enum class MainTab(private val labelRes: Int) {
  * Serializable: saved as one string, like M33's single stack (a rotation, and each workspace's state in AppRoot).
  */
 @Serializable
-data class TabStacks(val selected: MainTab = MainTab.HOME, val stacks: Map<MainTab, List<Route>> = emptyMap())
+data class TabStacks(
+    val selected: MainTab = MainTab.HOME,
+    val stacks: Map<MainTab, List<Route>> = emptyMap(),
+    /**
+     * M238 (MOBILE_UI.md §33.8): how many times each tab's stack was replaced from outside (a notification, a link, a
+     * widget: [MainTabs.land] and the others), so the pages it shows start over ([PageStates]) instead of coming back
+     * as they were left.
+     */
+    val landings: Map<MainTab, Int> = emptyMap(),
+)
 
 /**
  * M34 (MOBILE_UI.md §5, §6.3, §6.4 stage A, §8; IMPLEMENTATION_PLAN.md M34): the bottom tabs as pure functions, tested
@@ -116,6 +125,18 @@ object MainTabs {
     fun withStack(state: TabStacks, tab: MainTab, stack: List<Route>): TabStacks = state.copy(stacks = state.stacks + (tab to stack))
 
     /**
+     * M238 (MOBILE_UI.md §33.8): `tab`'s stack replaced from outside (a notification, a link, a widget) and shown. Its
+     * pages start over ([TabStacks.landings], [PageStates]): a conversation it lands on opens as a notification's does
+     * (the first unread row, the newest), not where it was left — unless nothing on screen changes (that stack is shown
+     * already), which leaves it as it is, as before.
+     */
+    private fun landOn(state: TabStacks, tab: MainTab, routes: List<Route>): TabStacks {
+        val next = withStack(state, tab, routes).copy(selected = tab)
+        if (state.selected == tab && stack(state, tab) == routes) return next
+        return next.copy(landings = state.landings + (tab to (state.landings[tab] ?: 0) + 1))
+    }
+
+    /**
      * What a tap on the bar does: the new state, whether the tab's list scrolls to its top, and (「検索」) whether its
      * search field takes the cursor.
      */
@@ -137,7 +158,7 @@ object MainTabs {
      * 2026-10-27: the home's 「移動・検索」 and Ctrl+K: the 「検索」 tab, emptied to its root (what was open on it closes);
      * the caller puts the cursor in its field.
      */
-    fun openSearchTab(state: TabStacks): TabStacks = withStack(state, MainTab.SEARCH, rootStack(MainTab.SEARCH)).copy(selected = MainTab.SEARCH)
+    fun openSearchTab(state: TabStacks): TabStacks = landOn(state, MainTab.SEARCH, rootStack(MainTab.SEARCH))
 
     /** The selected tab's stack after back, when it changes ([MainNav.back]; the 「検索」 tab's search never closes). */
     private fun popped(state: TabStacks): TabStacks? {
@@ -161,52 +182,52 @@ object MainTabs {
 
     /** Lands a conversation (and its thread) on `tab`: that tab's stack becomes [root, conversation, (thread)] and shows. */
     fun land(state: TabStacks, tab: MainTab, channelId: String, parentId: String? = null): TabStacks =
-        withStack(state, tab, MainNav.openConversation(rootStack(tab), channelId, parentId)).copy(selected = tab)
+        landOn(state, tab, MainNav.openConversation(rootStack(tab), channelId, parentId))
 
     /** M46: a `/c/<id>` link lands like a permalink, on the canvas's conversation's 「キャンバス」 tab. */
     fun landCanvas(state: TabStacks, tab: MainTab, channelId: String, canvasId: String): TabStacks =
-        withStack(state, tab, MainNav.openCanvas(rootStack(tab), channelId, canvasId)).copy(selected = tab)
+        landOn(state, tab, MainNav.openCanvas(rootStack(tab), channelId, canvasId))
 
     /** A home-screen widget's body: the home tab at its root (its list). */
-    fun landHome(state: TabStacks): TabStacks = withStack(state, MainTab.HOME, rootStack(MainTab.HOME)).copy(selected = MainTab.HOME)
+    fun landHome(state: TabStacks): TabStacks = landOn(state, MainTab.HOME, rootStack(MainTab.HOME))
 
     /**
      * M52: a calendar alarm (2026-10-28: a channel's too, the calendar filtered to it) or a conversation's
      * 「このチャンネルの予定」: the home tab shows the calendar over its list.
      */
     fun landCalendar(state: TabStacks): TabStacks =
-        withStack(state, MainTab.HOME, MainNav.openCalendar(rootStack(MainTab.HOME))).copy(selected = MainTab.HOME)
+        landOn(state, MainTab.HOME, MainNav.openCalendar(rootStack(MainTab.HOME)))
 
     /** M56: a shared task's notification lands on its channel's 「タスク」 tab (home tab: never a DM). */
     fun landTasks(state: TabStacks, channelId: String): TabStacks =
-        withStack(state, MainTab.HOME, MainNav.openTasks(rootStack(MainTab.HOME), channelId)).copy(selected = MainTab.HOME)
+        landOn(state, MainTab.HOME, MainNav.openTasks(rootStack(MainTab.HOME), channelId))
 
     /** M112: a reservation notice: the home tab shows 「予約」 over its list. */
     fun landReservations(state: TabStacks): TabStacks =
-        withStack(state, MainTab.HOME, MainNav.openReservations(rootStack(MainTab.HOME))).copy(selected = MainTab.HOME)
+        landOn(state, MainTab.HOME, MainNav.openReservations(rootStack(MainTab.HOME)))
 
     /** M192: the summary after a pause (`kind = digest`): the activity tab at its root, on 「すべて」 (the mentions show). */
     fun landActivity(state: TabStacks): TabStacks =
-        withStack(state, MainTab.ACTIVITY, rootStack(MainTab.ACTIVITY)).copy(selected = MainTab.ACTIVITY)
+        landOn(state, MainTab.ACTIVITY, rootStack(MainTab.ACTIVITY))
 
     /** M172: a lending notice (`kind = lending`): the home tab shows its loan / item over 「備品」, or the overdue list. */
     fun landLending(state: TabStacks, itemId: String?, loanId: String?): TabStacks =
-        withStack(state, MainTab.HOME, MainNav.landLending(rootStack(MainTab.HOME), itemId, loanId)).copy(selected = MainTab.HOME)
+        landOn(state, MainTab.HOME, MainNav.landLending(rootStack(MainTab.HOME), itemId, loanId))
 
     /** M122: a page's notification (`kind = page`, WIKI.md §9.3): the home tab shows the page over 「ドキュメント」. */
     fun landPage(state: TabStacks, pageId: String): TabStacks =
-        withStack(state, MainTab.HOME, MainNav.landPage(rootStack(MainTab.HOME), pageId)).copy(selected = MainTab.HOME)
+        landOn(state, MainTab.HOME, MainNav.landPage(rootStack(MainTab.HOME), pageId))
 
     /**
      * M166 (docs/DRIVE.md §26): a /d/ link opened from outside the screen it was on (an incoming link): the home tab shows
      * the folder over 「ドライブ」's list — back goes to the list, then the home.
      */
     fun landDrive(state: TabStacks, locationId: String, folderId: String, itemId: String?): TabStacks =
-        withStack(state, MainTab.HOME, rootStack(MainTab.HOME) + Route.Drive() + Route.Drive(locationId, folderId, itemId)).copy(selected = MainTab.HOME)
+        landOn(state, MainTab.HOME, rootStack(MainTab.HOME) + Route.Drive() + Route.Drive(locationId, folderId, itemId))
 
     /** M56: a personal task's notification: the home tab shows 「タスク」 over its list. */
     fun landMyTasks(state: TabStacks): TabStacks =
-        withStack(state, MainTab.HOME, MainNav.openMyTasks(rootStack(MainTab.HOME))).copy(selected = MainTab.HOME)
+        landOn(state, MainTab.HOME, MainNav.openMyTasks(rootStack(MainTab.HOME)))
 
     /**
      * A search result lands on its tab. On the tab the search is on, the results stay behind the conversation (M16b:
@@ -250,7 +271,7 @@ object MainTabs {
      * list; what that tab had open goes.
      */
     fun openSettings(state: TabStacks, page: SettingsPage): TabStacks =
-        withStack(state, MainTab.YOU, listOf(Route.You, Route.Settings(page))).copy(selected = MainTab.YOU)
+        landOn(state, MainTab.YOU, listOf(Route.You, Route.Settings(page)))
 
     /** The activity tab's switch. */
     fun selectSegment(state: TabStacks, segment: ActivitySegment): TabStacks {

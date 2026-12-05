@@ -174,6 +174,10 @@ fun ChannelPane(controller: AppController, channelId: String, version: Int, onSc
     val currentMark by rememberUpdatedState(mark)
     val currentHeld by rememberUpdatedState(heldUnread)
     val listState = rememberLazyListState()
+    // M238 (MOBILE_UI.md §33.8): the timeline keeps its place with the page while the page is on its stack (PageStates:
+    // back from a thread, a page or a folder opened over it, its tab chosen again) and across a rotation, by its rows'
+    // keys: rows that came in meanwhile stay below it (「新着 N 件」), as rows coming in while reading older ones do.
+    KeepListPlace(listState, remember(items) { items.map { it.key } }, channelId, focus?.request, reloadGen)
     val showJump by remember { derivedStateOf { listState.firstVisibleItemIndex > 2 } }
     val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
     // §10.1 2-4 (tester, 2026-09-30): a row that arrives while the reader is at the newest edge is shown there. The list
