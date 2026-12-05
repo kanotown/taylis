@@ -109,6 +109,7 @@ object TopicText {
                 is BodyToken.MentionAll -> text("@" + token.target)
                 is BodyToken.DateMention -> text("<@date:" + token.value + ">") // the canvas dialect's only; never in a topic
                 is BodyToken.Math -> text(if (token.display) "\$\$" + token.tex + "\$\$" else "\$" + token.tex + "\$")
+                is BodyToken.Color -> text(visibleText(token.tokens)) // the canvas dialect's only; never in a topic
                 BodyToken.Newline -> text(" ")
             }
         }

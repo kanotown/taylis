@@ -191,6 +191,8 @@ object CommentBlocks {
                 is BodyToken.Italic -> append(readerText(emphasisPieces(token.text), users, groups))
                 is BodyToken.Strike -> append(readerText(emphasisPieces(token.text), users, groups))
                 is BodyToken.Highlight -> append(readerText(emphasisPieces(token.text), users, groups))
+                // M230: a coloured span reads as what it holds (its mentions by name too).
+                is BodyToken.Color -> append(readerText(token.tokens, users, groups))
                 else -> append(visibleText(listOf(token)))
             }
         }

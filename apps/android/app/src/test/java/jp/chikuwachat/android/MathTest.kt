@@ -31,7 +31,7 @@ class MathTest {
                 is BodyToken.Bold -> listOf("bold", token.text)
                 is BodyToken.Italic -> listOf("italic", token.text)
                 is BodyToken.Strike -> listOf("strike", token.text)
-                is BodyToken.Highlight -> listOf("highlight", token.text)
+                is BodyToken.Highlight -> if (token.color != null) listOf("highlight", token.text, token.color) else listOf("highlight", token.text)
                 is BodyToken.Code -> listOf("code", token.text)
                 is BodyToken.CodeBlock -> listOf("codeblock", token.text)
                 is BodyToken.Link -> if (token.label != null) listOf("link", token.url, token.label) else listOf("link", token.url)
@@ -39,9 +39,10 @@ class MathTest {
                 is BodyToken.MentionGroup -> listOf("mention_group", token.groupId)
                 is BodyToken.MentionAll -> listOf("mention_all", token.target)
                 is BodyToken.DateMention -> listOf("date", token.value)
+                is BodyToken.Color -> listOf("color", token.name, simple(token.tokens))
                 BodyToken.Newline -> listOf("newline")
             }
-            JsonArray(parts.map { JsonPrimitive(it) })
+            JsonArray(parts.map { it as? JsonArray ?: JsonPrimitive(it as String) })
         },
     )
 

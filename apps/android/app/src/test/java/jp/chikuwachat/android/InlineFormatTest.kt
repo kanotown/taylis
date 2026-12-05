@@ -1,12 +1,16 @@
 package jp.chikuwachat.android
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.buildAnnotatedString
 import jp.chikuwachat.android.api.Codec
+import jp.chikuwachat.android.ui.BodyBlock
 import jp.chikuwachat.android.ui.BodyToken
+import jp.chikuwachat.android.ui.CalloutTone
 import jp.chikuwachat.android.ui.CanvasText
 import jp.chikuwachat.android.ui.DATE_SPOKEN_TAG
 import jp.chikuwachat.android.ui.DateMentions
 import jp.chikuwachat.android.ui.dateReading
+import jp.chikuwachat.android.ui.TextColors
 import jp.chikuwachat.android.ui.TopicText
 import jp.chikuwachat.android.ui.TopicToken
 import jp.chikuwachat.android.ui.emphasisPieces
@@ -42,7 +46,7 @@ class InlineFormatTest {
                 is BodyToken.Bold -> listOf("bold", token.text)
                 is BodyToken.Italic -> listOf("italic", token.text)
                 is BodyToken.Strike -> listOf("strike", token.text)
-                is BodyToken.Highlight -> listOf("highlight", token.text)
+                is BodyToken.Highlight -> if (token.color != null) listOf("highlight", token.text, token.color) else listOf("highlight", token.text)
                 is BodyToken.Code -> listOf("code", token.text)
                 is BodyToken.CodeBlock -> listOf("codeblock", token.text)
                 is BodyToken.Link -> if (token.label != null) listOf("link", token.url, token.label) else listOf("link", token.url)
@@ -50,10 +54,11 @@ class InlineFormatTest {
                 is BodyToken.MentionGroup -> listOf("mention_group", token.groupId)
                 is BodyToken.MentionAll -> listOf("mention_all", token.target)
                 is BodyToken.DateMention -> listOf("date", token.value)
+                is BodyToken.Color -> listOf("color", token.name, simple(token.tokens))
                 is BodyToken.Math -> if (token.display) listOf("math", token.tex, "display") else listOf("math", token.tex)
                 BodyToken.Newline -> listOf("newline")
             }
-            JsonArray(parts.map { JsonPrimitive(it) })
+            JsonArray(parts.map { it as? JsonArray ?: JsonPrimitive(it as String) })
         },
     )
 
@@ -154,6 +159,144 @@ class InlineFormatTest {
         assertTrue(parseBlocks(body).none { it is jp.chikuwachat.android.ui.BodyBlock.Heading && it.tokens.any { t -> t is BodyToken.DateMention } })
         // Full-width digits are not a date (Android's ICU reads any Unicode digit as \d).
         assertEquals(listOf(BodyToken.Text("<@date:２０２６-１２-０４>")), tokenizeDocInline("<@date:２０２６-１２-０４>"))
+    }
+
+    private val colors = run {
+        val file = File("../../shared/inline-format.json")
+        Codec.plain.parseToJsonElement(file.readText()).jsonObject["color"]!!.jsonObject
+    }
+
+    /**
+     * M230 (WIKI.md §34.26): text colours `{red}…{/}` and background colours `=={red}…==` in the canvas dialect
+     * (tokenizeDocInline and every block of parseBlocks), text in messages — the shared `color.cases` (`canvas` true
+     * unless said) — and what a reader's plain text has of them: the text they hold.
+     */
+    @Test
+    fun theSharedColors() {
+        val cases = colors["cases"]!!.jsonArray
+        assertTrue(cases.size >= 21)
+        for (case in cases) {
+            val c = case.jsonObject
+            val name = c["name"]!!.jsonPrimitive.content
+            val line = c["line"]!!.jsonPrimitive.content
+            val canvas = c["canvas"]?.jsonPrimitive?.content?.toBooleanStrict() ?: true
+            assertEquals(name, c["tokens"], simple(if (canvas) tokenizeDocInline(line) else tokenizeInline(line)))
+            if (canvas) {
+                // A page's paragraph reads its line the same way.
+                val paragraph = parseBlocks(line, canvas = true).single() as BodyBlock.Paragraph
+                assertEquals("$name (paragraph)", c["tokens"], simple(paragraph.lines.single()))
+            } else {
+                // A message's whole body and its notification line keep it as written too.
+                assertEquals("$name (whole body)", c["tokens"], simple(tokenizeBody(line)))
+                assertEquals("$name (plain)", line, plainText(line))
+                assertTrue("$name (message blocks)", parseBlocks(line).none { it is BodyBlock.Paragraph && it.lines.flatten().any { t -> t is BodyToken.Color } })
+            }
+        }
+        // What the reader's plain text has of them (the outline, find, a comment's quote, the page's info): their text.
+        val id = "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+        assertEquals("これは重要です", visibleText(tokenizeDocInline("これは{red}重要{/}です")))
+        assertEquals("太字 と リンク と @", visibleText(tokenizeDocInline("{blue}**太字** と [リンク](https://example.com) と <@$id>{/}")))
+        assertEquals("大事なのは締め切りです", visibleText(tokenizeDocInline("大事なのは=={red}締め切り==です")))
+        assertEquals("締切 2026-12-04", visibleText(tokenizeDocInline("締切 {red}<@date:2026-12-04>{/}")))
+        assertEquals(
+            listOf(CanvasText.OutlineEntry(2, "重要 背景", 0)),
+            CanvasText.outline("## {red}重要{/} =={blue}背景==\n\n本文"),
+        )
+        // Every block of the canvas dialect reads them (a heading, a list item, a task, a table cell, a toggle's title).
+        val body = listOf(
+            "# {red}a{/}", "", "- {orange}b{/}", "", "- [ ] {green}c{/}", "", "| x |", "| - |", "| {blue}d{/} |", "",
+            "::: toggle {purple}e{/}", "x", ":::", "", "::: callout 💡", "{pink}f{/}", ":::",
+        ).joinToString("\n")
+        val names = ArrayList<String>()
+        fun collect(tokens: List<BodyToken>) = tokens.filterIsInstance<BodyToken.Color>().forEach { names += it.name }
+        fun walk(blocks: List<BodyBlock>) {
+            for (block in blocks) when (block) {
+                is BodyBlock.Heading -> collect(block.tokens)
+                is BodyBlock.ListBlock -> block.items.forEach { collect(it.tokens) }
+                is BodyBlock.Tasks -> block.items.forEach { collect(it.tokens) }
+                is BodyBlock.Table -> block.rows.flatten().forEach(::collect)
+                is BodyBlock.Toggle -> collect(block.title)
+                is BodyBlock.Callout -> walk(block.blocks)
+                is BodyBlock.Paragraph -> block.lines.forEach(::collect)
+                else -> Unit
+            }
+        }
+        walk(parseBlocks(body, canvas = true))
+        assertEquals(listOf("red", "orange", "green", "blue", "purple", "pink"), names)
+        // A date in a coloured span is a chip, so a task made from the line reads it as its date (the braces stay).
+        assertEquals("締切{red}2026-12-04{/}", dateReading("締切{red}<@date:2026-12-04>{/}"))
+        assertEquals("{red}x{/} <@date:2026-13-01>", dateReading("{red}x{/} <@date:2026-13-01>"))
+    }
+
+    /** M230: the nine names (the callouts' `tone=` names, in the menus' order) and the palette the reader draws. */
+    @Test
+    fun theSharedColorPalette() {
+        val names = colors["names"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(names, CalloutTone.entries.map { it.key })
+        assertEquals(names.size, TextColors.palette.size)
+        val palette = colors["palette"]!!.jsonObject
+        assertEquals(names.toSet(), palette.keys)
+        fun rgb(hex: String): Long = 0xFF000000L or hex.removePrefix("#").toLong(16)
+        for (name in names) {
+            val entry = palette.getValue(name).jsonObject
+            fun value(part: String, mode: String) = rgb(entry.getValue(part).jsonObject.getValue(mode).jsonPrimitive.content)
+            val tones = TextColors.palette.getValue(CalloutTone.of(name)!!)
+            assertEquals("$name text light", value("text", "light"), tones.textLight)
+            assertEquals("$name text dark", value("text", "dark"), tones.textDark)
+            assertEquals("$name background light", value("background", "light"), tones.backgroundLight)
+            assertEquals("$name background dark", value("background", "dark"), tones.backgroundDark)
+            assertEquals(Color(value("text", "light")), TextColors.text(name, dark = false))
+            assertEquals(Color(value("text", "dark")), TextColors.text(name, dark = true))
+            assertEquals(Color(value("background", "light")), TextColors.background(name, dark = false))
+            assertEquals(Color(value("background", "dark")), TextColors.background(name, dark = true))
+        }
+        assertNull(TextColors.text("teal", dark = false))
+        assertNull(TextColors.background("Red", dark = true))
+    }
+
+    /**
+     * M230: the colour patterns run in linear time and never crash — each shared `color.timing` body as a line of a page,
+     * as a page and as a message, within its `max_ms`. The unrolled pattern repeats once per escape or other `{` in a
+     * span (not per character), so a span of 20,000 letters or 1,000 escapes is read; one with 5,000 escapes may run past
+     * the JVM's regex stack and is then the line's text (as a highlight with as many `\=`), never a StackOverflowError.
+     */
+    @Test
+    fun theSharedColorTimings() {
+        val cases = colors["timing"]!!.jsonArray
+        assertTrue(cases.size >= 4)
+        // Class loading and the patterns' compilation are not what is measured.
+        tokenizeDocInline("{red}a{/} =={blue}b== _c_")
+        parseBlocks("{red}a{/}", canvas = true)
+        for (case in cases) {
+            val c = case.jsonObject
+            val name = c["name"]!!.jsonPrimitive.content
+            val repeat = c["repeat"]!!.jsonPrimitive.content.toInt()
+            val body = c["unit"]!!.jsonPrimitive.content.repeat(repeat)
+            val maxMs = c["max_ms"]!!.jsonPrimitive.content.toLong()
+            var tokens: List<BodyToken> = emptyList()
+            for ((what, run) in listOf<Pair<String, () -> Unit>>(
+                "page line" to { tokens = tokenizeDocInline(body) },
+                "page" to { parseBlocks(body, canvas = true) },
+                "message" to { tokenizeInline(body) },
+            )) {
+                val started = System.nanoTime()
+                run()
+                val ms = (System.nanoTime() - started) / 1_000_000
+                assertTrue("$name ($what): $ms ms > $maxMs ms", ms <= maxMs)
+            }
+            // Read, not given up on (a stack overflow leaves the line its plain text).
+            if (name == "many spans") assertEquals(repeat, tokens.count { it is BodyToken.Color })
+        }
+        for (count in listOf(1_000, 5_000)) {
+            val escapes = "{red}" + "a\\{/}".repeat(count) + "{/}"
+            val started = System.nanoTime()
+            val only = tokenizeDocInline(escapes).single()
+            assertTrue("$count escapes", (System.nanoTime() - started) / 1_000_000 <= 250)
+            if (count == 1_000) assertEquals("a{/}".repeat(count), visibleText((only as BodyToken.Color).tokens))
+            else assertTrue(only is BodyToken.Color || only == BodyToken.Text(escapes))
+        }
+        val long = "{red}" + "あ".repeat(20_000) + "{/}"
+        assertEquals(listOf(BodyToken.Color("red", listOf(BodyToken.Text("あ".repeat(20_000))))), tokenizeDocInline(long))
     }
 
     /** M233: what the chip says — the shared `date_mention.labels` (the reader's day, zone and language). */

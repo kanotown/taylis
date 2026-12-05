@@ -23,14 +23,19 @@ import jp.chikuwachat.android.L10n
  * bookmark of an allowed provider (apps/shared/embed-providers.json) carries its embed — the `m223` cases.
  * M233 (WIKI.md §34.24): date mentions (`<@date:2026-12-04>`, `<@date:2026-12-04T15:00+09:00>`) are chips in the canvas
  * dialect — inline-format.json `date_mention`, [DateMentions].
+ * M230 (WIKI.md §34.26): text colours (`{red}text{/}`) and background colours (`=={red}text==`) in the canvas dialect —
+ * inline-format.json `color`, [TextColors].
  */
 sealed class BodyToken {
     data class Text(val text: String) : BodyToken()
     data class Bold(val text: String) : BodyToken()
     data class Italic(val text: String) : BodyToken()
     data class Strike(val text: String) : BodyToken()
-    /** M156: `==text==`, the canvas dialect's one marker colour (inline-format.json `highlight`); never in messages. */
-    data class Highlight(val text: String) : BodyToken()
+    /**
+     * M156: `==text==`, the canvas dialect's marker (inline-format.json `highlight`); never in messages. M230: [color] is
+     * a background colour's name (`=={red}text==`, [TextColors]), null for the one marker colour.
+     */
+    data class Highlight(val text: String, val color: String? = null) : BodyToken()
     data class Code(val text: String) : BodyToken()
     data class CodeBlock(val text: String, val lang: String? = null) : BodyToken()
     data class Link(val url: String, val label: String? = null) : BodyToken()
@@ -44,6 +49,12 @@ sealed class BodyToken {
     data class DateMention(val value: String) : BodyToken()
     /** TeX math (apps/shared/math.json): the formula as written; [display] for `$$…$$` within a line. */
     data class Math(val tex: String, val display: Boolean = false) : BodyToken()
+    /**
+     * M230 (inline-format.json `color`): a text colour of the canvas dialect, `{red}text{/}` — its name ([TextColors]) and
+     * the text between read again as a line of the canvas dialect (bold, links, mentions, dates, math, highlights; never
+     * another colour); never in messages.
+     */
+    data class Color(val name: String, val tokens: List<BodyToken>) : BodyToken()
     data object Newline : BodyToken()
 }
 
@@ -226,8 +237,10 @@ private val INLINE_PATTERN = Regex(INLINE)
  */
 private val DOC_INLINE_PATTERN = Regex(
     INLINE.replace("""\((https?://[^\s)]+)\)""", """\((https?://[^\s)]+|(?:page|attachment):[0-9a-fA-F-]{36})\)""")
-        // M156: `\=` is a literal `=` in the canvas dialect.
-        .replace("""(\\([_*~`$]))""", """(\\([_*~`$=]))""") + "|" + HIGHLIGHT + "|" + DATE_MENTION,
+        // M156: `\=` is a literal `=` in the canvas dialect. M230: so is `\{` right before a colour's name and `}` or
+        // before `/}` (the group's numbers stay).
+        .replace("""(\\([_*~`$]))""", """(\\([_*~`$=]|\{(?=(?:gray|brown|orange|yellow|green|blue|purple|pink|red|/)\})))""") +
+        "|" + HIGHLIGHT + "|" + DATE_MENTION + "|" + COLOR,
 )
 
 /**
@@ -242,15 +255,33 @@ private const val HIGHLIGHT = """(==(?![\s\p{Z}=])([^=\n\\]*(?:\\.[^=\n\\]*)*)(?
 
 /**
  * M233 (apps/shared/inline-format.json `date_mention`): `<@date:2026-12-04>` or `<@date:2026-12-04T15:00+09:00>` in the
- * canvas dialect (groups 30–31), the last alternative: a code span, a link or emphasis that starts first keeps it as
- * text. Fixed length, so no recursion (unlike the highlight). The value is checked after the match ([DateMentions.parse]);
+ * canvas dialect (groups 30–31), after every other alternative but [COLOR]: a code span, a link or emphasis that starts
+ * first keeps it as text. Fixed length, so no recursion (unlike the highlight). The value is checked after the match ([DateMentions.parse]);
  * one that is not a real date leaves the whole match the text it was. `[0-9]`, not `\d` (Android's ICU takes any
  * Unicode digit for `\d`).
  */
 private const val DATE_MENTION = """(<@date:([0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2})?)>)"""
 
-/** M156: the canvas dialect's escapes (`\=` too). */
-private val ESCAPED_CANVAS = Regex("""\\([_*~`$=])""")
+/**
+ * M230 (apps/shared/inline-format.json `color`): a text colour `{red}text{/}` in the canvas dialect (groups 32–34: the
+ * whole, the name, the text between), the last alternative, so a code span, a link, emphasis, a highlight or a URL that
+ * starts first keeps the braces as its text. The opener and the first closer `{/}` on one line, at least one character
+ * between and no opener between (one there could start a span itself, so the search stops: colours never nest); an
+ * escaped character counts as text. Unrolled like [HIGHLIGHT] (java.util.regex recurses once per repetition of a group
+ * with alternatives): it repeats once per backslash or other `{` in the span, not per character.
+ */
+// i18n: keep (inline-format pattern)
+private const val COLOR = """(\{(gray|brown|orange|yellow|green|blue|purple|pink|red)\}(?!\{/\})([^\\\n{]*(?:(?:\\.|\{(?!(?:gray|brown|orange|yellow|green|blue|purple|pink|red|/)\}))[^\\\n{]*)*)\{/\})"""
+
+/**
+ * M230: a background colour — a highlight's text as written starting with a colour's name in braces and something that
+ * is not white space after it (`=={red}text==`); else the whole is the marker's text.
+ */
+// i18n: keep (inline-format pattern)
+private val BACKGROUND_NAME = Regex("""^\{(gray|brown|orange|yellow|green|blue|purple|pink|red)\}(?=[^\s\p{Z}])""")
+
+/** M156: the canvas dialect's escapes (`\=` too). M230: `\{` before a colour's name and `}`, or before `/}`. */
+private val ESCAPED_CANVAS = Regex("""\\([_*~`$=]|\{(?=(?:gray|brown|orange|yellow|green|blue|purple|pink|red|/)\}))""")
 private val FULL_PATTERN = Regex("""(```([\s\S]*?)```)|$INLINE|(\n)""")
 private val FENCE_OPEN = Regex("""^```([A-Za-z0-9_+#.-]{0,20})\s*$""")
 private val FENCE_CLOSE = Regex("""^```\s*$""")
@@ -331,6 +362,16 @@ fun dateReading(line: String): String {
             if (url != null) {
                 val kept = bareUrl(url)
                 if (kept.length < match.value.length) from = match.range.first + kept.length
+                continue
+            }
+            // M230: a text colour's text is read on its own (its braces stay as written).
+            val colored = g[34]
+            if (g[32] != null && colored != null) {
+                val read = dateReading(colored.value)
+                if (read != colored.value) {
+                    out.append(line, last, colored.range.first).append(read)
+                    last = colored.range.last + 1
+                }
                 continue
             }
             val value = g[31]?.value ?: continue
@@ -473,12 +514,20 @@ private fun scanTokens(body: String, pattern: Regex, withBlocks: Boolean, canvas
                 val tex = (if (display) group(25) else group(27)) ?: ""
                 if (tex.length > MATH_MAX_LENGTH || tex.isBlank()) text(match.value) else tokens.add(BodyToken.Math(tex, display))
             }
-            canvas && group(28) != null -> tokens.add(BodyToken.Highlight(unescape(group(29) ?: "")))
+            canvas && group(28) != null -> {
+                // M230: `=={red}text==` is that background colour behind the rest (escapes read after the name is found).
+                val raw = group(29) ?: ""
+                val named = BACKGROUND_NAME.find(raw)
+                if (named == null) tokens.add(BodyToken.Highlight(unescape(raw)))
+                else tokens.add(BodyToken.Highlight(unescape(raw.substring(named.range.last + 1)), named.groupValues[1]))
+            }
             // M233: a date chip when the value is a real date (and time), else the whole token as text.
             canvas && group(30) != null -> {
                 val value = group(31) ?: ""
                 if (DateMentions.parse(value) != null) tokens.add(BodyToken.DateMention(value)) else text(match.value)
             }
+            // M230: a text colour; the text between is a line of the canvas dialect of its own (no colour in it).
+            canvas && group(32) != null -> tokens.add(BodyToken.Color(group(33) ?: "", scan(group(34) ?: "", pattern, withBlocks = false, canvas = true)))
             else -> tokens.add(BodyToken.Newline)
         }
         last = match.range.last + 1
@@ -937,6 +986,8 @@ fun visibleText(tokens: List<BodyToken>): String = buildString {
             is BodyToken.Italic -> append(visibleText(emphasisPieces(token.text)))
             is BodyToken.Strike -> append(visibleText(emphasisPieces(token.text)))
             is BodyToken.Highlight -> append(visibleText(emphasisPieces(token.text)))
+            // M230: a coloured span reads as its text.
+            is BodyToken.Color -> append(visibleText(token.tokens))
             is BodyToken.Code -> append(token.text)
             is BodyToken.CodeBlock -> append(token.text)
             is BodyToken.Link -> append(token.label ?: token.url)
@@ -979,6 +1030,7 @@ private fun inlineText(token: BodyToken): String = when (token) {
     is BodyToken.MentionAll -> "<!${token.target}>"
     is BodyToken.DateMention -> "<@date:${token.value}>" // the canvas dialect's only; a message keeps it as text
     is BodyToken.Math -> if (token.display) "$$" + token.tex + "$$" else "$" + token.tex + "$" // the source as written
+    is BodyToken.Color -> token.tokens.joinToString("") { inlineText(it) } // the canvas dialect's only
     BodyToken.Newline -> "\n"
 }
 

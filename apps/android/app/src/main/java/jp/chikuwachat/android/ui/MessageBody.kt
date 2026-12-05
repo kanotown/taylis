@@ -268,6 +268,8 @@ fun bodyInline(
     val mathColor = MaterialTheme.colorScheme.onSurface
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
     val markColor = highlightColor()
+    // M230: the canvas dialect's text and background colours ([TextColors]), the light or the dark theme's as the page's.
+    val darkPage = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     // M233 (WIKI.md §34.24): date chips are worded for this reader as drawn — their time zone and the app's language.
     val now = Instant.now()
     val zone = ZoneId.systemDefault()
@@ -293,101 +295,117 @@ fun bodyInline(
         fun AnnotatedString.Builder.emphasis(text: String) {
             for (piece in emphasisPieces(text)) if (piece is BodyToken.Text) appendWithEmoji(piece.text) else mention(piece)
         }
-        for (token in tokens) {
-            when (token) {
-                is BodyToken.Text -> appendWithEmoji(token.text)
-                is BodyToken.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { emphasis(token.text) }
-                is BodyToken.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { emphasis(token.text) }
-                is BodyToken.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { emphasis(token.text) }
-                // M156: the canvas dialect's marker (the search hits' colour on the desktop, soft in the dark theme too).
-                is BodyToken.Highlight -> withStyle(SpanStyle(background = markColor)) { emphasis(token.text) }
-                // Thin spaces either side so the background does not touch the letters (as on iOS).
-                is BodyToken.Code -> withStyle(SpanStyle(fontFamily = CodeFont, fontSize = 0.9.em, background = codeBackground)) { append(" " + token.text + " ") }
-                is BodyToken.CodeBlock -> withStyle(SpanStyle(fontFamily = CodeFont)) { append(token.text) }
-                is BodyToken.Link -> {
-                    val internal = internalBase?.let { Permalink.messageId(it, token.url) }
-                    val canvas = internalBase?.let { Permalink.canvasId(it, token.url) }
-                    val event = internalBase?.let { Permalink.eventId(it, token.url) }
-                    // M122: `page:<id>` (the canvas dialect) or this server's `/p/<id>`; `attachment:<id>` a file.
-                    val page = jp.chikuwachat.android.sync.WikiLinks.idOf(token.url) ?: internalBase?.let { Permalink.pageId(it, token.url) }
-                    val file = jp.chikuwachat.android.sync.WikiLinks.attachmentOf(token.url)
-                    val drive = internalBase?.let { Permalink.driveId(it, token.url) }
-                    val equipment = internalBase?.let { Permalink.equipmentId(it, token.url) }
-                    val written = token.label?.takeIf { it != token.url }
-                    // M203: checked first — the same link elsewhere is a page's title or a drive item's name.
-                    val cited = citationLinks[token.url]
-                    if (cited != null) {
-                        withLink(LinkAnnotation.Clickable("cited:" + token.url, TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { cited() }) {
-                            append("[" + (written ?: "?") + "]")
-                        }
-                    } else if (page != null) {
-                        val label = docLinks?.label?.invoke(page)
-                        val text = DocLinkText.page(label, written)
-                        val style = SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)
-                        if (docLinks != null && label !is jp.chikuwachat.android.sync.PageLabel.Hidden) {
-                            withLink(LinkAnnotation.Clickable("page:$page", TextLinkStyles(style)) { docLinks.open(page) }) { appendWithEmoji(text) }
-                        } else withStyle(if (docLinks == null) style else SpanStyle(color = mutedColor)) { appendWithEmoji(text) }
-                    } else if (file != null) {
-                        val text = DocLinkText.file(written)
-                        if (docLinks != null) {
-                            withLink(LinkAnnotation.Clickable("file:$file", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { docLinks.openFile(file) }) { append(text) }
-                        } else append(text)
-                    } else if (drive != null) {
-                        val text = jp.chikuwachat.android.sync.DriveLinks.label(driveLinks?.state?.invoke(drive))
-                        val style = SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)
-                        if (driveLinks != null) withLink(LinkAnnotation.Clickable("drive:$drive", TextLinkStyles(style)) { driveLinks.open(drive) }) { appendWithEmoji(text) }
-                        else withStyle(style) { appendWithEmoji(text) }
-                    } else if (internal != null && onOpenMessage != null) {
-                        withLink(LinkAnnotation.Clickable("message:$internal", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { onOpenMessage(internal) }) {
-                            val label = token.label?.takeIf { it != token.url }
-                            if (citations && label != null) append("[$label]")
-                            else append("💬 " + (label ?: L10n.str(R.string.message_body_view_message)))
-                        }
-                    } else if (canvas != null && onOpenCanvas != null) {
-                        withLink(LinkAnnotation.Clickable("canvas:$canvas", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { onOpenCanvas(canvas) }) {
-                            append("📄 " + (token.label?.takeIf { it != token.url } ?: L10n.str(R.string.common_open_canvas)))
-                        }
-                    } else if (event != null && onOpenEvent != null) {
-                        withLink(LinkAnnotation.Clickable("event:$event", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { onOpenEvent(event) }) {
-                            append("📅 " + (token.label?.takeIf { it != token.url } ?: L10n.str(R.string.common_open_event)))
-                        }
-                    } else if (equipment != null && onOpenEquipment != null) {
-                        withLink(LinkAnnotation.Clickable("equipment:$equipment", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { onOpenEquipment(equipment) }) {
-                            append("📦 " + (token.label?.takeIf { it != token.url } ?: L10n.str(R.string.lending_open_item)))
-                        }
-                    } else withLink(
-                    LinkAnnotation.Url(token.url, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))),
-                ) { append(token.label ?: token.url) }
-                }
-                is BodyToken.Mention, is BodyToken.MentionGroup, is BodyToken.MentionAll -> mention(token)
-                // M233: a date chip in the mentions' colour and weight on a soft tint (as the desktop's mentions), its
-                // words for this reader (「明日 15:00」); the annotation is the full date TalkBack reads ([spokenDates]).
-                is BodyToken.DateMention -> {
-                    pushStringAnnotation(DATE_SPOKEN_TAG, DateMentions.spoken(token.value, zone, language))
-                    withStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium, background = chipBackground)) {
-                        append("\u2009" + DateMentions.label(token.value, now, zone, language) + "\u2009")
+        /** [tint]: the text colour around (M230, a coloured span's), for the math, which tints its own image; null: none. */
+        fun AnnotatedString.Builder.appendTokens(tokens: List<BodyToken>, tint: Color?) {
+            for (token in tokens) {
+                when (token) {
+                    is BodyToken.Text -> appendWithEmoji(token.text)
+                    is BodyToken.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { emphasis(token.text) }
+                    is BodyToken.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { emphasis(token.text) }
+                    is BodyToken.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { emphasis(token.text) }
+                    // M156: the canvas dialect's marker (the search hits' colour on the desktop, soft in the dark theme too).
+                    // M230: a background colour (`=={red}text==`) is the palette's instead.
+                    is BodyToken.Highlight -> {
+                        val background = token.color?.let { TextColors.background(it, darkPage) } ?: markColor
+                        withStyle(SpanStyle(background = background)) { emphasis(token.text) }
                     }
-                    pop()
-                }
-                is BodyToken.Math -> {
-                    val source = if (token.display) "\$\$" + token.tex + "\$\$" else "\$" + token.tex + "\$"
-                    val rendered = MathRender.render(context, token.tex, mathFontPx, display = false, fontDescentPx = mathDescentPx)
-                    if (rendered == null) {
-                        // A formula AndroidMath cannot read: its source, code-like and muted.
-                        withStyle(SpanStyle(fontFamily = CodeFont, fontSize = 0.9.em, background = codeBackground, color = mutedColor)) { append(" " + source + " ") }
-                    } else {
-                        // Its box ends at the text's bottom (the font's descent below the baseline, which the bitmap
-                        // reaches too), so the formula's baseline is the text's; in em, so it follows the text size.
-                        val key = "math:" + rendered.width + "x" + rendered.height + ":" + token.tex
-                        inlineContent[key] = InlineTextContent(Placeholder((rendered.width / mathFontPx).em, (rendered.height / mathFontPx).em, PlaceholderVerticalAlign.TextBottom)) {
-                            Image(rendered.bitmap, contentDescription = null, colorFilter = ColorFilter.tint(mathColor), modifier = Modifier.fillMaxSize())
-                        }
-                        appendInlineContent(key, source)
+                    // M230: a text colour (`{red}text{/}`): what it holds drawn in it, each piece with its own style (mentions,
+                    // links and date chips keep their own colour).
+                    is BodyToken.Color -> {
+                        val color = TextColors.text(token.name, darkPage)
+                        if (color == null) appendTokens(token.tokens, tint)
+                        else withStyle(SpanStyle(color = color)) { appendTokens(token.tokens, color) }
                     }
+                    // Thin spaces either side so the background does not touch the letters (as on iOS).
+                    is BodyToken.Code -> withStyle(SpanStyle(fontFamily = CodeFont, fontSize = 0.9.em, background = codeBackground)) { append(" " + token.text + " ") }
+                    is BodyToken.CodeBlock -> withStyle(SpanStyle(fontFamily = CodeFont)) { append(token.text) }
+                    is BodyToken.Link -> {
+                        val internal = internalBase?.let { Permalink.messageId(it, token.url) }
+                        val canvas = internalBase?.let { Permalink.canvasId(it, token.url) }
+                        val event = internalBase?.let { Permalink.eventId(it, token.url) }
+                        // M122: `page:<id>` (the canvas dialect) or this server's `/p/<id>`; `attachment:<id>` a file.
+                        val page = jp.chikuwachat.android.sync.WikiLinks.idOf(token.url) ?: internalBase?.let { Permalink.pageId(it, token.url) }
+                        val file = jp.chikuwachat.android.sync.WikiLinks.attachmentOf(token.url)
+                        val drive = internalBase?.let { Permalink.driveId(it, token.url) }
+                        val equipment = internalBase?.let { Permalink.equipmentId(it, token.url) }
+                        val written = token.label?.takeIf { it != token.url }
+                        // M203: checked first — the same link elsewhere is a page's title or a drive item's name.
+                        val cited = citationLinks[token.url]
+                        if (cited != null) {
+                            withLink(LinkAnnotation.Clickable("cited:" + token.url, TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { cited() }) {
+                                append("[" + (written ?: "?") + "]")
+                            }
+                        } else if (page != null) {
+                            val label = docLinks?.label?.invoke(page)
+                            val text = DocLinkText.page(label, written)
+                            val style = SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)
+                            if (docLinks != null && label !is jp.chikuwachat.android.sync.PageLabel.Hidden) {
+                                withLink(LinkAnnotation.Clickable("page:$page", TextLinkStyles(style)) { docLinks.open(page) }) { appendWithEmoji(text) }
+                            } else withStyle(if (docLinks == null) style else SpanStyle(color = mutedColor)) { appendWithEmoji(text) }
+                        } else if (file != null) {
+                            val text = DocLinkText.file(written)
+                            if (docLinks != null) {
+                                withLink(LinkAnnotation.Clickable("file:$file", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { docLinks.openFile(file) }) { append(text) }
+                            } else append(text)
+                        } else if (drive != null) {
+                            val text = jp.chikuwachat.android.sync.DriveLinks.label(driveLinks?.state?.invoke(drive))
+                            val style = SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)
+                            if (driveLinks != null) withLink(LinkAnnotation.Clickable("drive:$drive", TextLinkStyles(style)) { driveLinks.open(drive) }) { appendWithEmoji(text) }
+                            else withStyle(style) { appendWithEmoji(text) }
+                        } else if (internal != null && onOpenMessage != null) {
+                            withLink(LinkAnnotation.Clickable("message:$internal", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { onOpenMessage(internal) }) {
+                                val label = token.label?.takeIf { it != token.url }
+                                if (citations && label != null) append("[$label]")
+                                else append("💬 " + (label ?: L10n.str(R.string.message_body_view_message)))
+                            }
+                        } else if (canvas != null && onOpenCanvas != null) {
+                            withLink(LinkAnnotation.Clickable("canvas:$canvas", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { onOpenCanvas(canvas) }) {
+                                append("📄 " + (token.label?.takeIf { it != token.url } ?: L10n.str(R.string.common_open_canvas)))
+                            }
+                        } else if (event != null && onOpenEvent != null) {
+                            withLink(LinkAnnotation.Clickable("event:$event", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { onOpenEvent(event) }) {
+                                append("📅 " + (token.label?.takeIf { it != token.url } ?: L10n.str(R.string.common_open_event)))
+                            }
+                        } else if (equipment != null && onOpenEquipment != null) {
+                            withLink(LinkAnnotation.Clickable("equipment:$equipment", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { onOpenEquipment(equipment) }) {
+                                append("📦 " + (token.label?.takeIf { it != token.url } ?: L10n.str(R.string.lending_open_item)))
+                            }
+                        } else withLink(
+                        LinkAnnotation.Url(token.url, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))),
+                    ) { append(token.label ?: token.url) }
+                    }
+                    is BodyToken.Mention, is BodyToken.MentionGroup, is BodyToken.MentionAll -> mention(token)
+                    // M233: a date chip in the mentions' colour and weight on a soft tint (as the desktop's mentions), its
+                    // words for this reader (「明日 15:00」); the annotation is the full date TalkBack reads ([spokenDates]).
+                    is BodyToken.DateMention -> {
+                        pushStringAnnotation(DATE_SPOKEN_TAG, DateMentions.spoken(token.value, zone, language))
+                        withStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium, background = chipBackground)) {
+                            append("\u2009" + DateMentions.label(token.value, now, zone, language) + "\u2009")
+                        }
+                        pop()
+                    }
+                    is BodyToken.Math -> {
+                        val source = if (token.display) "\$\$" + token.tex + "\$\$" else "\$" + token.tex + "\$"
+                        val rendered = MathRender.render(context, token.tex, mathFontPx, display = false, fontDescentPx = mathDescentPx)
+                        if (rendered == null) {
+                            // A formula AndroidMath cannot read: its source, code-like and muted.
+                            withStyle(SpanStyle(fontFamily = CodeFont, fontSize = 0.9.em, background = codeBackground, color = mutedColor)) { append(" " + source + " ") }
+                        } else {
+                            // Its box ends at the text's bottom (the font's descent below the baseline, which the bitmap
+                            // reaches too), so the formula's baseline is the text's; in em, so it follows the text size.
+                            // M230: in a coloured span, tinted with its colour (a key of its own).
+                            val key = "math:" + rendered.width + "x" + rendered.height + ":" + token.tex + (tint?.let { ":" + it.value } ?: "")
+                            inlineContent[key] = InlineTextContent(Placeholder((rendered.width / mathFontPx).em, (rendered.height / mathFontPx).em, PlaceholderVerticalAlign.TextBottom)) {
+                                Image(rendered.bitmap, contentDescription = null, colorFilter = ColorFilter.tint(tint ?: mathColor), modifier = Modifier.fillMaxSize())
+                            }
+                            appendInlineContent(key, source)
+                        }
+                    }
+                    BodyToken.Newline -> append("\n")
                 }
-                BodyToken.Newline -> append("\n")
             }
         }
+        appendTokens(tokens, null)
     }
     return BodyInline(::inline, inlineContent)
 }

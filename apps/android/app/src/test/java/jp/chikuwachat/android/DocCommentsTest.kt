@@ -189,6 +189,11 @@ class DocCommentsTest {
             listOf(BodyToken.Mention(alice.id), BodyToken.Text(" と "), BodyToken.MentionGroup("g1")), users,
             mapOf("g1" to GroupOut("g1", "研究室", createdBy = "", createdAt = "", updatedAt = "")),
         ))
+        // M230: colours read as the text they hold (a mention in a coloured span by name), as the server's visible text.
+        assertEquals(
+            CommentAnchorIn(0, 0, "これは重要 @Aliceで背景"),
+            CommentBlocks.draftAt("これは{red}**重要** <@${alice.id}>{/}で=={blue}背景==", 0, users, groups)!!.anchor,
+        )
     }
 
     private fun thread(id: String, line: Int?, state: String = "ok", resolved: Boolean = false, author: String = "u2", at: String = "2026-12-04T01:00:00Z") =
