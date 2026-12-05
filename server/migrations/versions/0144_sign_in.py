@@ -21,6 +21,15 @@ Create Date: 2026-12-03
 Downgrade: claim tickets and Apple requests go (an older server could not read them), and
 unused recovery links are revoked first (without `target_user_id` they would read as join links
 that make new accounts).
+
+Review v0.1.105-main (P2): the downgrade keeps each link's `kind`, `hosted_domain`,
+`is_private_email` and `linked_via` in `user_identities_0144_kept` (the older server never reads
+it), and the upgrade puts them back on the rows still there before dropping it. Before, a
+downgrade and an upgrade again classified every row as an organisation's Google account: a
+personal Google account invited to the server came back as `organization` with its address's
+domain as `hosted_domain`, so it was judged by the domains allowed for the organisation, and an
+Apple link lost its hidden-address flag. Rows the older server made meanwhile are classified as
+the first upgrade did (it links organisation accounts only).
 """
 
 from collections.abc import Sequence
@@ -33,6 +42,9 @@ revision: str = "0144"
 down_revision: str | None = "0143"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
+
+# What a downgrade keeps of the links' attributes for the next upgrade (review v0.1.105-main).
+KEPT = "user_identities_0144_kept"
 
 
 def upgrade() -> None:
@@ -54,6 +66,14 @@ def upgrade() -> None:
         "UPDATE user_identities SET hosted_domain = lower(split_part(email::text, '@', 2)) "
         "WHERE email IS NOT NULL AND position('@' in email::text) > 0"
     )
+    # Back from a downgrade of this revision: the links it kept are what they were.
+    if op.get_bind().execute(sa.text(f"SELECT to_regclass('{KEPT}')")).scalar() is not None:
+        op.execute(
+            "UPDATE user_identities u SET kind = k.kind, hosted_domain = k.hosted_domain, "
+            "is_private_email = k.is_private_email, linked_via = k.linked_via "
+            f"FROM {KEPT} k WHERE k.identity_id = u.id"
+        )
+        op.execute(f"DROP TABLE {KEPT}")
 
     op.add_column(
         "sso_requests",
@@ -148,6 +168,16 @@ def downgrade() -> None:
     op.drop_column("sso_requests", "purpose")
     op.drop_column("sso_requests", "provider")
 
+    # Kept for the next upgrade: the older schema cannot say a link is a personal account.
+    op.execute(f"DROP TABLE IF EXISTS {KEPT}")
+    op.execute(
+        f"CREATE TABLE {KEPT} (identity_id uuid PRIMARY KEY, kind varchar(16) NOT NULL, "
+        "hosted_domain citext, is_private_email boolean NOT NULL, linked_via varchar(16) NOT NULL)"
+    )
+    op.execute(
+        f"INSERT INTO {KEPT} (identity_id, kind, hosted_domain, is_private_email, linked_via) "
+        "SELECT id, kind, hosted_domain, is_private_email, linked_via FROM user_identities"
+    )
     op.drop_column("user_identities", "linked_via")
     op.drop_column("user_identities", "is_private_email")
     op.drop_column("user_identities", "hosted_domain")
