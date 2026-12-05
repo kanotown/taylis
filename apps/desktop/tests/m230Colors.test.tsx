@@ -193,6 +193,38 @@ describe("the 見たまま editor's Markdown (pageMarkdown, richMarkdown)", () =
     expect(serializeLine([textNode("{red}x", { type: "highlight" })], true)).toBe("==\\{red}x==");
   });
 
+  it("2,000 random runs of coloured text read back with every character and, where written, their colours", () => {
+    let seed = 230;
+    const next = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    const pick = <T,>(list: readonly T[]) => list[Math.floor(next() * list.length)]!;
+    // (No URL and no backslash here: a URL runs on into the punctuation typed after it, and a backslash before a mark's sign
+    // inside emphasis loses itself, whatever the colours — limits older than M230; a backslash before a colour's sign is
+    // the case below.)
+    const bits = ["a", "字", " ", "{", "}", "/", "{red}", "{/}", "{teal}", "*", "_", "=", "==", "`", "$", "x_y", "@", "<", "[", "]"];
+    const plainOf = (nodes: readonly RichNode[]) => nodes.map((node) => node.text ?? "").join("");
+    for (let k = 0; k < 2000; k++) {
+      const nodes: RichNode[] = [];
+      for (let n = 1 + Math.floor(next() * 4); n > 0; n--) {
+        let text = "";
+        for (let c = 1 + Math.floor(next() * 4); c > 0; c--) text += pick(bits);
+        const marks: Array<{ type: string; attrs?: Record<string, unknown> }> = [];
+        const format = pick(["", "", "bold", "italic", "strike", "code", "highlight"]);
+        if (format === "highlight") marks.push({ type: "highlight", attrs: { color: pick([null, "red", "blue"]) } });
+        else if (format) marks.push({ type: format });
+        if (format !== "highlight" && next() < 0.6) marks.push(color(pick(["red", "blue", "green"])));
+        nodes.push(marks.length ? { type: "text", text, marks } : { type: "text", text });
+      }
+      const line = serializeLine(nodes, true);
+      expect(line.includes("\n"), line).toBe(false);
+      const read = pageToDoc(line).content ?? [];
+      const back = read.length === 1 && read[0]!.type === "paragraph" ? (read[0]!.content ?? []) : null;
+      if (!back) continue; // a line that reads as a block (a list, a heading) is the writer's job a level up
+      // No character is lost or gained (zero-width spaces aside), and the line is written the same again.
+      expect(plainOf(back).replace(/​/g, ""), JSON.stringify(nodes)).toBe(plainOf(nodes).replace(/​/g, ""));
+      expect(serializeLine(back, true), JSON.stringify(nodes)).toBe(line);
+    }
+  });
+
   it("what a span cannot hold is written without its colour (a closer in code, a backslash before an opener)", () => {
     expect(serializeLine([textNode("a{/}b", { type: "code" }, color("red"))], true)).toBe("`a{/}b`");
     const written = serializeLine([textNode("a\\"), textNode("b", color("red"))], true);

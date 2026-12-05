@@ -467,7 +467,8 @@ function emitPieces(pieces: readonly Piece[], canvas = false): Emitted[] {
     const color = pieces[from]!.color;
     let to = from + 1;
     while (to < pieces.length && pieces[to]!.color === color) to++;
-    const run = pieces.slice(from, to);
+    // A URL typed in a span's text is the link the renderer reads there: written as one (never bare, see emitRun).
+    const run = color ? pieces.slice(from, to).flatMap(urlPieces) : pieces.slice(from, to);
     if (color && run.every((piece) => !(piece.kind === "code" || piece.kind === "math" || piece.kind === "link") || !(COLOR_SIGN_ANY.test(piece.text) || COLOR_SIGN_ANY.test(piece.href ?? "")))) {
       out.push({ expect: [], raw: `{${color}}` });
       out.push(...emitRun(run, canvas, color));
@@ -479,6 +480,20 @@ function emitPieces(pieces: readonly Piece[], canvas = false): Emitted[] {
 }
 
 const uncolored = (piece: Piece): Piece => (piece.color ? { ...piece, color: undefined } : piece);
+
+/** M230: a text piece with its bare URLs as link pieces (as the renderer reads them), the colour kept. */
+function urlPieces(piece: Piece): Piece[] {
+  if (piece.kind !== "text" || !piece.text.includes("http")) return [piece];
+  const out: Piece[] = [];
+  let last = 0;
+  for (const { index, url } of bareUrlsIn(piece.text)) {
+    if (index > last) out.push({ ...piece, text: piece.text.slice(last, index) });
+    out.push({ kind: "link", text: url, href: url, color: piece.color });
+    last = index + url.length;
+  }
+  if (last < piece.text.length) out.push({ ...piece, text: piece.text.slice(last) });
+  return out.length > 0 ? out : [piece];
+}
 /** M230: a colour's sign anywhere in a text (a code span or a formula cannot escape it). */
 const COLOR_SIGN_ANY = new RegExp(COLOR_SIGN.source.replace(/^\^/, ""));
 /** M230: the `{` of a colour's sign (escaped `\{` inside emphasis and highlights in a span). */
