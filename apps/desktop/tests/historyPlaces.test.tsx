@@ -34,6 +34,13 @@ vi.mock("../src/ui/viewScrollMemory", async (original) => {
   return { ...real, useViewScrollMemory };
 });
 
+// The whole MainScreen with a fake server per test: slower than the 5 s default on CI's shared runners (2026-12-05: the
+// first test took 5.3 s there, timed out without stopping its engine, and the next ones failed on its leftovers).
+vi.setConfig({ testTimeout: 20_000 });
+
+/** Every world a test started: stopped after it even when the test failed or timed out. */
+const started: World[] = [];
+
 beforeEach(() => {
   clearScrollMemories();
   viewRestores.length = 0;
@@ -49,6 +56,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  for (const w of started.splice(0)) w.engine.stop();
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -78,6 +86,7 @@ const settle = async (w: World) => {
  */
 async function setup(more: Record<string, unknown> = {}, wiki: FakeWiki | null = null, follow = false) {
   const w = world({ posts: 1, lastRead: 1 });
+  started.push(w);
   const extra = (name: string) => {
     const channel = w.server.createChannel(name, w.alice.id);
     w.server.join(channel.id, w.bob.id);
