@@ -19,7 +19,7 @@ from typing import Any
 
 import jwt
 
-from app.modules.sso.oidc import OIDCError, SigningKeySource
+from app.modules.sso.oidc import OIDCError, SigningKeySource, jwks_client
 
 ISSUER = "https://appleid.apple.com"
 JWKS_URL = "https://appleid.apple.com/auth/keys"
@@ -47,14 +47,12 @@ class AppleClaims:
 
 
 class AppleIdTokens:
-    """Verifies an Apple ID token: RS256 with Apple's keys (cached an hour; an unknown `kid`
-    refetches the set), `iss`, `aud` among the accepted bundle IDs, `exp` / `iat`, `sub`. The
-    nonce is the caller's (it knows the request)."""
+    """Verifies an Apple ID token: RS256 with Apple's keys (the set cached an hour, no key kept
+    longer: oidc.jwks_client; an unknown `kid` refetches the set), `iss`, `aud` among the accepted
+    bundle IDs, `exp` / `iat`, `sub`. The nonce is the caller's (it knows the request)."""
 
     def __init__(self, *, keys: SigningKeySource | None = None, timeout_seconds: int = 10) -> None:
-        self._keys: SigningKeySource = keys or jwt.PyJWKClient(
-            JWKS_URL, cache_keys=True, lifespan=3600, timeout=timeout_seconds
-        )
+        self._keys: SigningKeySource = keys or jwks_client(JWKS_URL, timeout=timeout_seconds)
 
     async def verify(self, token: str, *, audiences: list[str]) -> AppleClaims:
         if not audiences:

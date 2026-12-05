@@ -54,6 +54,23 @@ class SigningKeySource(Protocol):
     def get_signing_key_from_jwt(self, token: str) -> jwt.PyJWK: ...
 
 
+# How long a provider's published key set is trusted before it is fetched again.
+JWKS_LIFESPAN_SECONDS = 3600
+
+
+def jwks_client(url: str, *, timeout: float) -> jwt.PyJWKClient:
+    """A provider's published keys (Google's, Apple's): the whole set cached for an hour, refetched
+    on an unknown `kid` (Google rotates its keys every few weeks).
+
+    Review v0.1.105-main (P2): without PyJWKClient's per-`kid` cache (`cache_keys`). That cache is
+    an LRU with no expiry, so a key the provider had stopped publishing stayed accepted for good
+    once it had been used; the key set's own cache is the only one, and an hour after the provider
+    drops a key it is not taken any more."""
+    return jwt.PyJWKClient(
+        url, cache_keys=False, lifespan=JWKS_LIFESPAN_SECONDS, timeout=int(timeout)
+    )
+
+
 class GoogleOIDC:
     name = "google"
     AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -72,10 +89,7 @@ class GoogleOIDC:
     ) -> None:
         self.client_id = client_id
         self._client_secret = client_secret
-        # Google rotates its keys every few weeks; PyJWKClient refetches the set on an unknown kid.
-        self._keys: SigningKeySource = keys or jwt.PyJWKClient(
-            self.JWKS_URL, cache_keys=True, lifespan=3600, timeout=int(timeout_seconds)
-        )
+        self._keys: SigningKeySource = keys or jwks_client(self.JWKS_URL, timeout=timeout_seconds)
         self._transport = transport
         self._timeout = timeout_seconds
 
