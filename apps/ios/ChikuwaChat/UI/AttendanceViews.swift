@@ -32,8 +32,7 @@ struct AttendanceView: View {
         .toolbar {
             if let board = store.attendance, !controller.isGuest {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Text("在室 \(AttendanceRules.inRoomCount(board, users: store.users.values)) 人")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    AttendanceCountLabel(summary: AttendanceRules.inRoomSummary(board, users: store.users.values))
                 }
             }
         }
@@ -86,10 +85,26 @@ struct AttendanceView: View {
                             .disabled(busy || AttendanceRules.cleanNote(note) == mine.note.flatMap(AttendanceRules.cleanNote))
                     }
                 }
+                // M240 (PRESENCE.md §12 P5): only while the board counts rooms in two places or more.
+                if let places = AttendanceRules.homePlaceChoices(board) {
+                    Picker(selection: homePlace) {
+                        Text("指定しない").tag(String?.none)
+                        ForEach(places, id: \.self) { place in Text(verbatim: place).tag(String?.some(place)) }
+                    } label: {
+                        Text("ふだんの部屋")
+                    }
+                    .pickerStyle(.menu)
+                }
             } header: {
                 Text("自分の状態")
             } footer: {
-                if mine == nil { Text("まだ状態を選んでいません。上のボタンで選べます") }
+                let places = AttendanceRules.homePlaceChoices(board) != nil
+                if mine == nil || places {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if mine == nil { Text("まだ状態を選んでいません。上のボタンで選べます") }
+                        if places { Text("ふだんの部屋を決めると、ほかの場所の状態はボタンの後ろに並びます") }
+                    }
+                }
             }
 
             if board.canPersonalize {
@@ -176,6 +191,12 @@ struct AttendanceView: View {
         .buttonStyle(.plain)
     }
 
+    /// 「ふだんの部屋」: mine while it is one of the places, else 「指定しない」; a pick goes to the server.
+    private var homePlace: Binding<String?> {
+        Binding(get: { AttendanceRules.homePlaceSelection(store.attendance) },
+                set: { place in Task { await controller.setMyHomePlace(place) } })
+    }
+
     private func choose(_ stateId: String, note: String?) {
         guard !busy else { return }
         busy = true
@@ -188,6 +209,28 @@ struct AttendanceView: View {
     private func saveNote(_ mine: AttendanceEntryOut) {
         noteFocused = false
         choose(mine.stateId, note: AttendanceRules.cleanNote(note))
+    }
+}
+
+/// 「在室 n 人」 above the board. With a breakdown (M240, PRESENCE.md §12 P4) the places' counts go on a second, smaller
+/// line — 「在室 15 人（日立 12・水戸 3）」 on one line is too wide beside the centred title — and it reads as that one
+/// sentence.
+struct AttendanceCountLabel: View {
+    let summary: AttendancePlaces.Summary
+
+    var body: some View {
+        if let breakdown = AttendanceRules.breakdownText(summary) {
+            VStack(alignment: .trailing, spacing: 0) {
+                Text("在室 \(summary.total) 人").font(.subheadline)
+                Text(verbatim: breakdown).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(AttendanceRules.inRoomText(summary))
+        } else {
+            Text("在室 \(summary.total) 人").font(.subheadline).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -468,6 +511,23 @@ extension AppController {
             await engine?.loadAttendance()
             return true
         } catch {
+            self.error = describe(error)
+            return false
+        }
+    }
+
+    /// M240 (PRESENCE.md §12 P5): my home place (nil = none). The buttons move at once; a refusal puts the old one back
+    /// (the reason goes to the banner). My other devices read the board again on attendance.config_updated.
+    @discardableResult
+    func setMyHomePlace(_ place: String?) async -> Bool {
+        guard let api, let board = store.attendance else { return false }
+        let before = board.homePlace
+        store.setAttendanceHomePlace(place)
+        do {
+            store.setAttendanceHomePlace(try await api.setAttendanceHomePlace(place).homePlace)
+            return true
+        } catch {
+            store.setAttendanceHomePlace(before)
             self.error = describe(error)
             return false
         }

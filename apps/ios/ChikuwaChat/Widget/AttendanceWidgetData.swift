@@ -18,9 +18,11 @@ struct AttendanceWidgetState: Codable, Equatable, Hashable, Identifiable {
     let kind: String
     let position: Int
     var archived: Bool
+    /// M240 (PRESENCE.md §12): the workspace state's place name; nil = none (and in a snapshot from before M240).
+    var place: String?
 
     init(id: String, ownerId: String?, label: String, icon: String?, emoji: String?, color: String, kind: String, position: Int,
-         archived: Bool = false) {
+         archived: Bool = false, place: String? = nil) {
         self.id = id
         self.ownerId = ownerId
         self.label = label
@@ -30,9 +32,10 @@ struct AttendanceWidgetState: Codable, Equatable, Hashable, Identifiable {
         self.kind = kind
         self.position = position
         self.archived = archived
+        self.place = place
     }
 
-    private enum CodingKeys: String, CodingKey { case id, ownerId, label, icon, emoji, color, kind, position, archived }
+    private enum CodingKeys: String, CodingKey { case id, ownerId, label, icon, emoji, color, kind, position, archived, place }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -45,8 +48,11 @@ struct AttendanceWidgetState: Codable, Equatable, Hashable, Identifiable {
         kind = try c.decode(String.self, forKey: .kind)
         position = try c.decode(Int.self, forKey: .position)
         archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+        place = try c.decodeIfPresent(String.self, forKey: .place)
     }
 }
+
+extension AttendanceWidgetState: AttendancePlaceState {}
 
 /// One person's current state (GET /attendance's `entries`, PUT /attendance/me's answer).
 struct AttendanceWidgetEntry: Codable, Equatable {
@@ -61,13 +67,16 @@ struct AttendanceWidgetBoard: Decodable, Equatable {
     let enabled: Bool
     var states: [AttendanceWidgetState] = []
     var entries: [AttendanceWidgetEntry] = []
+    /// M240: my home place (nil = none, and from a server before M240).
+    var homePlace: String?
 
-    private enum CodingKeys: String, CodingKey { case enabled, states, entries }
+    private enum CodingKeys: String, CodingKey { case enabled, states, entries, homePlace }
 
-    init(enabled: Bool, states: [AttendanceWidgetState] = [], entries: [AttendanceWidgetEntry] = []) {
+    init(enabled: Bool, states: [AttendanceWidgetState] = [], entries: [AttendanceWidgetEntry] = [], homePlace: String? = nil) {
         self.enabled = enabled
         self.states = states
         self.entries = entries
+        self.homePlace = homePlace
     }
 
     init(from decoder: Decoder) throws {
@@ -75,6 +84,7 @@ struct AttendanceWidgetBoard: Decodable, Equatable {
         enabled = try c.decode(Bool.self, forKey: .enabled)
         states = try c.decodeIfPresent([AttendanceWidgetState].self, forKey: .states) ?? []
         entries = try c.decodeIfPresent([AttendanceWidgetEntry].self, forKey: .entries) ?? []
+        homePlace = try c.decodeIfPresent(String.self, forKey: .homePlace)
     }
 }
 
@@ -113,6 +123,9 @@ struct AttendanceWidgetSnapshot: Codable, Equatable {
     /// The people on the board, for the faces of those in the room (names and initials' colours; nil in a snapshot
     /// written before they were kept). The widget's own refresh keeps them: GET /attendance names nobody.
     var people: [WidgetPerson]? = nil
+    /// M240 (PRESENCE.md §12 P5): my home place, which orders the buttons as in the app (nil in a snapshot written
+    /// before it was kept).
+    var homePlace: String? = nil
 
     /// The snapshot is old enough for the widget to ask the server again when it is drawn (it is also asked when a
     /// refresh failed).
@@ -147,19 +160,11 @@ enum AttendanceWidgetRules {
         state(snapshot, myEntry(snapshot)?.stateId)
     }
 
-    private static let japanese = Locale(identifier: "ja")
-
-    private static func byPosition(_ a: AttendanceWidgetState, _ b: AttendanceWidgetState) -> Bool {
-        a.position != b.position ? a.position < b.position : a.label.compare(b.label, locale: japanese) == .orderedAscending
-    }
-
     /// My buttons, as in the app (AttendanceRules.myChoices): the workspace's states, then mine (deleted ones are not
-    /// offered), each in its order.
+    /// offered), each in its order; with my home place, the other places' states after the rest of the workspace's
+    /// (M240, AttendancePlaces.buttons).
     static func choices(_ snapshot: AttendanceWidgetSnapshot) -> [AttendanceWidgetState] {
-        let live = snapshot.states.filter { !$0.archived }
-        let workspace = live.filter { $0.ownerId == nil }.sorted(by: byPosition)
-        let mine = live.filter { $0.ownerId == snapshot.userId }.sorted(by: byPosition)
-        return workspace + mine
+        AttendancePlaces.buttons(snapshot.states, me: snapshot.userId, homePlace: snapshot.homePlace)
     }
 
     /// The medium widget's buttons: the first few of my buttons.
@@ -212,9 +217,17 @@ enum AttendanceWidgetRules {
 
     /// 「在室 n 人」: the people on the board whose state is of the in_room kind (the app's AttendanceRules.inRoomCount;
     /// `entries` holds only the people on the board).
-    static func inRoomCount(_ snapshot: AttendanceWidgetSnapshot) -> Int {
-        let counted = Set(snapshot.states.filter { $0.kind == countedKind }.map(\.id))
-        return snapshot.entries.filter { counted.contains($0.stateId) }.count
+    static func inRoomCount(_ snapshot: AttendanceWidgetSnapshot) -> Int { inRoomSummary(snapshot).total }
+
+    /// M240 (PRESENCE.md §12 P2–P4): the count and, with rooms in two places or more, each place's (the app's
+    /// AttendanceRules.inRoomSummary).
+    static func inRoomSummary(_ snapshot: AttendanceWidgetSnapshot) -> AttendancePlaces.Summary {
+        AttendancePlaces.summary(snapshot.states, stateIds: snapshot.entries.map(\.stateId))
+    }
+
+    /// The breakdown, 「日立 12・水戸 3」, in the widget's language (nil: none).
+    static func breakdownText(_ summary: AttendancePlaces.Summary) -> String? {
+        summary.places.map { AttendancePlaces.breakdownText($0) { widgetText("\($0)・\($1)") } }
     }
 
     /// The note a button sends, as in the app (AttendanceRules.noteForChoice): pressing my current state keeps my
@@ -268,6 +281,7 @@ enum AttendanceWidgetRules {
         next.available = board.enabled
         next.states = board.states
         next.entries = board.entries
+        next.homePlace = board.homePlace
         next.problem = nil
         next.updatedAt = now
         return next

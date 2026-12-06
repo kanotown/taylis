@@ -564,6 +564,28 @@
         }
       }
     },
+    "%@・%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@・%2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@、%2$@"
+          }
+        }
+      }
+    },
     "%@（%@）" : {
       "localizations" : {
         "en" : {
@@ -1934,6 +1956,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "为此帖子的照片和视频（%lld 项）选择相册。"
+          }
+        }
+      }
+    },
+    "ふだんの部屋" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usual room"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "常用房间"
+          }
+        }
+      }
+    },
+    "ふだんの部屋を決めると、ほかの場所の状態はボタンの後ろに並びます" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With a usual room, the states of the other places move to the end of your buttons"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置常用房间后，其他地点的状态会排在按钮的后面"
           }
         }
       }
@@ -4930,6 +4984,28 @@
         }
       }
     },
+    "在室 %lld 人（%@）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld in the room (%2$@)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "在室 %1$lld 人（%2$@）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在室 %1$lld 人（%2$@）"
+          }
+        }
+      }
+    },
     "在室と帰宅を切り替えます" : {
       "localizations" : {
         "en" : {
@@ -5326,6 +5402,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "发布后，会话中的 AI 机器人会在话题中回复要点、决定事项和待办（所有人可见）。"
+          }
+        }
+      }
+    },
+    "指定しない" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不指定"
           }
         }
       }

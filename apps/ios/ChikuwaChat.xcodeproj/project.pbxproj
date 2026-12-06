@@ -257,6 +257,8 @@
 		898C1A5E7E2277BAB3861CAE /* Sso.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB3F2CADCA41FD225E3FA9DF /* Sso.swift */; };
 		8998B1050EA11E66D3CA4370 /* ShareDestinations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F19E68FDBB339A0ED60097D /* ShareDestinations.swift */; };
 		89A3E0C3F3E2FFBFC78A8EB9 /* AiSummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6F9B88F9FF89A05C04EF723 /* AiSummaryView.swift */; };
+		89D6FDDC544DC2025C71416D /* AttendancePlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7427466E49CE99FCC374C459 /* AttendancePlaces.swift */; };
+		8A0EDC7995565D63147E505D /* AttendancePlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7427466E49CE99FCC374C459 /* AttendancePlaces.swift */; };
 		8BEA0C053DBFC09FF6597579 /* AppPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 318BEB3F1E94DBD1EAFD1D1F /* AppPalette.swift */; };
 		8BF7B083F5758F11D1414F33 /* InviteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FB071937EF97C9E53923BC8 /* InviteTests.swift */; };
 		8E5768DD60AD781C559EC640 /* CanvasesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DE37DCC9FD7E1E12869EB81 /* CanvasesView.swift */; };
@@ -427,6 +429,7 @@
 		EA92E8296256F189651A1B47 /* WidgetSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 067D57885D2336C0C964A251 /* WidgetSupport.swift */; };
 		EAAE7B92CDA78833C1DF4F4A /* TaskForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4E163AE2421C62B73980FB9 /* TaskForm.swift */; };
 		EB3D1EA870C9AD0DF4A5F9B3 /* Actions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A16BF46807872400BF73B0C /* Actions.swift */; };
+		ED198137CB43E0A16BC41EC6 /* AttendancePlacesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2AC3BC48FB52B72F56F322B /* AttendancePlacesTests.swift */; };
 		EDA87000DF31685194047A41 /* WorkflowModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2130A3A2160C181A9D70A45 /* WorkflowModels.swift */; };
 		EDDA7B56DBA5B948E7557B5B /* CanvasSave.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9393E38B1CAB5781D5AF359 /* CanvasSave.swift */; };
 		EDE53AD32D895962D18304A7 /* ComposerFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 191961E1D178CA371B035C04 /* ComposerFormat.swift */; };
@@ -712,6 +715,7 @@
 		72879EA8557DCBD4F44B68E7 /* DMPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DMPreviewTests.swift; sourceTree = "<group>"; };
 		72DCFCCE3FD61BF30C5CBEF3 /* DriveUploadsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriveUploadsView.swift; sourceTree = "<group>"; };
 		731D97E0E5B5A587620ABE48 /* YouRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouRules.swift; sourceTree = "<group>"; };
+		7427466E49CE99FCC374C459 /* AttendancePlaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendancePlaces.swift; sourceTree = "<group>"; };
 		7506EE6F93594C69044456A6 /* DmPinsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DmPinsTests.swift; sourceTree = "<group>"; };
 		754ADD087BE9D502CB8699C8 /* EmbedProvidersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbedProvidersTests.swift; sourceTree = "<group>"; };
 		75FB7B9DFEF2B0FBC001D1A0 /* AiHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AiHub.swift; sourceTree = "<group>"; };
@@ -908,6 +912,7 @@
 		F1AA01730F6E993B9EFB406B /* AvatarCrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarCrop.swift; sourceTree = "<group>"; };
 		F1DA594D13B44E354CEF7906 /* WikiDbModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WikiDbModels.swift; sourceTree = "<group>"; };
 		F2514359D7FCDBE0E8916EF8 /* CanvasesListTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasesListTests.swift; sourceTree = "<group>"; };
+		F2AC3BC48FB52B72F56F322B /* AttendancePlacesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendancePlacesTests.swift; sourceTree = "<group>"; };
 		F4B2BB586E878AEEC2A31668 /* Share.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Share.swift; sourceTree = "<group>"; };
 		F6C06F2A75D6F2989EA46716 /* UpsideDownList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpsideDownList.swift; sourceTree = "<group>"; };
 		F6DCE6D93A3F67867298163D /* InitialsAvatar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InitialsAvatar.swift; sourceTree = "<group>"; };
@@ -941,6 +946,7 @@
 			isa = PBXGroup;
 			children = (
 				67D57345E7590757CCB1C214 /* AttendanceIntents.swift */,
+				7427466E49CE99FCC374C459 /* AttendancePlaces.swift */,
 				3861444D59499C37AFA1C11D /* AttendanceWidgetData.swift */,
 				6780C52C05AEC899D8C039CD /* AttendanceWidgetViews.swift */,
 				D659F0CE540DBFCF07E4FD6A /* TodayWidgetData.swift */,
@@ -1144,6 +1150,7 @@
 				B39D19A1583E728EFD615070 /* AnimatedImagesTests.swift */,
 				B04D62C7707EB64D28E1A801 /* ApiClientTests.swift */,
 				19ED6A2353A1DDA2A109F9CF /* AttendanceIconsTests.swift */,
+				F2AC3BC48FB52B72F56F322B /* AttendancePlacesTests.swift */,
 				0815AEE82FDCF4CB67CEE9D9 /* AttendanceTests.swift */,
 				8DAA0A0E697B165676918BAE /* AttendanceWidgetTests.swift */,
 				5D7C4221F1AA22131FC80112 /* AvatarCropTests.swift */,
@@ -1766,6 +1773,7 @@
 				FA012A0B5840CF197E397AC9 /* AnimatedImagesTests.swift in Sources */,
 				94795BEA74A315E918DE49B2 /* ApiClientTests.swift in Sources */,
 				25A2653863CF8AFBEE18FF3C /* AttendanceIconsTests.swift in Sources */,
+				ED198137CB43E0A16BC41EC6 /* AttendancePlacesTests.swift in Sources */,
 				FB99B6642BA7103F31C51E20 /* AttendanceTests.swift in Sources */,
 				F240294E0141C019E3959CD2 /* AttendanceWidgetTests.swift in Sources */,
 				63D511767DA278A39282C0C2 /* AvatarCropTests.swift in Sources */,
@@ -1932,6 +1940,7 @@
 			files = (
 				0CC51D00760E7F65D51A2B57 /* AttendanceControl.swift in Sources */,
 				2E624141C9416CBCE467FA45 /* AttendanceIntents.swift in Sources */,
+				8A0EDC7995565D63147E505D /* AttendancePlaces.swift in Sources */,
 				F37484FC1C7EB166B62CD44D /* AttendanceWidget.swift in Sources */,
 				334590D0CDE184907FBEC169 /* AttendanceWidgetData.swift in Sources */,
 				BC91E297A14A25669D7DCAC8 /* AttendanceWidgetViews.swift in Sources */,
@@ -1998,6 +2007,7 @@
 				87D5C0005E42931798E9AA34 /* AttendanceIcons.swift in Sources */,
 				E13F59E5C1F471B3C9C79709 /* AttendanceIntents.swift in Sources */,
 				0B4055EEB8CF53A0CC844FFB /* AttendanceModels.swift in Sources */,
+				89D6FDDC544DC2025C71416D /* AttendancePlaces.swift in Sources */,
 				9D48964CCB4593EA18B69859 /* AttendanceViews.swift in Sources */,
 				52C999FCB1FD6FDBC3CFFA24 /* AttendanceWidgetData.swift in Sources */,
 				912D7E5A21BAE6A93983B970 /* AttendanceWidgetViews.swift in Sources */,

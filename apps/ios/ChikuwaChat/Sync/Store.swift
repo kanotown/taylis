@@ -536,6 +536,12 @@ final class Store {
         if let held = actionStatuses[key], ActionRules.isNewer(held.fetchedAt, than: status.fetchedAt) { return }
         if actionStatuses[key] != status { actionStatuses[key] = status }
     }
+    /// M240: my home place (my change, at once and as answered; another device's arrives with GET /attendance).
+    func setAttendanceHomePlace(_ place: String?) {
+        guard var board = attendance, board.homePlace != place else { return }
+        board.homePlace = place
+        attendance = board
+    }
     /// One person's row (attendance.updated, or my own change answered). False when its state is not on the board held
     /// here (someone's new own state): the caller reads the board again.
     @discardableResult

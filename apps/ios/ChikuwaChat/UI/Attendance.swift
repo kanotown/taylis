@@ -30,12 +30,11 @@ enum AttendanceRules {
         board?.enabled == true && personRoles.contains(role ?? "")
     }
 
-    /// My buttons: the workspace's states, then mine (deleted ones are not offered), each in its order.
+    /// My buttons (and the quick switch's rows): the workspace's states, then mine (deleted ones are not offered), each in
+    /// its order; with my home place, the other places' states after the rest of the workspace's (M240,
+    /// AttendancePlaces.buttons).
     static func myChoices(_ board: AttendanceBoardOut, me: String?) -> [AttendanceStateOut] {
-        let live = board.states.filter { !$0.archived }
-        let workspace = live.filter { $0.ownerId == nil }.sorted(by: byPosition)
-        let mine = me.map { id in live.filter { $0.ownerId == id }.sorted(by: byPosition) } ?? []
-        return workspace + mine
+        AttendancePlaces.buttons(board.states, me: me, homePlace: board.homePlace)
     }
 
     /// My own states (the editor).
@@ -136,8 +135,36 @@ enum AttendanceRules {
 
     /// 「在室 n 人」: people on the board whose state is of the in_room kind.
     static func inRoomCount(_ board: AttendanceBoardOut, users: some Sequence<UserPublic>) -> Int {
+        inRoomSummary(board, users: users).total
+    }
+
+    /// M240 (PRESENCE.md §12 P2–P4): 「在室 n 人」 and, with rooms in two places or more, each place's count — of the people
+    /// on the board.
+    static func inRoomSummary(_ board: AttendanceBoardOut, users: some Sequence<UserPublic>) -> AttendancePlaces.Summary {
         let present = Set(users.filter(onBoard).map(\.id))
-        return board.entries.filter { present.contains($0.userId) && state(board, $0.stateId)?.kind == "in_room" }.count
+        return AttendancePlaces.summary(board.states, stateIds: board.entries.filter { present.contains($0.userId) }.map(\.stateId))
+    }
+
+    /// The breakdown, 「日立 12・水戸 3」 (nil: none).
+    static func breakdownText(_ summary: AttendancePlaces.Summary) -> String? {
+        summary.places.map { AttendancePlaces.breakdownText($0) { tr("\($0)・\($1)") } }
+    }
+
+    /// 「在室 15 人（日立 12・水戸 3）」, or 「在室 15 人」 without a breakdown (P4).
+    static func inRoomText(_ summary: AttendancePlaces.Summary) -> String {
+        guard let breakdown = breakdownText(summary) else { return tr("在室 \(summary.total) 人") }
+        return tr("在室 \(summary.total) 人（\(breakdown)）")
+    }
+
+    /// The home place picker's places (P5), shown only with a breakdown; nil: no picker.
+    static func homePlaceChoices(_ board: AttendanceBoardOut?) -> [String]? {
+        board.flatMap { AttendancePlaces.places($0.states) }
+    }
+
+    /// The picker's selection: my home place while it is one of the places, else 「指定しない」 (nil).
+    static func homePlaceSelection(_ board: AttendanceBoardOut?) -> String? {
+        guard let board, let home = board.homePlace, homePlaceChoices(board)?.contains(home) == true else { return nil }
+        return home
     }
 
     /// 「9:15 から」 today, 「10/6 18:02 から」 earlier (the device's time zone).

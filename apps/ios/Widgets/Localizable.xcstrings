@@ -17,6 +17,28 @@
         }
       }
     },
+    "%@・%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@・%2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@、%2$@"
+          }
+        }
+      }
+    },
     "Taylis を開いてサインインしてください" : {
       "localizations" : {
         "en" : {
@@ -301,6 +323,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在室 %lld 人"
+          }
+        }
+      }
+    },
+    "在室 %lld 人（%@）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld in the room (%2$@)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "在室 %1$lld 人（%2$@）"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在室 %1$lld 人（%2$@）"
           }
         }
       }

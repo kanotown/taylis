@@ -19,7 +19,7 @@ extension AppController {
         let onBoard = Set(users.filter(AttendanceRules.onBoard).map(\.id))
         let states = (board?.states ?? []).map {
             AttendanceWidgetState(id: $0.id, ownerId: $0.ownerId, label: $0.label, icon: $0.icon, emoji: $0.emoji, color: $0.color,
-                                  kind: $0.kind, position: $0.position, archived: $0.archived)
+                                  kind: $0.kind, position: $0.position, archived: $0.archived, place: $0.place)
         }
         let entries = (board?.entries ?? []).filter { onBoard.contains($0.userId) || $0.userId == meId }.map {
             AttendanceWidgetEntry(userId: $0.userId, stateId: $0.stateId, since: $0.since, note: $0.note)
@@ -30,7 +30,8 @@ extension AppController {
             serverUrl: workspace.serverUrl, account: workspace.account, workspaceName: workspace.name, userId: meId,
             available: board != nil, states: states, entries: entries,
             symbols: Dictionary(uniqueKeysWithValues: AttendanceIcons.catalogue.map { ($0.key, $0.sf) }),
-            colors: AttendancePalette.badgeColors, updatedAt: now, problem: nil, people: board == nil ? nil : people)
+            colors: AttendancePalette.badgeColors, updatedAt: now, problem: nil, people: board == nil ? nil : people,
+            homePlace: board?.homePlace)
     }
 
     /// A person as the widgets draw one: the name the app shows and the initials on the colour of their id (the app's

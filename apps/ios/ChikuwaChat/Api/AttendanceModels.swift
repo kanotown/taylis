@@ -17,7 +17,12 @@ struct AttendanceStateOut: Codable, Equatable, Identifiable, Hashable {
     let position: Int
     /// Deleted but still someone's current state (shown on the board, never offered as a button).
     var archived: Bool = false
+    /// M240 (PRESENCE.md §12 P1): a workspace state's short place name (「日立」), for the per-place counts and my home
+    /// place; nil = none (always for a personal state, and from a server before M240).
+    var place: String? = nil
 }
+
+extension AttendanceStateOut: AttendancePlaceState {}
 
 /// One person's current 在室状況 (GET /attendance's `entries`, PUT /attendance/me, the attendance.updated event).
 struct AttendanceEntryOut: Codable, Equatable {
@@ -37,6 +42,14 @@ struct AttendanceBoardOut: Codable, Equatable {
     var entries: [AttendanceEntryOut]
     /// Whether I may add my own states.
     var canPersonalize: Bool = false
+    /// M240 (PRESENCE.md §12 P5): my home place (a place name of the workspace's states), which puts the other places'
+    /// states after the rest of my buttons; nil = none (and from a server before M240).
+    var homePlace: String? = nil
+}
+
+/// PUT /attendance/me/home-place's answer (M240).
+struct AttendanceHomePlaceOut: Codable, Equatable {
+    let homePlace: String?
 }
 
 /// The fields of a personal state (POST / PATCH /attendance/my-states).
@@ -83,5 +96,10 @@ extension ApiClient: AttendanceApi {
 
     func deleteMyAttendanceState(id: String) async throws {
         try await requestNoContent("DELETE", "/api/v1/attendance/my-states/\(id)")
+    }
+
+    /// M240: my home place (nil = none). A name no workspace state has: 422 attendance_place_invalid.
+    func setAttendanceHomePlace(_ place: String?) async throws -> AttendanceHomePlaceOut {
+        try await requestJSON("PUT", "/api/v1/attendance/me/home-place", body: .object(["place": place.map(JSONValue.string) ?? .null]))
     }
 }

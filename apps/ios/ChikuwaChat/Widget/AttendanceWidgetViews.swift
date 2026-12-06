@@ -173,15 +173,43 @@ struct AttendanceWidgetPeople: View {
         let people = AttendanceWidgetRules.inRoomPeople(snapshot).map(\.person)
         HStack(spacing: 6) {
             if !people.isEmpty { WidgetFacePile(people: people, limit: limit, size: size) }
-            Text("在室 \(AttendanceWidgetRules.inRoomCount(snapshot)) 人")
+            AttendanceWidgetCount(snapshot: snapshot)
                 .font(.caption.weight(.semibold))
-                .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("在室 \(AttendanceWidgetRules.inRoomCount(snapshot)) 人"))
+        .accessibilityLabel(AttendanceWidgetCount.accessibility(snapshot))
+    }
+}
+
+/// 「在室 n 人」; with rooms in two places or more (M240, PRESENCE.md §12 P4) 「在室 3 人（日立 2・水戸 1）」 while that
+/// fits on the line, else the total alone. Read as the whole sentence.
+struct AttendanceWidgetCount: View {
+    let snapshot: AttendanceWidgetSnapshot
+
+    var body: some View {
+        let summary = AttendanceWidgetRules.inRoomSummary(snapshot)
+        Group {
+            if let breakdown = AttendanceWidgetRules.breakdownText(summary) {
+                ViewThatFits(in: .horizontal) {
+                    Text("在室 \(summary.total) 人（\(breakdown)）")
+                    Text("在室 \(summary.total) 人")
+                }
+            } else {
+                Text("在室 \(summary.total) 人")
+            }
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.accessibility(snapshot))
+    }
+
+    static func accessibility(_ snapshot: AttendanceWidgetSnapshot) -> Text {
+        let summary = AttendanceWidgetRules.inRoomSummary(snapshot)
+        guard let breakdown = AttendanceWidgetRules.breakdownText(summary) else { return Text("在室 \(summary.total) 人") }
+        return Text("在室 \(summary.total) 人（\(breakdown)）")
     }
 }
 
@@ -255,9 +283,12 @@ struct AttendanceHomeView: View {
         }
     }
 
-    /// My state, the faces in the room, their count and names (or why the board may be old).
+    /// My state, the faces in the room, their count and names (or why the board may be old). With rooms in two places or
+    /// more (M240, PRESENCE.md §12 P4) the line under the count is each place's count instead of the names (the faces
+    /// still show who): the column is too narrow for 「在室 3 人（日立 2・水戸 1）」 on one line.
     private func summary(_ snapshot: AttendanceWidgetSnapshot) -> some View {
         let people = AttendanceWidgetRules.inRoomPeople(snapshot).map(\.person)
+        let breakdown = AttendanceWidgetRules.breakdownText(AttendanceWidgetRules.inRoomSummary(snapshot))
         return VStack(alignment: .leading, spacing: 8) {
             AttendanceWidgetBadge(snapshot: snapshot, height: 30)
             if !people.isEmpty { WidgetFacePile(people: people, limit: 5, size: 24) }
@@ -266,8 +297,17 @@ struct AttendanceHomeView: View {
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
+                    .accessibilityLabel(AttendanceWidgetCount.accessibility(snapshot))
                 if let problem = snapshot.problem {
                     AttendanceWidgetProblemLine(problem: problem)
+                } else if let breakdown {
+                    Text(verbatim: breakdown)
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityHidden(true)
                 } else if !people.isEmpty {
                     Text(verbatim: people.map { $0.name.isEmpty ? "?" : $0.name }.joined(separator: "・"))
                         .font(.caption2)
@@ -337,7 +377,8 @@ struct AttendanceCircularView: View {
     }
 }
 
-/// Lock screen, rectangle: my state, 「在室 n 人」 with who, and the workspace.
+/// Lock screen, rectangle: my state, 「在室 n 人」 with who (with rooms in two places or more, with each place's count
+/// instead, as far as it fits), and the workspace.
 struct AttendanceRectangularView: View {
     let snapshot: AttendanceWidgetSnapshot?
 
@@ -352,14 +393,19 @@ struct AttendanceRectangularView: View {
                         Text("未設定").font(.headline)
                     }
                 }
-                let people = AttendanceWidgetRules.inRoomPeople(snapshot).map(\.person)
-                HStack(spacing: 4) {
-                    Text("在室 \(people.count) 人").font(.caption.weight(.semibold)).monospacedDigit()
-                    if !people.isEmpty {
-                        Text(verbatim: people.map { $0.name.isEmpty ? "?" : $0.name }.joined(separator: "・"))
-                            .font(.caption)
-                            .lineLimit(1)
-                            .privacySensitive()
+                if AttendanceWidgetRules.inRoomSummary(snapshot).places != nil {
+                    // M240: rooms in two places or more — the places' counts instead of the names, as far as they fit.
+                    AttendanceWidgetCount(snapshot: snapshot).font(.caption.weight(.semibold))
+                } else {
+                    let people = AttendanceWidgetRules.inRoomPeople(snapshot).map(\.person)
+                    HStack(spacing: 4) {
+                        Text("在室 \(people.count) 人").font(.caption.weight(.semibold)).monospacedDigit()
+                        if !people.isEmpty {
+                            Text(verbatim: people.map { $0.name.isEmpty ? "?" : $0.name }.joined(separator: "・"))
+                                .font(.caption)
+                                .lineLimit(1)
+                                .privacySensitive()
+                        }
                     }
                 }
                 if snapshot.problem != nil {
