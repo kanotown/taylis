@@ -668,6 +668,88 @@ def("web-docs-database", async () => {
   await click("表", { within: "main", wait: 600 });
 });
 
+// 2026-12 (store-shots-setup.mjs): text and background colours, coloured callouts, the contents and a date chip, with
+// the comments beside the page (the thread on the red sentence).
+def("web-docs-colours", async () => {
+  // Wide enough for the comments to sit beside the page (they overlay it under 560 px of page, M239).
+  await viewport({ width: 1280, height: 860, scale: 2 });
+  await openDoc("学会発表までの流れ");
+  await click("閲覧", { within: "main", wait: 800 }).catch(() => {});
+  await click("コメント", { within: "main", wait: 1500 });
+  await mouse(5, 5, false);
+  await shot("web-docs-colours", await rectOf("main"));
+  await click("コメント", { within: "main", wait: 600 }).catch(() => {});
+});
+
+def("web-docs-timeline", async () => {
+  await viewport(WIDE);
+  await openDoc("研究計画");
+  // The Docs tree folded away (⌘\), so the bars have the whole width; opened again afterwards.
+  await click("サイドバーを閉じる", { within: "main", wait: 800 });
+  await click("タイムライン", { within: "main", wait: 1800 });
+  // A week further back, so the first bar (it began three weeks ago) starts inside the picture.
+  await run(`(() => {
+    const box = [...document.querySelectorAll("main *")].find((e) => e.scrollWidth > e.clientWidth + 50 && /auto|scroll/.test(getComputedStyle(e).overflowX));
+    if (box) box.scrollLeft = Math.max(0, box.scrollLeft - 120);
+    return true;
+  })()`);
+  await sleep(500);
+  await mouse(5, 5, false);
+  await shot("web-docs-timeline", await rectOf("main"));
+  await click("表", { within: "main", wait: 600 }).catch(() => {});
+  await click("サイドバーを開く", { within: "main", wait: 800 }).catch(() => {});
+});
+
+// 「AI に聞く」 from the search screen: the answer cites a message, a Docs page and a drive file (shots-fake-llm.mjs).
+def("web-ai-ask", async () => {
+  await viewport(TALLER);
+  await settle();
+  await click("を検索", { wait: 400 });
+  await send("Input.insertText", { text: "GPU サーバを使うときの決まりは？" });
+  await key("Enter");
+  await sleep(1800);
+  await click("AI に聞く", { within: "main", wait: 600 });
+  await waitFor(`document.querySelector("main")?.textContent.includes("この答えはあなたにだけ表示されます")`);
+  await sleep(800);
+  await mouse(5, 5, false);
+  // The 「AI に聞く」 band alone (the search for the whole question finds no message: its 「0 件」 stays out).
+  const band = await run(`(() => {
+    const area = (e) => e.getBoundingClientRect().width * e.getBoundingClientRect().height;
+    const el = [...document.querySelectorAll("main *")]
+      .filter((e) => ["この答えはあなたにだけ表示されます", "出典", "履歴"].every((t) => e.textContent.includes(t)) && area(e) > 0)
+      .sort((a, b) => area(a) - area(b))[0];
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left - 12, y: r.top - 12, width: r.width + 24, height: r.height + 24 };
+  })()`);
+  await shot("web-ai-ask", band ?? (await rectOf("main")));
+  await settle();
+});
+
+// The meeting recording's post and, in its thread, the AI's minutes.
+def("web-minutes", async () => {
+  await viewport({ width: 1280, height: 940, scale: 2 });
+  await openChannel("研究ミーティング");
+  const at = await run(`(() => {
+    const a = [...document.querySelectorAll("main article")].reverse().find((a) => a.textContent.includes("録音 "));
+    const b = a && [...a.querySelectorAll("button")].find((b) => b.textContent.includes("件の返信"));
+    if (!b) return null;
+    b.scrollIntoView({ block: "center" });
+    const r = b.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  if (!at) throw new Error("no recording post with a thread in #研究ミーティング (store-shots-setup.mjs)");
+  await mouse(at.x, at.y);
+  await sleep(1800);
+  await run(`(() => { [...document.querySelectorAll("main article")].reverse().find((a) => a.textContent.includes("録音 "))?.scrollIntoView({ block: "start" }); return true; })()`);
+  await mouse(5, 5, false);
+  await sleep(600);
+  // The conversation and the thread beside it (as web-thread).
+  const main = await rectOf("main");
+  await shot("web-minutes", { x: main.x, y: 0, width: 1280 - main.x, height: 940 });
+  await settle();
+});
+
 def("web-canvas", async () => {
   await viewport(NORMAL);
   await openChannel("学会準備");
