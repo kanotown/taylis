@@ -11,6 +11,7 @@ import statistics
 import time
 import uuid
 
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +22,9 @@ from app.modules.wiki import service as wiki
 from app.modules.wiki.models import WikiEffectiveGrant, WikiGrant, WikiPage
 from app.modules.wiki.schemas import PageMove
 from tests.helpers import make_user
+
+# Timed: CI runs these one at a time after the parallel tests (`-m perf`, .github/workflows/ci.yml).
+pytestmark = pytest.mark.perf
 
 PAGES = 10_000
 TOP = 40

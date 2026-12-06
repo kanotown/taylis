@@ -70,3 +70,4 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
 filterwarnings = ["error::RuntimeWarning"]
+markers = ["perf: timed against fixed limits; CI runs them alone after the parallel tests (-m perf)"]

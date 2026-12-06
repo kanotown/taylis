@@ -51,7 +51,9 @@ M197 からは管理画面（管理 →「AI」→「API キー」）でも入�
 - CI のサーバのテスト（2026-12-07）：`server-tests` が 4 台に分けて同時に走らせる（各台 `pytest -n 4`、`TEST_SHARD=i/4`）。分け方はテストのファイルごとの
   時間（`server/tests/durations.json`）で、長いものから空いている台へ。テストのファイルを大きく足したり時間が大きく変わったりしたら、
   `cd server && uv run pytest -q -n 8 --durations=0 --durations-min=0 > out.txt` のあと `python tests/durations.py out.txt` で作り直す
-  （無いファイルは中央値で数えるので、作り直さなくても壊れない）。前は 1 台で 1 件ずつ、55 分かかっていた。
+  （無いファイルは中央値で数えるので、作り直さなくても壊れない）。前は 1 台で 1 件ずつ、55 分かかっていた（分けたあとは各台 5〜7 分）。
+  決まった上限で時間を測るテスト（`pytestmark = pytest.mark.perf`。今は test_wiki_perf・test_wiki_db_perf）は、ほかの 3 つと並ぶと
+  上限を越えたので、各台で並列のあとに 1 つずつ走らせる（`-m "not perf"` → `-m perf`）。
 - 時間を測るテストは、混んだ機械で 1 回だけ遅れることがあるので、3 回のうち最速を見る（サーバ `fastest_seconds`、Android `fastestMs`。
   上限は変えない）。テストの中の移行（ダウングレード・アップグレード）は、PostgreSQL がデッドロックで止めたら 3 回までやり直す
   （`tests/conftest.py` の `_run_in_thread`）。

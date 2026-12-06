@@ -13,6 +13,7 @@ import time
 import uuid
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +22,9 @@ from app.modules.wiki import access, databases
 from app.modules.wiki.db_schemas import RowQuery
 from tests.helpers import make_user
 from tests.wiki_helpers import Actor, create_database, option_id, prop_id, schema
+
+# Timed: CI runs these one at a time after the parallel tests (`-m perf`, .github/workflows/ci.yml).
+pytestmark = pytest.mark.perf
 
 ROWS = 5000
 TARGET_MS = 50.0
