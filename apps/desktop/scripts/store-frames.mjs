@@ -52,9 +52,9 @@ const ICONS = {
 const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 /** Google Play's 9:16 picture: the screenshot at the canvas's full height, centred on the background. */
-function playPage({ image, width, height }) {
+function playPage({ image, width, height, background = "#5a4334" }) {
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-  html, body { margin: 0; width: ${width}px; height: ${height}px; overflow: hidden; background: #5a4334; }
+  html, body { margin: 0; width: ${width}px; height: ${height}px; overflow: hidden; background: ${background}; }
   img { display: block; height: ${height}px; margin: 0 auto; }
 </style></head><body><img src="${image}"></body></html>`;
 }
@@ -68,16 +68,17 @@ function playPage({ image, width, height }) {
  * and a shot's `zoom: {x, y, w, h}` (screenshot pixels) lifts that part of the screen onto a white card over the device,
  * at the same height as it is in the device, so the part that matters reads at a glance.
  */
-function page({ image, width, height, device, caption, lang, style = {}, zoom = null, label = null }) {
+function page({ image, width, height, device, caption, lang, style = {}, zoom = null, label = null, shotWidth = width, shotHeight = height }) {
   const landscape = width > height;
-  const phone = device === "iphone";
+  const android = device === "android";
+  const phone = device === "iphone" || android;
   const large = !!style.large;
   const deviceWidth = Math.round(width * (phone ? (large ? 0.9 : 0.81) : landscape ? (large ? 0.84 : 0.758) : large ? 0.88 : 0.8));
   const ring = Math.round(width * (phone ? 0.0068 : 0.0034));
   const bezel = Math.round(width * (phone ? 0.0235 : 0.0125));
   const screenWidth = deviceWidth - 2 * (ring + bezel);
-  const screenHeight = Math.round((screenWidth * height) / width);
-  const radius = Math.round(screenWidth * (phone ? 0.118 : 0.03));
+  const screenHeight = Math.round((screenWidth * shotHeight) / shotWidth);
+  const radius = Math.round(screenWidth * (android ? 0.07 : phone ? 0.118 : 0.03));
   const lines = caption.split("／");
   const fontSize = Math.round(width * (phone ? 0.065 : landscape ? 0.035 : 0.046));
   // A shot's `label: {icon, text}`: a small line above the caption (an icon of ICONS and the feature's name).
@@ -91,13 +92,15 @@ function page({ image, width, height, device, caption, lang, style = {}, zoom = 
   const ringColor = style.ring ?? "#8a6f5c";
   const shadow = style.shadow ?? "rgba(40, 26, 18, 0.55)";
   const labelColor = style.label ?? "#e6b48a";
-  const island = phone
+  const island = android
+    ? `<div class="island" style="width:${Math.round(screenWidth * 0.032)}px;height:${Math.round(screenWidth * 0.032)}px;top:${Math.round(screenWidth * 0.022)}px"></div>`
+    : phone
     ? `<div class="island" style="width:${Math.round(screenWidth * 0.262)}px;height:${Math.round(screenWidth * 0.076)}px;top:${Math.round(screenWidth * 0.028)}px"></div>`
     : "";
   let card = "";
   if (zoom) {
     // The card: the region at `cardScale` of the screenshot's own pixels, centred where the region sits in the device.
-    const inDevice = screenWidth / width;
+    const inDevice = screenWidth / shotWidth;
     const cardWidth = Math.round(Math.min(width * (phone ? 0.94 : 0.7), zoom.w * (zoom.scale ?? 1)));
     const cardScale = cardWidth / zoom.w;
     const cardHeight = Math.round(zoom.h * cardScale);
@@ -105,7 +108,7 @@ function page({ image, width, height, device, caption, lang, style = {}, zoom = 
     const centreY = top + ring + bezel + (zoom.y + zoom.h / 2) * inDevice;
     const cardTop = Math.round(Math.min(height - cardHeight - 2 * pad - width * 0.04, Math.max(captionBottom + width * 0.02, centreY - cardHeight / 2 - pad)));
     card = `<div class="card" style="left:${Math.round((width - cardWidth) / 2 - pad)}px;top:${cardTop}px;padding:${pad}px">
-      <div class="cut" style="width:${cardWidth}px;height:${cardHeight}px"><img src="${image}" style="width:${Math.round(width * cardScale)}px;left:${Math.round(-zoom.x * cardScale)}px;top:${Math.round(-zoom.y * cardScale)}px"></div></div>`;
+      <div class="cut" style="width:${cardWidth}px;height:${cardHeight}px"><img src="${image}" style="width:${Math.round(shotWidth * cardScale)}px;left:${Math.round(-zoom.x * cardScale)}px;top:${Math.round(-zoom.y * cardScale)}px"></div></div>`;
   }
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><style>
   html, body { margin: 0; width: ${width}px; height: ${height}px; overflow: hidden; background: ${background}; }
@@ -150,9 +153,10 @@ try {
         const caption = shot[lang];
         if (!play && !caption) continue;
         const source = join(home(set.src), shot.file);
-        const { width, height } = play ? { width: 1080, height: 1920 } : pngSize(source);
+        const shotSize = pngSize(source);
+        const { width, height } = play ? { width: 1080, height: 1920 } : set.canvas ? { width: set.canvas[0], height: set.canvas[1] } : shotSize;
         const html = join(work, `${set.name}-${lang}-${shot.file}.html`);
-        writeFileSync(html, play ? playPage({ image: `file://${source}`, width, height }) : page({ image: `file://${source}`, width, height, device: set.device, caption, lang, style: { ...set.style, ...shot.style }, zoom: shot.zoom ?? null, label: shot.label?.[lang] ?? null }));
+        writeFileSync(html, play ? playPage({ image: `file://${source}`, width, height, background: set.style?.background }) : page({ image: `file://${source}`, width, height, device: set.device, caption, lang, style: { ...set.style, ...shot.style }, zoom: shot.zoom ?? null, label: shot.label?.[lang] ?? null, shotWidth: shotSize.width, shotHeight: shotSize.height }));
         const target = join(out, shot.file);
         const r = spawnSync(CHROME, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1", "--allow-file-access-from-files", `--window-size=${width},${height}`, `--screenshot=${target}`, `file://${html}`], { encoding: "utf8" });
         if (r.status !== 0) throw new Error(`Chrome failed for ${target}: ${r.stderr}`);

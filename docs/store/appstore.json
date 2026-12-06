@@ -81,9 +81,9 @@
         ],
         "files": [
           "01-home.png",
-          "02-attendance.png",
-          "03-docs-page.png",
           "07-ai-ask.png",
+          "03-docs-page.png",
+          "02-attendance.png",
           "08-minutes.png",
           "05c-docs-database-table.png",
           "06-docs-editing.png",
@@ -104,8 +104,8 @@
         ],
         "files": [
           "01-ipad-conversation.png",
-          "02-ipad-docs.png",
           "04-ipad-ai-ask.png",
+          "02-ipad-docs.png",
           "02b-ipad-docs-comments.png",
           "05-ipad-attendance.png"
         ],
