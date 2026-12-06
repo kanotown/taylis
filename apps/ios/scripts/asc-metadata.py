@@ -17,7 +17,10 @@ Options:
 
 The script is idempotent: it compares what App Store Connect has with the JSON and writes only the differences, so it
 can be run again after a failure or after editing the JSON. Screenshots are matched by MD5: unchanged files are kept,
-others are deleted, missing ones uploaded, and the set is put in the JSON's order.
+others are deleted, missing ones uploaded, and the set is put in the JSON's order. `screenshots` is either one set
+({displayType, dir, files, locales}: the same files for every locale) or {"sets": [...]} where each set may give
+`dirs` ({locale: folder}) instead of `dir`, for pictures with a caption per language (store-frames.mjs), and its own
+displayType (APP_IPHONE_67 for the 6.9" iPhone, APP_IPAD_PRO_3GEN_129 for the 13" iPad).
 
 Settings, outside the repository (the environment wins over the files):
   ~/.config/taylis/release.env (TAYLIS_RELEASE_ENV): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (the .p8 key, never printed)
@@ -70,6 +73,8 @@ EDITABLE_VERSION_STATES = {
 }
 # Portrait/landscape sizes accepted for the 6.9"/6.7" iPhone slot (APP_IPHONE_67).
 IPHONE_67_SIZES = {(1320, 2868), (1290, 2796), (1260, 2736)}
+IPAD_13_SIZES = {(2064, 2752), (2048, 2732)}
+DISPLAY_SIZES = {"APP_IPHONE_67": IPHONE_67_SIZES, "APP_IPAD_PRO_3GEN_129": IPAD_13_SIZES}
 SECRET_FIELDS = {"demoAccountPassword", "contactPhone"}
 
 
@@ -599,30 +604,38 @@ class Run:
     def step_screenshots(self) -> None:
         self.r.section("Screenshots")
         shots = self.cfg.get("screenshots") or {}
-        files = shots.get("files") or []
-        if not files:
+        sets = shots.get("sets") or ([shots] if shots.get("files") else [])
+        if not sets:
             print("  nothing in the JSON")
             return
+        for one in sets:
+            self.screenshot_set(one)
+
+    def screenshot_set(self, shots: dict[str, Any]) -> None:
+        """One display type: the files from `dir` for every locale, or from `dirs[locale]` per locale."""
+        files = shots.get("files") or []
         display_type = shots.get("displayType", "APP_IPHONE_67")
-        folder = Path(shots.get("dir", ".")).expanduser()
         if len(files) > 10:
             raise AscError(f"{len(files)} screenshots; a set holds at most 10")
-        wanted: list[dict[str, Any]] = []
-        for name in files:
-            path = folder / name
-            if not path.is_file():
-                raise AscError(f"screenshot not found: {path}")
-            data = path.read_bytes()
-            size = png_size(data)
-            if size is None:
-                raise AscError(f"{path} is not a PNG")
-            if display_type == "APP_IPHONE_67" and size not in IPHONE_67_SIZES and size[::-1] not in IPHONE_67_SIZES:
-                raise AscError(f"{path} is {size[0]}x{size[1]}; {display_type} takes {sorted(IPHONE_67_SIZES)}")
-            wanted.append({"name": name, "path": path, "data": data, "md5": hashlib.md5(data).hexdigest()})
-        print(f"  {len(wanted)} files from {folder} for {display_type}")
+        sizes = DISPLAY_SIZES.get(display_type)
+        dirs = shots.get("dirs") or {}
         for locale in shots.get("locales") or ["ja"]:
             if locale not in self.cfg["localizations"]:
                 raise AscError(f"screenshots.locales has {locale}, which is not in localizations")
+            folder = Path(dirs.get(locale) or shots.get("dir", ".")).expanduser()
+            wanted: list[dict[str, Any]] = []
+            for name in files:
+                path = folder / name
+                if not path.is_file():
+                    raise AscError(f"screenshot not found: {path}")
+                data = path.read_bytes()
+                size = png_size(data)
+                if size is None:
+                    raise AscError(f"{path} is not a PNG")
+                if sizes and size not in sizes and size[::-1] not in sizes:
+                    raise AscError(f"{path} is {size[0]}x{size[1]}; {display_type} takes {sorted(sizes)}")
+                wanted.append({"name": name, "path": path, "data": data, "md5": hashlib.md5(data).hexdigest()})
+            print(f"  [{locale}] {len(wanted)} files from {folder} for {display_type}")
             self.sync_screenshot_set(locale, display_type, wanted)
 
     def sync_screenshot_set(self, locale: str, display_type: str, wanted: list[dict[str, Any]]) -> None:
