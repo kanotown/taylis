@@ -62,7 +62,7 @@ API = "https://api.appstoreconnect.apple.com"
 STEPS = ["version", "build", "texts", "appinfo", "categories", "age", "review", "screenshots"]
 
 # Field limits of App Store Connect (characters).
-LIMITS = {"name": 30, "subtitle": 30, "promotionalText": 170, "keywords": 100, "description": 4000, "notes": 4000}
+LIMITS = {"name": 30, "subtitle": 30, "promotionalText": 170, "keywords": 100, "description": 4000, "notes": 4000, "whatsNew": 4000}
 # States in which a version's metadata can still be edited.
 EDITABLE_VERSION_STATES = {
     "PREPARE_FOR_SUBMISSION",
@@ -417,13 +417,14 @@ class Run:
 
     def step_texts(self) -> None:
         self.r.section("Version texts (appStoreVersionLocalizations)")
-        fields = ("description", "keywords", "promotionalText", "supportUrl", "marketingUrl")
+        # whatsNew: 「このバージョンの新機能」, required for every version after the first (an empty one is left alone).
+        fields = ("description", "keywords", "promotionalText", "supportUrl", "marketingUrl", "whatsNew")
         current_by_locale: dict[str, dict[str, Any]] = {}
         if self.version:
             for loc in self.asc.get_all(f"/v1/appStoreVersions/{self.version['id']}/appStoreVersionLocalizations"):
                 current_by_locale[loc["attributes"]["locale"]] = loc
         for locale, texts in self.cfg["localizations"].items():
-            desired = {f: texts.get(f) for f in fields}
+            desired = {f: texts.get(f) or None if f == "whatsNew" else texts.get(f) for f in fields}
             loc = current_by_locale.get(locale)
             if loc:
                 changed = diff_attributes(self.r, locale, loc["attributes"], desired)

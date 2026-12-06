@@ -168,7 +168,9 @@ await api("PUT", `/wiki/databases/${plan.id}/views/calendar`, { name: "カレン
 await api("PUT", `/wiki/databases/${plan.id}/views/board`, { name: "ボード", type: "board", group_by: { prop_id: prop("段階").id } });
 
 // ---- AI: a key for the fake API, a bot that is the default, in three public channels ----
-await api("PUT", "/admin/ai/keys/anthropic", { key: "sk-ant-shots-fake-key-0000" });
+// REAL_AI_KEY=1: the server already has a real key (the App Review demo, a key file in infra/secrets): no fake key, and
+// the ask and the minutes below are real (a few cents).
+if (!process.env.REAL_AI_KEY) await api("PUT", "/admin/ai/keys/anthropic", { key: "sk-ant-shots-fake-key-0000" });
 const bot = await api("POST", "/admin/ai/agents", {
   username: "ai-assistant",
   name: "AI アシスタント",
