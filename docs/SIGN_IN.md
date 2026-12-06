@@ -466,7 +466,8 @@ Taylis →「Appleでサインインの使用を停止」、または account.ap
 - **App のプライバシー**（PRIVACY_AND_RATINGS.md）：Apple・個人の Google のアドレスは運用者のサーバに送るので、今の「メールアドレス：
   ユーザに関連付け・App の機能」の範囲。削除のときの中継（§6.2）を説明に足す。
 - **審査メモ**（M216 の提出のとき、REVIEW_NOTES.md §1 の「Organization sign-in」の段落と `docs/store/appstore.json` の `review.notes` を
-  差し替える）。審査のサーバは `SSO_GOOGLE_PERSONAL_ACCOUNTS=invite`（Apple も有効）にし、提出ごとに招待リンク（3 回・30 日）を作って
+  差し替える）。審査のサーバは `SSO_APPLE=on` で Apple だけを有効にし（決定 2026-12-06。Google はオフのままで 4.8 に当たらない。
+  REVIEW_NOTES.md の準備の行）、提出ごとに招待リンク（3 回・30 日）を作って
   `~/.config/taylis/asc-review.env` の `ASC_REVIEW_INVITE_URL` に置く（`asc-metadata.py` が `{invite_url}` に埋める。M216 で
   ほかの変数とそろえた名前にした）。M216 の画面に合わせた文は docs/store/REVIEW_NOTES.md §1（下の草案から、招待の入り口
   「招待リンクをお持ちの方はこちら」・「リンクを確認」・「参加のしかた」と、削除の後の §6.4 の案内を直した）：

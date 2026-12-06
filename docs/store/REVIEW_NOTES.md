@@ -83,8 +83,13 @@ administrator enables them; they are disabled on the review server.
 - **Sign in with Apple（M216、docs/SIGN_IN.md §8・§15）**：上の「Sign-in options」「To try Sign in with Apple」と
   削除の段落は M216 の入ったビルドから。`docs/store/appstore.json` の `review.notes` は、M216 の最初の提出のときに
   同じ文へ差し替える（それまでのビルドは今の「Organization sign-in」の段落のまま）。準備：
-  - 審査サーバ（demo）を M214 以降にし、`SSO_GOOGLE_PERSONAL_ACCOUNTS=invite`（Apple も有効になる）と Google の
-    クライアント（同意画面は「外部」「本番環境」）を設定する。`PUBLIC_BASE_URL` は審査のサーバ URL と同じに。
+  - 審査サーバ（demo）を M214 以降にし、`SSO_APPLE=on` で Apple だけを有効にする（決定 2026-12-06。Google は
+    オフのまま）。4.8 は「ほかのログインを出すなら Apple も」という決まりなので、パスワードと Apple だけのサーバは
+    当たらず、審査の手順（パスワードのアカウント、招待リンクから「Appleで続ける」）も Google を使わない。上の
+    「Sign-in options」は「サーバによって出るボタンが違う」と書いてあるので、そのままでよい。審査で Google の画面を
+    求められたら、そのとき `SSO_GOOGLE_PERSONAL_ACCOUNTS=invite` と Google のクライアント（リダイレクト URI
+    `https://<審査のサーバ>/api/v1/auth/sso/google/callback`、同意画面は「外部」「本番環境」）を足す。
+    `PUBLIC_BASE_URL` は審査のサーバ URL と同じに。
   - 提出ごとに招待リンク（回数 3・期限 30 日、チャンネルは審査用のもの）を作り、`~/.config/taylis/asc-review.env` の
     `ASC_REVIEW_INVITE_URL` に置く（`asc-metadata.py` が `{invite_url}` を埋める。無ければメモは書かない）。
   - 中継（PUSH_RELAY.md §6）で `APPLE_REVOKE_SERVE=true` と Sign in with Apple の鍵を有効にし、`curl` で
