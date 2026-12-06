@@ -372,6 +372,77 @@
         "icon": "apps/ios/ChikuwaChat/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
         "name": "Taylis"
       }
+    },
+    {
+      "name": "android-tablet",
+      "device": "ipad",
+      "src": "~/Downloads/Taylis-store-screens/android-tablet-1.1.0",
+      "out": "~/Downloads/Taylis-store-screens/marketing-1.0.2/android-tablet-{lang}",
+      "style": {
+        "background": "#f6efe7",
+        "caption": "#3b2b21",
+        "ring": "#d6c6b6",
+        "shadow": "rgba(80, 55, 40, 0.22)",
+        "label": "#8f5530",
+        "large": true
+      },
+      "app": {
+        "icon": "apps/ios/ChikuwaChat/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+        "name": "Taylis"
+      },
+      "shots": [
+        {
+          "file": "01-conversation.png",
+          "ja": "研究室向けのセルフホスト型チャット",
+          "label": {
+            "ja": {
+              "icon": "chat",
+              "text": "チャット"
+            }
+          },
+          "hero": "row"
+        },
+        {
+          "file": "02-ai-ask.png",
+          "ja": "過去の会話や資料からAI が回答",
+          "label": {
+            "ja": {
+              "icon": "sparkles",
+              "text": "AI に聞く"
+            }
+          }
+        },
+        {
+          "file": "03-docs.png",
+          "ja": "研究室の手引きをドキュメントで共有",
+          "label": {
+            "ja": {
+              "icon": "docs",
+              "text": "ドキュメント"
+            }
+          }
+        },
+        {
+          "file": "04-album.png",
+          "ja": "合宿やイベントの写真をアルバムで共有",
+          "label": {
+            "ja": {
+              "icon": "images",
+              "text": "アルバム"
+            }
+          }
+        },
+        {
+          "file": "05-attendance.png",
+          "ja": "研究室の在室状況をひと目で確認",
+          "label": {
+            "ja": {
+              "icon": "door",
+              "text": "在室状況"
+            }
+          }
+        }
+      ]
     }
   ]
 }
