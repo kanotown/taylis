@@ -146,9 +146,10 @@ def _iso(moment: datetime) -> str:
 
 
 def _state_ref(state: AttendanceState | None) -> dict[str, Any] | None:
+    """`from` / `to` (§5.2); `place` since M240 (§12.1 P7, null for a state without one)."""
     if state is None:
         return None
-    return {"id": str(state.id), "label": state.label, "kind": state.kind}
+    return {"id": str(state.id), "label": state.label, "kind": state.kind, "place": state.place}
 
 
 async def _workspace_ref(db: AsyncSession, name: str) -> dict[str, Any]:

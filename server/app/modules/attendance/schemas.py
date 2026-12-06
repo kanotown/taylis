@@ -23,6 +23,8 @@ PersonalRule = Literal["nobody", "everyone", "admins", "groups"]
 
 LABEL_MAX = 40
 NOTE_MAX = 100
+# M240 (docs/PRESENCE.md §12): a workspace state's room or campus (「日立」).
+PLACE_MAX = 20
 # The icon catalogue (apps/shared/attendance-icons.json; tests/test_attendance.py compares): a
 # meaning each client draws with its own icon set. A plain string in the API (not an enum) so that
 # a key added later does not break an older client's decoder; the server accepts only these.
@@ -62,6 +64,20 @@ def _clean_emoji(value: str | None) -> str | None:
     return cleaned or None
 
 
+def clean_place(value: str | None) -> str | None:
+    """A place's name as stored: trimmed; empty is none (§12.1 P1)."""
+    if value is None:
+        return None
+    return value.strip() or None
+
+
+def _checked_place(value: str | None) -> str | None:
+    cleaned = clean_place(value)
+    if cleaned is not None and len(cleaned) > PLACE_MAX:
+        raise ValueError(f"The place is at most {PLACE_MAX} characters")
+    return cleaned
+
+
 def _clean_icon(value: str | None) -> str | None:
     if value is None:
         return None
@@ -84,6 +100,9 @@ class AttendanceStateOut(BaseModel):
     emoji: str | None
     color: Color
     kind: Kind
+    # M240 (docs/PRESENCE.md §12): the room or campus of a workspace state (「日立」); null = none
+    # (always for a personal state). The in_room states' places split 「在室 n 人」 (P2-P4).
+    place: str | None = None
     position: int
     archived: bool
 
@@ -97,6 +116,7 @@ def to_state_out(row: AttendanceState) -> AttendanceStateOut:
         emoji=row.emoji,
         color=row.color,  # type: ignore[arg-type]
         kind=row.kind,  # type: ignore[arg-type]
+        place=row.place,
         position=row.position,
         archived=row.archived_at is not None,
     )
@@ -154,6 +174,31 @@ class AttendanceStateUpdate(BaseModel):
         return _clean_icon(value)
 
 
+class AttendanceWorkspaceStateCreate(AttendanceStateCreate):
+    """POST /admin/attendance/states: a personal state's fields and the place (M240). A personal
+    state takes no place (its endpoints answer 422 validation_error to one)."""
+
+    # Trimmed; empty or null = none; at most 20 characters.
+    place: str | None = Field(default=None, max_length=200)
+
+    @field_validator("place")
+    @classmethod
+    def place_clean(cls, value: str | None) -> str | None:
+        return _checked_place(value)
+
+
+class AttendanceWorkspaceStateUpdate(AttendanceStateUpdate):
+    """PATCH /admin/attendance/states/{id}: as a personal state's, and `place` (null or empty
+    removes it)."""
+
+    place: str | None = Field(default=None, max_length=200)
+
+    @field_validator("place")
+    @classmethod
+    def place_clean(cls, value: str | None) -> str | None:
+        return _checked_place(value)
+
+
 class AttendanceStateOrder(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -189,6 +234,27 @@ class AttendanceBoardOut(BaseModel):
     entries: list[AttendanceEntryOut] = []
     # Whether I may add personal states (POST /attendance/my-states).
     can_personalize: bool = False
+    # M240 (docs/PRESENCE.md §12.1 P5): my usual room (a place's name as the states write it), or
+    # null. It may name a place no state has any more: the clients then keep the given order.
+    home_place: str | None = None
+
+
+class AttendanceHomePlaceSet(BaseModel):
+    """PUT /attendance/me/home-place: a place of a workspace state (case-insensitive), or null."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    place: str | None = Field(default=None, max_length=200)
+
+    @field_validator("place")
+    @classmethod
+    def place_clean(cls, value: str | None) -> str | None:
+        return clean_place(value)
+
+
+class AttendanceHomePlaceOut(BaseModel):
+    # As stored: the matching state's spelling, or null.
+    home_place: str | None
 
 
 class AttendanceSet(BaseModel):
@@ -453,4 +519,5 @@ class AttendanceUpdatedData(BaseModel):
 
 
 class AttendanceConfigUpdatedData(BaseModel):
-    """No content: what changed differs per person (can_personalize). Re-read GET /attendance."""
+    """No content: what changed differs per person (can_personalize). Re-read GET /attendance.
+    Also sent to one person's own devices when their home place changed (M240)."""

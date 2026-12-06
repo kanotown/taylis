@@ -14,6 +14,8 @@ from app.modules.attendance.schemas import (
     AttendanceBoardOut,
     AttendanceDeliveryOut,
     AttendanceEntryOut,
+    AttendanceHomePlaceOut,
+    AttendanceHomePlaceSet,
     AttendanceInbound,
     AttendanceInboundOut,
     AttendanceIntegrationCreate,
@@ -29,6 +31,8 @@ from app.modules.attendance.schemas import (
     AttendanceStateUpdate,
     AttendanceTestOut,
     AttendanceTokenOut,
+    AttendanceWorkspaceStateCreate,
+    AttendanceWorkspaceStateUpdate,
 )
 from app.modules.auth.deps import (
     AttendanceConfigurer,
@@ -65,6 +69,18 @@ async def set_mine(
     changes nothing (no event). 409 attendance_disabled while off."""
     _limit(request, "attendance", str(user.id))
     return await service.set_mine(db, user, body)
+
+
+@router.put("/attendance/me/home-place", response_model=AttendanceHomePlaceOut)
+async def set_my_home_place(
+    body: AttendanceHomePlaceSet, user: CurrentUser, db: Db, request: Request
+) -> AttendanceHomePlaceOut:
+    """M240 (docs/PRESENCE.md §12.3): my usual room: a place of a workspace state (matched
+    case-insensitively, stored as that state writes it) or null. 422 attendance_place_invalid
+    for another name; my own devices get attendance.config_updated. The same limit as PUT
+    /attendance/me."""
+    _limit(request, "attendance", str(user.id))
+    return await service.set_home_place(db, user, body)
 
 
 @router.get("/attendance/log", response_model=AttendanceLogPage)
@@ -123,7 +139,7 @@ async def update_settings(
     "/admin/attendance/states", response_model=AttendanceStateOut, status_code=201, tags=["admin"]
 )
 async def create_state(
-    body: AttendanceStateCreate, actor: AttendanceManager, db: Db
+    body: AttendanceWorkspaceStateCreate, actor: AttendanceManager, db: Db
 ) -> AttendanceStateOut:
     return await service.create_state(db, actor, body)
 
@@ -141,7 +157,7 @@ async def reorder_states(
     "/admin/attendance/states/{state_id}", response_model=AttendanceStateOut, tags=["admin"]
 )
 async def update_state(
-    state_id: UUID, body: AttendanceStateUpdate, actor: AttendanceManager, db: Db
+    state_id: UUID, body: AttendanceWorkspaceStateUpdate, actor: AttendanceManager, db: Db
 ) -> AttendanceStateOut:
     return await service.update_state(db, actor, state_id, body)
 

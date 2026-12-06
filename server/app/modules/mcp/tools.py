@@ -621,11 +621,20 @@ async def attendance_board(ctx: ToolContext, _: NoArgs) -> dict[str, Any]:
             "kind": state.kind if state else None,
             "since": iso(entry.since, ctx.zone),
         }
+        if state is not None and state.place:
+            # M240 (docs/PRESENCE.md §12): the room or campus (「日立」).
+            row["place"] = state.place
         if entry.note:
             row["note"] = entry.note
         people.append(row)
     choosable = [
-        {"id": str(s.id), "label": s.label, "kind": s.kind, "mine": s.owner_id is not None}
+        {
+            "id": str(s.id),
+            "label": s.label,
+            "kind": s.kind,
+            "mine": s.owner_id is not None,
+            **({"place": s.place} if s.place else {}),
+        }
         for s in board.states
         if not s.archived and (s.owner_id is None or s.owner_id == ctx.user_id)
     ]

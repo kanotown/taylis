@@ -29,6 +29,7 @@ from app.modules.attendance.models import (
     AttendanceDelivery,
     AttendanceIntegration,
     AttendanceLog,
+    AttendancePrefs,
     AttendanceSettings,
     AttendanceState,
 )
@@ -37,6 +38,8 @@ from app.modules.attendance.schemas import (
     AttendanceBoardOut,
     AttendanceConfigUpdatedData,
     AttendanceEntryOut,
+    AttendanceHomePlaceOut,
+    AttendanceHomePlaceSet,
     AttendanceInbound,
     AttendanceInboundOut,
     AttendanceIntegrationCreate,
@@ -52,6 +55,8 @@ from app.modules.attendance.schemas import (
     AttendanceStateUpdate,
     AttendanceTokenOut,
     AttendanceUpdatedData,
+    AttendanceWorkspaceStateCreate,
+    AttendanceWorkspaceStateUpdate,
     Kind,
     to_entry_out,
     to_integration_out,
@@ -135,11 +140,14 @@ async def can_personalize(
     return False
 
 
-async def _config_changed(db: AsyncSession) -> None:
+async def _config_changed(db: AsyncSession, *, only: uuid.UUID | None = None) -> None:
+    """attendance.config_updated: to everyone but guests, or (`only`) to one person's own devices
+    (their home place, docs/PRESENCE.md §12.3)."""
     await write_outbox(
         db,
         event_type=ATTENDANCE_CONFIG_UPDATED,
-        audience_type="all",
+        audience_type="all" if only is None else "user",
+        audience_id=only,
         payload=AttendanceConfigUpdatedData().model_dump(mode="json"),
     )
 
@@ -235,11 +243,13 @@ async def board(db: AsyncSession, actor: User) -> AttendanceBoardOut:
         if (s.owner_id is None or s.owner_id in people)
         and (s.archived_at is None or s.id in in_use)
     ]
+    prefs = await db.get(AttendancePrefs, actor.id)
     return AttendanceBoardOut(
         enabled=True,
         states=[to_state_out(s) for s in shown],
         entries=[to_entry_out(c) for c in sorted(entries, key=lambda c: c.since)],
         can_personalize=await can_personalize(db, actor, row),
+        home_place=prefs.home_place if prefs is not None else None,
     )
 
 
@@ -430,6 +440,50 @@ async def log_page(
     )
 
 
+# --- my usual room (M240, docs/PRESENCE.md §12) ---------------------------------------------
+
+
+def place_of(states: Sequence[AttendanceState], wanted: str) -> str | None:
+    """The place of the workspace states that `wanted` names, as the first of them (by position)
+    writes it (case-insensitive), or None."""
+    for state in states:
+        if state.place is not None and _same_label(state.place, wanted):
+            return state.place
+    return None
+
+
+async def set_home_place(
+    db: AsyncSession, actor: User, data: AttendanceHomePlaceSet
+) -> AttendanceHomePlaceOut:
+    """PUT /attendance/me/home-place: a place of a workspace state that is not archived (stored in
+    that state's spelling) or null. Else 422 attendance_place_invalid. A change reaches my own
+    devices only (attendance.config_updated)."""
+    _require_board_user(actor)
+    await _require_enabled(db)
+    home: str | None = None
+    if data.place is not None:
+        home = place_of(await workspace_states(db), data.place)
+        if home is None:
+            raise AppError(
+                422,
+                "attendance_place_invalid",
+                "No workspace state has this place",
+                details={"place": data.place},
+            )
+    await _lock_person(db, actor.id)
+    prefs = await db.get(AttendancePrefs, actor.id, with_for_update=True, populate_existing=True)
+    if (prefs.home_place if prefs is not None else None) != home:
+        if prefs is None:
+            db.add(AttendancePrefs(user_id=actor.id, home_place=home, updated_at=utcnow()))
+        else:
+            prefs.home_place = home
+            prefs.updated_at = utcnow()
+        await db.flush()
+        await _config_changed(db, only=actor.id)
+    await db.commit()
+    return AttendanceHomePlaceOut(home_place=home)
+
+
 # --- personal states -----------------------------------------------------------------------
 
 
@@ -483,6 +537,8 @@ async def create_mine(
 
 
 def _apply_update(row: AttendanceState, data: AttendanceStateUpdate) -> None:
+    if isinstance(data, AttendanceWorkspaceStateUpdate) and "place" in data.model_fields_set:
+        row.place = data.place
     if data.label is not None:
         row.label = data.label
     if "emoji" in data.model_fields_set:
@@ -609,7 +665,7 @@ async def update_settings(
 
 
 async def create_state(
-    db: AsyncSession, actor: User, data: AttendanceStateCreate
+    db: AsyncSession, actor: User, data: AttendanceWorkspaceStateCreate
 ) -> AttendanceStateOut:
     states = await workspace_states(db)
     if len(states) >= MAX_WORKSPACE_STATES:
@@ -623,6 +679,7 @@ async def create_state(
         emoji=data.emoji,
         color=data.color,
         kind=data.kind,
+        place=data.place,
         position=max((s.position for s in states), default=-1) + 1,
         created_at=now,
         updated_at=now,
@@ -635,7 +692,7 @@ async def create_state(
         action="attendance.state_created",
         target_type="attendance_state",
         target_id=row.id,
-        details={"label": row.label, "kind": row.kind, "icon": row.icon},
+        details={"label": row.label, "kind": row.kind, "icon": row.icon, "place": row.place},
     )
     await _config_changed(db)
     await db.commit()
@@ -650,7 +707,7 @@ async def _workspace_state(db: AsyncSession, state_id: uuid.UUID) -> AttendanceS
 
 
 async def update_state(
-    db: AsyncSession, actor: User, state_id: uuid.UUID, data: AttendanceStateUpdate
+    db: AsyncSession, actor: User, state_id: uuid.UUID, data: AttendanceWorkspaceStateUpdate
 ) -> AttendanceStateOut:
     row = await _workspace_state(db, state_id)
     if data.label is not None:
@@ -712,6 +769,7 @@ async def forget_in_tx(db: AsyncSession, user_id: uuid.UUID) -> None:
     had_row = bool(removed.all())
     await db.execute(delete(AttendanceLog).where(AttendanceLog.user_id == user_id))
     await db.execute(delete(AttendanceDelivery).where(AttendanceDelivery.user_id == user_id))
+    await db.execute(delete(AttendancePrefs).where(AttendancePrefs.user_id == user_id))
     states = await db.execute(
         delete(AttendanceState)
         .where(AttendanceState.owner_id == user_id)

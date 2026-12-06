@@ -6095,6 +6095,17 @@
             "title": "Entries",
             "type": "array"
           },
+          "home_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Place"
+          },
           "states": {
             "default": [],
             "items": {
@@ -6274,6 +6285,46 @@
           "source"
         ],
         "title": "AttendanceEntryOut",
+        "type": "object"
+      },
+      "AttendanceHomePlaceOut": {
+        "properties": {
+          "home_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Place"
+          }
+        },
+        "required": [
+          "home_place"
+        ],
+        "title": "AttendanceHomePlaceOut",
+        "type": "object"
+      },
+      "AttendanceHomePlaceSet": {
+        "additionalProperties": false,
+        "description": "PUT /attendance/me/home-place: a place of a workspace state (case-insensitive), or null.",
+        "properties": {
+          "place": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          }
+        },
+        "title": "AttendanceHomePlaceSet",
         "type": "object"
       },
       "AttendanceInbound": {
@@ -6964,6 +7015,17 @@
             ],
             "title": "Owner Id"
           },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
           "position": {
             "title": "Position",
             "type": "integer"
@@ -7092,6 +7154,178 @@
           "token"
         ],
         "title": "AttendanceTokenOut",
+        "type": "object"
+      },
+      "AttendanceWorkspaceStateCreate": {
+        "additionalProperties": false,
+        "description": "POST /admin/attendance/states: a personal state's fields and the place (M240). A personal\nstate takes no place (its endpoints answer 422 validation_error to one).",
+        "properties": {
+          "color": {
+            "default": "gray",
+            "enum": [
+              "gray",
+              "red",
+              "orange",
+              "yellow",
+              "green",
+              "blue",
+              "purple",
+              "pink"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "emoji": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emoji"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "kind": {
+            "enum": [
+              "in_room",
+              "on_site",
+              "off_site",
+              "gone"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 200,
+            "title": "Label",
+            "type": "string"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          }
+        },
+        "required": [
+          "label",
+          "kind"
+        ],
+        "title": "AttendanceWorkspaceStateCreate",
+        "type": "object"
+      },
+      "AttendanceWorkspaceStateUpdate": {
+        "additionalProperties": false,
+        "description": "PATCH /admin/attendance/states/{id}: as a personal state's, and `place` (null or empty\nremoves it).",
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gray",
+                  "red",
+                  "orange",
+                  "yellow",
+                  "green",
+                  "blue",
+                  "purple",
+                  "pink"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "emoji": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emoji"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in_room",
+                  "on_site",
+                  "off_site",
+                  "gone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          }
+        },
+        "title": "AttendanceWorkspaceStateUpdate",
         "type": "object"
       },
       "AuthMethodsOut": {
@@ -36995,7 +37229,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AttendanceStateCreate"
+                "$ref": "#/components/schemas/AttendanceWorkspaceStateCreate"
               }
             }
           },
@@ -37142,7 +37376,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AttendanceStateUpdate"
+                "$ref": "#/components/schemas/AttendanceWorkspaceStateUpdate"
               }
             }
           },
@@ -40593,6 +40827,53 @@
           }
         ],
         "summary": "Set Mine",
+        "tags": [
+          "attendance"
+        ]
+      }
+    },
+    "/api/v1/attendance/me/home-place": {
+      "put": {
+        "description": "M240 (docs/PRESENCE.md §12.3): my usual room: a place of a workspace state (matched\ncase-insensitively, stored as that state writes it) or null. 422 attendance_place_invalid\nfor another name; my own devices get attendance.config_updated. The same limit as PUT\n/attendance/me.",
+        "operationId": "set_my_home_place_api_v1_attendance_me_home_place_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttendanceHomePlaceSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttendanceHomePlaceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set My Home Place",
         "tags": [
           "attendance"
         ]

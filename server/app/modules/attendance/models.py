@@ -76,6 +76,9 @@ class AttendanceState(Base):
     emoji: Mapped[str | None] = mapped_column(String(32))
     color: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(Text)  # in_room | on_site | off_site | gone
+    # M240 (docs/PRESENCE.md §12, migration 0152): the room or campus of a workspace state
+    # (「日立」); NULL = none, and always NULL for a personal state.
+    place: Mapped[str | None] = mapped_column(String(20))
     position: Mapped[int] = mapped_column(Integer)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
@@ -90,6 +93,21 @@ class AttendanceState(Base):
             "kind IN ('in_room', 'on_site', 'off_site', 'gone')", name="attendance_states_kind"
         ),
         Index("attendance_states_owner_idx", "owner_id"),
+    )
+
+
+class AttendancePrefs(Base):
+    """One person's own choices on the board (M240, migration 0152): their usual room (a place's
+    name, docs/PRESENCE.md §12.1 P5). No row = none."""
+
+    __tablename__ = "attendance_prefs"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    home_place: Mapped[str | None] = mapped_column(String(20))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
 
 

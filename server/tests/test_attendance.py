@@ -100,6 +100,7 @@ async def test_off_by_default_then_enabled_with_default_states(
         "states": [],
         "entries": [],
         "can_personalize": False,
+        "home_place": None,
     }
     assert (await client.get("/api/v1/sync/bootstrap")).json()["attendance"] is None
     denied = await client.patch("/api/v1/admin/attendance/settings", json={"enabled": True})

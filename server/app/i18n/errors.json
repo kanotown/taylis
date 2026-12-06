@@ -216,6 +216,11 @@
    "en": "You can't add or change your own states.",
    "zh-Hans": "您无权添加或更改自己的状态。"
   },
+  "attendance_place_invalid": {
+   "ja": "その場所の状態がありません",
+   "en": "No state has this place.",
+   "zh-Hans": "没有此地点的状态。"
+  },
   "attendance_state_invalid": {
    "ja": "この状態は選べません",
    "en": "This state can't be chosen.",

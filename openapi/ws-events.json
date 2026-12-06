@@ -598,10 +598,10 @@
       }
     },
     "attendance.config_updated": {
-      "audience": "all (not guests)",
+      "audience": "all (not guests; my home place: user)",
       "consumes_seq": false,
       "data": {
-        "description": "No content: what changed differs per person (can_personalize). Re-read GET /attendance.",
+        "description": "No content: what changed differs per person (can_personalize). Re-read GET /attendance.\nAlso sent to one person's own devices when their home place changed (M240).",
         "properties": {},
         "title": "AttendanceConfigUpdatedData",
         "type": "object"

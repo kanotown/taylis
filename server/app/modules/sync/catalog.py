@@ -212,9 +212,10 @@ EVENT_CATALOG: dict[str, tuple[type[BaseModel], str, bool]] = {
         "all (not guests)",
         False,
     ),
+    # M240 (§12.3): a person's home place changed: to that person's devices only.
     attendance_events.ATTENDANCE_CONFIG_UPDATED: (
         attendance_events.AttendanceConfigUpdatedData,
-        "all (not guests)",
+        "all (not guests; my home place: user)",
         False,
     ),
     # M143 (docs/ACTIONS.md §8): the 操作ボタン changed; GET /actions again. Not for guests.
