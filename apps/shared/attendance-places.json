@@ -1,0 +1,443 @@
+{
+  "about": "M240 (docs/PRESENCE.md §12): the per-place counts above the attendance board and in the widgets (P2-P4), and the order of my own buttons with a home place (P5). Every client's test reads these cases. states: the board's states (owner_id null = workspace, \"me\" = my own personal state, \"other\" = someone else's); entries: who is in which state. expect.places: null = no breakdown (fewer than two places), else [[place, count], ...] in place order; expect.total: people in any in_room state; expect.buttons: my buttons' state ids in order (workspace states, not archived, with a breakdown (P2) and a home place among its places, the other places' states moved after the rest, then my own personal states).",
+  "cases": [
+    {
+      "name": "two rooms: breakdown, the home place first",
+      "home_place": "水戸",
+      "states": [
+        {
+          "id": "hitachi",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "日立",
+          "position": 0,
+          "archived": false
+        },
+        {
+          "id": "mito",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "水戸",
+          "position": 1,
+          "archived": false
+        },
+        {
+          "id": "campus",
+          "owner_id": null,
+          "kind": "on_site",
+          "place": null,
+          "position": 2,
+          "archived": false
+        },
+        {
+          "id": "away",
+          "owner_id": null,
+          "kind": "off_site",
+          "place": null,
+          "position": 3,
+          "archived": false
+        },
+        {
+          "id": "home",
+          "owner_id": null,
+          "kind": "gone",
+          "place": null,
+          "position": 4,
+          "archived": false
+        }
+      ],
+      "entries": [
+        [
+          "u1",
+          "hitachi"
+        ],
+        [
+          "u2",
+          "hitachi"
+        ],
+        [
+          "u3",
+          "mito"
+        ],
+        [
+          "u4",
+          "campus"
+        ],
+        [
+          "u5",
+          "home"
+        ]
+      ],
+      "expect": {
+        "places": [
+          [
+            "日立",
+            2
+          ],
+          [
+            "水戸",
+            1
+          ]
+        ],
+        "total": 3,
+        "buttons": [
+          "mito",
+          "campus",
+          "away",
+          "home",
+          "hitachi"
+        ]
+      }
+    },
+    {
+      "name": "no home place: the admin's order",
+      "home_place": null,
+      "states": [
+        {
+          "id": "hitachi",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "日立",
+          "position": 0,
+          "archived": false
+        },
+        {
+          "id": "mito",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "水戸",
+          "position": 1,
+          "archived": false
+        },
+        {
+          "id": "home",
+          "owner_id": null,
+          "kind": "gone",
+          "place": null,
+          "position": 2,
+          "archived": false
+        }
+      ],
+      "entries": [
+        [
+          "u1",
+          "mito"
+        ]
+      ],
+      "expect": {
+        "places": [
+          [
+            "日立",
+            0
+          ],
+          [
+            "水戸",
+            1
+          ]
+        ],
+        "total": 1,
+        "buttons": [
+          "hitachi",
+          "mito",
+          "home"
+        ]
+      }
+    },
+    {
+      "name": "one place only: no breakdown, no reordering",
+      "home_place": "日立",
+      "states": [
+        {
+          "id": "hitachi",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "日立",
+          "position": 0,
+          "archived": false
+        },
+        {
+          "id": "room",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": null,
+          "position": 1,
+          "archived": false
+        },
+        {
+          "id": "home",
+          "owner_id": null,
+          "kind": "gone",
+          "place": null,
+          "position": 2,
+          "archived": false
+        }
+      ],
+      "entries": [
+        [
+          "u1",
+          "hitachi"
+        ],
+        [
+          "u2",
+          "room"
+        ]
+      ],
+      "expect": {
+        "places": null,
+        "total": 2,
+        "buttons": [
+          "hitachi",
+          "room",
+          "home"
+        ]
+      }
+    },
+    {
+      "name": "an in_room state without a place and a personal in_room state count in the total only",
+      "home_place": "日立",
+      "states": [
+        {
+          "id": "hitachi",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "日立",
+          "position": 0,
+          "archived": false
+        },
+        {
+          "id": "mito",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "水戸",
+          "position": 1,
+          "archived": false
+        },
+        {
+          "id": "lab",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": null,
+          "position": 2,
+          "archived": false
+        },
+        {
+          "id": "mine",
+          "owner_id": "me",
+          "kind": "in_room",
+          "place": null,
+          "position": 0,
+          "archived": false
+        },
+        {
+          "id": "theirs",
+          "owner_id": "other",
+          "kind": "in_room",
+          "place": null,
+          "position": 0,
+          "archived": false
+        }
+      ],
+      "entries": [
+        [
+          "u1",
+          "hitachi"
+        ],
+        [
+          "u2",
+          "lab"
+        ],
+        [
+          "u3",
+          "mine"
+        ],
+        [
+          "u4",
+          "theirs"
+        ]
+      ],
+      "expect": {
+        "places": [
+          [
+            "日立",
+            1
+          ],
+          [
+            "水戸",
+            0
+          ]
+        ],
+        "total": 4,
+        "buttons": [
+          "hitachi",
+          "lab",
+          "mito",
+          "mine"
+        ]
+      }
+    },
+    {
+      "name": "places only on on_site states: no breakdown, and so no reordering",
+      "home_place": "日立",
+      "states": [
+        {
+          "id": "room",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": null,
+          "position": 0,
+          "archived": false
+        },
+        {
+          "id": "campus-mito",
+          "owner_id": null,
+          "kind": "on_site",
+          "place": "水戸",
+          "position": 1,
+          "archived": false
+        },
+        {
+          "id": "campus-hitachi",
+          "owner_id": null,
+          "kind": "on_site",
+          "place": "日立",
+          "position": 2,
+          "archived": false
+        }
+      ],
+      "entries": [
+        [
+          "u1",
+          "room"
+        ]
+      ],
+      "expect": {
+        "places": null,
+        "total": 1,
+        "buttons": [
+          "room",
+          "campus-mito",
+          "campus-hitachi"
+        ]
+      }
+    },
+    {
+      "name": "a home place that no state has any more: no reordering; archived states are no buttons and no places",
+      "home_place": "東海",
+      "states": [
+        {
+          "id": "hitachi",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "日立",
+          "position": 0,
+          "archived": false
+        },
+        {
+          "id": "mito",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "水戸",
+          "position": 1,
+          "archived": false
+        },
+        {
+          "id": "tokai",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "東海",
+          "position": 2,
+          "archived": true
+        }
+      ],
+      "entries": [
+        [
+          "u1",
+          "tokai"
+        ],
+        [
+          "u2",
+          "mito"
+        ]
+      ],
+      "expect": {
+        "places": [
+          [
+            "日立",
+            0
+          ],
+          [
+            "水戸",
+            1
+          ]
+        ],
+        "total": 2,
+        "buttons": [
+          "hitachi",
+          "mito"
+        ]
+      }
+    },
+    {
+      "name": "the place order follows the first state of each place; names compare as written",
+      "home_place": "水戸",
+      "states": [
+        {
+          "id": "mito-b",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "水戸",
+          "position": 3,
+          "archived": false
+        },
+        {
+          "id": "hitachi",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "日立",
+          "position": 1,
+          "archived": false
+        },
+        {
+          "id": "mito-a",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "水戸",
+          "position": 2,
+          "archived": false
+        }
+      ],
+      "entries": [
+        [
+          "u1",
+          "mito-b"
+        ],
+        [
+          "u2",
+          "mito-a"
+        ],
+        [
+          "u3",
+          "hitachi"
+        ]
+      ],
+      "expect": {
+        "places": [
+          [
+            "日立",
+            1
+          ],
+          [
+            "水戸",
+            2
+          ]
+        ],
+        "total": 3,
+        "buttons": [
+          "mito-a",
+          "mito-b",
+          "hitachi"
+        ]
+      }
+    }
+  ]
+}
