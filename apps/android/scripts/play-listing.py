@@ -2,10 +2,11 @@
 """Replaces the Google Play store-listing screenshots of one language with the images in a directory.
 
     apps/android/scripts/play-listing.py --screenshots DIR --language ja-JP [--type phoneScreenshots] [--dry-run]
+    (--type featureGraphic: DIR holds the one 1024 x 500 banner)
 
 Opens an edit, deletes every image of that type for the language (imagesDeleteAll), uploads the files of DIR in
-name order (01.png, 02.png, ...), commits and prints the new images. Texts, the icon, the feature graphic and the
-tracks are not touched. The files are checked before anything is sent: 2-8 images, PNG (no alpha) or JPEG, at most
+name order (01.png, 02.png, ...), commits and prints the new images. Texts, the icon and the tracks are not
+touched (the feature graphic only with --type featureGraphic). The files are checked before anything is sent: 2-8 images, PNG (no alpha) or JPEG, at most
 8 MB, 320-3840 px per side and the long side at most 2.3x the short one (Play accepted 1080x2424 phone shots).
 --dry-run checks the files and lists the images Play has now, then deletes the edit without changes.
 
@@ -26,7 +27,9 @@ _spec = importlib.util.spec_from_file_location("play_upload", os.path.join(HERE,
 pu = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pu)
 
-TYPES = ("phoneScreenshots", "sevenInchScreenshots", "tenInchScreenshots", "tvScreenshots", "wearScreenshots")
+TYPES = ("phoneScreenshots", "sevenInchScreenshots", "tenInchScreenshots", "tvScreenshots", "wearScreenshots", "featureGraphic")
+# The feature graphic (the banner at the top of the listing): exactly one 1024 x 500 image.
+FEATURE = "featureGraphic"
 MAX_BYTES = 8 * 1024 * 1024
 MAX_RATIO = 2.3
 
@@ -55,8 +58,10 @@ def image_info(path: str) -> tuple[str, int, int, bool]:
     sys.exit(f"play-listing: {path} is not a PNG or JPEG image")
 
 
-def check(files: list[str]) -> list[tuple[str, str]]:
-    if not 2 <= len(files) <= 8:
+def check(files: list[str], kind: str = "phoneScreenshots") -> list[tuple[str, str]]:
+    if kind == FEATURE and len(files) != 1:
+        sys.exit(f"play-listing: {len(files)} images; the feature graphic is one image")
+    if kind != FEATURE and not 2 <= len(files) <= 8:
         sys.exit(f"play-listing: {len(files)} images; Play takes 2-8 screenshots per type")
     out = []
     for path in files:
@@ -69,7 +74,9 @@ def check(files: list[str]) -> list[tuple[str, str]]:
             problems.append(f"{size} bytes > 8 MB")
         if min(w, h) < 320 or max(w, h) > 3840:
             problems.append(f"{w}x{h} outside 320-3840 px")
-        if max(w, h) / min(w, h) > MAX_RATIO:
+        if kind == FEATURE and (w, h) != (1024, 500):
+            problems.append(f"{w}x{h}; the feature graphic is 1024x500")
+        elif kind != FEATURE and max(w, h) / min(w, h) > MAX_RATIO:
             problems.append(f"{w}x{h} aspect above {MAX_RATIO}")
         if problems:
             sys.exit(f"play-listing: {path}: " + "; ".join(problems))
@@ -92,7 +99,7 @@ def main() -> None:
         if n.lower().endswith((".png", ".jpg", ".jpeg")) and not n.startswith(".")
     )
     print(f"==> {args.type} for {args.language} from {args.screenshots}" + (" (dry run)" if args.dry_run else ""))
-    images = check(files)
+    images = check(files, args.type)
     key_path = os.environ.get("TAYLIS_PLAY_SERVICE_ACCOUNT") or os.path.expanduser(
         "~/.config/taylis/play-service-account.json"
     )
