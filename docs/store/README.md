@@ -33,6 +33,12 @@
   App Store Connect には上げていない（置き場所は手元の `Taylis-store-screens/ios-duo-inner`・`ios-duo-outer`）。
 - Android: Pixel 9 (1080 × 2424) と、Play の 9:16 に合わせて余白を付けた 1080 × 1920 版。
 - ステータスバーは 9:41 に固定 (iOS は `xcrun simctl status_bar … override`、Android はシステム UI のデモモード)。
+- 1.0.2 の組（2026-12-06）：手元の使い捨てのデモ（`seed-demo` → `apps/desktop/scripts/docs-shots-setup.mjs` →
+  `store-shots-setup.mjs`）で撮った。`store-shots-setup.mjs` は Docs の色・コールアウト・目次・コメントのページ「学会発表までの流れ」、
+  データベース「研究計画」（表・タイムライン・カレンダー・ボード）、AI のボット（「AI に聞く」の答えと、録音の投稿に付く議事録）を足す。
+  AI の答えは `shots-fake-llm.mjs`（Claude API の形だけをまねる手元のサーバ。キー不要で、デモの中身はどこにも送らない）が返す。
+  アプリのコンテナに `ANTHROPIC_BASE_URL=http://host.docker.internal:18099` を渡す（公式の SDK がこの変数を読む）。
+  端末ごとに既読が混ざらないよう、同じデータのスタックを端末の数だけ複製して撮った（DB と objectstore のボリュームを複製）。
 
 ## デモデータ
 
