@@ -113,6 +113,29 @@
           "ja": "~/Downloads/Taylis-store-screens/marketing-1.0.2/ipad-ja",
           "en-US": "~/Downloads/Taylis-store-screens/marketing-1.0.2/ipad-en"
         }
+      },
+      {
+        "displayType": "APP_IPHONE_DUO",
+        "locales": [
+          "ja",
+          "en-US"
+        ],
+        "files": [
+          "01-home.png",
+          "13-conversation.png",
+          "07-ai-ask.png",
+          "03-docs-page.png",
+          "02-attendance.png",
+          "14-album.png",
+          "08-minutes.png",
+          "05c-docs-database-table.png",
+          "06-docs-editing.png",
+          "09-weekly-thread.png"
+        ],
+        "dirs": {
+          "ja": "~/Downloads/Taylis-store-screens/marketing-1.0.2/duo-ja",
+          "en-US": "~/Downloads/Taylis-store-screens/marketing-1.0.2/duo-en"
+        }
       }
     ]
   },

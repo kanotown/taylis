@@ -79,7 +79,8 @@ function page({ image, width, height, device, caption, lang, style = {}, zoom = 
   const bezel = Math.round(width * (phone ? 0.0235 : 0.0125));
   const screenWidth = deviceWidth - 2 * (ring + bezel);
   const screenHeight = Math.round((screenWidth * shotHeight) / shotWidth);
-  const radius = Math.round(screenWidth * (android ? 0.07 : phone ? 0.118 : 0.03));
+  // "duo": the iPhone Duo's inner screen (2007 x 2853), drawn like the iPad with rounder corners.
+  const radius = Math.round(screenWidth * (android ? 0.07 : phone ? 0.118 : device === "duo" ? 0.055 : 0.03));
   const lines = caption.split("／");
   const fontSize = Math.round(width * (phone ? 0.065 : landscape ? 0.035 : 0.046));
   // A shot's `label: {icon, text}`: a small line above the caption (an icon of ICONS and the feature's name).

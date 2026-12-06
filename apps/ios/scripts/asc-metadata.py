@@ -74,7 +74,9 @@ EDITABLE_VERSION_STATES = {
 # Portrait/landscape sizes accepted for the 6.9"/6.7" iPhone slot (APP_IPHONE_67).
 IPHONE_67_SIZES = {(1320, 2868), (1290, 2796), (1260, 2736)}
 IPAD_13_SIZES = {(2064, 2752), (2048, 2732)}
-DISPLAY_SIZES = {"APP_IPHONE_67": IPHONE_67_SIZES, "APP_IPAD_PRO_3GEN_129": IPAD_13_SIZES}
+# The iPhone Duo (APP_IPHONE_DUO, not in the public OpenAPI file of 2026-11 but taken by the API): inner and outer screens.
+IPHONE_DUO_SIZES = {(2007, 2853), (1398, 2034)}
+DISPLAY_SIZES = {"APP_IPHONE_67": IPHONE_67_SIZES, "APP_IPAD_PRO_3GEN_129": IPAD_13_SIZES, "APP_IPHONE_DUO": IPHONE_DUO_SIZES}
 SECRET_FIELDS = {"demoAccountPassword", "contactPhone"}
 
 

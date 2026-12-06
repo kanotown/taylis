@@ -269,6 +269,177 @@
       }
     },
     {
+      "name": "duo",
+      "device": "duo",
+      "src": "~/Downloads/Taylis-store-screens/ios-duo-1.1.0",
+      "out": "~/Downloads/Taylis-store-screens/marketing-1.0.2/duo-{lang}",
+      "shots": [
+        {
+          "file": "01-home.png",
+          "ja": "研究室向けの／セルフホスト型チャット",
+          "en": "Self-hosted chat／for research labs",
+          "label": {
+            "ja": {
+              "icon": "chat",
+              "text": "チャット"
+            },
+            "en": {
+              "icon": "chat",
+              "text": "Chat"
+            }
+          },
+          "hero": "row"
+        },
+        {
+          "file": "13-conversation.png",
+          "ja": "チャンネル・スレッド・DM",
+          "en": "Channels, threads and DMs",
+          "label": {
+            "ja": {
+              "icon": "chat",
+              "text": "チャット"
+            },
+            "en": {
+              "icon": "chat",
+              "text": "Chat"
+            }
+          }
+        },
+        {
+          "file": "07-ai-ask.png",
+          "ja": "過去の会話や資料から／AI が回答",
+          "en": "AI answers from past／chats and documents",
+          "label": {
+            "ja": {
+              "icon": "sparkles",
+              "text": "AI に聞く"
+            },
+            "en": {
+              "icon": "sparkles",
+              "text": "Ask AI"
+            }
+          }
+        },
+        {
+          "file": "03-docs-page.png",
+          "ja": "研究室の手引きを／ドキュメントで共有",
+          "en": "Share lab guides／in Docs",
+          "label": {
+            "ja": {
+              "icon": "docs",
+              "text": "ドキュメント"
+            },
+            "en": {
+              "icon": "docs",
+              "text": "Docs"
+            }
+          }
+        },
+        {
+          "file": "02-attendance.png",
+          "ja": "研究室の在室状況を／ひと目で確認",
+          "en": "See who is in the lab／at a glance",
+          "label": {
+            "ja": {
+              "icon": "door",
+              "text": "在室状況"
+            },
+            "en": {
+              "icon": "door",
+              "text": "Attendance"
+            }
+          }
+        },
+        {
+          "file": "14-album.png",
+          "ja": "合宿やイベントの写真を／アルバムで共有",
+          "en": "Share event photos／in albums",
+          "label": {
+            "ja": {
+              "icon": "images",
+              "text": "アルバム"
+            },
+            "en": {
+              "icon": "images",
+              "text": "Albums"
+            }
+          }
+        },
+        {
+          "file": "08-minutes.png",
+          "ja": "会議の録音から／議事録を作成",
+          "en": "Minutes from／meeting recordings",
+          "label": {
+            "ja": {
+              "icon": "mic",
+              "text": "議事録"
+            },
+            "en": {
+              "icon": "mic",
+              "text": "Minutes"
+            }
+          }
+        },
+        {
+          "file": "05c-docs-database-table.png",
+          "ja": "研究計画は／データベースで管理",
+          "en": "Plan your research／in a database",
+          "label": {
+            "ja": {
+              "icon": "calendar",
+              "text": "データベース"
+            },
+            "en": {
+              "icon": "calendar",
+              "text": "Databases"
+            }
+          }
+        },
+        {
+          "file": "06-docs-editing.png",
+          "ja": "スマホでも／ドキュメントを編集",
+          "en": "Edit Docs／on your phone",
+          "label": {
+            "ja": {
+              "icon": "phone",
+              "text": "スマホで編集"
+            },
+            "en": {
+              "icon": "phone",
+              "text": "Mobile editing"
+            }
+          }
+        },
+        {
+          "file": "09-weekly-thread.png",
+          "ja": "週報の提出管理も簡単",
+          "en": "Track weekly report／submissions",
+          "label": {
+            "ja": {
+              "icon": "newspaper",
+              "text": "週報"
+            },
+            "en": {
+              "icon": "newspaper",
+              "text": "Weekly reports"
+            }
+          }
+        }
+      ],
+      "style": {
+        "background": "#f6efe7",
+        "caption": "#3b2b21",
+        "ring": "#d6c6b6",
+        "shadow": "rgba(80, 55, 40, 0.22)",
+        "label": "#8f5530",
+        "large": true
+      },
+      "app": {
+        "icon": "apps/ios/ChikuwaChat/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+        "name": "Taylis"
+      }
+    },
+    {
       "name": "android",
       "device": "android",
       "canvas": [
