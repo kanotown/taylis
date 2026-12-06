@@ -1,8 +1,10 @@
 import argparse
 import asyncio
+import json
 import os
 import socket
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,21 +93,45 @@ TABLES = [
 ]
 
 
-def _run_in_thread(fn: Callable[[], None]) -> None:
-    """Alembic's async env uses asyncio.run(); run it outside the test event loop."""
-    errors: list[BaseException] = []
+def _run_in_thread(fn: Callable[[], None], attempts: int = 3) -> None:
+    """Alembic's async env uses asyncio.run(); run it outside the test event loop.
 
-    def target() -> None:
-        try:
-            fn()
-        except BaseException as exc:
-            errors.append(exc)
+    A migration that PostgreSQL ends with "deadlock detected" is run again (up to `attempts` times):
+    a connection left over from an earlier test can hold a lock that the migration's ALTER TABLE
+    waits for while it holds one that the other wants (CI, 2026-12-06:
+    test_migration_keeps_walkins_for_existing_pools). A deadlock rolls back the migration's
+    transaction, so running it again starts from where the database is. Any other error is raised
+    at once, as before."""
+    for attempt in range(attempts):
+        errors: list[BaseException] = []
 
-    thread = threading.Thread(target=target)
-    thread.start()
-    thread.join()
-    if errors:
-        raise errors[0]
+        def target(errors: list[BaseException] = errors) -> None:
+            try:
+                fn()
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=target)
+        thread.start()
+        thread.join()
+        if not errors:
+            return
+        if "deadlock detected" not in str(errors[0]) or attempt == attempts - 1:
+            raise errors[0]
+        time.sleep(1 + attempt)
+
+
+def fastest_seconds[T](fn: Callable[[], T], runs: int = 3) -> tuple[float, T]:
+    """The fastest of `runs` runs of `fn` (seconds) and its last result. A shared machine (CI, four
+    pytest-xdist workers on four cores) slows a single run now and then; the fastest of three still
+    shows a slow algorithm, so the time limits of the tests stay as they are (2026-12-07)."""
+    best = float("inf")
+    result: T
+    for _ in range(runs):
+        started = time.perf_counter()
+        result = fn()
+        best = min(best, time.perf_counter() - started)
+    return best, result
 
 
 async def _ensure_database(url: str) -> None:
@@ -266,3 +292,34 @@ async def live(test_settings: Settings, migrated_database: str) -> AsyncIterator
         async with application.state.db.engine.begin() as conn:
             await conn.execute(text(f"TRUNCATE TABLE {', '.join(TABLES)} RESTART IDENTITY CASCADE"))
         await application.state.db.dispose()
+
+
+# CI (.github/workflows/ci.yml): TEST_SHARD="i/n" keeps the i-th of n shares of the test files
+# (1-based), so the suite runs on n machines at once. Files are dealt out by their measured time
+# (tests/durations.json, seconds per file; `python tests/durations.py <pytest --durations=0
+# output>` remakes it), the longest first to the share with the least so far; a file missing
+# from the table counts as the median. Every pytest-xdist worker deals the same way, so a share
+# is the same set on each of them. Without TEST_SHARD nothing changes.
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    shard = os.environ.get("TEST_SHARD")
+    if not shard:
+        return
+    index, count = (int(part) for part in shard.split("/"))
+    if not 1 <= index <= count:
+        raise pytest.UsageError(f"TEST_SHARD={shard}: expected i/n with 1 <= i <= n")
+    table_path = Path(__file__).with_name("durations.json")
+    table: dict[str, float] = json.loads(table_path.read_text()) if table_path.exists() else {}
+    files = sorted({item.nodeid.split("::")[0] for item in items})
+    known = sorted(table.values())
+    median = known[len(known) // 2] if known else 1.0
+    loads = [0.0] * count
+    owner: dict[str, int] = {}
+    for name in sorted(files, key=lambda f: (-table.get(f, median), f)):
+        share = min(range(count), key=lambda k: (loads[k], k))
+        owner[name] = share
+        loads[share] += table.get(name, median)
+    keep = [item for item in items if owner[item.nodeid.split("::")[0]] == index - 1]
+    dropped = [item for item in items if owner[item.nodeid.split("::")[0]] != index - 1]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+    items[:] = keep

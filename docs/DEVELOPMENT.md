@@ -48,6 +48,13 @@ M197 からは管理画面（管理 →「AI」→「API キー」）でも入�
 - 共有のデータ (apps/shared の JSON) を変えたら、生成スクリプトを走らせ、全クライアントのテストで確かめる。
 - API を変えたら openapi/openapi.json を書き出し直し、Web の型も作り直す (下の表)。
 - リリースのタグ (`v0.1.x`) は main の CI が通ってから付ける。
+- CI のサーバのテスト（2026-12-07）：`server-tests` が 4 台に分けて同時に走らせる（各台 `pytest -n 4`、`TEST_SHARD=i/4`）。分け方はテストのファイルごとの
+  時間（`server/tests/durations.json`）で、長いものから空いている台へ。テストのファイルを大きく足したり時間が大きく変わったりしたら、
+  `cd server && uv run pytest -q -n 8 --durations=0 --durations-min=0 > out.txt` のあと `python tests/durations.py out.txt` で作り直す
+  （無いファイルは中央値で数えるので、作り直さなくても壊れない）。前は 1 台で 1 件ずつ、55 分かかっていた。
+- 時間を測るテストは、混んだ機械で 1 回だけ遅れることがあるので、3 回のうち最速を見る（サーバ `fastest_seconds`、Android `fastestMs`。
+  上限は変えない）。テストの中の移行（ダウングレード・アップグレード）は、PostgreSQL がデッドロックで止めたら 3 回までやり直す
+  （`tests/conftest.py` の `_run_in_thread`）。
 - アプリとサイトのアイコン (iOS の AppIcon、Android のアダプティブアイコン、Tauri の `src-tauri/icons`、Web の favicon / apple-touch-icon) は `apps/shared/brand/appicon.png` から作る。元の画像を差し替えたら `apps/shared/brand/gen_icons.sh` を走らせ、書き出されたファイルをコミットする (macOS で uv・sips・iconutil と、`apps/desktop` の `npm ci` 済みが要る)。
 
 ## 4. 検証のコマンド

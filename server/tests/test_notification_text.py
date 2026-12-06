@@ -1,11 +1,12 @@
 """One-line push text (PUSH_NOTIFICATIONS.md): markdown flattened like the clients' previews."""
 
 import json
-import time
 import uuid
+from functools import partial
 from pathlib import Path
 
 from app.modules.messages.mentions import notification_text
+from tests.conftest import fastest_seconds
 
 VECTORS = Path(__file__).resolve().parents[2] / "apps" / "shared" / "inline-format.json"
 MATH = Path(__file__).resolve().parents[2] / "apps" / "shared" / "math.json"
@@ -37,9 +38,8 @@ def test_inline_markup_runs_in_linear_time() -> None:
     in linear time: `_a ` repeated took seconds per notification before 2026-11-16."""
     for case in json.loads(VECTORS.read_text(encoding="utf-8"))["timing"]:
         body = case["unit"] * case["repeat"]
-        started = time.perf_counter()
-        notification_text(body, {})
-        assert (time.perf_counter() - started) * 1000 < case["max_ms"], case["name"]
+        elapsed, _ = fastest_seconds(partial(notification_text, body, {}))
+        assert elapsed * 1000 < case["max_ms"], case["name"]
 
 
 def test_names_from_mentions_are_not_read_as_emphasis() -> None:  # M107
