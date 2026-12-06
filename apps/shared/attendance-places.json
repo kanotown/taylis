@@ -438,6 +438,67 @@
           "hitachi"
         ]
       }
+    },
+    {
+      "name": "someone still in an archived in_room state counts in its place when that place is in the breakdown",
+      "home_place": null,
+      "states": [
+        {
+          "id": "hitachi",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "日立",
+          "position": 0,
+          "archived": false
+        },
+        {
+          "id": "mito",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "水戸",
+          "position": 1,
+          "archived": false
+        },
+        {
+          "id": "hitachi-old",
+          "owner_id": null,
+          "kind": "in_room",
+          "place": "日立",
+          "position": 2,
+          "archived": true
+        }
+      ],
+      "entries": [
+        [
+          "u1",
+          "hitachi"
+        ],
+        [
+          "u2",
+          "hitachi-old"
+        ],
+        [
+          "u3",
+          "mito"
+        ]
+      ],
+      "expect": {
+        "places": [
+          [
+            "日立",
+            2
+          ],
+          [
+            "水戸",
+            1
+          ]
+        ],
+        "total": 3,
+        "buttons": [
+          "hitachi",
+          "mito"
+        ]
+      }
     }
   ]
 }
