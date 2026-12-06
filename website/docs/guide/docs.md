@@ -199,6 +199,10 @@ iPhone のアプリでは、**ブロック（段落・見出し・リスト・�
 
 ## スマートフォンでできること
 
+<div class="screens" markdown>
+![iPhone で開いたページ「学会発表までの流れ」。目次・青のコールアウト・表（デモのデータ）](../assets/screens/ios-docs-page.jpg){ .phone }
+</div>
+
 iPhone と Android のアプリでは、ページの ⋯ から次のこともできます（iPhone はドキュメントの一覧のページの長押しからも、移動・共有・
 ゴミ箱を選べます）。
 
