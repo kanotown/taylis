@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -309,7 +310,8 @@ fun AiSummaryTargetLine(target: AiSummaryTargetOut?, modifier: Modifier = Modifi
 @Composable
 private fun AiSummarySheet(controller: AppController, state: AiSummaryState) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = controller.scope
+    // sheet.hide() animates: the composition's scope (it has the frame clock), not controller.scope (see AskViews).
+    val scope = rememberCoroutineScope()
     val store = controller.store
     val version by store.version.collectAsState()
     val channelName = store.channel(state.request.channelId)?.let { channelTitle(it, store) }
@@ -343,7 +345,7 @@ private fun AiSummarySheet(controller: AppController, state: AiSummaryState) {
                             MessageBody(
                                 output?.takeIf { it.isNotBlank() } ?: stringResource(R.string.ai_views_nothing_to_summarize), store.users, groups = store.groups,
                                 internalBase = controller.serverBase,
-                                onOpenMessage = { id -> close(); scope.launch { controller.openPermalink(id) } },
+                                onOpenMessage = { id -> close(); controller.scope.launch { controller.openPermalink(id) } },
                                 customEmoji = store.customEmoji, emojiImages = store.emojiImages, emojiAnimations = store.emojiAnimations,
                                 onNeedEmojiImage = { controller.loadEmojiImage(it) }, version = version,
                             )

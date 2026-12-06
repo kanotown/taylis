@@ -169,6 +169,9 @@ private fun AskAnswerSheet(
     onOpenDoc: (AiDocSourceOut) -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // sheet.hide() animates: it needs the composition's frame clock, which controller.scope does not have
+    // (IllegalStateException: A MonotonicFrameClock is not available). Work after the sheet is gone stays on controller.scope.
+    val ui = rememberCoroutineScope()
     val scope = controller.scope
     val store = controller.store
     val run = state.run
@@ -176,11 +179,11 @@ private fun AskAnswerSheet(
     val sources = done?.citedSources.orEmpty()
     val docs = done?.citedDocs.orEmpty()
     fun close() {
-        scope.launch { sheet.hide() }.invokeOnCompletion { controller.closeAsk() }
+        ui.launch { sheet.hide() }.invokeOnCompletion { controller.closeAsk() }
     }
     /** The sheet steps aside (the question stays) and the message opens in its conversation. */
     fun open(source: AiSourceOut) {
-        scope.launch { sheet.hide() }.invokeOnCompletion {
+        ui.launch { sheet.hide() }.invokeOnCompletion {
             controller.aiAskShown = false
             onOpenSource(source.messageId, source.channelId, source.parentId)
         }
@@ -188,11 +191,11 @@ private fun AskAnswerSheet(
     fun openId(messageId: String) {
         val source = sources.firstOrNull { it.messageId.equals(messageId, ignoreCase = true) }
         if (source != null) open(source)
-        else scope.launch { sheet.hide() }.invokeOnCompletion { controller.aiAskShown = false; scope.launch { controller.openPermalink(messageId) } }
+        else ui.launch { sheet.hide() }.invokeOnCompletion { controller.aiAskShown = false; scope.launch { controller.openPermalink(messageId) } }
     }
     /** M203: a cited page or file — the sheet steps aside the same way, then it opens ([AskSheets]). */
     fun openDoc(doc: AiDocSourceOut) {
-        scope.launch { sheet.hide() }.invokeOnCompletion {
+        ui.launch { sheet.hide() }.invokeOnCompletion {
             controller.aiAskShown = false
             onOpenDoc(doc)
         }
