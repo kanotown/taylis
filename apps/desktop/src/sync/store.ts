@@ -253,6 +253,13 @@ export class Store {
     this.emit();
     return board.states.some((s) => s.id === entry.state_id);
   }
+  /** M240 (docs/PRESENCE.md §12.3): my usual room as the server answered PUT /attendance/me/home-place. */
+  applyAttendanceHomePlace(homePlace: string | null): void {
+    const board = this.attendance;
+    if (!board) return;
+    this.attendance = { ...board, home_place: homePlace };
+    this.emit();
+  }
   /** M112: reservation activity items marked done since the list was read (activity.updated). */
   doneActivityItems: ReadonlySet<string> = new Set();
   /**

@@ -2136,6 +2136,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/attendance/me/home-place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set My Home Place
+         * @description M240 (docs/PRESENCE.md §12.3): my usual room: a place of a workspace state (matched
+         *     case-insensitively, stored as that state writes it) or null. 422 attendance_place_invalid
+         *     for another name; my own devices get attendance.config_updated. The same limit as PUT
+         *     /attendance/me.
+         */
+        put: operations["set_my_home_place_api_v1_attendance_me_home_place_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/attendance/my-states": {
         parameters: {
             query?: never;
@@ -10970,6 +10993,8 @@ export interface components {
              * @default []
              */
             entries: components["schemas"]["AttendanceEntryOut"][];
+            /** Home Place */
+            home_place?: string | null;
             /**
              * States
              * @default []
@@ -11034,6 +11059,19 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /** AttendanceHomePlaceOut */
+        AttendanceHomePlaceOut: {
+            /** Home Place */
+            home_place: string | null;
+        };
+        /**
+         * AttendanceHomePlaceSet
+         * @description PUT /attendance/me/home-place: a place of a workspace state (case-insensitive), or null.
+         */
+        AttendanceHomePlaceSet: {
+            /** Place */
+            place?: string | null;
         };
         /**
          * AttendanceInbound
@@ -11247,6 +11285,8 @@ export interface components {
             label: string;
             /** Owner Id */
             owner_id: string | null;
+            /** Place */
+            place?: string | null;
             /** Position */
             position: number;
         };
@@ -11275,6 +11315,51 @@ export interface components {
             integration: components["schemas"]["AttendanceIntegrationOut"];
             /** Token */
             token: string;
+        };
+        /**
+         * AttendanceWorkspaceStateCreate
+         * @description POST /admin/attendance/states: a personal state's fields and the place (M240). A personal
+         *     state takes no place (its endpoints answer 422 validation_error to one).
+         */
+        AttendanceWorkspaceStateCreate: {
+            /**
+             * Color
+             * @default gray
+             * @enum {string}
+             */
+            color: "gray" | "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink";
+            /** Emoji */
+            emoji?: string | null;
+            /** Icon */
+            icon?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "in_room" | "on_site" | "off_site" | "gone";
+            /** Label */
+            label: string;
+            /** Place */
+            place?: string | null;
+        };
+        /**
+         * AttendanceWorkspaceStateUpdate
+         * @description PATCH /admin/attendance/states/{id}: as a personal state's, and `place` (null or empty
+         *     removes it).
+         */
+        AttendanceWorkspaceStateUpdate: {
+            /** Color */
+            color?: ("gray" | "red" | "orange" | "yellow" | "green" | "blue" | "purple" | "pink") | null;
+            /** Emoji */
+            emoji?: string | null;
+            /** Icon */
+            icon?: string | null;
+            /** Kind */
+            kind?: ("in_room" | "on_site" | "off_site" | "gone") | null;
+            /** Label */
+            label?: string | null;
+            /** Place */
+            place?: string | null;
         };
         /**
          * AuthMethodsOut
@@ -23281,7 +23366,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AttendanceStateCreate"];
+                "application/json": components["schemas"]["AttendanceWorkspaceStateCreate"];
             };
         };
         responses: {
@@ -23378,7 +23463,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AttendanceStateUpdate"];
+                "application/json": components["schemas"]["AttendanceWorkspaceStateUpdate"];
             };
         };
         responses: {
@@ -25572,6 +25657,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AttendanceEntryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_my_home_place_api_v1_attendance_me_home_place_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttendanceHomePlaceSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceHomePlaceOut"];
                 };
             };
             /** @description Validation Error */

@@ -320,6 +320,10 @@ export type AttendanceKind = AttendanceStateOut["kind"];
 export type AttendanceColor = AttendanceStateOut["color"];
 export type AttendanceStateCreate = components["schemas"]["AttendanceStateCreate"];
 export type AttendanceStateUpdate = components["schemas"]["AttendanceStateUpdate"];
+/** M240 (docs/PRESENCE.md §12): an administrator's state takes a place (「日立」) too. */
+export type AttendanceWorkspaceStateCreate = components["schemas"]["AttendanceWorkspaceStateCreate"];
+export type AttendanceWorkspaceStateUpdate = components["schemas"]["AttendanceWorkspaceStateUpdate"];
+export type AttendanceHomePlaceOut = components["schemas"]["AttendanceHomePlaceOut"];
 export type AttendanceLogPage = components["schemas"]["AttendanceLogPage"];
 export type AttendanceLogOut = components["schemas"]["AttendanceLogOut"];
 export type AttendanceAdminSettingsOut = components["schemas"]["AttendanceAdminSettingsOut"];

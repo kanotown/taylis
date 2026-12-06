@@ -3,11 +3,13 @@
  *
  * The board groups people by state, the states in kind order (in_room → on_site → off_site → gone), the workspace's
  * states first in their order, then personal ones; people without a row are 「未設定」 at the end. 「在室 n 人」 counts
- * the in_room kind.
+ * the in_room kind; M240 (§12) splits it per place (「在室 15 人（日立 12・水戸 3）」) and orders my buttons by my home
+ * place (attendancePlaces.ts).
  */
 import type { AttendanceBoardOut, AttendanceEntryOut, AttendanceKind, AttendanceStateOut, UserPublic } from "../api/types";
 import { type MessageKey, t } from "../i18n";
 import { attendanceIcon } from "./attendanceIcons";
+import { attendancePlaces, type InRoomBreakdown, inRoomBreakdown, myButtonOrder } from "./attendancePlaces";
 
 export const ATTENDANCE_KINDS: readonly AttendanceKind[] = ["in_room", "on_site", "off_site", "gone"];
 /** The text emoji palette (apps/shared/text-emoji.json): the states' colours. */
@@ -29,10 +31,17 @@ export function onBoard(user: UserPublic): boolean {
   return !user.deactivated_at && (user.role === "admin" || user.role === "manager" || user.role === "member");
 }
 
-/** The buttons for me: the workspace's states, then mine (archived ones are not offered). */
+/**
+ * The buttons for me (the page, the quick switch, the status menu): the workspace's states, then mine (archived ones are
+ * not offered). M240 (§12.1 P5): with my home place, the other places' states after the rest of the workspace's.
+ */
 export function myChoices(board: AttendanceBoardOut, meId: string | null | undefined): AttendanceStateOut[] {
-  const live = board.states.filter((s) => !s.archived);
-  return [...live.filter((s) => s.owner_id === null), ...live.filter((s) => meId && s.owner_id === meId)];
+  return myButtonOrder(board.states, meId, board.home_place);
+}
+
+/** M240 (§12.1 P2): the places of the breakdown (the home place's choices), or null when it does not show. */
+export function boardPlaces(board: AttendanceBoardOut): string[] | null {
+  return attendancePlaces(board.states);
 }
 
 /** My own personal states (for the editor). */
@@ -85,8 +94,20 @@ export function boardGroups(board: AttendanceBoardOut, users: Iterable<UserPubli
 
 /** 「在室 n 人」: people whose state is of the in_room kind. */
 export function inRoomCount(board: AttendanceBoardOut, users: Iterable<UserPublic>): number {
+  return inRoomSummary(board, users).total;
+}
+
+/** M240 (§12.1 P3): the people in the room (of those on the board), per place when the breakdown shows. */
+export function inRoomSummary(board: AttendanceBoardOut, users: Iterable<UserPublic>): InRoomBreakdown {
   const present = new Set([...users].filter(onBoard).map((u) => u.id));
-  return board.entries.filter((e) => present.has(e.user_id) && stateOf(board, e.state_id)?.kind === "in_room").length;
+  return inRoomBreakdown(board.states, board.entries.filter((e) => present.has(e.user_id)).map((e) => e.state_id));
+}
+
+/** M240 (§12.1 P4): 「在室 15 人（日立 12・水戸 3）」, or 「在室 n 人」 without a breakdown. Place names as written. */
+export function inRoomText(summary: InRoomBreakdown): string {
+  if (!summary.places) return t("attendance.inRoom", { count: summary.total });
+  const places = summary.places.map(([place, count]) => `${place} ${count}`).join(t("attendance.placeSeparator"));
+  return t("attendance.inRoomByPlace", { count: summary.total, places });
 }
 
 /** 「9:15 から」 today, 「10/6 18:02 から」 earlier. */

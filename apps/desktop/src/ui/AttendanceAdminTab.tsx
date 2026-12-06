@@ -1,6 +1,6 @@
 /**
  * M140 (docs/PRESENCE.md §3.3, §5, §7): administration → 「在室状況」. The switch, the workspace's states (name, emoji,
- * colour, kind, order), who may add their own states, how long the log is kept, someone else's state, the integrations
+ * colour, kind, order, and since M240 the place: §12.4), who may add their own states, how long the log is kept, someone else's state, the integrations
  * (outgoing webhook URL + the name of its signing key's file, the inbound token, 「テスト送信」, the deliveries) and the
  * latest changes.
  */
@@ -100,7 +100,9 @@ export function AttendanceAdminTab({ controller }: { controller: AppController }
               {states.map((state, index) => (
                 <li key={state.id} data-admin-state={state.id} className="flex items-center gap-2 px-3 py-2 text-sm">
                   <span className="flex min-w-0 flex-1"><StateBadge state={state} /></span>
-                  <span className="text-xs text-muted">{kindLabel(state.kind)}</span>
+                  <span className="text-xs text-muted" data-admin-state-place={state.place ?? undefined}>
+                    {state.place ? `${kindLabel(state.kind)} · ${state.place}` : kindLabel(state.kind)}
+                  </span>
                   <button type="button" className="rounded p-1 text-muted hover:bg-panel-2 disabled:opacity-30" disabled={busy || index === 0} aria-label={t("settings.navItems.up", { item: state.label })} onClick={() => move(index, -1)}>
                     <ArrowUp size={14} />
                   </button>
@@ -169,6 +171,7 @@ export function AttendanceAdminTab({ controller }: { controller: AppController }
             initial={editing === "new" ? null : editing}
             busy={busy}
             submitLabel={editing === "new" ? t("attendance.add") : t("common.save")}
+            withPlace
             onCancel={() => setEditing(null)}
             onSubmit={(form) => {
               const target = editing;

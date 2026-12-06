@@ -1,7 +1,8 @@
 /**
  * M140 (docs/PRESENCE.md §7): 「在室状況」 — my quick buttons (one press switches), a note, the board grouped by state
  * (avatars, names, notes, since when), and my own states when the administrator's rule allows them. Also the small chip
- * next to a name (the profile card, member lists).
+ * next to a name (the profile card, member lists). M240 (§12.4): 「在室 n 人」 per place, and my usual room beside my
+ * buttons when the breakdown shows.
  */
 import { DoorOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
@@ -10,7 +11,7 @@ import type { AttendanceColor, AttendanceKind, AttendanceStateOut } from "../api
 import type { AppController } from "../state/app";
 import { onAttendance } from "./actions";
 import { ActionButtons, useActionStatuses } from "./ActionButtons";
-import { ATTENDANCE_COLORS, ATTENDANCE_KINDS, boardGroups, entryOf, inRoomCount, kindLabel, myChoices, myOwnStates, sinceLabel } from "./attendance";
+import { ATTENDANCE_COLORS, ATTENDANCE_KINDS, boardGroups, boardPlaces, entryOf, inRoomSummary, inRoomText, kindLabel, myChoices, myOwnStates, sinceLabel } from "./attendance";
 import { ATTENDANCE_ICONS, attendanceBadgeColor, attendanceColorStyle, attendanceIconLabel, attendanceTintStyle, StateBadge, StateGlyph } from "./attendanceIcons";
 import { Avatar, BOARD_AVATAR_SIZE, boardDotSize, presenceDotOf } from "./Avatar";
 import { BackButton } from "./compact";
@@ -86,11 +87,11 @@ export function AttendanceView({ controller }: { controller: AppController }) {
   };
   const groups = boardGroups(board, store.users.values());
   const own = myOwnStates(board, meId);
-  const count = inRoomCount(board, store.users.values());
+  const places = boardPlaces(board);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-attendance-page>
-      <Header count={count} />
+      <Header count={inRoomText(inRoomSummary(board, store.users.values()))} />
       <div data-scroll-memory className="min-h-0 flex-1 overflow-y-auto px-4 py-4 max-md:px-3">
         <div className="mx-auto max-w-4xl space-y-6">
           {/* M143 (docs/ACTIONS.md D17): the 操作ボタン here too when the workspace says so. */}
@@ -102,36 +103,39 @@ export function AttendanceView({ controller }: { controller: AppController }) {
           )}
           <section aria-label={t("attendance.mine")} className="space-y-3">
             <h2 className="text-[13px] font-semibold text-muted">{t("attendance.mine")}</h2>
-            <div role="group" aria-label={t("attendance.choose")} className="flex flex-wrap gap-2">
-              {myChoices(board, meId).map((state) => {
-                const current = mine?.state_id === state.id;
-                return (
-                  <button
-                    key={state.id}
-                    type="button"
-                    data-attendance-state={state.id}
-                    aria-pressed={current}
-                    disabled={busy}
-                    onClick={() => void choose(state.id, current ? (mine?.note ?? null) : null)}
-                    style={current ? colorStyle(state.color) : undefined}
-                    data-current={current || undefined}
-                    className={cn(
-                      "inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-60",
-                      current ? "border-transparent shadow-sm hover:brightness-110" : "border-line bg-canvas hover:bg-panel-2",
-                    )}
-                  >
-                    {current ? (
-                      <StateGlyph state={state} size={16} />
-                    ) : (
-                      <span className="attendance-tint inline-flex" style={attendanceTintStyle(state.color)}>
+            <div className="flex flex-wrap items-start gap-2">
+              <div role="group" aria-label={t("attendance.choose")} className="flex min-w-0 flex-1 flex-wrap gap-2">
+                {myChoices(board, meId).map((state) => {
+                  const current = mine?.state_id === state.id;
+                  return (
+                    <button
+                      key={state.id}
+                      type="button"
+                      data-attendance-state={state.id}
+                      aria-pressed={current}
+                      disabled={busy}
+                      onClick={() => void choose(state.id, current ? (mine?.note ?? null) : null)}
+                      style={current ? colorStyle(state.color) : undefined}
+                      data-current={current || undefined}
+                      className={cn(
+                        "inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:opacity-60",
+                        current ? "border-transparent shadow-sm hover:brightness-110" : "border-line bg-canvas hover:bg-panel-2",
+                      )}
+                    >
+                      {current ? (
                         <StateGlyph state={state} size={16} />
-                      </span>
-                    )}
-                    {state.label}
-                    {state.owner_id && <span className="sr-only"> {t("attendance.personal")}</span>}
-                  </button>
-                );
-              })}
+                      ) : (
+                        <span className="attendance-tint inline-flex" style={attendanceTintStyle(state.color)}>
+                          <StateGlyph state={state} size={16} />
+                        </span>
+                      )}
+                      {state.label}
+                      {state.owner_id && <span className="sr-only"> {t("attendance.personal")}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              {places && <HomePlacePicker controller={controller} places={places} home={board.home_place ?? null} />}
             </div>
             {mine && (
               <form onSubmit={saveNote} className="flex max-w-xl items-center gap-2">
@@ -226,26 +230,76 @@ export function AttendanceView({ controller }: { controller: AppController }) {
   );
 }
 
-function Header({ count }: { count?: number }) {
+/**
+ * M240 (§12.4): 「ふだんの部屋：日立 ▾」 — the places of the breakdown and 「指定しない」. My buttons (and the quick switch)
+ * put the other places' states last. A home place no state has any more reads as 「指定しない」 (it orders nothing).
+ */
+function HomePlacePicker({ controller, places, home }: { controller: AppController; places: string[]; home: string | null }) {
+  const [busy, setBusy] = useState(false);
+  const choose = async (place: string | null) => {
+    const api = controller.api;
+    if (!api || busy) return;
+    setBusy(true);
+    try {
+      controller.store.applyAttendanceHomePlace((await api.setMyHomePlace(place)).home_place);
+    } catch (error) {
+      controller.setError(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <label className="inline-flex h-9 shrink-0 items-center gap-1.5 text-xs text-muted" title={t("attendance.homePlaceHint")} data-home-place>
+      <span aria-hidden>{t("attendance.homePlaceLabel")}</span>
+      <select
+        aria-label={t("attendance.homePlace")}
+        value={home !== null && places.includes(home) ? home : ""}
+        disabled={busy}
+        onChange={(e) => void choose(e.target.value || null)}
+        className="h-8 rounded-lg border border-line bg-canvas px-2 text-sm text-ink disabled:opacity-60"
+      >
+        <option value="">{t("attendance.homePlaceNone")}</option>
+        {places.map((place) => <option key={place} value={place}>{place}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function Header({ count }: { count?: string }) {
   return (
     <header className="flex h-[52px] shrink-0 items-center gap-2 border-b border-line px-4 max-md:px-2">
       <BackButton />
       <span className="text-muted max-md:hidden"><DoorOpen size={18} /></span>
       <strong className="text-[15px]">{t("nav.attendance")}</strong>
-      {count !== undefined && <span className="ml-auto text-xs text-muted" data-attendance-count>{t("attendance.inRoom", { count })}</span>}
+      {count !== undefined && <span className="ml-auto min-w-0 truncate text-xs text-muted" data-attendance-count>{count}</span>}
     </header>
   );
 }
 
-/** The form of a state: name, emoji, colour, kind (my own states here; the admin tab uses it too). */
-export function StateForm({ initial, busy, submitLabel, onCancel, onSubmit }: {
+export interface StateFormValues {
+  label: string;
+  icon: string | null;
+  emoji: string | null;
+  color: AttendanceColor;
+  kind: AttendanceKind;
+  /** Only with `withPlace` (a workspace state, M240): the place, null = none. */
+  place?: string | null;
+}
+
+/**
+ * The form of a state: name, emoji, colour, kind (my own states here; the admin tab uses it too, `withPlace`: the place
+ * of a workspace state, M240 §12.4).
+ */
+export function StateForm({ initial, busy, submitLabel, withPlace = false, onCancel, onSubmit }: {
   initial: AttendanceStateOut | null;
   busy: boolean;
   submitLabel: string;
+  withPlace?: boolean;
   onCancel: () => void;
-  onSubmit: (form: { label: string; icon: string | null; emoji: string | null; color: AttendanceColor; kind: AttendanceKind }) => void;
+  onSubmit: (form: StateFormValues) => void;
 }) {
   const [label, setLabel] = useState(initial?.label ?? "");
+  const [place, setPlace] = useState(initial?.place ?? "");
   // A new state's icon follows its kind's default (学外 → map pin …) until one is picked.
   const [picked, setPicked] = useState<string | null | undefined>(initial ? initial.icon : undefined);
   const [emoji, setEmoji] = useState(initial?.emoji ?? "");
@@ -256,7 +310,7 @@ export function StateForm({ initial, busy, submitLabel, onCancel, onSubmit }: {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!label.trim()) return;
-    onSubmit({ label: label.trim(), icon, emoji: emoji.trim() || null, color, kind });
+    onSubmit({ label: label.trim(), icon, emoji: emoji.trim() || null, color, kind, ...(withPlace ? { place: place.trim() || null } : {}) });
   };
   return (
     <form className="mt-4 space-y-3" onSubmit={submit}>
@@ -265,7 +319,7 @@ export function StateForm({ initial, busy, submitLabel, onCancel, onSubmit }: {
       </Field>
       <div className="flex items-center gap-2 text-xs text-muted">
         <span>{t("attendance.form.preview")}</span>
-        <StateBadge state={{ id: "", owner_id: null, label: label.trim() || t("attendance.form.labelPlaceholder"), icon, emoji: emoji.trim() || null, color, kind, position: 0, archived: false }} />
+        <StateBadge state={{ id: "", owner_id: null, label: label.trim() || t("attendance.form.labelPlaceholder"), icon, emoji: emoji.trim() || null, color, kind, place: null, position: 0, archived: false }} />
       </div>
       <ChoiceGrid
         label={t("attendance.form.color")}
@@ -291,6 +345,11 @@ export function StateForm({ initial, busy, submitLabel, onCancel, onSubmit }: {
           {ATTENDANCE_KINDS.map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}
         </select>
       </Field>
+      {withPlace && (
+        <Field label={t("attendance.form.place")} hint={t("attendance.form.placeHint")}>
+          <Input value={place} maxLength={20} placeholder={t("attendance.form.placePlaceholder")} onChange={(e) => setPlace(e.target.value)} />
+        </Field>
+      )}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" size="sm" onClick={onCancel}>{t("common.cancel")}</Button>
         <Button type="submit" size="sm" disabled={busy || !label.trim()}>{submitLabel}</Button>
