@@ -3073,6 +3073,12 @@ SHA-256）・`enabled`）、`attendance_deliveries`（送信 Webhook の配送�
   同じ人の変更は `pg_advisory_xact_lock` で順に並べる。状態もメモも同じなら何も書かない。
 - 状態の名前は、消していない同じ範囲で大文字小文字を区別せず一意（個人の名前はワークスペースの名前とも重ならない）。
 - 匿名化（`admin.anonymize`）でその人の今の値・記録・個人の状態・配送を消す（`attendance.forget_in_tx`）。無効化だけなら行は残り、ボードから外れる。
+  M240 からふだんの部屋（`attendance_prefs` の行）も消す。
+- **場所（M240、移行 0152、docs/PRESENCE.md §12）**：`attendance_states.place varchar(20)`（ワークスペースの状態の部屋・キャンパスの
+  短い名前（「日立」）。前後の空白を落とし、空は NULL。個人の状態は常に NULL）。分類 `in_room` の消していない状態の場所が 2 種類以上の
+  とき、端末が「在室 n 人」を場所ごとに分ける。`attendance_prefs`（`user_id` PK → users ON DELETE CASCADE、`home_place varchar(20)`
+  （ふだんの部屋。ワークスペースの状態の場所に大文字小文字を区別せず合わせ、その状態の書き方で保存。NULL = 指定なし）、`updated_at`）。
+  行が無い人は指定なし。状態の場所が後で変わっても `home_place` は残る（端末はどの場所にも無い名前なら管理者の並びのまま）。
 
 ### action_*（操作ボタン、M143、docs/ACTIONS.md §3）
 

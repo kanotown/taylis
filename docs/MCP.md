@@ -131,7 +131,7 @@ McpTokenCreated  = McpTokenOut + {token}
 | `read_channel` | read | `readOnlyHint: true` | `channel`（名前・`#名前`・`@ユーザー名` = その人との DM・id）、`limit`（1〜50）、`before_seq` | 最新のメッセージ（古い順）と `next_before_seq` |
 | `read_thread` | read | `readOnlyHint: true` | `message_id`（親か返信） | 親と返信（古い順、最後の 100 件まで） |
 | `my_mentions` | read | `readOnlyHint: true` | `limit`、`unread_only` | 自分（と @channel / @here）へのメンション（新しい順、トップレベルは未読か）、未読のメンション数 |
-| `attendance` | read | `readOnlyHint: true` | なし | 在室状況のボード（人・状態・種類・いつから・メモ）と、自分が選べる状態。オフなら `enabled: false` |
+| `attendance` | read | `readOnlyHint: true` | なし | 在室状況のボード（人・状態・種類・場所（M240、場所のある状態だけ）・いつから・メモ）と、自分が選べる状態。オフなら `enabled: false` |
 | `upcoming` | read | `readOnlyHint: true` | `days`（1〜30、既定 7） | 予定（自分用と参加しているチャンネル）と、期限のある未完了のタスク・締切 |
 | `list_tasks`（M198） | read | `readOnlyHint: true` | `scope`（`mine` 既定・`personal`・`all`・チャンネル）、`status`（`open` 既定・`done`・`all`・`todo`・`doing`・列の名前）、`query`、`due_from` / `due_to`、`include_deadlines`、`limit`（1〜100） | タスク（§12.2 の形）、隠した件数 `private_tasks_hidden` |
 | `list_deadlines`（M198） | read | `readOnlyHint: true` | `channel`、`include_past`、`include_done`、`due_from` / `due_to`、`limit` | 参加しているチャンネルの締切（近い順）、`private_deadlines_hidden` |

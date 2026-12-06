@@ -823,7 +823,36 @@ CREATE TABLE attendance_prefs (                                -- 人ごとの�
 無い在室、個人の在室、0 人の場所）と並べ替え（P5：ふだんの部屋なし・名前が消えた・ほかの場所が後ろ）を 3 端末で同じケースにする
 （apps/shared にケースの JSON を置いて 3 端末のテストが読む）。
 
-**Android（2026-12-07 実装）**：
+### 12.6 実装（サーバ・Desktop / Web、2026-12-07）
+
+上の形のとおり（API の形は変えていない）。決めたこと・細かいところ：
+
+- **スキーマ**：管理の作成・変更は `AttendanceWorkspaceStateCreate` / `AttendanceWorkspaceStateUpdate`（個人の状態の
+  `AttendanceStateCreate` / `AttendanceStateUpdate` に `place` を足したもの）。個人の状態の API は今までの形のまま（`extra` を拒むので、
+  `place` を送ると 422 `validation_error`）。JSON の名前と中身は §12.3 のとおりで、名前は OpenAPI の上だけの違い。
+- **`place` の整え方**：前後の空白を落とし、空と null は無し、20 文字を超えると 422 `validation_error`（中の空白はそのまま）。
+  ほかの状態の場所と書き方をそろえることはしない（「Mito」と「mito」は別の場所になる。管理者が直す）。
+- **`PUT /attendance/me/home-place`**：本文の `place` は省略できる（省略・null・空 = 指定なし。nil を書かない端末の JSON のため）。
+  照らし合わせは消していないワークスペースの状態の `place`（分類は問わない）を `position` の順に見て、大文字小文字を区別せず最初に
+  合ったものの書き方で保存する。200 文字を超える本文は 422 `validation_error`、ほかの合わない名前は 422 `attendance_place_invalid`。
+  順は：枠（429）→ ゲスト（403）→ オフ（409）→ 名前（422）。今と同じなら何も書かず、イベントも出さない。変わったときだけ
+  `attendance.config_updated` を outbox の audience `user`（本人）で書く。
+- **ボードの `home_place`**：保存した値をそのまま返す（どの状態の場所でもなくなった名前もそのまま。端末は P5 で並べ替えない）。
+  オフのときは null。
+- **匿名化**：`attendance.forget_in_tx` が `attendance_prefs` の行も消す。
+- **Webhook**：`from` / `to` に `place`（テスト送信の `to` も）。
+- **MCP**（docs/MCP.md の在室状況の道具）：場所のある状態は人の行と選べる状態に `place` を足す。
+- **Desktop / Web**：
+  - P2〜P5 は `src/ui/attendancePlaces.ts`（`attendancePlaces`・`inRoomBreakdown`・`myButtonOrder`）。テスト
+    `tests/attendancePlaces.test.tsx` が apps/shared/attendance-places.json のすべてのケースを走らせる。場所の名前は書かれたまま比べる。
+  - ボードの上の数は「在室 3 人（日立 2・水戸 1）」/ "3 in the room (日立 2 · 水戸 1)" / 「在室 3 人（日立 2、水戸 1）」。
+    サイドバーやホームの数（バッジ）は合計のまま。
+  - 自分のボタン・素早い切り替えのピル・ステータスのメニューの在室状況の行は、どれも同じ `myChoices` で P5 の並び。
+  - 「ふだんの部屋：」の選択は、内訳が出るときだけ自分のボタンの行の右（狭い幅では折り返して下）。選択肢は内訳の場所と「指定しない」。
+    保存した名前が内訳の場所に無いときは「指定しない」と見える（並べ替えないため）。
+  - 管理の状態の編集に「場所（なくても可）」（20 文字、説明は §12.4 の文）。一覧の行の分類の横に場所。自分用の状態の編集には出さない。
+
+### 12.7 実装（Android、2026-12-07）
 
 - 規則は `ui/AttendancePlaces.kt`（P2・P3・P5。名前は書いたまま比べる）。`AttendanceRules.myChoices`（自分のボタン・素早い切り替えの
   シート・ウィジェットのボタン）・`placeCounts`・`inRoomText` がこれを使う。消した状態にいる人は合計に入り、その状態の場所が内訳の
