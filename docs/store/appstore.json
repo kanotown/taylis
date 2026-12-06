@@ -60,7 +60,9 @@
     "userGeneratedContent": true,
     "violenceCartoonOrFantasy": "NONE",
     "violenceRealisticProlongedGraphicOrSadistic": "NONE",
-    "violenceRealistic": "NONE"
+    "violenceRealistic": "NONE",
+    "datingAndRelationships": false,
+    "sharedLocation": false
   },
   "review": {
     "contactFirstName": "Toru",
