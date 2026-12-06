@@ -16,44 +16,48 @@
 - メモ（英語で貼る）：
 
 ```text
-Taylis is a chat client for self-hosted Taylis servers. Each organization (for example a university research lab) runs its own server and its administrator creates the accounts. There is no public sign-up and the app is not a general social network: people only talk with members of their own organization.
+Taylis is a chat app for self-hosted Taylis servers. Each organization, such as a university research lab, runs its own server, and its administrator creates the accounts. There is no public sign-up. People only talk with members of their own organization.
 
-How to sign in for review:
+How to sign in for review
 1. On the first screen, enter the server URL: {server_url}
-2. Username: {demo_user}   Password: see the Sign-In Information above.
+2. Username: {demo_user}. The password is in the Sign-In Information above.
 3. Tap "ログイン" (Log in).
 
-This server is a demo workspace ("Taylis デモ研究室", a fictional research lab with fictional members and conversations). The review account is a regular member of all its channels. You can post, reply in threads, react, answer the weekly report, vote in polls and book a time slot.
+The review server holds a fictional demo lab, "Taylis デモ研究室". The review account is an ordinary member of every channel. You can post, reply in threads, react, answer the weekly report, vote in polls and book a time slot.
 
-Sign-in options (each server chooses):
-- Username and password: accounts created by the organization (the review account).
-- "<organization> のアカウントでログイン" (building icon): the organization's Google Workspace accounts only (existing education/enterprise accounts).
-- On servers that let invited people (e.g. alumni) use a personal Google account: "Appleでサインイン" (Sign in with Apple) above "Google でログイン", the same size (Guideline 4.8); the same two appear when joining with an invitation and in 自分 (You) > アカウント (Account) > ログイン方法 (Sign-in methods).
-Personal Google and Apple accounts cannot sign up by themselves: they join through an invitation link or are linked by a signed-in user. The review server offers Sign in with Apple (no Google).
+Sign-in options
+What the sign-in screen shows depends on the server:
+- Username and password, for accounts the organization creates. The review account uses this.
+- "<organization> のアカウントでログイン", for the organization's own Google Workspace accounts.
+- On servers that let invited people (for example graduates) use a personal Google account, "Appleでサインイン" (Sign in with Apple) appears above "Google でログイン" at the same size. The same two buttons appear when joining with an invitation and in 自分 (You) > アカウント (Account) > ログイン方法 (Sign-in methods).
+A personal Google or Apple account cannot create an account on its own. It joins through an invitation link, or a signed-in user links it. The review server shows Sign in with Apple and no Google button.
 
-To try Sign in with Apple on the review server:
-1. On the first screen tap "招待リンクをお持ちの方はこちら" (Have an invite link?), paste: {invite_url} and tap "リンクを確認" (Check link).
-2. Under "参加のしかた" (How to join) tap "Appleで続ける" (Continue with Apple) and continue with your Apple Account.
-3. Choose a username and a display name and tap "参加する" (Join).
-After this, "Appleでサインイン" on the sign-in screen (server URL: {server_url}) signs in to the same account.
+To try Sign in with Apple on the review server
+1. On the first screen, tap "招待リンクをお持ちの方はこちら" (Have an invite link?), paste {invite_url} and tap "リンクを確認" (Check link).
+2. Under "参加のしかた" (How to join), tap "Appleで続ける" (Continue with Apple).
+3. Choose a username and display name, then tap "参加する" (Join).
+From then on, "Appleでサインイン" on the sign-in screen signs in to this account (server URL: {server_url}).
 
-User-generated content safeguards (Guideline 1.2):
-- Report a problem or send feedback: 自分 (You) tab > "問題を報告・ご意見" (Report a problem / Feedback). Choose a category (for example "子どもの安全" = Child safety, or "ご意見・要望" = Feedback), write the details and tap "送信" (Send). No message or person needs to be selected.
-- Report a person: open their profile and choose "報告する" (Report).
-- Report a message: long-press it and choose "報告する" (Report).
-- Reports stay in the app and go to the server administrators at once; they can delete messages and deactivate accounts.
-- Block: open a person's profile and choose "ブロック" (Block); their messages are hidden.
-- Users can edit and delete their own messages.
-- Only members created or invited by the organization's administrator can post.
+Reporting and blocking
+- Report a problem or give feedback: 自分 (You) > "問題を報告・ご意見". Pick a category such as "子どもの安全" (Child safety), write the details and tap "送信" (Send).
+- Report a person: open their profile and tap "報告する" (Report).
+- Report a message: long-press it and tap "報告する" (Report).
+- Reports go straight to the server's administrators, who can delete messages and deactivate accounts.
+- Block a person: open their profile and tap "ブロック" (Block). Their messages are then hidden.
+- Users can edit and delete their own messages. Only members the administrator creates or invites can post.
 - Contact: kanotown@gmail.com
 
-Account deletion (Guideline 5.1.1(v)): 自分 (You) > アカウント (Account) > アカウントを削除 (Delete account). Profile and sign-in data are erased; messages remain as "退会したユーザー" (deleted user). With Sign in with Apple, the app asks the user to confirm with Apple again and revokes the tokens with the Sign in with Apple REST API (through the developer's server, which stores nothing); if that fails, the account is still deleted and the app explains how to stop using Sign in with Apple in Settings.
+Deleting an account
+自分 (You) > アカウント (Account) > アカウントを削除 (Delete account). The profile and sign-in data are erased. Messages stay, shown as "退会したユーザー" (deleted user). For an account that uses Sign in with Apple, the app asks the user to confirm with Apple once more, then revokes the Apple tokens through the developer's server, which keeps nothing. If revoking fails, the account is still deleted, and the app explains how to stop using Sign in with Apple in Settings.
 
-Push notifications: the app asks for permission after sign-in. To check delivery, open 自分 (You) > 通知 (Notifications) and tap "テスト通知を送る" (Send test notification).
+Push notifications
+The app asks for permission after sign-in. To test delivery, open 自分 (You) > 通知 (Notifications) and tap "テスト通知を送る" (Send test notification).
 
-Networking: NSAllowsArbitraryLoads is set because each organization enters its own server URL, and servers on a local network may not have TLS. Production servers use HTTPS.
+Networking
+NSAllowsArbitraryLoads is set because each organization types in its own server URL, and servers on a local network may not use TLS. Production servers use HTTPS.
 
-AI features (Ask AI, summaries, minutes) are optional, enabled by the server administrator with the organization's own API key. They are on for the review server (small usage limit): in 検索 (Search) type a question such as "GPU サーバの決まりは？" and tap "AI に聞く" (Ask AI); AI minutes are in the thread of the "録音" post in #研究ミーティング.
+AI features
+Ask AI, summaries and meeting minutes are optional. The server administrator turns them on with the organization's own API key. They are on for the review server, with a small usage limit. In 検索 (Search), type a question such as "GPU サーバの決まりは？" and tap "AI に聞く" (Ask AI). The AI minutes are in the thread of the "録音" (recording) post in #研究ミーティング.
 ```
 
 - **Sign in with Apple（M216、docs/SIGN_IN.md §8・§15）**：上の「Sign-in options」「To try Sign in with Apple」と
