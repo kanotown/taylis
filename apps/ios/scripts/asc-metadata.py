@@ -779,6 +779,18 @@ class Run:
                 print(f"  [{locale}] {path.name} ({len(data)} bytes) for {ptype}")
                 self.sync_preview_set(locale, ptype, w)
 
+    def set_preview_frame(self, locale: str, preview_id: str, frame: str | None) -> None:
+        """The poster frame (HH:MM:SS:FF). App Store Connect ignores it when the preview is created and keeps its
+        default (00:00:05:01), so it is set here, once the video is processed."""
+        if not frame:
+            return
+        a = self.asc.get(f"/v1/appPreviews/{preview_id}", {"fields[appPreviews]": "previewFrameTimeCode"})["data"]["attributes"]
+        if a.get("previewFrameTimeCode") == frame:
+            return
+        self.r.action(f"[{locale}] poster frame {a.get('previewFrameTimeCode')} -> {frame}")
+        self.asc.write("PATCH", f"/v1/appPreviews/{preview_id}",
+                       {"data": {"type": "appPreviews", "id": preview_id, "attributes": {"previewFrameTimeCode": frame}}})
+
     def sync_preview_set(self, locale: str, ptype: str, w: dict[str, Any]) -> None:
         loc_id = self.version_locs.get(locale)
         if not loc_id:
@@ -806,13 +818,12 @@ class Run:
             self.asc.write("DELETE", f"/v1/appPreviews/{p['id']}")
         if keep:
             self.r.same(f"[{locale}] app preview {w['name']}")
+            self.set_preview_frame(locale, keep[0]["id"], w.get("frame"))
             return
         self.r.action(f"[{locale}] upload app preview {w['name']}")
         if not set_id or self.asc.dry_run:
             return
         attrs: dict[str, Any] = {"fileName": w["name"], "fileSize": len(w["data"]), "mimeType": "video/mp4"}
-        if w.get("frame"):
-            attrs["previewFrameTimeCode"] = w["frame"]
         body = self.asc.write("POST", "/v1/appPreviews",
                               {"data": {"type": "appPreviews", "attributes": attrs,
                                         "relationships": {"appPreviewSet": {"data": {"type": "appPreviewSets", "id": set_id}}}}})
@@ -834,6 +845,7 @@ class Run:
             st = a.get("videoDeliveryState") or {}
             if st.get("state") == "COMPLETE":
                 print(f"  [{locale}] app preview processed")
+                self.set_preview_frame(locale, prev["id"], w.get("frame"))
                 return
             if st.get("state") == "FAILED":
                 errs = "; ".join(f"{e.get('code')}: {e.get('description')}" for e in st.get("errors") or [])
