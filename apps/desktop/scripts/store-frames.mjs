@@ -9,6 +9,9 @@
 // is the screenshot's own size (1320 × 2868 for the 6.9" iPhone, 2752 × 2064 or 2064 × 2752 for the 13" iPad), which is
 // what App Store Connect takes. Headless Google Chrome draws each picture (its --screenshot, one device pixel per CSS
 // pixel); the fonts are the Mac's (Hiragino Sans for Japanese, the system font for English).
+// A set with "device": "play" makes Google Play's 9:16 pictures instead: 1080 × 1920, the raw phone screenshot scaled to
+// the full height on the same brown, no caption and no drawn device (as the 1080 × 1920 set of 2026-10-05); `out` has
+// no {lang} and the shots need no captions.
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -38,6 +41,14 @@ const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", 
  * The page for one picture. Geometry is in fractions of the canvas width so the iPhone and iPad sets share it: the
  * caption block on top, then the device, centred, running a little past the bottom margin as in 1.0.1.
  */
+/** Google Play's 9:16 picture: the screenshot at the canvas's full height, centred on the background. */
+function playPage({ image, width, height }) {
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+  html, body { margin: 0; width: ${width}px; height: ${height}px; overflow: hidden; background: #5a4334; }
+  img { display: block; height: ${height}px; margin: 0 auto; }
+</style></head><body><img src="${image}"></body></html>`;
+}
+
 function page({ image, width, height, device, caption, lang }) {
   const landscape = width > height;
   const phone = device === "iphone";
@@ -79,16 +90,17 @@ let made = 0;
 try {
   for (const set of config.sets) {
     if (onlySets && !onlySets.includes(set.name)) continue;
-    for (const lang of onlyLangs) {
+    const play = set.device === "play";
+    for (const lang of play ? ["play"] : onlyLangs) {
       const out = home(set.out.replace("{lang}", lang));
       mkdirSync(out, { recursive: true });
       for (const shot of set.shots) {
         const caption = shot[lang];
-        if (!caption) continue;
+        if (!play && !caption) continue;
         const source = join(home(set.src), shot.file);
-        const { width, height } = pngSize(source);
+        const { width, height } = play ? { width: 1080, height: 1920 } : pngSize(source);
         const html = join(work, `${set.name}-${lang}-${shot.file}.html`);
-        writeFileSync(html, page({ image: `file://${source}`, width, height, device: set.device, caption, lang }));
+        writeFileSync(html, play ? playPage({ image: `file://${source}`, width, height }) : page({ image: `file://${source}`, width, height, device: set.device, caption, lang }));
         const target = join(out, shot.file);
         const r = spawnSync(CHROME, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1", "--allow-file-access-from-files", `--window-size=${width},${height}`, `--screenshot=${target}`, `file://${html}`], { encoding: "utf8" });
         if (r.status !== 0) throw new Error(`Chrome failed for ${target}: ${r.stderr}`);

@@ -7,16 +7,56 @@
       "src": "~/Downloads/Taylis-store-screens/ios-1.0.2",
       "out": "~/Downloads/Taylis-store-screens/marketing-1.0.2/ios-{lang}",
       "shots": [
-        { "file": "01-home.png", "ja": "研究室向けの／セルフホスト型チャット", "en": "Self-hosted chat／for research labs" },
-        { "file": "02-attendance.png", "ja": "研究室の在室状況を／ひと目で確認", "en": "See who is in the lab／at a glance" },
-        { "file": "03-docs-page.png", "ja": "研究室の手引きを／ドキュメントで共有", "en": "Share lab guides／in Docs" },
-        { "file": "07-ai-ask.png", "ja": "過去の会話や資料から／AI が回答", "en": "AI answers from past／chats and documents" },
-        { "file": "08-minutes.png", "ja": "会議の録音から／議事録を作成", "en": "Minutes from／meeting recordings" },
-        { "file": "05-docs-database.png", "ja": "研究計画は／データベースで管理", "en": "Plan your research／in a database" },
-        { "file": "06-docs-editing.png", "ja": "スマホでも／見たまま編集", "en": "Edit pages／right on your phone" },
-        { "file": "04-docs-colours.png", "ja": "色やチェックリストで／見やすく整理", "en": "Colours and checklists／keep pages clear" },
-        { "file": "09-weekly-thread.png", "ja": "週報の提出管理も簡単", "en": "Track weekly report／submissions" },
-        { "file": "10-announcements.png", "ja": "大事なお知らせは確認ボタンで", "en": "Ask members to acknowledge／important notices" }
+        {
+          "file": "01-home.png",
+          "ja": "研究室向けの／セルフホスト型チャット",
+          "en": "Self-hosted chat／for research labs"
+        },
+        {
+          "file": "02-attendance.png",
+          "ja": "研究室の在室状況を／ひと目で確認",
+          "en": "See who is in the lab／at a glance"
+        },
+        {
+          "file": "03-docs-page.png",
+          "ja": "研究室の手引きを／ドキュメントで共有",
+          "en": "Share lab guides／in Docs"
+        },
+        {
+          "file": "07-ai-ask.png",
+          "ja": "過去の会話や資料から／AI が回答",
+          "en": "AI answers from past／chats and documents"
+        },
+        {
+          "file": "08-minutes.png",
+          "ja": "会議の録音から／議事録を作成",
+          "en": "Minutes from／meeting recordings"
+        },
+        {
+          "file": "05c-docs-database-table.png",
+          "ja": "研究計画は／データベースで管理",
+          "en": "Plan your research／in a database"
+        },
+        {
+          "file": "06-docs-editing.png",
+          "ja": "スマホでも／見たまま編集",
+          "en": "Edit pages／right on your phone"
+        },
+        {
+          "file": "04-docs-colours.png",
+          "ja": "色やチェックリストで／見やすく整理",
+          "en": "Colors and checklists／keep pages clear"
+        },
+        {
+          "file": "09-weekly-thread.png",
+          "ja": "週報の提出管理も簡単",
+          "en": "Track weekly report／submissions"
+        },
+        {
+          "file": "10-announcements.png",
+          "ja": "大事なお知らせは確認ボタンで",
+          "en": "Ask members to acknowledge／important notices"
+        }
       ]
     },
     {
@@ -25,11 +65,63 @@
       "src": "~/Downloads/Taylis-store-screens/ipad-1.0.2",
       "out": "~/Downloads/Taylis-store-screens/marketing-1.0.2/ipad-{lang}",
       "shots": [
-        { "file": "01-ipad-conversation.png", "ja": "研究室向けのセルフホスト型チャット", "en": "Self-hosted chat for research labs" },
-        { "file": "02-ipad-docs.png", "ja": "ドキュメントにコメントで相談", "en": "Discuss pages with comments" },
-        { "file": "04-ipad-ai-ask.png", "ja": "過去の会話や資料から AI が回答", "en": "AI answers from past chats and documents" },
-        { "file": "03-ipad-database.png", "ja": "研究計画をカレンダーで管理", "en": "Research plans on a calendar" },
-        { "file": "05-ipad-attendance.png", "ja": "研究室の在室状況をひと目で確認", "en": "See who is in the lab at a glance" }
+        {
+          "file": "01-ipad-conversation.png",
+          "ja": "研究室向けのセルフホスト型チャット",
+          "en": "Self-hosted chat for research labs"
+        },
+        {
+          "file": "02-ipad-docs.png",
+          "ja": "研究室の手引きをドキュメントで共有",
+          "en": "Share lab guides in Docs"
+        },
+        {
+          "file": "04-ipad-ai-ask.png",
+          "ja": "過去の会話や資料から AI が回答",
+          "en": "AI answers from past chats and documents"
+        },
+        {
+          "file": "02b-ipad-docs-comments.png",
+          "ja": "ドキュメントにコメントで相談",
+          "en": "Discuss pages with comments"
+        },
+        {
+          "file": "05-ipad-attendance.png",
+          "ja": "研究室の在室状況をひと目で確認",
+          "en": "See who is in the lab at a glance"
+        }
+      ]
+    },
+    {
+      "name": "play",
+      "device": "play",
+      "src": "~/Downloads/Taylis-store-screens/android-1.0.50",
+      "out": "~/Downloads/Taylis-store-screens/android-1.0.50/play-1080x1920",
+      "shots": [
+        {
+          "file": "01-home.png"
+        },
+        {
+          "file": "02-conversation.png"
+        },
+        {
+          "file": "03-docs-page.png"
+        },
+        {
+          "file": "07-ai-ask.png"
+        },
+        {
+          "file": "08-minutes.png"
+        },
+        {
+          "file": "05b-docs-database-cards.png"
+        },
+        {
+          "file": "06-docs-editing.png"
+        },
+        {
+          "file": "09-attendance.png"
+        }
       ]
     }
   ]
