@@ -12,7 +12,7 @@ Options:
     --build N           attach build number N (default: the highest VALID, unexpired build of the version)
     --no-build          do not touch the attached build
     --only a,b          run only these steps; --skip a,b skips them. Steps:
-                        version, build, texts, appinfo, categories, age, review, screenshots
+                        version, build, texts, appinfo, categories, age, review, screenshots, previews
     --config PATH       another JSON file (default docs/store/appstore.json)
 
 The script is idempotent: it compares what App Store Connect has with the JSON and writes only the differences, so it
@@ -59,7 +59,7 @@ except ImportError:  # pragma: no cover - depends on how the script is started
 REPO = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG = REPO / "docs/store/appstore.json"
 API = "https://api.appstoreconnect.apple.com"
-STEPS = ["version", "build", "texts", "appinfo", "categories", "age", "review", "screenshots"]
+STEPS = ["version", "build", "texts", "appinfo", "categories", "age", "review", "screenshots", "previews"]
 
 # Field limits of App Store Connect (characters).
 LIMITS = {"name": 30, "subtitle": 30, "promotionalText": 170, "keywords": 100, "description": 4000, "notes": 4000, "whatsNew": 4000}
@@ -758,6 +758,87 @@ class Run:
             print(f"  [{locale}] {len(ids)} uploaded screenshots processed")
 
 
+    # -- app previews (videos): `previews.sets` = [{previewType, locales, files: {locale: path}, frame?}]
+
+    def step_previews(self) -> None:
+        self.r.section("App previews")
+        sets = (self.cfg.get("previews") or {}).get("sets") or []
+        if not sets:
+            print("  nothing in the JSON")
+            return
+        for one in sets:
+            ptype = one.get("previewType", "IPHONE_67")
+            for locale in one.get("locales") or ["ja"]:
+                path = Path((one.get("files") or {}).get(locale, "")).expanduser()
+                if not path.is_file():
+                    raise AscError(f"app preview for {locale} not found: {path}")
+                data = path.read_bytes()
+                w = {"name": path.name, "data": data, "md5": hashlib.md5(data).hexdigest(), "frame": one.get("frame")}
+                print(f"  [{locale}] {path.name} ({len(data)} bytes) for {ptype}")
+                self.sync_preview_set(locale, ptype, w)
+
+    def sync_preview_set(self, locale: str, ptype: str, w: dict[str, Any]) -> None:
+        loc_id = self.version_locs.get(locale)
+        if not loc_id:
+            self.r.action(f"[{locale}] upload the app preview once the localization exists")
+            return
+        sets = self.asc.get_all(f"/v1/appStoreVersionLocalizations/{loc_id}/appPreviewSets", {"filter[previewType]": ptype})
+        if sets:
+            set_id = sets[0]["id"]
+            existing = self.asc.get_all(f"/v1/appPreviewSets/{set_id}/appPreviews",
+                                        {"fields[appPreviews]": "fileName,sourceFileChecksum,videoDeliveryState"})
+        else:
+            self.r.action(f"[{locale}] create the {ptype} app preview set")
+            body = self.asc.write("POST", "/v1/appPreviewSets",
+                                  {"data": {"type": "appPreviewSets", "attributes": {"previewType": ptype},
+                                            "relationships": {"appStoreVersionLocalization": {
+                                                "data": {"type": "appStoreVersionLocalizations", "id": loc_id}}}}})
+            set_id = body["data"]["id"] if body else ""
+            existing = []
+        keep = [p for p in existing if (p["attributes"].get("sourceFileChecksum") or "") == w["md5"]
+                and ((p["attributes"].get("videoDeliveryState") or {}).get("state") != "FAILED")]
+        for p in existing:
+            if keep and p["id"] == keep[0]["id"]:
+                continue
+            self.r.action(f"[{locale}] delete app preview {p['attributes'].get('fileName')} ({p['id']})")
+            self.asc.write("DELETE", f"/v1/appPreviews/{p['id']}")
+        if keep:
+            self.r.same(f"[{locale}] app preview {w['name']}")
+            return
+        self.r.action(f"[{locale}] upload app preview {w['name']}")
+        if not set_id or self.asc.dry_run:
+            return
+        attrs: dict[str, Any] = {"fileName": w["name"], "fileSize": len(w["data"]), "mimeType": "video/mp4"}
+        if w.get("frame"):
+            attrs["previewFrameTimeCode"] = w["frame"]
+        body = self.asc.write("POST", "/v1/appPreviews",
+                              {"data": {"type": "appPreviews", "attributes": attrs,
+                                        "relationships": {"appPreviewSet": {"data": {"type": "appPreviewSets", "id": set_id}}}}})
+        assert body is not None
+        prev = body["data"]
+        for op in prev["attributes"].get("uploadOperations") or []:
+            chunk = w["data"][op["offset"] : op["offset"] + op["length"]]
+            headers = {h["name"]: h["value"] for h in op.get("requestHeaders") or []}
+            r = httpx.request(op["method"], op["url"], content=chunk, headers=headers, timeout=300)
+            if r.status_code >= 400:
+                raise AscError(f"uploading {w['name']}: HTTP {r.status_code} from the upload server: {r.text[:500]}")
+        self.asc.write("PATCH", f"/v1/appPreviews/{prev['id']}",
+                       {"data": {"type": "appPreviews", "id": prev["id"],
+                                 "attributes": {"uploaded": True, "sourceFileChecksum": w["md5"]}}})
+        deadline = time.time() + 600
+        while time.time() < deadline:
+            time.sleep(10)
+            a = self.asc.get(f"/v1/appPreviews/{prev['id']}", {"fields[appPreviews]": "fileName,videoDeliveryState"})["data"]["attributes"]
+            st = a.get("videoDeliveryState") or {}
+            if st.get("state") == "COMPLETE":
+                print(f"  [{locale}] app preview processed")
+                return
+            if st.get("state") == "FAILED":
+                errs = "; ".join(f"{e.get('code')}: {e.get('description')}" for e in st.get("errors") or [])
+                raise AscError(f"[{locale}] App Store Connect rejected {w['name']}: {errs}")
+        self.r.warn(f"[{locale}] the app preview is still processing; check App Store Connect later")
+
+
 def png_size(data: bytes) -> tuple[int, int] | None:
     if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
         return None
@@ -828,6 +909,8 @@ def main() -> int:
             run.step_review()
         if run.enabled("screenshots"):
             run.step_screenshots()
+        if run.enabled("previews"):
+            run.step_previews()
     except AscError as e:
         print(f"\nasc-metadata: {e}", file=sys.stderr)
         return 1
