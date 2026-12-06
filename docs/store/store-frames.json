@@ -24,6 +24,21 @@
           "hero": "row"
         },
         {
+          "file": "13-conversation.png",
+          "ja": "チャンネル・スレッド・DM",
+          "en": "Channels, threads and DMs",
+          "label": {
+            "ja": {
+              "icon": "chat",
+              "text": "チャット"
+            },
+            "en": {
+              "icon": "chat",
+              "text": "Chat"
+            }
+          }
+        },
+        {
           "file": "07-ai-ask.png",
           "ja": "過去の会話や資料から／AI が回答",
           "en": "AI answers from past／chats and documents",
@@ -69,6 +84,21 @@
           }
         },
         {
+          "file": "14-album.png",
+          "ja": "合宿やイベントの写真を／アルバムで共有",
+          "en": "Share event photos／in albums",
+          "label": {
+            "ja": {
+              "icon": "images",
+              "text": "アルバム"
+            },
+            "en": {
+              "icon": "images",
+              "text": "Albums"
+            }
+          }
+        },
+        {
           "file": "08-minutes.png",
           "ja": "会議の録音から／議事録を作成",
           "en": "Minutes from／meeting recordings",
@@ -100,8 +130,8 @@
         },
         {
           "file": "06-docs-editing.png",
-          "ja": "スマホでも／見たまま編集",
-          "en": "Edit pages／right on your phone",
+          "ja": "スマホでも／ドキュメントを編集",
+          "en": "Edit Docs／on your phone",
           "label": {
             "ja": {
               "icon": "phone",
@@ -110,21 +140,6 @@
             "en": {
               "icon": "phone",
               "text": "Mobile editing"
-            }
-          }
-        },
-        {
-          "file": "04-docs-colours.png",
-          "ja": "色やチェックリストで／見やすく整理",
-          "en": "Colors and checklists／keep pages clear",
-          "label": {
-            "ja": {
-              "icon": "docs",
-              "text": "書式"
-            },
-            "en": {
-              "icon": "docs",
-              "text": "Formatting"
             }
           }
         },
@@ -140,21 +155,6 @@
             "en": {
               "icon": "newspaper",
               "text": "Weekly reports"
-            }
-          }
-        },
-        {
-          "file": "10-announcements.png",
-          "ja": "大事なお知らせは確認ボタンで",
-          "en": "Ask members to acknowledge／important notices",
-          "label": {
-            "ja": {
-              "icon": "megaphone",
-              "text": "お知らせ"
-            },
-            "en": {
-              "icon": "megaphone",
-              "text": "Announcements"
             }
           }
         }
@@ -196,7 +196,7 @@
         },
         {
           "file": "04-ipad-ai-ask.png",
-          "ja": "過去の会話や資料から AI が回答",
+          "ja": "過去の会話や資料からAI が回答",
           "en": "AI answers from past chats and documents",
           "label": {
             "ja": {
@@ -225,17 +225,17 @@
           }
         },
         {
-          "file": "02b-ipad-docs-comments.png",
-          "ja": "ドキュメントにコメントで相談",
-          "en": "Discuss pages with comments",
+          "file": "06-ipad-album.png",
+          "ja": "合宿やイベントの写真をアルバムで共有",
+          "en": "Share event photos in albums",
           "label": {
             "ja": {
-              "icon": "comments",
-              "text": "コメント"
+              "icon": "images",
+              "text": "アルバム"
             },
             "en": {
-              "icon": "comments",
-              "text": "Comments"
+              "icon": "images",
+              "text": "Albums"
             }
           }
         },
@@ -298,6 +298,16 @@
           "hero": "row"
         },
         {
+          "file": "02-conversation.png",
+          "ja": "チャンネル・スレッド・DM",
+          "label": {
+            "ja": {
+              "icon": "chat",
+              "text": "チャット"
+            }
+          }
+        },
+        {
           "file": "07-ai-ask.png",
           "ja": "過去の会話や資料から／AI が回答",
           "label": {
@@ -328,6 +338,16 @@
           }
         },
         {
+          "file": "13-album.png",
+          "ja": "合宿やイベントの写真を／アルバムで共有",
+          "label": {
+            "ja": {
+              "icon": "images",
+              "text": "アルバム"
+            }
+          }
+        },
+        {
           "file": "08-minutes.png",
           "ja": "会議の録音から／議事録を作成",
           "label": {
@@ -338,32 +358,12 @@
           }
         },
         {
-          "file": "05b-docs-database-cards.png",
-          "ja": "研究計画は／データベースで管理",
-          "label": {
-            "ja": {
-              "icon": "calendar",
-              "text": "データベース"
-            }
-          }
-        },
-        {
           "file": "06-docs-editing.png",
-          "ja": "スマホでも／見たまま編集",
+          "ja": "スマホでも／ドキュメントを編集",
           "label": {
             "ja": {
               "icon": "phone",
               "text": "スマホで編集"
-            }
-          }
-        },
-        {
-          "file": "02-conversation.png",
-          "ja": "スレッドや反応で／話がまとまる",
-          "label": {
-            "ja": {
-              "icon": "chat",
-              "text": "チャット"
             }
           }
         }
