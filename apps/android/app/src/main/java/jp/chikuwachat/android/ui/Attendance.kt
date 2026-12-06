@@ -42,12 +42,12 @@ object AttendanceRules {
     /** M142: the roles of people (not guests, not bots); 「運営」 (manager) is one (docs/ROLES.md §1). */
     val PERSON_ROLES = setOf("admin", "manager", "member")
 
-    /** The buttons for me: the workspace's states in their order, then mine (archived ones are never offered). */
-    fun myChoices(board: AttendanceBoardOut, meId: String?): List<AttendanceStateOut> {
-        val live = board.states.filter { !it.archived }
-        return live.filter { it.ownerId == null }.sortedBy { it.position } +
-            live.filter { meId != null && it.ownerId == meId }.sortedBy { it.position }
-    }
+    /**
+     * The buttons for me: the workspace's states in their order, then mine (archived ones are never offered). M240 (§12,
+     * P5): with a usual room, the other places' states go after the rest of the workspace's ([AttendancePlaces.buttons]).
+     */
+    fun myChoices(board: AttendanceBoardOut, meId: String?): List<AttendanceStateOut> =
+        AttendancePlaces.buttons(board.states, board.homePlace, meId)
 
     /** A state button: pressed (selected) when it is my current state. */
     data class Choice(val state: AttendanceStateOut, val selected: Boolean)
@@ -109,9 +109,21 @@ object AttendanceRules {
     }
 
     /** 「在室 n 人」: people on the board whose state is of the in_room kind. */
-    fun inRoomCount(board: AttendanceBoardOut, users: Collection<UserPublic>): Int {
+    fun inRoomCount(board: AttendanceBoardOut, users: Collection<UserPublic>): Int = placeCounts(board, users).total
+
+    /** M240 (§12, P3): 「在室 n 人」 with the people per place (when the breakdown shows), over the board's people. */
+    fun placeCounts(board: AttendanceBoardOut, users: Collection<UserPublic>): AttendancePlaces.Counts {
         val present = users.filter(::onBoard).map { it.id }.toSet()
-        return board.entries.count { it.userId in present && stateOf(board, it.stateId)?.kind == "in_room" }
+        return AttendancePlaces.counts(board.states, board.entries.filter { it.userId in present })
+    }
+
+    /** M240 (§12, P4): 「在室 15 人（日立 12・水戸 3）」 (0 for an empty place too), or 「在室 15 人」 without a breakdown. */
+    fun inRoomText(counts: AttendancePlaces.Counts): String {
+        val places = counts.places ?: return L10n.str(R.string.attendance_in_room, counts.total)
+        val breakdown = places.joinToString(L10n.str(R.string.attendance_places_separator)) { (place, n) ->
+            L10n.str(R.string.attendance_place_count, place, n)
+        }
+        return L10n.str(R.string.attendance_in_room_places, counts.total, breakdown)
     }
 
     private fun instant(iso: String): Instant? =

@@ -16,6 +16,7 @@ import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
@@ -187,7 +188,19 @@ private fun AttendanceBody(context: Context, key: String?, snapshot: AttendanceW
 
 private fun stateLabel(snapshot: AttendanceWidgetSnapshot): String = snapshot.shownState?.label ?: L10n.str(R.string.attendance_unset)
 
-private fun countLabel(snapshot: AttendanceWidgetSnapshot): String = L10n.str(R.string.attendance_in_room, snapshot.inRoomCount)
+/** 「在室 n 人」, with the per-place breakdown when there is one (M240; TalkBack reads it whole). */
+private fun countLabel(snapshot: AttendanceWidgetSnapshot): String = AttendanceWidgetRules.countText(snapshot)
+
+/**
+ * M240 (§12.4): the count for a line [roomDp] wide in [sp] text: the breakdown when it fits (with [lead] before it), else
+ * the total only. The launcher's font scale is applied.
+ */
+@Composable
+private fun fittedCount(snapshot: AttendanceWidgetSnapshot, roomDp: Float, sp: Float, lead: String? = null): String =
+    AttendanceWidgetRules.countText(snapshot, roomDp, sp * LocalContext.current.resources.configuration.fontScale, lead)
+
+/** The workspace's name keeps about this much of the header (dp) before the count beside it gives up its breakdown. */
+private const val HEADER_NAME_MIN_DP = 72f
 
 /** The state's picture: its icon in [tint], else its emoji (a custom `:name:` one is left out), else nothing. */
 @Composable
@@ -330,7 +343,9 @@ private fun MineRow(snapshot: AttendanceWidgetSnapshot) {
         Column(GlanceModifier.defaultWeight()) {
             Text(stateLabel(snapshot), maxLines = 1, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 19.sp, fontWeight = FontWeight.Bold))
             val note = snapshot.myNote?.takeIf { it.isNotBlank() && snapshot.pendingStateId == null }
-            SecondaryText(listOfNotNull(note, countLabel(snapshot)).joinToString(" · "))
+            // The frame's padding, the badge and the gap before this column.
+            val room = LocalSize.current.width.value - 2 * WidgetLook.PAD_H.value - 44f - 12f
+            SecondaryText(listOfNotNull(note, fittedCount(snapshot, room, 12f, lead = note)).joinToString(" · "))
         }
     }
 }
@@ -338,8 +353,11 @@ private fun MineRow(snapshot: AttendanceWidgetSnapshot) {
 /** 4×1: the header with 「在室 n 人」; my state's badge over the faces on the left, my states as round buttons on the right. */
 @Composable
 private fun ColumnScope.WideShort(snapshot: AttendanceWidgetSnapshot) {
-    val count = AttendanceWidgetRules.wideButtonCount(LocalSize.current.width.value, tall = false)
-    WidgetHeader(snapshot.workspaceName, note = countLabel(snapshot), stale = snapshot.failed)
+    val width = LocalSize.current.width.value
+    val count = AttendanceWidgetRules.wideButtonCount(width, tall = false)
+    // The header's room for the count: the frame's padding, the workspace's tile and gap, and some of its name.
+    val noteRoom = width - 2 * WidgetLook.PAD_H.value - 25f - HEADER_NAME_MIN_DP
+    WidgetHeader(snapshot.workspaceName, note = fittedCount(snapshot, noteRoom, 12f), stale = snapshot.failed)
     Spacer(GlanceModifier.defaultWeight())
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(GlanceModifier.defaultWeight()) {

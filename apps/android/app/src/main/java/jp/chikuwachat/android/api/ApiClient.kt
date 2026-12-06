@@ -912,6 +912,13 @@ class ApiClient(
     suspend fun setMyAttendance(stateId: String, note: String?): AttendanceEntryOut =
         request("PUT", "/api/v1/attendance/me", setMyAttendanceBody(stateId, note))
 
+    /**
+     * M240 (docs/PRESENCE.md §12.3): my usual room, one of the workspace states' places or null (422
+     * attendance_place_invalid). The server tells my other devices with attendance.config_updated.
+     */
+    suspend fun setAttendanceHomePlace(place: String?): AttendanceHomePlaceOut =
+        request("PUT", "/api/v1/attendance/me/home-place", buildJsonObject { put("place", place?.let { JsonPrimitive(it) } ?: JsonNull) })
+
     /** One of my own states (403 attendance_personal_not_allowed, 409 attendance_label_taken / attendance_state_limit). */
     suspend fun createMyAttendanceState(label: String, icon: String?, emoji: String?, color: String, kind: String): AttendanceStateOut =
         request("POST", "/api/v1/attendance/my-states", attendanceStateBody(label, icon, emoji, color, kind))

@@ -21,6 +21,13 @@
     <string name="attendance_board">看板</string>
     <string name="attendance_unset">未设置</string>
     <string name="attendance_in_room">在室 %1$d 人</string>
+    <!-- M240 (docs/PRESENCE.md §12): rooms on several campuses (the per-place counts, my usual room). -->
+    <string name="attendance_in_room_places">在室 %1$d 人（%2$s）</string>
+    <string name="attendance_place_count">%1$s %2$d</string>
+    <string name="attendance_places_separator">、</string>
+    <string name="attendance_home_place_value">常用房间：%1$s</string>
+    <string name="attendance_home_place_none">不指定</string>
+    <string name="attendance_home_place_hint">所选房间的状态排在按钮最前面，其他地点的状态排在最后。</string>
     <plurals name="attendance_people">
         <item quantity="other">%1$d 人</item>
     </plurals>

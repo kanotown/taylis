@@ -30,9 +30,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +63,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -107,7 +112,9 @@ fun AttendancePane(controller: AppController, version: Int) {
     val now = remember(version) { Instant.now() }
     val users = remember(version) { store.users.values.toList() }
     val groups = remember(board, users) { AttendanceRules.groups(board, users) }
-    val count = remember(board, users) { AttendanceRules.inRoomCount(board, users) }
+    // M240 (§12, P4): 「在室 15 人（日立 12・水戸 3）」 when the workspace's rooms are on several places.
+    val count = remember(board, users) { AttendanceRules.inRoomText(AttendanceRules.placeCounts(board, users)) }
+    val places = remember(board) { AttendancePlaces.places(board.states) }
     val choices = AttendanceRules.choices(board, meId)
     val own = AttendanceRules.myOwnStates(board, meId)
     val onAttendance = remember(version) { ActionRules.onAttendance(store.actions, store.me?.role) }
@@ -128,7 +135,7 @@ fun AttendancePane(controller: AppController, version: Int) {
             }
             item(key = "count") {
                 Text(
-                    stringResource(R.string.attendance_in_room, count),
+                    count,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
                     style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -169,6 +176,12 @@ fun AttendancePane(controller: AppController, version: Int) {
                             stringResource(R.string.attendance_not_set_yet), modifier = Modifier.padding(top = 8.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    // M240 (§12.4): my usual room, one line under my state, only while the breakdown shows (P2).
+                    if (places != null) {
+                        HomePlacePicker(places, AttendancePlaces.homePlaceShown(board.states, board.homePlace), enabled = !busy) { place ->
+                            run { controller.setAttendanceHomePlace(place) }
+                        }
                     }
                 }
             }
@@ -265,6 +278,42 @@ fun AttendancePane(controller: AppController, version: Int) {
     }
     profileUserId?.let { id ->
         ProfileDialog(controller, id, version, onDismiss = { profileUserId = null }, onOpenDm = { profileUserId = null; controller.pendingChannelId = it })
+    }
+}
+
+/**
+ * M240 (§12.4, P5): 「ふだんの部屋：日立 ▾」 — a menu of the breakdown's places and 「指定しない」; my buttons put the chosen
+ * room's states first and the other places' after the rest. [current] null = none (or a name no state has any more).
+ */
+@Composable
+private fun HomePlacePicker(places: List<String>, current: String?, enabled: Boolean, onPick: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val none = stringResource(R.string.attendance_home_place_none)
+    Box(Modifier.padding(top = 4.dp)) {
+        TextButton(onClick = { open = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 4.dp)) {
+            Text(
+                stringResource(R.string.attendance_home_place_value, current ?: none),
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Text(
+                stringResource(R.string.attendance_home_place_hint),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 280.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            (places + listOf<String?>(null)).forEach { place ->
+                val selected = place == current
+                DropdownMenuItem(
+                    text = { Text(place ?: none, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingIcon = if (selected) ({ Icon(Icons.Filled.Check, contentDescription = null) }) else null,
+                    onClick = { open = false; if (!selected) onPick(place) },
+                    modifier = Modifier.semantics { this.selected = selected },
+                )
+            }
+        }
     }
 }
 

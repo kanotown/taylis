@@ -21,6 +21,13 @@
     <string name="attendance_board">Board</string>
     <string name="attendance_unset">Not set</string>
     <string name="attendance_in_room">%1$d in the room</string>
+    <!-- M240 (docs/PRESENCE.md §12): rooms on several campuses (the per-place counts, my usual room). -->
+    <string name="attendance_in_room_places">%1$d in the room (%2$s)</string>
+    <string name="attendance_place_count">%1$s %2$d</string>
+    <string name="attendance_places_separator">" · "</string>
+    <string name="attendance_home_place_value">Usual room: %1$s</string>
+    <string name="attendance_home_place_none">None</string>
+    <string name="attendance_home_place_hint">Your room\'s states come first among your buttons, the other places\' last.</string>
     <plurals name="attendance_people">
         <item quantity="one">%1$d person</item>
         <item quantity="other">%1$d people</item>

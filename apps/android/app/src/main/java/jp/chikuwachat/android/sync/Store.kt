@@ -541,6 +541,12 @@ class Store(private val persistence: Persistence? = null) {
         emit()
         return board.states.any { it.id == entry.stateId }
     }
+    /** M240 (docs/PRESENCE.md §12): my usual room as PUT /attendance/me/home-place answered (my buttons' order). */
+    fun setAttendanceHomePlace(place: String?) {
+        val board = attendance ?: return
+        attendance = board.copy(homePlace = place)
+        emit()
+    }
     /**
      * M143 (docs/ACTIONS.md §7.1): the 操作ボタン I may press (not persisted); null for guests, while off and from a server
      * before M143. From the bootstrap and GET /actions (actions.updated).

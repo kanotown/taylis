@@ -4424,6 +4424,14 @@ class AppController(private val app: Application) {
         store.applyAttendanceEntry(api!!.setMyAttendance(stateId, note)); true
     }.getOrElse { error = describe(it); false }
 
+    /**
+     * M240 (docs/PRESENCE.md §12, P5): my usual room (a place of the breakdown, or null); my buttons reorder at once (my
+     * other devices read the board again on the attendance.config_updated the server sends them).
+     */
+    suspend fun setAttendanceHomePlace(place: String?): Boolean = attempt {
+        store.setAttendanceHomePlace(api!!.setAttendanceHomePlace(place).homePlace); true
+    }.getOrElse { error = describe(it); false }
+
     /** Adds (`id` null) or changes one of my own states; the board is read again (the states list). */
     suspend fun saveMyAttendanceState(id: String?, label: String, icon: String?, emoji: String?, color: String, kind: String): Boolean = attempt {
         if (id == null) api!!.createMyAttendanceState(label, icon, emoji, color, kind) else api!!.updateMyAttendanceState(id, label, icon, emoji, color, kind)

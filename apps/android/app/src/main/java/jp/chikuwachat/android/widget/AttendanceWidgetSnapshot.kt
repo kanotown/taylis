@@ -3,6 +3,7 @@ package jp.chikuwachat.android.widget
 import jp.chikuwachat.android.api.AttendanceBoardOut
 import jp.chikuwachat.android.api.AttendanceStateOut
 import jp.chikuwachat.android.api.UserPublic
+import jp.chikuwachat.android.ui.AttendancePlaces
 import jp.chikuwachat.android.ui.AttendanceRules
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -40,12 +41,25 @@ data class AttendanceWidgetSnapshot(
     val present: List<WidgetPerson> = emptyList(),
     /** My name (my face in the pile while I am in the room); "" when not known. */
     val meName: String = "",
+    /** M240 (§12, P2): the places of the breakdown in order; null without one (and from an app before M240). */
+    val places: List<String>? = null,
+    /** M240 (P3): per place of [places], the people in its in_room states other than me. */
+    val placeOthers: List<Int> = emptyList(),
 ) {
     /** What the widget shows as my state: the press waiting for its answer, else the confirmed one. */
     val shownState: WidgetState? get() = pendingStateId?.let { id -> states.firstOrNull { it.id == id } } ?: myState
 
     /** 「在室 n 人」 as the app counts it, with my shown state. */
     val inRoomCount: Int get() = inRoomOthers + if (meCounted && shownState?.kind == "in_room") 1 else 0
+
+    /** M240 (§12, P3/P4): [inRoomCount] with the people per place, me in my shown state's place. */
+    val counts: AttendancePlaces.Counts get() {
+        val mine = shownState?.takeIf { meCounted && it.kind == "in_room" && !it.personal }
+        return AttendancePlaces.Counts(
+            inRoomCount,
+            places?.mapIndexed { index, place -> place to (placeOthers.getOrElse(index) { 0 } + if (mine?.place == place) 1 else 0) },
+        )
+    }
 
     /** The faces of the people in the room: me first while my shown state is in the room, then the others. */
     val faces: List<WidgetPerson> get() =
@@ -67,9 +81,13 @@ data class WidgetState(
     val kind: String,
     /** One of my own states (「（自分用）」). */
     val personal: Boolean = false,
+    /** M240 (§12): a workspace state's place (my own count goes to it). */
+    val place: String? = null,
 ) {
     companion object {
-        fun of(state: AttendanceStateOut) = WidgetState(state.id, state.label, state.icon, state.emoji, state.color, state.kind, state.ownerId != null)
+        fun of(state: AttendanceStateOut) = WidgetState(
+            state.id, state.label, state.icon, state.emoji, state.color, state.kind, state.ownerId != null, AttendancePlaces.placeOf(state),
+        )
     }
 }
 
@@ -117,6 +135,7 @@ object AttendanceWidgetRules {
             ?: (known?.present.orEmpty().associate { it.id to it.name } + (meId to (known?.meName ?: "")))
         val present = inRoom.sortedBy { it.since }.map { WidgetPerson(it.userId, names[it.userId].orEmpty()) }
         val mine = AttendanceRules.entryOf(board, meId)
+        val others = AttendancePlaces.counts(board.states, inRoom)
         return AttendanceWidgetSnapshot(
             serverUrl = serverUrl,
             workspaceName = workspaceName,
@@ -130,6 +149,8 @@ object AttendanceWidgetRules {
             updatedAt = now,
             present = present,
             meName = names[meId].orEmpty(),
+            places = others.places?.map { it.first },
+            placeOthers = others.places?.map { it.second }.orEmpty(),
         )
     }
 
@@ -219,6 +240,24 @@ object AttendanceWidgetRules {
         val room = if (tall) widthDp - 32f else widthDp - 32f - 130f
         val each = if (tall) 62f else 48f
         return (room / each).toInt().coerceIn(1, MAX_WIDE_BUTTONS)
+    }
+
+    // --- 「在室 n 人」 (M240, docs/PRESENCE.md §12.4) ------------------------------------------------------
+
+    /** About how wide [text] is at [sp] (dp): wide (CJK) characters a full em, the rest 0.6, as TextEmojiPill.aspect. */
+    fun textWidthDp(text: String, sp: Float): Float = text.codePoints().toArray().sumOf { cp -> if (cp < 0x2E80) 0.6 else 1.0 }.toFloat() * sp
+
+    /**
+     * 「在室 n 人」 with the per-place breakdown (「在室 4 人（日立 3・水戸 1）」) when the line fits [roomDp] at [sp] (the
+     * launcher's font scale applied), [lead] before it on the same line (「メモ · 」); else the total only. [roomDp] null
+     * (TalkBack): always the breakdown.
+     */
+    fun countText(snapshot: AttendanceWidgetSnapshot, roomDp: Float? = null, sp: Float = 12f, lead: String? = null): String {
+        val counts = snapshot.counts
+        val full = AttendanceRules.inRoomText(counts)
+        if (counts.places == null || roomDp == null) return full
+        val line = listOfNotNull(lead, full).joinToString(" · ")
+        return if (textWidthDp(line, sp) <= roomDp) full else AttendanceRules.inRoomText(counts.copy(places = null))
     }
 
     /** The width of one named face (the wide and tall widget's people). */

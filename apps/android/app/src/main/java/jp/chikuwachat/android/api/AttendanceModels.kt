@@ -19,6 +19,11 @@ data class AttendanceStateOut(
     val kind: String,
     val position: Int = 0,
     val archived: Boolean = false,
+    /**
+     * M240 (§12): a workspace state's place (「日立」, 「水戸」; up to 20 characters); null for none, for personal states and
+     * from a server before M240. The per-place counts and my button order (ui/AttendancePlaces).
+     */
+    val place: String? = null,
 )
 
 /** M140: one person's current state (the board's row; also `attendance.updated`'s data and PUT /attendance/me's answer). */
@@ -43,4 +48,12 @@ data class AttendanceBoardOut(
     val states: List<AttendanceStateOut> = emptyList(),
     val entries: List<AttendanceEntryOut> = emptyList(),
     val canPersonalize: Boolean = false,
+    /** M240 (§12, P5): my usual room (one of the states' places) or null; null from a server before M240. */
+    val homePlace: String? = null,
+)
+
+/** M240: PUT /attendance/me/home-place's answer (422 attendance_place_invalid for a name no state has). */
+@Serializable
+data class AttendanceHomePlaceOut(
+    val homePlace: String? = null,
 )
