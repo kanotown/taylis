@@ -170,7 +170,8 @@ describe("the public page /s/p.<token>", () => {
     fireEvent.change(screen.getByLabelText("パスワード"), { target: { value: "right pass" } });
     fireEvent.click(screen.getByRole("button", { name: /開く/ }));
     await screen.findByText("ようこそ");
-    expect(document.title).toBe("新入生の案内 – 加納研");
+    // The title is set by an effect after the page draws (a slow runner can be a tick behind: v0.1.108's release run).
+    await waitFor(() => expect(document.title).toBe("新入生の案内 – 加納研"));
     expect(document.querySelector(".taylis-doc.themed")).not.toBeNull();
     expect(fetchImpl.mock.calls.every(([, init]) => (init as RequestInit | undefined)?.credentials === "same-origin")).toBe(true);
   });

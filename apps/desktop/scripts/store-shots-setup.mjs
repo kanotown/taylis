@@ -171,15 +171,22 @@ await api("PUT", `/wiki/databases/${plan.id}/views/board`, { name: "ボード", 
 // REAL_AI_KEY=1: the server already has a real key (the App Review demo, a key file in infra/secrets): no fake key, and
 // the ask and the minutes below are real (a few cents).
 if (!process.env.REAL_AI_KEY) await api("PUT", "/admin/ai/keys/anthropic", { key: "sk-ant-shots-fake-key-0000" });
-const bot = await api("POST", "/admin/ai/agents", {
-  username: "ai-assistant",
-  name: "AI アシスタント",
-  character: "研究室のアシスタントです。丁寧に、短く答えます。",
-  model: "claude-sonnet-5-5",
-  effort: "medium",
-  is_default: true,
-});
+// A server that already has an AI bot (the review demo) keeps it: the default one, else the first enabled one.
+const agents = await api("GET", "/admin/ai/agents");
+const bot =
+  agents.find((a) => a.is_default && a.enabled) ??
+  agents.find((a) => a.enabled) ??
+  (await api("POST", "/admin/ai/agents", {
+    username: "ai-assistant",
+    name: "AI アシスタント",
+    character: "研究室のアシスタントです。丁寧に、短く答えます。",
+    model: "claude-sonnet-5-5",
+    effort: "medium",
+    is_default: true,
+  }));
 for (const name of ["研究ミーティング", "機材予約", "雑談"]) {
+  const members = await api("GET", `/channels/${channel(name).id}/members`);
+  if ((members.items ?? members).some((m) => (m.user_id ?? m.id) === bot.bot_user_id)) continue;
   await api("POST", `/channels/${channel(name).id}/members`, { user_id: bot.bot_user_id });
 }
 
