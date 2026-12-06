@@ -23,7 +23,7 @@ How to sign in for review:
 2. Username: {demo_user}   Password: see the Sign-In Information above.
 3. Tap "ログイン" (Log in).
 
-This server is a demo workspace ("Taylis デモ研究室", a fictional research lab with fictional members and conversations). The review account is a regular member of all its channels. You can post messages, reply in threads, add reactions, answer the weekly report, vote in polls and book a time slot there.
+This server is a demo workspace ("Taylis デモ研究室", a fictional research lab with fictional members and conversations). The review account is a regular member of all its channels. You can post, reply in threads, react, answer the weekly report, vote in polls and book a time slot.
 
 Sign-in options (each server chooses):
 - Username and password: accounts created by the organization (the review account).
@@ -53,7 +53,7 @@ Push notifications: the app asks for permission after sign-in. To check delivery
 
 Networking: NSAllowsArbitraryLoads is set because each organization enters its own server URL, and servers on a local network may not have TLS. Production servers use HTTPS.
 
-Optional AI features (Ask AI, summaries, meeting minutes, a bot) are server-side and only appear when the server administrator enables them with the organization's own API key. Screenshots 4 and 5 were taken on such a server; the features are disabled on the review server.
+AI features (Ask AI, summaries, minutes) are optional, enabled by the server administrator with the organization's own API key. They are on for the review server (small usage limit): in 検索 (Search) type a question such as "GPU サーバの決まりは？" and tap "AI に聞く" (Ask AI); AI minutes are in the thread of the "録音" post in #研究ミーティング.
 ```
 
 - **Sign in with Apple（M216、docs/SIGN_IN.md §8・§15）**：上の「Sign-in options」「To try Sign in with Apple」と
