@@ -68,7 +68,7 @@ function playPage({ image, width, height, background = "#5a4334" }) {
  * and a shot's `zoom: {x, y, w, h}` (screenshot pixels) lifts that part of the screen onto a white card over the device,
  * at the same height as it is in the device, so the part that matters reads at a glance.
  */
-function page({ image, width, height, device, caption, lang, style = {}, zoom = null, label = null, shotWidth = width, shotHeight = height }) {
+function page({ image, width, height, device, caption, lang, style = {}, zoom = null, label = null, shotWidth = width, shotHeight = height, hero = null, app = null }) {
   const landscape = width > height;
   const android = device === "android";
   const phone = device === "iphone" || android;
@@ -84,7 +84,15 @@ function page({ image, width, height, device, caption, lang, style = {}, zoom = 
   // A shot's `label: {icon, text}`: a small line above the caption (an icon of ICONS and the feature's name).
   const labelSize = Math.round(fontSize * 0.5);
   const labelTop = Math.round(phone ? height * 0.045 : height * 0.06);
-  const captionTop = label ? labelTop + Math.round(labelSize * 2.1) : Math.round(phone ? height * 0.049 : height * 0.073);
+  // A shot's `hero: "row" | "stack"` (the first picture): the app's icon and name, larger, above the caption (the set's
+  // `app: {icon, name}`; the name in the promo video's wordmark type).
+  const unit = phone ? width : Math.min(width, height) * 0.8;
+  const iconSize = hero ? Math.round(unit * (hero === "stack" ? 0.17 : 0.14)) : 0;
+  const nameSize = hero ? Math.round(hero === "stack" ? iconSize * 0.5 : iconSize * 0.62) : 0;
+  const heroTop = Math.round(phone ? height * 0.04 : height * 0.055);
+  const heroHeight = hero === "stack" ? iconSize + Math.round(nameSize * 1.45) : iconSize;
+  const captionTop = hero ? heroTop + heroHeight + Math.round(unit * 0.035)
+    : label ? labelTop + Math.round(labelSize * 2.1) : Math.round(phone ? height * 0.049 : height * 0.073);
   const captionBottom = captionTop + Math.round(fontSize * 1.26 * lines.length);
   const top = large ? captionBottom + Math.round(width * (phone ? 0.07 : 0.035)) : Math.round(phone ? height * 0.162 : landscape ? height * 0.191 : height * 0.15);
   const background = style.background ?? "#5a4334";
@@ -127,12 +135,18 @@ function page({ image, width, height, device, caption, lang, style = {}, zoom = 
     gap: ${Math.round(labelSize * 0.45)}px; color: ${labelColor}; font-size: ${labelSize}px; font-weight: 600; letter-spacing: ${lang === "ja" ? "0.06em" : "0.02em"}; }
   .label svg { width: ${Math.round(labelSize * 1.3)}px; height: ${Math.round(labelSize * 1.3)}px; fill: none; stroke: currentColor; stroke-width: 2;
     stroke-linecap: round; stroke-linejoin: round; }
+  .hero { position: absolute; left: 0; right: 0; top: ${heroTop}px; display: flex; justify-content: center; align-items: center;
+    flex-direction: ${hero === "stack" ? "column" : "row"}; gap: ${hero === "stack" ? Math.round(nameSize * 0.25) : Math.round(iconSize * 0.2)}px; }
+  .hero img { width: ${iconSize}px; height: ${iconSize}px; border-radius: ${Math.round(iconSize * 0.226)}px;
+    box-shadow: 0 ${Math.round(iconSize * 0.04)}px ${Math.round(iconSize * 0.12)}px rgba(60, 40, 28, 0.18); }
+  .hero span { font: 600 ${nameSize}px/1 "Avenir Next", "Helvetica Neue", sans-serif; color: ${captionColor}; letter-spacing: .005em; }
   .card { position: absolute; background: #fff; border-radius: ${Math.round(width * 0.03)}px;
     box-shadow: 0 ${Math.round(width * 0.02)}px ${Math.round(width * 0.06)}px rgba(30, 20, 14, 0.35), 0 0 0 1px rgba(30, 20, 14, 0.06); }
   .cut { position: relative; overflow: hidden; border-radius: ${Math.round(width * 0.018)}px; }
   .cut img { position: absolute; display: block; }
 </style></head><body>
-  ${label ? `<div class="label"><svg viewBox="0 0 24 24">${ICONS[label.icon] ?? ""}</svg>${escape(label.text)}</div>` : ""}
+  ${hero && app ? `<div class="hero"><img src="file://${app.icon}"><span>${escape(app.name)}</span></div>` : ""}
+  ${label && !hero ? `<div class="label"><svg viewBox="0 0 24 24">${ICONS[label.icon] ?? ""}</svg>${escape(label.text)}</div>` : ""}
   <div class="caption">${lines.map(escape).join("<br>")}</div>
   <div class="device"><div class="screen"><img src="${image}">${island}</div></div>
   ${card}
@@ -156,7 +170,8 @@ try {
         const shotSize = pngSize(source);
         const { width, height } = play ? { width: 1080, height: 1920 } : set.canvas ? { width: set.canvas[0], height: set.canvas[1] } : shotSize;
         const html = join(work, `${set.name}-${lang}-${shot.file}.html`);
-        writeFileSync(html, play ? playPage({ image: `file://${source}`, width, height, background: set.style?.background }) : page({ image: `file://${source}`, width, height, device: set.device, caption, lang, style: { ...set.style, ...shot.style }, zoom: shot.zoom ?? null, label: shot.label?.[lang] ?? null, shotWidth: shotSize.width, shotHeight: shotSize.height }));
+        writeFileSync(html, play ? playPage({ image: `file://${source}`, width, height, background: set.style?.background }) : page({ image: `file://${source}`, width, height, device: set.device, caption, lang, style: { ...set.style, ...shot.style }, zoom: shot.zoom ?? null, label: shot.label?.[lang] ?? null, shotWidth: shotSize.width, shotHeight: shotSize.height, hero: shot.hero ?? null,
+          app: set.app ? { ...set.app, icon: resolve(new URL("../../..", import.meta.url).pathname, home(set.app.icon)) } : null }));
         const target = join(out, shot.file);
         const r = spawnSync(CHROME, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1", "--allow-file-access-from-files", `--window-size=${width},${height}`, `--screenshot=${target}`, `file://${html}`], { encoding: "utf8" });
         if (r.status !== 0) throw new Error(`Chrome failed for ${target}: ${r.stderr}`);

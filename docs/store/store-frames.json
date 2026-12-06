@@ -20,7 +20,8 @@
               "icon": "chat",
               "text": "Chat"
             }
-          }
+          },
+          "hero": "row"
         },
         {
           "file": "07-ai-ask.png",
@@ -165,6 +166,10 @@
         "shadow": "rgba(80, 55, 40, 0.22)",
         "label": "#8f5530",
         "large": true
+      },
+      "app": {
+        "icon": "apps/ios/ChikuwaChat/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+        "name": "Taylis"
       }
     },
     {
@@ -186,7 +191,8 @@
               "icon": "chat",
               "text": "Chat"
             }
-          }
+          },
+          "hero": "row"
         },
         {
           "file": "04-ipad-ai-ask.png",
@@ -256,6 +262,10 @@
         "shadow": "rgba(80, 55, 40, 0.22)",
         "label": "#8f5530",
         "large": true
+      },
+      "app": {
+        "icon": "apps/ios/ChikuwaChat/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+        "name": "Taylis"
       }
     },
     {
@@ -284,7 +294,8 @@
               "icon": "chat",
               "text": "チャット"
             }
-          }
+          },
+          "hero": "row"
         },
         {
           "file": "07-ai-ask.png",
@@ -356,7 +367,11 @@
             }
           }
         }
-      ]
+      ],
+      "app": {
+        "icon": "apps/ios/ChikuwaChat/Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png",
+        "name": "Taylis"
+      }
     }
   ]
 }
