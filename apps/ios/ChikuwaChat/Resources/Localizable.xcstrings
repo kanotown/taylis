@@ -1300,6 +1300,28 @@
         }
       }
     },
+    "docs.editorMode.wysiwyg" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visual"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通常"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所见即所得"
+          }
+        }
+      }
+    },
     "linkCards.directMessage" : {
       "localizations" : {
         "en" : {
@@ -2988,7 +3010,7 @@
         }
       }
     },
-    "ドキュメントの見たまま編集" : {
+    "ドキュメントを書式が付いた形で編集" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3356,7 +3378,7 @@
         }
       }
     },
-    "ページを Desktop / Web と同じ見たままの形で編集します。オフにすると Markdown で編集します（編集中の「見たまま | Markdown」でも切り替えられます）。この端末だけの設定です。" : {
+    "ページを Desktop / Web と同じ書式が付いた形で編集します。オフにすると Markdown で編集します（編集中の「通常 | Markdown」でも切り替えられます）。この端末だけの設定です。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39233,22 +39255,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "插入块"
-          }
-        }
-      }
-    },
-    "見たまま" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Visual"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "所见即所得"
           }
         }
       }

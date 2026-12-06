@@ -26,7 +26,7 @@ enum MobileEditorMode: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .wysiwyg: tr("見たまま")
+        case .wysiwyg: tr(LocalizedStringResource("docs.editorMode.wysiwyg", defaultValue: "通常"))  // i18n-ignore: keyed (docs.editorMode.wysiwyg; the bare 「通常」 key is "Normal")
         case .markdown: "Markdown"
         }
     }

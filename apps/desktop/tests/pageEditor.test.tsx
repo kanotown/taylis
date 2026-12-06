@@ -167,10 +167,10 @@ describe("the 見たまま editor on a page", () => {
     const area = screen.getByRole("textbox", { name: /キャンバスの本文/ }) as HTMLTextAreaElement;
     expect(area.value).toBe(BODY.replace(/\r\n/g, "\n")); // a text area holds \n (the body is not changed by it)
     expect(area.value.slice(0, area.selectionStart).split(/\r\n|\r|\n/).length - 1).toBe(4);
-    // A line further down, then back to 見たまま: the caret's block is that line's.
+    // A line further down, then back to 通常 (the 見たまま editor): the caret's block is that line's.
     const at = area.value.indexOf("注意");
     area.setSelectionRange(at, at);
-    fireEvent.click(screen.getByRole("button", { name: "見たまま" }));
+    fireEvent.click(screen.getByRole("button", { name: "通常" }));
     const again = (await screen.findByRole("textbox", { name: "ページの本文" }, { timeout: 4000 })) as unknown as { editor: Editor };
     await settle();
     expect(again.editor.state.doc.child(again.editor.state.selection.$from.index(0)).type.name).toBe("callout");
@@ -357,18 +357,18 @@ describe("M151: inline math", () => {
 });
 
 describe("the setting and pasting", () => {
-  it("Settings: 見たまま / Markdown, 見たまま when never chosen; a server without it shows nothing", () => {
+  it("Settings: 通常 / Markdown, 通常 when never chosen; a server without it shows nothing", () => {
     const store = new Store();
     store.setMe({ id: ME, username: "me", display_name: "わたし", role: "member", docs_editor_mode: null } as unknown as UserMe);
     const setDocsEditorMode = vi.fn(async () => true);
     const controller = { store, setDocsEditorMode } as unknown as AppController;
     const { rerender } = render(<DocsEditorModeSettings controller={controller} />);
-    expect(screen.getByRole("button", { name: /見たまま/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /^通常/ }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: /^Markdown/ }));
     expect(setDocsEditorMode).toHaveBeenCalledWith("markdown");
     store.setMe({ id: ME, username: "me", display_name: "わたし", role: "member" } as unknown as UserMe);
     rerender(<DocsEditorModeSettings controller={controller} />);
-    expect(screen.queryByRole("button", { name: /見たまま/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^通常/ })).toBeNull();
   });
 
   it("HTML lists pasted (nested, numbered, checkboxes) become flat list lines", () => {

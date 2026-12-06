@@ -663,12 +663,12 @@ struct AppearanceView: View {
         // M153a / M153b (WIKI.md §30.4, §30.6): the 見たまま editor on the phone (on by default); a build without the bundle has no row.
         if MobileEditorBundle.isAvailable {
             Section {
-                Toggle("ドキュメントの見たまま編集", isOn: $docsWysiwyg)
+                Toggle("ドキュメントを書式が付いた形で編集", isOn: $docsWysiwyg)
                     .accessibilityIdentifier("docs-wysiwyg-toggle")
             } header: {
                 Text("ドキュメント")
             } footer: {
-                Text("ページを Desktop / Web と同じ見たままの形で編集します。オフにすると Markdown で編集します（編集中の「見たまま | Markdown」でも切り替えられます）。この端末だけの設定です。")
+                Text("ページを Desktop / Web と同じ書式が付いた形で編集します。オフにすると Markdown で編集します（編集中の「通常 | Markdown」でも切り替えられます）。この端末だけの設定です。")
             }
         }
     }
