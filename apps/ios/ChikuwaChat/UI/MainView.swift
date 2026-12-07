@@ -200,14 +200,14 @@ struct MainView: View {
     }
 
     var body: some View {
-        Group {
-            if nav.layout == .split { splitView } else { tabView }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                // M209: a recording goes on while its screen is not shown; a tap goes back to it.
-                RecordingBar(controller: controller) { land($0) }
-                ConnectionBanner(status: status)
+        // The bars above the screens, not over them: as a safeAreaInset they moved the content down but left the
+        // navigation bars at the top (iOS 26), so a bar covered the screen's title and buttons (2026-12-07).
+        VStack(spacing: 0) {
+            // M209: a recording goes on while its screen is not shown; a tap goes back to it.
+            RecordingBar(controller: controller) { land($0) }
+            ConnectionBanner(status: status)
+            Group {
+                if nav.layout == .split { splitView } else { tabView }
             }
         }
         .overlay(alignment: .bottom) {

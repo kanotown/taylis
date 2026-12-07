@@ -12,14 +12,16 @@ struct RecordingScreen: View {
     @State private var confirmDiscard = false
 
     var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle(session.phase == .review ? tr("録音を確かめる") : tr("録音して文字起こし"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { toolbar }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // The strip above the navigation bar, not over it: as a safeAreaInset of the NavigationStack it moved the content
+        // down but left the bar at the top (iOS 26), so the strip covered the title and キャンセル (2026-12-07).
+        VStack(spacing: 0) {
             if session.isCapturing { RecordingStatusStrip(session: session) }
+            NavigationStack {
+                content
+                    .navigationTitle(session.phase == .review ? tr("録音を確かめる") : tr("録音して文字起こし"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { toolbar }
+            }
         }
         .interactiveDismissDisabled()
         .onAppear { controller.recordingOnScreen = true }

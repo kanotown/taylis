@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import ChikuwaChat
 
@@ -403,6 +404,71 @@ final class RecordingTests: XCTestCase {
         XCTAssertEqual(api.posts.map(\.clientMsgId).count, 2)
         XCTAssertEqual(Set(api.posts.map(\.clientMsgId)).count, 1)
         XCTAssertFalse(api.posts[1].body.hasPrefix("  "))  // an emptied title falls back to the default
+    }
+
+    // MARK: the screen while recording
+
+    /// The red 「録音中」 strip sits above the navigation bar: it used to cover the title and キャンセル (2026-12-07).
+    /// Run with TEST_RUNNER_SNAPSHOT_DIR=<dir> to look at it.
+    func testRecordingStripLeavesTheNavigationBarFree() async throws {
+        let transcriber = FakeTranscriber()
+        let session = RecordingSession(channelId: "c1", language: "ja-JP", backups: nil) { _ in transcriber }
+        await session.start()
+        XCTAssertEqual(session.phase, .recording)
+        transcriber.hear(.final("今日の議題です。"))
+
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        let host = UIHostingController(rootView: RecordingScreen(controller: AppController(), session: session))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+
+        func bars(in view: UIView) -> [UINavigationBar] {
+            (view as? UINavigationBar).map { [$0] } ?? view.subviews.flatMap(bars)
+        }
+        let bar = try XCTUnwrap(bars(in: window).first)
+        let top = bar.convert(bar.bounds, to: window).minY
+        // The strip (about 36 pt) lies between the status bar and the navigation bar.
+        XCTAssertGreaterThanOrEqual(top, window.safeAreaInsets.top + 24)
+
+        if let dir = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"] {
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { context in
+                if !window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) { window.layer.render(in: context.cgContext) }
+            }
+            let url = URL(fileURLWithPath: dir).appendingPathComponent("recording-strip.png")
+            try image.pngData()?.write(to: url)
+            print("snapshot written: \(url.path)")
+        }
+    }
+
+    /// The 「録音中 … 戻る」 bar on the main screen (and the connection banner in the same place) sits above the tabs'
+    /// navigation bars: it used to cover their titles and buttons (2026-12-07).
+    func testRecordingBarLeavesTheTabsNavigationBarsFree() async throws {
+        let transcriber = FakeTranscriber()
+        let session = RecordingSession(channelId: "c1", language: "ja-JP", backups: nil) { _ in transcriber }
+        await session.start()
+        let controller = AppController()
+        controller.store.setMe(UserMe(id: "me", username: "kano", displayName: "加納", role: "member", deactivatedAt: nil,
+                                      createdAt: "", updatedAt: "", email: nil, mustChangePassword: false))
+        controller.recording = session
+
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = UIHostingController(rootView: MainView(controller: controller))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+
+        func bars(in view: UIView) -> [UINavigationBar] {
+            (view as? UINavigationBar).map { [$0] } ?? view.subviews.flatMap(bars)
+        }
+        let shown = bars(in: window).filter { !$0.isHidden && $0.window != nil && $0.bounds.height > 0 }
+        XCTAssertFalse(shown.isEmpty)
+        for bar in shown {
+            XCTAssertGreaterThanOrEqual(bar.convert(bar.bounds, to: window).minY, window.safeAreaInsets.top + 24)
+        }
     }
 
     // MARK: the session with a fake recognizer
