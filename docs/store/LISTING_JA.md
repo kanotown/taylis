@@ -6,7 +6,7 @@ URL は加納のサイト（kano.ac）のページ。
 
 | 欄 | 値 |
 |---|---|
-| アプリ名（iOS ≤ 30 / Play ≤ 30） | iOS：Taylis - 研究室向けチャットツール（App Store Connect でアプリを作ったときの名前。appstore.json の `name` は null = そのまま）/ Play：Taylis |
+| アプリ名（iOS ≤ 30 / Play ≤ 30） | iOS：Taylis - 研究室向けチャットツール（App Store Connect でアプリを作ったときの名前。appstore.json の `name` は null = そのまま）/ Play：Taylis - 研究室向けチャットツール（Play の掲載は日本語だけ） |
 | サブタイトル（iOS ≤ 30） | 研究室のためのセルフホスト型チャット |
 | カテゴリ（iOS） | プライマリ：ビジネス / セカンダリ：仕事効率化 |
 | カテゴリ（Play） | ビジネス（「コミュニケーション」も候補） |

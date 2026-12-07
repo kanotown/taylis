@@ -5,7 +5,7 @@ The App Store values are also in `docs/store/appstore.json` (`en-US`), which `ap
 
 | Field | Value |
 |---|---|
-| Name | iOS: Taylis - Team Chat for Labs (27) / Play: Taylis |
+| Name | iOS: Taylis - Team Chat for Labs (27) / Play: no English listing (Play has only the ja-JP one) |
 | Subtitle (iOS ≤ 30) | Self-hosted chat for labs (25) |
 | Category | Business (secondary: Productivity) |
 | Privacy policy | https://kano.ac/pages/apps/taylis-privacy-policy/ |
