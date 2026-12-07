@@ -20,7 +20,9 @@ can be run again after a failure or after editing the JSON. Screenshots are matc
 others are deleted, missing ones uploaded, and the set is put in the JSON's order. `screenshots` is either one set
 ({displayType, dir, files, locales}: the same files for every locale) or {"sets": [...]} where each set may give
 `dirs` ({locale: folder}) instead of `dir`, for pictures with a caption per language (store-frames.mjs), and its own
-displayType (APP_IPHONE_67 for the 6.9" iPhone, APP_IPAD_PRO_3GEN_129 for the 13" iPad).
+displayType (APP_IPHONE_67 for the 6.9" iPhone, APP_IPAD_PRO_3GEN_129 for the 13" iPad). `review.attachments` lists files
+(outside the repository, e.g. a screen recording App Review asked for) for the App Review information's attachments; they
+are matched by MD5 like the screenshots, and attachments not in the list are deleted.
 
 Settings, outside the repository (the environment wins over the files):
   ~/.config/taylis/release.env (TAYLIS_RELEASE_ENV): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH (the .p8 key, never printed)
@@ -541,6 +543,7 @@ class Run:
     def step_review(self) -> None:
         self.r.section("App Review information")
         review = dict(self.cfg.get("review") or {})
+        attachments = review.pop("attachments", None)
         env = self.env
         for field, var in (
             ("contactFirstName", "ASC_REVIEW_FIRST"),
@@ -590,10 +593,11 @@ class Run:
                     f"/v1/appStoreReviewDetails/{detail['id']}",
                     {"data": {"type": "appStoreReviewDetails", "id": detail["id"], "attributes": changed}},
                 )
+            self.sync_review_attachments(detail["id"], attachments)
             return
         self.r.action("create the App Review information")
         diff_attributes(self.r, "review", {}, review)
-        self.asc.write(
+        created = self.asc.write(
             "POST",
             "/v1/appStoreReviewDetails",
             {"data": {"type": "appStoreReviewDetails",
@@ -601,6 +605,62 @@ class Run:
                       "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions",
                                                                      "id": self.version["id"]}}}}},
         )
+        if created:
+            self.sync_review_attachments(created["data"]["id"], attachments)
+        elif attachments:
+            self.r.action(f"upload {len(attachments)} App Review attachment(s)")
+
+    def sync_review_attachments(self, detail_id: str, files: list[str] | None) -> None:
+        """The App Review information's attachments as `review.attachments` lists them (None: leave them alone)."""
+        if files is None:
+            return
+        wanted = []
+        for name in files:
+            path = Path(name).expanduser()
+            if not path.is_file():
+                self.r.warn(f"review attachment not found: {path} (the attachments keep what App Store Connect has)")
+                return
+            data = path.read_bytes()
+            wanted.append({"name": path.name, "data": data, "md5": hashlib.md5(data).hexdigest()})
+        existing = self.asc.get_all(f"/v1/appStoreReviewDetails/{detail_id}/appStoreReviewAttachments",
+                                    {"fields[appStoreReviewAttachments]": "fileName,sourceFileChecksum,assetDeliveryState"})
+        kept: set[str] = set()
+        for a in existing:
+            attrs = a["attributes"]
+            md5 = attrs.get("sourceFileChecksum") or ""
+            failed = (attrs.get("assetDeliveryState") or {}).get("state") == "FAILED"
+            if md5 in {w["md5"] for w in wanted} and md5 not in kept and not failed:
+                kept.add(md5)
+                self.r.same(f"review attachment {attrs.get('fileName')}")
+                continue
+            self.r.action(f"delete review attachment {attrs.get('fileName')} ({a['id']})")
+            self.asc.write("DELETE", f"/v1/appStoreReviewAttachments/{a['id']}")
+        for w in wanted:
+            if w["md5"] in kept:
+                continue
+            self.r.action(f"upload review attachment {w['name']} ({len(w['data'])} bytes)")
+            if self.asc.dry_run:
+                continue
+            body = self.asc.write(
+                "POST",
+                "/v1/appStoreReviewAttachments",
+                {"data": {"type": "appStoreReviewAttachments",
+                          "attributes": {"fileName": w["name"], "fileSize": len(w["data"])},
+                          "relationships": {"appStoreReviewDetail": {"data": {"type": "appStoreReviewDetails",
+                                                                              "id": detail_id}}}}},
+            )
+            assert body is not None
+            att = body["data"]
+            for op in att["attributes"].get("uploadOperations") or []:
+                chunk = w["data"][op["offset"] : op["offset"] + op["length"]]
+                headers = {h["name"]: h["value"] for h in op.get("requestHeaders") or []}
+                r = httpx.request(op["method"], op["url"], content=chunk, headers=headers, timeout=300)
+                if r.status_code >= 400:
+                    raise AscError(f"uploading {w['name']}: HTTP {r.status_code} from the upload server: {r.text[:500]}")
+            self.asc.write("PATCH", f"/v1/appStoreReviewAttachments/{att['id']}",
+                           {"data": {"type": "appStoreReviewAttachments", "id": att["id"],
+                                     "attributes": {"uploaded": True, "sourceFileChecksum": w["md5"]}}})
+            kept.add(w["md5"])
 
     # -- screenshots
 

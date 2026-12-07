@@ -36,7 +36,7 @@ To try Sign in with Apple on the review server
 1. On the first screen, tap "招待リンクをお持ちの方はこちら" (Have an invite link?), paste {invite_url} and tap "リンクを確認" (Check link).
 2. Under "参加のしかた" (How to join), tap "Appleで続ける" (Continue with Apple).
 3. Choose a username and display name, then tap "参加する" (Join).
-From then on, "Appleでサインイン" on the sign-in screen signs in to this account (server URL: {server_url}).
+From then on, "Appleでサインイン" on the sign-in screen signs in to this account.
 
 Reporting and blocking
 - Report a problem or give feedback: 自分 (You) > "問題を報告・ご意見". Pick a category such as "子どもの安全" (Child safety), write the details and tap "送信" (Send).
@@ -44,7 +44,7 @@ Reporting and blocking
 - Report a message: long-press it and tap "報告する" (Report).
 - Reports go straight to the server's administrators, who can delete messages and deactivate accounts.
 - Block a person: open their profile and tap "ブロック" (Block). Their messages are then hidden.
-- Users can edit and delete their own messages. Only members the administrator creates or invites can post.
+- Only members the administrator creates or invites can post.
 - Contact: kanotown@gmail.com
 
 Deleting an account
@@ -55,6 +55,9 @@ The app asks for permission after sign-in. To test delivery, open 自分 (You) >
 
 Networking
 NSAllowsArbitraryLoads is set because each organization types in its own server URL, and servers on a local network may not use TLS. Production servers use HTTPS.
+
+Background audio
+The "audio" background mode is for recording, not playback. In a conversation, + > "録音して文字起こし" (Record and transcribe) > "録音を開始" (Start recording) records a meeting and turns the speech into text on the device. Recording goes on when the screen locks or on the Home Screen. The attached screen recording shows this on an iPhone.
 
 AI features
 Ask AI, summaries and meeting minutes are optional. The server administrator turns them on with the organization's own API key. They are on for the review server, with a small usage limit. In 検索 (Search), type a question such as "GPU サーバの決まりは？" and tap "AI に聞く" (Ask AI). The AI minutes are in the thread of the "録音" (recording) post in #研究ミーティング.
@@ -78,6 +81,11 @@ Ask AI, summaries and meeting minutes are optional. The server administrator tur
     App の機能）の範囲（PRIVACY_AND_RATINGS.md §1）。削除のときに中継へ送る一時的なコードは保存しないので「収集」に
     当たらない。プライバシーポリシー（kano.ac）に 1 行足す（PRIVACY_AND_RATINGS.md §1 の文）。Info.plist に足した
     のは `TaylisAppleRevokeURL` だけ（権限の説明文は要らない）。entitlements に `com.apple.developer.applesignin`。
+- **Background audio（ガイドライン 2.5.4、1.1.0 の審査 2026-12-07）**：`UIBackgroundModes` の `audio` は録音のため（M209 の「録音して
+  文字起こし」、画面のロック・ホーム画面でも続ける。RECORDING.md §5.3）。審査は再生しか試さず「バックグラウンドで音が出ない」と
+  指摘したので、メモの「Background audio」の段と、実機（iPhone）の画面収録を添付に置く（`review.attachments`、ファイルは
+  リポジトリの外の `~/Downloads/Taylis-store-screens/review/background-recording-iphone.mov`：録音を始め → ホーム画面で話し →
+  戻って終えると、その間の話が文字になっている）。録音の画面や手順を変えたら撮り直す。
 - 審査サーバで AI 機能を切るか、メモの最後の文を消す。
 - 報告・ブロック・アカウント削除の場所は M104 の実装（iOS / Android）に合わせて確かめてから貼る。
 - 「問題を報告・ご意見」とプロフィールの「報告する」（M119）は iOS に入った。上の Report の行と
