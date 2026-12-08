@@ -138,27 +138,30 @@ async def _shared_page(client: AsyncClient, alice: User, bob: User, body: str) -
 async def test_an_owner_who_lost_the_page_gets_none_of_its_text(
     app: FastAPI, client: AsyncClient, db: AsyncSession, as_user: Actor
 ) -> None:
+    # Dates long past: the last check looks for the moved date in the event's text, which
+    # also carries today's timestamps (with 2026-12-07 it failed on that day). Only the
+    # shifts between the dates matter.
     alice = await make_user(db, "alice")
     bob = await make_user(db, "bob")
     as_user(alice)
-    body = "面接 <@date:2026-12-04>\n"
+    body = "面接 <@date:2001-03-04>\n"
     page = await _shared_page(client, alice, bob, body)
     as_user(bob)
     later = utcnow() + timedelta(days=3)
-    made = await _remind(client, page["id"], "2026-12-04", later)
+    made = await _remind(client, page["id"], "2001-03-04", later)
     assert made.status_code == 201, made.text
     reminder_id = made.json()["id"]
 
     # Written while Bob reads the page (Alice moves the date), not yet sent: the relay checks
     # again when it sends, and Bob no longer reads the page by then.
     as_user(alice)
-    await _edit(client, page["id"], "面接 <@date:2026-12-05>（候補者 A）\n")
+    await _edit(client, page["id"], "面接 <@date:2001-03-05>（候補者 A）\n")
     [queued] = [
         e
         for e in await _events(db, "wiki.reminder.updated")
-        if e.payload["reminder"]["mention"] == "2026-12-05"
+        if e.payload["reminder"]["mention"] == "2001-03-05"
     ]
-    assert queued.payload["reminder"]["preview"] == "面接 2026-12-05（候補者 A）"
+    assert queued.payload["reminder"]["preview"] == "面接 2001-03-05（候補者 A）"
     await set_access(client, page["id"], [("user", str(alice.id), "full")], inherit=False)
     resolve = wiki_events.audience_resolver(channels.resolve_event_audience)
     assert (await resolve(db, queued)).ids == ()
@@ -167,14 +170,14 @@ async def test_an_owner_who_lost_the_page_gets_none_of_its_text(
     # date) but writes him nothing.
     await db.execute(delete(OutboxEvent))
     await db.commit()
-    await _edit(client, page["id"], "面接 <@date:2026-12-07>（候補者 B に変更）\n")
+    await _edit(client, page["id"], "面接 <@date:2001-03-07>（候補者 B に変更）\n")
     assert await _events(db, "wiki.reminder.updated") == []
     row = await db.scalar(
         select(Reminder)
         .where(Reminder.id == uuid.UUID(reminder_id))
         .execution_options(populate_existing=True)
     )
-    assert row is not None and row.mention == "2026-12-07"
+    assert row is not None and row.mention == "2001-03-07"
 
     # Nothing of the page reaches Bob's connections.
     bus = RecordingBus()
@@ -193,7 +196,7 @@ async def test_an_owner_who_lost_the_page_gets_none_of_its_text(
     await _drain(_relay(app, bus))
     [envelope] = [e for e in bus.published if e.event == "wiki.reminder.updated"]
     assert envelope.audience is not None and envelope.audience.ids == (bob.id,)
-    assert "候補者" not in str(envelope.data) and "2026-12-07" not in str(envelope.data)
+    assert "候補者" not in str(envelope.data) and "2001-03-07" not in str(envelope.data)
 
 
 async def test_an_owner_who_reads_the_page_still_gets_the_moved_reminder(
