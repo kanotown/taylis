@@ -9,6 +9,8 @@ struct AiTasksSection: View {
     @Bindable var controller: AppController
     let model: ChannelAiTasks
     let memberTasks: Bool
+    /// The administrator's switch is off (AI works) and I am not an administrator: only 止める and 削除.
+    var membersOff = false
     @State private var deleting: AiTaskOut?
     @State private var preview: AiTaskPreview?
 
@@ -16,7 +18,7 @@ struct AiTasksSection: View {
         if !model.tasks.isEmpty {
             Section {
                 ForEach(model.tasks) { task in
-                    let actions = AiTaskRules.actions(task)
+                    let actions = AiTaskRules.actions(task, membersOff: membersOff)
                     let lines = AiTaskRules.lines(task) { controller.store.users[$0]?.displayName }
                     if actions.isEmpty {
                         AiTaskRow(task: task, lines: lines)

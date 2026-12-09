@@ -192,6 +192,13 @@ final class AiTaskTests: XCTestCase {
         // A run under way: no second try (the server would answer ai_task_busy); pausing and deleting stay.
         XCTAssertEqual(R.actions(task(openRunId: "r1")), [.pause, .delete])
         XCTAssertEqual(R.actions(task(enabled: false, openRunId: "r1")), [.resume, .delete])
+        // The administrator's switch off: a member may only pause and delete (§15.14).
+        XCTAssertEqual(R.actions(task(), membersOff: true), [.pause, .delete])
+        XCTAssertEqual(R.actions(task(enabled: false), membersOff: true), [.delete])
+        XCTAssertTrue(R.membersOff(available: true, memberTasks: false, isAdmin: false))
+        XCTAssertFalse(R.membersOff(available: true, memberTasks: false, isAdmin: true))
+        XCTAssertFalse(R.membersOff(available: false, memberTasks: false, isAdmin: false))
+        XCTAssertFalse(R.membersOff(available: true, memberTasks: true, isAdmin: false))
         // An administrator's task the reader manages (an administrator) offers the same.
         XCTAssertEqual(R.actions(task(ownerId: nil)), [.preview, .pause, .delete])
     }

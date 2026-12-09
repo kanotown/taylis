@@ -22,14 +22,21 @@ enum AiTaskRules {
 
     /// Nothing for those who only read it; else 今すぐ試す while no run is under way (the server would answer
     /// ai_task_busy), 止める or 再開, and 削除. The server decides `can_manage` (its maker, the channel's owners,
-    /// administrators) and checks again on each call.
-    static func actions(_ task: AiTaskOut) -> [Action] {
+    /// administrators) and checks again on each call. With the administrator's switch off (`membersOff`) a member
+    /// may only pause and delete (§15.14), as on the desktop and Android.
+    static func actions(_ task: AiTaskOut, membersOff: Bool = false) -> [Action] {
         guard task.canManage else { return [] }
         var out: [Action] = []
-        if task.openRunId == nil { out.append(.preview) }
-        out.append(task.enabled ? .pause : .resume)
+        if !membersOff && task.openRunId == nil { out.append(.preview) }
+        if task.enabled { out.append(.pause) } else if !membersOff { out.append(.resume) }
         out.append(.delete)
         return out
+    }
+
+    /// The administrator's switch is off while AI works, and I am not an administrator (`member_tasks` false alone can
+    /// also mean AI is off; then the server's answer says why).
+    static func membersOff(available: Bool, memberTasks: Bool, isAdmin: Bool) -> Bool {
+        !isAdmin && available && !memberTasks
     }
 
     /// 「毎週 月・木 9:00」 / 「毎日 9:00」: the recurring posts' wording, a daily task read as every weekday (as the desktop

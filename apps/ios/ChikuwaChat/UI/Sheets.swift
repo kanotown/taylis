@@ -577,7 +577,10 @@ struct ChannelInfoView: View {
                 }
                 if isChannel {
                     // M241: next to the recurring posts, for whoever reads the channel (a public one's non-members too).
-                    AiTasksSection(controller: controller, model: aiTasks, memberTasks: controller.aiHub?.memberTasks ?? false)
+                    AiTasksSection(controller: controller, model: aiTasks, memberTasks: controller.aiHub?.memberTasks ?? false,
+                                   membersOff: AiTaskRules.membersOff(available: controller.aiHub?.available ?? false,
+                                                                      memberTasks: controller.aiHub?.memberTasks ?? false,
+                                                                      isAdmin: controller.isAdmin))
                 }
                 if isChannel && channel.isMember {
                     manageSection(channel)
