@@ -96,6 +96,11 @@
       "en": "Today's AI usage limit has been reached. Try again tomorrow.",
       "zh-Hans": "已达到今天的 AI 使用次数上限。请明天再试。"
     },
+    "ai_member_tasks_disabled": {
+      "ja": "このサーバでは、管理者がメンバーの AI の定期のしごとを止めています",
+      "en": "An administrator has turned off members' scheduled AI tasks on this server.",
+      "zh-Hans": "管理员已在此服务器上关闭成员的 AI 定期任务。"
+    },
     "ai_no_bot_in_channel": {
       "ja": "この会話には AI のボットがいません。ボットを会話に追加すると使えます",
       "en": "There is no AI bot in this conversation. Add one to the conversation to use this.",
@@ -121,10 +126,20 @@
       "en": "Choose a channel for a scheduled task to post to (not a DM).",
       "zh-Hans": "请为定期任务选择要发布的频道（不能选择私信）。"
     },
+    "ai_task_manage_restricted": {
+      "ja": "この定期のしごとを変えられるのは、作った人、チャンネルのオーナー、管理者だけです",
+      "en": "Only the person who made this scheduled task, channel owners and admins can change it.",
+      "zh-Hans": "只有创建者、频道所有者和管理员可以更改此定期任务。"
+    },
     "ai_task_not_found": {
       "ja": "定期のしごとが見つかりません",
       "en": "Scheduled task not found.",
       "zh-Hans": "找不到定期任务。"
+    },
+    "ai_task_run_limit": {
+      "ja": "今すぐ投稿・今すぐ試すは 1 日 10 回までです。しばらくしてからお試しください",
+      "en": "You can run or try scheduled tasks now up to 10 times a day. Try again later.",
+      "zh-Hans": "“立即发布”和“立即试用”每天最多 10 次。请稍后再试。"
     },
     "ai_task_run_not_found": {
       "ja": "定期のしごとの実行が見つかりません",
@@ -140,6 +155,11 @@
       "ja": "雑誌・会議を探せませんでした。しばらくしてからお試しください",
       "en": "Couldn't look up journals and conferences. Try again later.",
       "zh-Hans": "无法查找期刊和会议。请稍后再试。"
+    },
+    "ai_web_search_not_allowed": {
+      "ja": "このボットはネット検索を使えません（管理者がボットの設定でオンにしたときだけ選べます）",
+      "en": "This bot cannot search the web (only when an administrator turns it on in the bot's settings).",
+      "zh-Hans": "此机器人不能使用网络搜索（仅当管理员在机器人设置中开启时才可选择）。"
     },
     "already_authenticated": {
       "ja": "すでにログインしています",
@@ -1645,6 +1665,11 @@
       "ja": "メンバーが多すぎます",
       "en": "Too many members.",
       "zh-Hans": "成员太多。"
+    },
+    "too_many_own_ai_tasks": {
+      "ja": "自分で作れる定期のしごとは 3 件までです",
+      "en": "You can make at most 3 scheduled tasks.",
+      "zh-Hans": "您最多可以创建 3 个定期任务。"
     },
     "too_many_page_files": {
       "ja": "1 つのページに入れられる画像とファイルは 200 個までです",

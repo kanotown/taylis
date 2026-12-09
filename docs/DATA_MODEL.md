@@ -1720,6 +1720,7 @@ CREATE TABLE wiki_share_events (
 );
 CREATE INDEX wiki_share_events_link_idx ON wiki_share_events (link_id, created_at);
 CREATE INDEX wiki_share_events_created_idx ON wiki_share_events (created_at);
+-- M241 (0153)：workspace_settings に ai_member_tasks_enabled (既定 true)。メンバーが AI の定期のしごとを作れるか (docs/AI.md §15.14)。
 -- M236：workspace_settings に wiki_links_enabled (既定 true)・wiki_link_max_days (既定 90、NULL は期限なしを許す)・
 -- wiki_link_password_required (既定 false)。ドライブの 3 つと同じ意味で別に持つ
 -- M226 (移行 0146、docs/WIKI.md §34.11)：ページのコメント。スレッドの最初のコメント (id = thread_id) だけが位置と解決の印を持つ。
@@ -2077,10 +2078,13 @@ CREATE TABLE ai_tasks (
   last_status varchar(16), last_error text, last_run_id uuid,   -- posted / empty / failed（試しの回は数えない）
   covered_until timestamptz,                       -- 前の成功した回が見た期間の終わり
   created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  owner_id uuid REFERENCES users(id) ON DELETE CASCADE,  -- M241 (0153)：チャンネルの画面から作った人。NULL = 管理画面の管理者のしごと
   created_at, updated_at timestamptz NOT NULL
 );
 CREATE INDEX ai_tasks_due_idx ON ai_tasks (next_run_at) WHERE enabled;
 CREATE INDEX ai_tasks_agent_idx ON ai_tasks (agent_id);
+CREATE INDEX ai_tasks_channel_idx ON ai_tasks (channel_id);           -- M241：チャンネルの一覧
+CREATE INDEX ai_tasks_owner_idx ON ai_tasks (owner_id) WHERE owner_id IS NOT NULL;  -- M241：1 人 3 件
 
 CREATE TABLE ai_task_runs (
   id uuid PRIMARY KEY,
