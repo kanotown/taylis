@@ -23,6 +23,18 @@ from app.modules.times_feed import service as times_feed
 router = APIRouter(tags=["channels"])
 
 
+def _reconnect(request: Request, user_ids: list[UUID]) -> None:
+    """M244: a guest's set of people and channels is computed when a connection opens (M13e,
+    as L7's role change): their devices connect again after their channels changed."""
+    for user_id in user_ids:
+        request.app.state.hub.reconnect(user_id)
+
+
+async def _reconnect_guests(request: Request, db: Db) -> None:
+    """M244: a channel was opened to guests or closed: their browsers load again."""
+    _reconnect(request, await service.guest_ids(db))
+
+
 async def _with_last_message(
     request: Request, db: Db, user: CurrentUser, listed: list[ChannelOut]
 ) -> list[ChannelOut]:
@@ -62,30 +74,52 @@ async def get_channel(channel_id: UUID, user: CurrentUser, db: Db, request: Requ
 
 @router.patch("/channels/{channel_id}", response_model=ChannelOut)
 async def update_channel(
-    channel_id: UUID, user: CurrentUser, body: ChannelUpdate, db: Db
+    channel_id: UUID, user: CurrentUser, body: ChannelUpdate, db: Db, request: Request
 ) -> ChannelOut:
-    return await service.update_channel(db, user, channel_id, body)
+    out, reach_changed = await service.update_channel_with_reach(db, user, channel_id, body)
+    if reach_changed:
+        await _reconnect_guests(request, db)
+    return out
 
 
 @router.post("/channels/{channel_id}/archive", response_model=ChannelOut)
-async def archive_channel(channel_id: UUID, user: CurrentUser, db: Db) -> ChannelOut:
-    return await service.archive_channel(db, user, channel_id)
+async def archive_channel(
+    channel_id: UUID, user: CurrentUser, db: Db, request: Request
+) -> ChannelOut:
+    out = await service.archive_channel(db, user, channel_id)
+    if out.guest_joinable:  # M244: it leaves the guests' browsers
+        await _reconnect_guests(request, db)
+    return out
 
 
 @router.post("/channels/{channel_id}/unarchive", response_model=ChannelOut)
-async def unarchive_channel(channel_id: UUID, user: CurrentUser, db: Db) -> ChannelOut:
+async def unarchive_channel(
+    channel_id: UUID, user: CurrentUser, db: Db, request: Request
+) -> ChannelOut:
     """M13d: owner or administrator; posting works again afterwards."""
-    return await service.unarchive_channel(db, user, channel_id)
+    out = await service.unarchive_channel(db, user, channel_id)
+    if out.guest_joinable:  # M244: back in the guests' browsers
+        await _reconnect_guests(request, db)
+    return out
 
 
 @router.post("/channels/{channel_id}/join", response_model=ChannelOut)
-async def join_channel(channel_id: UUID, user: CurrentUser, db: Db) -> ChannelOut:
-    return await service.join_channel(db, user, channel_id)
+async def join_channel(channel_id: UUID, user: CurrentUser, db: Db, request: Request) -> ChannelOut:
+    """M244: a guest joins only a channel open to guests, then connects again (the people of
+    the channel become theirs to see)."""
+    guest, user_id = user.is_guest, user.id  # read before: a lost race rolls back (expires it)
+    out = await service.join_channel(db, user, channel_id)
+    if guest:
+        _reconnect(request, [user_id])
+    return out
 
 
 @router.post("/channels/{channel_id}/leave", status_code=204)
-async def leave_channel(channel_id: UUID, user: CurrentUser, db: Db) -> None:
+async def leave_channel(channel_id: UUID, user: CurrentUser, db: Db, request: Request) -> None:
+    guest, user_id = user.is_guest, user.id
     await service.leave_channel(db, user, channel_id)
+    if guest:  # M244: fewer people to see
+        _reconnect(request, [user_id])
 
 
 @router.get("/channels/{channel_id}/members", response_model=list[MemberOut])
@@ -98,12 +132,16 @@ async def add_member(
     channel_id: UUID, user: CurrentUser, body: MemberAdd, db: Db, request: Request
 ) -> MemberOut:
     (target,) = await service.load_users(db, [body.user_id])
+    guest = target.is_guest
     if target.role == "bot":
         # M65: an AI bot without allow_private stays out of private channels (400
         # ai_private_not_allowed). The check comes from main.py: channels does not depend on ai.
         channel, _ = await service.require_member(db, user.id, channel_id)
         await request.app.state.ai_private_guard(db, channel.type, [target.id])
-    return await service.add_member(db, user, channel_id, target)
+    out = await service.add_member(db, user, channel_id, target)
+    if guest:  # M244: the guest's set of people grows
+        _reconnect(request, [body.user_id])
+    return out
 
 
 @router.post("/channels/{channel_id}/members/batch", response_model=list[MemberOut])
@@ -113,12 +151,15 @@ async def add_members(
     """M88: add several people at once; the channel gets one 「追加しました」 line for them all.
     Those already in are answered as they are."""
     targets = await service.load_users(db, body.user_ids)
+    guests = [t.id for t in targets if t.is_guest]
     bots = [t.id for t in targets if t.role == "bot"]
     if bots:  # M65: as for one (add_member)
         channel, _ = await service.require_member(db, user.id, channel_id)
         await request.app.state.ai_private_guard(db, channel.type, bots)
     by_id = {t.id: t for t in targets}
-    return await service.add_members(db, user, channel_id, [by_id[uid] for uid in body.user_ids])
+    out = await service.add_members(db, user, channel_id, [by_id[uid] for uid in body.user_ids])
+    _reconnect(request, guests)  # M244: as for one
+    return out
 
 
 @router.patch("/channels/{channel_id}/members/{user_id}", response_model=MemberOut)
@@ -130,8 +171,12 @@ async def update_member(
 
 
 @router.delete("/channels/{channel_id}/members/{user_id}", status_code=204)
-async def remove_member(channel_id: UUID, user_id: UUID, user: CurrentUser, db: Db) -> None:
+async def remove_member(
+    channel_id: UUID, user_id: UUID, user: CurrentUser, db: Db, request: Request
+) -> None:
     await service.remove_member(db, user, channel_id, user_id)
+    if await service.is_guest(db, user_id):  # M244: fewer people to see
+        _reconnect(request, [user_id])
 
 
 @router.post("/times", response_model=ChannelOut)

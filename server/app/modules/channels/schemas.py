@@ -37,6 +37,10 @@ class ChannelUpdate(BaseModel):
     # true / false, or null to follow the workspace (sent explicitly). Owners and those who
     # manage the channel; it applies to later posts only.
     files_to_drive: bool | None = None
+    # M244 (docs/SECURITY.md §3.1): whether guests may find and join this public channel
+    # themselves. Administrators and managers (channels.manage); public channels that are not a
+    # times only (409 guest_joinable_invalid).
+    guest_joinable: bool | None = None
 
 
 class MembershipOut(BaseModel):
@@ -91,6 +95,9 @@ class ChannelOut(BaseModel):
     # answer of PATCH /channels/{id} (null elsewhere: files_to_drive ?? the workspace setting).
     files_to_drive: bool | None = None
     files_to_drive_effective: bool | None = None
+    # M244 (docs/SECURITY.md §3.1): guests find this channel in their browser and join it
+    # themselves (always false for a private channel, a DM and a times).
+    guest_joinable: bool = False
     # M49: only in answers to a member (bootstrap, GET /channels, GET /channels/{id}, POST /dms);
     # null there = no message yet. Always null elsewhere (other responses, channel.* events,
     # non-members): clients keep the one they hold (SYNC_PROTOCOL.md §7.8).

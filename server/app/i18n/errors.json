@@ -676,6 +676,11 @@
    "en": "Guests can't do this.",
    "zh-Hans": "访客不能执行此操作。"
   },
+  "guest_joinable_invalid": {
+   "ja": "ゲストに開けるのは、times ではない公開チャンネルだけです",
+   "en": "Only a public channel that isn't a times can be open to guests.",
+   "zh-Hans": "只有不是 times 的公开频道才能向访客开放。"
+  },
   "idempotency_conflict": {
    "ja": "送信に失敗しました。もう一度お試しください",
    "en": "Sending failed. Try again.",

@@ -115,6 +115,20 @@ async def guest_user_ids(db: AsyncSession) -> list[uuid.UUID]:
     return list((await db.execute(stmt)).scalars().all())
 
 
+async def guest_member_ids(db: AsyncSession, channel_id: uuid.UUID) -> list[uuid.UUID]:
+    """The active guests in a channel (M244: they learn its new members' profiles)."""
+    stmt = (
+        select(User.id)
+        .join(ChannelMember, ChannelMember.user_id == User.id)
+        .where(
+            ChannelMember.channel_id == channel_id,
+            User.role == "guest",
+            User.deactivated_at.is_(None),
+        )
+    )
+    return list((await db.execute(stmt)).scalars().all())
+
+
 async def non_guest_user_ids(db: AsyncSession) -> list[uuid.UUID]:
     """Read-only users access (ARCHITECTURE.md §5): the audience of a public channel's creation."""
     stmt = select(User.id).where(User.role != "guest", User.deactivated_at.is_(None))

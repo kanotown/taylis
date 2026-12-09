@@ -3507,7 +3507,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Join Channel */
+        /**
+         * Join Channel
+         * @description M244: a guest joins only a channel open to guests, then connects again (the people of
+         *     the channel become theirs to see).
+         */
         post: operations["join_channel_api_v1_channels__channel_id__join_post"];
         delete?: never;
         options?: never;
@@ -12608,6 +12612,11 @@ export interface components {
             /** Files To Drive Effective */
             files_to_drive_effective?: boolean | null;
             /**
+             * Guest Joinable
+             * @default false
+             */
+            guest_joinable: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -12694,6 +12703,8 @@ export interface components {
         ChannelUpdate: {
             /** Files To Drive */
             files_to_drive?: boolean | null;
+            /** Guest Joinable */
+            guest_joinable?: boolean | null;
             /** Name */
             name?: string | null;
             /** Posting Policy */

@@ -31,6 +31,7 @@ from app.modules.moderation import blocks
 from app.modules.reads import service as reads
 from app.modules.reads.schemas import ReadMark, ReadStateOut
 from app.modules.reservations import access as reservation_access
+from app.modules.users import events as user_events
 from app.modules.users.models import User
 from app.modules.workspace import service as workspace
 
@@ -82,6 +83,7 @@ def to_channel_out(
         posting_policy=channel.posting_policy,  # type: ignore[arg-type]
         times_owner_id=channel.times_owner_id,
         files_to_drive=channel.files_to_drive,
+        guest_joinable=guest_open(channel),
         member_count=member_count
         if member_count is not None
         else (len(dm_user_ids) if dm_user_ids else None),
@@ -234,6 +236,22 @@ async def _emit_member(
         channel_id=channel_id,
         payload=data.model_dump(mode="json"),
     )
+    if event_type == events.CHANNEL_MEMBER_ADDED and audience_type == "channel":
+        await _introduce_to_guests_in_tx(db, channel_id, user_id)
+
+
+async def _introduce_to_guests_in_tx(
+    db: AsyncSession, channel_id: uuid.UUID, user_id: uuid.UUID
+) -> None:
+    """M244: a guest holds only the profiles of the people sharing a channel with them (M13e,
+    from bootstrap), so the channel's guests get the newcomer's as user.updated. (A guest who
+    joins connects again instead, the router: their whole set changes.)"""
+    guests = [g for g in await repo.guest_member_ids(db, channel_id) if g != user_id]
+    if not guests:
+        return
+    (newcomer,) = await load_users(db, [user_id])
+    for guest_id in guests:
+        await user_events.emit_user_event(db, user_events.USER_UPDATED, newcomer, to=guest_id)
 
 
 # --- join / leave lines (M88, docs/MEMBERSHIP.md §1) -------------------------------------------
@@ -312,9 +330,26 @@ async def _joined_in_tx(
 
 
 def require_not_guest(actor: User) -> None:
-    """M13e: guests neither create nor browse nor join channels, nor add members."""
+    """M13e: guests neither create channels nor add members, and browse and join only the
+    channels open to them (guest_open, M244)."""
     if actor.is_guest:
         raise forbidden("guest_restricted", "Guests cannot do this")
+
+
+def guest_open(channel: Channel) -> bool:
+    """M244 (SECURITY.md §3.1): a public channel, not a times, that administrators or managers
+    opened to guests: guests find it in their browser and join it themselves (they read it only
+    once in: no preview, since its people are not theirs to see before)."""
+    return channel.guest_joinable and channel.type == "public" and channel.times_owner_id is None
+
+
+async def guest_ids(db: AsyncSession) -> list[uuid.UUID]:
+    """The active guests (M244: their devices connect again when a channel opens to them)."""
+    return await repo.guest_user_ids(db)
+
+
+async def is_guest(db: AsyncSession, user_id: uuid.UUID) -> bool:
+    return (await db.execute(select(User.role).where(User.id == user_id))).scalar() == "guest"
 
 
 async def shared_member_ids(db: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:
@@ -464,8 +499,9 @@ async def list_channels(db: AsyncSession, actor: User, *, include_public: bool) 
     rows = await repo.list_user_channels(db, actor.id)
     dm_ids = [c.id for c, _ in rows if c.is_dm]
     members = await repo.member_ids_for_channels(db, dm_ids)
-    browse = include_public and not actor.is_guest  # M13e: guests see only their channels
-    browsable = await repo.list_public_channels_not_member(db, actor.id) if browse else []
+    browsable = await repo.list_public_channels_not_member(db, actor.id) if include_public else []
+    if actor.is_guest:  # M13e: guests see their channels, and (M244) those open to them
+        browsable = [c for c in browsable if guest_open(c)]
     counts = await repo.member_counts_for_channels(
         db, [c.id for c, _ in rows if not c.is_dm] + [c.id for c in browsable]
     )
@@ -509,8 +545,11 @@ async def get_channel(db: AsyncSession, actor: User, channel_id: uuid.UUID) -> C
     channel = await require_channel(db, channel_id)
     membership = await repo.get_membership(db, channel_id, actor.id)
     # The same rule as reading its messages (require_readable): a guest sees nothing of a public
-    # channel they are not in, not even its name and size (M13e).
-    if membership is None and (channel.type != "public" or actor.is_guest):
+    # channel they are not in, not even its name and size (M13e), unless it is open to guests
+    # (M244: its name, topic and size, as in their browser; still not its messages).
+    if membership is None and (
+        channel.type != "public" or (actor.is_guest and not guest_open(channel))
+    ):
         raise forbidden("not_a_member", "You are not a member of this channel")
     dm_ids = None
     if channel.is_dm:
@@ -524,8 +563,29 @@ async def get_channel(db: AsyncSession, actor: User, channel_id: uuid.UUID) -> C
 async def update_channel(
     db: AsyncSession, actor: User, channel_id: uuid.UUID, data: ChannelUpdate
 ) -> ChannelOut:
+    return (await update_channel_with_reach(db, actor, channel_id, data))[0]
+
+
+async def update_channel_with_reach(
+    db: AsyncSession, actor: User, channel_id: uuid.UUID, data: ChannelUpdate
+) -> tuple[ChannelOut, bool]:
+    """PATCH /channels/{id}; True when guests' reach changed (M244: the channel was opened to
+    them or closed, by its switch, by being made private or marked as a times), so the router
+    has the guests' devices connect again for their browser."""
     channel, membership = await _load_for_manage(db, actor, channel_id)
     _require_not_dm(channel)
+    reach_before = guest_open(channel)
+    if data.guest_joinable is not None and data.guest_joinable != channel.guest_joinable:
+        ensure_capability(actor, "channels.manage")  # administrators and managers (M244)
+        channel.guest_joinable = data.guest_joinable
+        await audit.record_in_tx(
+            db,
+            actor_id=actor.id,
+            action="channel.guest_joinable",
+            target_type="channel",
+            target_id=channel.id,
+            details={"guest_joinable": data.guest_joinable},
+        )
     if data.name is not None and data.name.lower() != (channel.name or "").lower():
         if await repo.get_channel_by_name(db, data.name) is not None:
             raise conflict("name_taken", "A channel with this name already exists")
@@ -563,6 +623,13 @@ async def update_channel(
             await workspace.drop_default_channel_in_tx(
                 db, channel.id, actor.id, "channel_made_private"
             )
+    if channel.guest_joinable and (channel.type != "public" or channel.times_owner_id is not None):
+        if data.guest_joinable:
+            raise conflict(
+                "guest_joinable_invalid",
+                "Only a public channel that is not a times can be open to guests",
+            )
+        channel.guest_joinable = False  # M244: made private or marked as a times: closed again
     if membership is None or membership.role != "owner":
         # M142 (docs/ROLES.md §6): a change made by right (channels.manage), not as an owner.
         await audit.record_in_tx(
@@ -596,7 +663,7 @@ async def update_channel(
     except IntegrityError as exc:
         await db.rollback()
         raise conflict("name_taken", "A channel with this name already exists") from exc
-    return await _out_with_count(db, channel, membership)
+    return await _out_with_count(db, channel, membership), guest_open(channel) != reach_before
 
 
 # --- times (M24, DATA_MODEL.md channels) ---------------------------------------------------------
@@ -837,10 +904,11 @@ async def unarchive_channel(db: AsyncSession, actor: User, channel_id: uuid.UUID
 
 
 async def join_channel(db: AsyncSession, actor: User, channel_id: uuid.UUID) -> ChannelOut:
-    require_not_guest(actor)
     channel = await require_channel(db, channel_id)
     if channel.type != "public":
         raise forbidden("not_a_member", "You are not a member of this channel")
+    if actor.is_guest and not guest_open(channel):
+        raise forbidden("guest_restricted", "Guests cannot do this")  # M13e, M244
     require_writable(channel)
     membership = await repo.get_membership(db, channel_id, actor.id)
     if membership is None:

@@ -1,4 +1,7 @@
-"""Events about user accounts (emitted by the users and admin modules)."""
+"""Events about user accounts (emitted by the users and admin modules, and by channels for a
+guest's new channel-mates, M244)."""
+
+import uuid
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +19,14 @@ class UserEventData(BaseModel):
     user: UserPublic
 
 
-async def emit_user_event(db: AsyncSession, event_type: str, user: User) -> None:
+async def emit_user_event(
+    db: AsyncSession, event_type: str, user: User, *, to: uuid.UUID | None = None
+) -> None:
+    """To everyone who may see the user (the relay narrows it for guests, M13e), or only `to`."""
     payload = UserEventData(user=to_user_public(user)).model_dump(mode="json")
-    await write_outbox(db, event_type=event_type, audience_type="all", payload=payload)
+    if to is None:
+        await write_outbox(db, event_type=event_type, audience_type="all", payload=payload)
+    else:
+        await write_outbox(
+            db, event_type=event_type, audience_type="user", audience_id=to, payload=payload
+        )

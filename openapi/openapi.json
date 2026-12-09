@@ -10013,6 +10013,11 @@
             ],
             "title": "Files To Drive Effective"
           },
+          "guest_joinable": {
+            "default": false,
+            "title": "Guest Joinable",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -10271,6 +10276,17 @@
               }
             ],
             "title": "Files To Drive"
+          },
+          "guest_joinable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guest Joinable"
           },
           "name": {
             "anyOf": [
@@ -45501,6 +45517,7 @@
     },
     "/api/v1/channels/{channel_id}/join": {
       "post": {
+        "description": "M244: a guest joins only a channel open to guests, then connects again (the people of\nthe channel become theirs to see).",
         "operationId": "join_channel_api_v1_channels__channel_id__join_post",
         "parameters": [
           {

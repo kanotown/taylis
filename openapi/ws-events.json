@@ -2055,6 +2055,11 @@
                 "default": null,
                 "title": "Files To Drive Effective"
               },
+              "guest_joinable": {
+                "default": false,
+                "title": "Guest Joinable",
+                "type": "boolean"
+              },
               "id": {
                 "format": "uuid",
                 "title": "Id",
@@ -2619,6 +2624,11 @@
                 ],
                 "default": null,
                 "title": "Files To Drive Effective"
+              },
+              "guest_joinable": {
+                "default": false,
+                "title": "Guest Joinable",
+                "type": "boolean"
               },
               "id": {
                 "format": "uuid",
