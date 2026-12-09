@@ -342,13 +342,21 @@ export const Menu = DropdownMenu.Root;
 export const MenuTrigger = DropdownMenu.Trigger;
 export const MenuRadioGroup = DropdownMenu.RadioGroup;
 
+/**
+ * A long menu (the conversation's ⋯ has twenty-odd rows) in a short window: at most the height Radix finds between the
+ * trigger and the window's edge (8 px kept free), scrolling inside instead of running off the bottom. Submenus are
+ * portalled, so the scroll box does not clip them.
+ */
+const MENU_FIT = "max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain";
+
 export function MenuContent({ className, children, ...props }: ComponentProps<typeof DropdownMenu.Content>) {
   return (
     <DropdownMenu.Portal>
       <DropdownMenu.Content
         sideOffset={6}
         align="end"
-        className={cn("rx-popover z-50 min-w-52 rounded-xl border border-line bg-canvas p-1 text-ink shadow-xl", className)}
+        collisionPadding={8}
+        className={cn("rx-popover z-50 min-w-52 rounded-xl border border-line bg-canvas p-1 text-ink shadow-xl", MENU_FIT, className)}
         {...props}
       >
         {children}
@@ -396,7 +404,7 @@ export function MenuSubTrigger({ className, children, ...props }: ComponentProps
 export function MenuSubContent({ className, children, ...props }: ComponentProps<typeof DropdownMenu.SubContent>) {
   return (
     <DropdownMenu.Portal>
-      <DropdownMenu.SubContent sideOffset={4} collisionPadding={8} className={cn("rx-popover z-50 min-w-44 rounded-xl border border-line bg-canvas p-1 text-ink shadow-xl", className)} {...props}>
+      <DropdownMenu.SubContent sideOffset={4} collisionPadding={8} className={cn("rx-popover z-50 min-w-44 rounded-xl border border-line bg-canvas p-1 text-ink shadow-xl", MENU_FIT, className)} {...props}>
         {children}
       </DropdownMenu.SubContent>
     </DropdownMenu.Portal>
