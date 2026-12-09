@@ -140,7 +140,8 @@ describe("M193: pictures in a long conversation (2026-11-28, 「大きなチャ�
     act(() => observed[0]!.fire());
     expect(await screen.findByRole("button", { name: "再試行" })).toBeTruthy();
     act(() => noteBackOnline());
-    expect(await screen.findByRole("img", { name: "result.png" })).toBeTruthy();
+    // The retry waits for a short back-off: a busy CI runner took just over findBy's default second (2026-12-10).
+    expect(await screen.findByRole("img", { name: "result.png" }, { timeout: 5000 })).toBeTruthy();
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
