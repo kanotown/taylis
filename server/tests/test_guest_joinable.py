@@ -26,7 +26,8 @@ def reconnected(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID
 async def _channel(client: AsyncClient, name: str, **extra: object) -> dict[str, object]:
     made = await client.post("/api/v1/channels", json={"name": name, **extra})
     assert made.status_code == 201, made.text
-    return made.json()
+    body: dict[str, object] = made.json()
+    return body
 
 
 async def test_a_guest_finds_and_joins_only_channels_open_to_guests(
