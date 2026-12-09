@@ -213,6 +213,8 @@ AI のボットと利用量、連携（受信 Webhook・在室状況の連携・
 - ロールを表示するところ（iOS・Android のディレクトリのバッジ、招待の受け入れ画面）に「運営」を出す。
 - 画面の出し分けは当面ロールのまま：運営は member と同じ扱い（チャンネルの名前の変更・アーカイブなどのメニューは出ないが、
   サーバは許す。Desktop / Web で行う）。`capabilities` への移行は後で。
+- 例外：チャンネル情報の「ゲストも参加できる」（M244、SECURITY.md §3.1）は `channels.manage` で出す。iOS は `UserMe.capabilities`
+  （無いサーバ・前のキャッシュでは admin だけ）と `AppController.can(_:)`、Android も同じ権限の名前で確かめる。
 
 ## 9. テスト
 
