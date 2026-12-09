@@ -6,6 +6,7 @@ from sqlalchemy import (
     and_,
     any_,
     bindparam,
+    delete,
     exists,
     func,
     or_,
@@ -405,3 +406,23 @@ async def latest_replies(
         assert reply.parent_id is not None
         out.setdefault(reply.parent_id, []).append(reply)
     return out
+
+
+async def move_follows(db: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID) -> int:
+    """M242: the source's follows become the target's; where the target has its own row for the
+    thread, that one stays and the source's goes. Returns how many moved."""
+    own = aliased(ThreadFollow)
+    target_has = exists().where(own.user_id == target_id, own.parent_id == ThreadFollow.parent_id)
+    await db.execute(
+        delete(ThreadFollow)
+        .where(ThreadFollow.user_id == source_id, target_has)
+        .execution_options(synchronize_session=False)
+    )
+    result = await db.execute(
+        update(ThreadFollow)
+        .where(ThreadFollow.user_id == source_id)
+        .values(user_id=target_id)
+        .returning(ThreadFollow.parent_id)
+        .execution_options(synchronize_session=False)
+    )
+    return len(result.all())

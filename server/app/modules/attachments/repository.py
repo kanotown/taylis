@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.attachments.models import Attachment
@@ -190,3 +190,26 @@ async def all_live(db: AsyncSession) -> list[Attachment]:
     """Rows whose bytes should be in the store (not deleted, not a CF1 tombstone)."""
     stmt = select(Attachment).where(Attachment.status.not_in(("deleted", "purged")))
     return list((await db.execute(stmt)).scalars().all())
+
+
+async def move_posted_uploader(
+    db: AsyncSession,
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+    keep_channel_ids: list[uuid.UUID],
+) -> set[uuid.UUID]:
+    """M242: the source's files in messages, outside `keep_channel_ids`, become the target's.
+    Returns the messages they are in."""
+    stmt = update(Attachment).where(
+        Attachment.uploader_id == source_id, Attachment.message_id.is_not(None)
+    )
+    if keep_channel_ids:
+        stmt = stmt.where(
+            or_(Attachment.channel_id.is_(None), Attachment.channel_id.not_in(keep_channel_ids))
+        )
+    result = await db.execute(
+        stmt.values(uploader_id=target_id)
+        .returning(Attachment.message_id)
+        .execution_options(synchronize_session=False)
+    )
+    return {message_id for message_id in result.scalars().all() if message_id is not None}

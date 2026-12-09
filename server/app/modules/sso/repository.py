@@ -111,6 +111,22 @@ async def forget_user_in_tx(db: AsyncSession, user_id: uuid.UUID) -> None:
     await db.execute(delete(SsoTicket).where(SsoTicket.user_id == user_id))
 
 
+async def move_identities_in_tx(
+    db: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID
+) -> list[UserIdentity]:
+    """M242 (docs/SIGN_IN.md §16.5 1): the source's external accounts sign in as the target from
+    now on. An explicit link, like a recovery link's: an exclusion of the same account on the
+    target goes (claims.link_in_tx). Returns the moved rows; the caller commits."""
+    moved = await identities_of(db, source_id)
+    for identity in moved:
+        await clear_link_exclusions(
+            db, target_id, identity.provider, identity.subject, identity.email
+        )
+        identity.user_id = target_id
+    await db.flush()
+    return moved
+
+
 # --- review v0.1.105-main: an unlinked Google account stays unlinked ----------------------------
 
 

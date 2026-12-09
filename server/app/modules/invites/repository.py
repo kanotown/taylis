@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.invites.models import Invite
@@ -38,3 +38,15 @@ async def revoke_recovery_in_tx(
         .execution_options(synchronize_session=False)
     )
     return list((await db.execute(stmt)).scalars().all())
+
+
+async def joined_by_invite(db: AsyncSession, user_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    """M242 (docs/SIGN_IN.md §16.6): which of these people were made by accepting a join link
+    (not a recovery link, whose `used_by` names the account it recovered). One query."""
+    if not user_ids:
+        return set()
+    used = func.unnest(Invite.used_by).label("user_id")
+    stmt = select(used).where(Invite.target_user_id.is_(None)).distinct()
+    wanted = set(user_ids)
+    found: list[uuid.UUID] = list((await db.execute(stmt)).scalars().all())
+    return {user_id for user_id in found if user_id in wanted}

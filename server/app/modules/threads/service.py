@@ -238,3 +238,11 @@ async def summary_for(
     channels, DMs and group DMs (MCP while they are hidden)."""
     unread, mentions = await repo.summary(db, user_id, public_only=public_only)
     return ThreadSummary(unread_count=unread, mention_count=mentions)
+
+
+async def move_follows_in_tx(db: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID) -> int:
+    """M242 (docs/SIGN_IN.md §16.5 3): an account merged into another: the threads the source
+    follows (or read) are the target's too (its own row wins for a thread both have). Follows of
+    threads in conversations the target is not in stay invisible to it, as for anyone who left.
+    No event: the target's sessions all end. The caller commits."""
+    return await repo.move_follows(db, source_id, target_id)

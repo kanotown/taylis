@@ -120,6 +120,16 @@ async def has_live_session(db: AsyncSession, device_id: uuid.UUID, now: datetime
     return bool((await db.execute(select(_live_session_of(device_id, now)))).scalar_one())
 
 
+async def used_since(db: AsyncSession, user_id: uuid.UUID, since: datetime) -> bool:
+    """A session of the user, not revoked, used at or after `since` (M242's 「使われていない」)."""
+    stmt = select(UserSession.id).where(
+        UserSession.user_id == user_id,
+        UserSession.revoked_at.is_(None),
+        UserSession.last_used_at >= since,
+    )
+    return (await db.execute(stmt.limit(1))).first() is not None
+
+
 async def disable_devices_without_session(db: AsyncSession, now: datetime) -> int:
     """Enabled devices whose every session has expired (or is gone) are disabled, as a logout
     would have done: sessions only run out quietly, and an enabled row with a push token would

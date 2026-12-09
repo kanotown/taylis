@@ -1225,3 +1225,64 @@ async def mark_read(
         )
     await db.commit()
     return state
+
+
+# --- M242: an account merged into another (docs/SIGN_IN.md §16.5 3-4) ---------------------------
+
+
+async def take_place_in_tx(
+    db: AsyncSession, channel: Channel, source_id: uuid.UUID, target_id: uuid.UUID, role: str
+) -> bool:
+    """In a public or private channel, `target_id` takes the place of `source_id`: it joins with
+    the source's `role` (owner when either of them owned the channel, if it was in already), reads
+    from the further of their two positions, and the source leaves. No join or leave line (a move,
+    not news). Returns whether the target joined; the caller commits."""
+    positions = await reads.last_read_seqs(db, [source_id, target_id], channel.id)
+    joined = await add_member_in_tx(db, channel, target_id)
+    membership = await repo.get_membership(db, channel.id, target_id)
+    if membership is not None:
+        wanted = role if joined or role == "owner" else membership.role
+        if membership.role != wanted:
+            await set_member_role_in_tx(db, channel, target_id, wanted, membership)
+    await remove_member_in_tx(db, channel, source_id)
+    await reads.set_in_tx(
+        db, target_id, channel.id, max(positions.values(), default=0), last_seq=channel.last_seq
+    )
+    return joined
+
+
+async def dm_key_after_merge(
+    db: AsyncSession, channel: Channel, source_id: uuid.UUID, target_id: uuid.UUID
+) -> str | None:
+    """The key a DM or group DM of the source would have with the target in its place; None when
+    it cannot move: the target is in it already (their own DM, say), or the target already has a
+    conversation with those people."""
+    members = await member_ids_of(db, channel.id)
+    if target_id in members:
+        return None
+    key = dm_key_for([target_id if uid == source_id else uid for uid in members])
+    return None if await repo.get_by_dm_key(db, key) is not None else key
+
+
+async def move_dm_in_tx(
+    db: AsyncSession, channel: Channel, source_id: uuid.UUID, target_id: uuid.UUID
+) -> bool:
+    """The target takes the source's place in a DM or group DM (dm_key_after_merge), reading from
+    where the source was; channel.updated tells the others who is in it now. False when it stays
+    the source's (also when the same conversation was made meanwhile). The caller commits."""
+    key = await dm_key_after_merge(db, channel, source_id, target_id)
+    if key is None:
+        return False
+    try:
+        async with db.begin_nested():
+            channel.dm_key = key
+            await db.flush()
+    except IntegrityError:
+        await db.refresh(channel)  # the savepoint undid the key: that conversation exists now
+        return False
+    position = (await reads.last_read_seqs(db, [source_id], channel.id)).get(source_id, 0)
+    await remove_member_in_tx(db, channel, source_id)
+    await add_member_in_tx(db, channel, target_id)
+    await reads.set_in_tx(db, target_id, channel.id, position, last_seq=channel.last_seq)
+    await _emit_channel(db, events.CHANNEL_UPDATED, channel, audience_type="channel")
+    return True

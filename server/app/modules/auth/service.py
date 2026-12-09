@@ -356,6 +356,11 @@ async def has_live_session(db: AsyncSession, device_id: uuid.UUID, now: datetime
     return await repo.has_live_session(db, device_id, now)
 
 
+async def has_session_used_since(db: AsyncSession, user_id: uuid.UUID, since: datetime) -> bool:
+    """M242 (docs/SIGN_IN.md §16.4): someone may still be using the account."""
+    return await repo.used_since(db, user_id, since)
+
+
 async def disable_expired_devices(db: AsyncSession, now: datetime) -> int:
     """The hourly sweep (app.main): devices without a live session are disabled; the caller
     commits. A new login makes a new device row, so nothing has to be re-enabled."""

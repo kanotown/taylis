@@ -57,6 +57,45 @@ class AdminUserOut(BaseModel):
     # order) and whether any of them signs in on this server now. Null for anyone else.
     sign_in_methods: list[SignInMethodKind] | None = None
     can_sign_in: bool | None = None
+    # M242 (docs/SIGN_IN.md §16.6), administrators only (null for anyone else): made by accepting
+    # an invite link (not a recovery link); only such an account can be merged into an old one.
+    joined_by_invite: bool | None = None
+
+
+class AccountMergeRequest(BaseModel):
+    """M242 (docs/SIGN_IN.md §16.6): the old account (B) the new one in the path merges into."""
+
+    target_id: UUID
+
+
+class MergeChannelOut(BaseModel):
+    id: UUID
+    name: str
+
+
+class AccountMergePreviewOut(BaseModel):
+    """M242 (docs/SIGN_IN.md §16.6): what merging `source` (the new account, A) into `target`
+    (the old one, B) would do; nothing is written."""
+
+    source: AdminUserOut
+    target: AdminUserOut
+    # The source's role: the target takes it (and is active again).
+    role_after: Role
+    # The kinds of sign-in method that move to the target, in the administrators' list's order.
+    sign_in_methods: list[SignInMethodKind]
+    # The source's password (and second factor) replaces the target's.
+    password_moves: bool
+    # Public and private channels the target joins; those it leaves (only when it becomes a
+    # guest: the ones the source is not in, except its own times), by name.
+    channels_joined: list[MergeChannelOut]
+    channels_left: list[MergeChannelOut]
+    # The source's DMs and group DMs that move, and those that stay with it (the target already
+    # has one with the same people, or is in it).
+    dms_moved: int
+    dms_kept: int
+    # The source's live posts and reactions that become the target's.
+    messages: int
+    reactions: int
 
 
 class AdminUserCreated(BaseModel):

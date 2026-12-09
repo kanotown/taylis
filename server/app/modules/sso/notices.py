@@ -10,6 +10,7 @@ is text whoever holds the session chose, and the notice must not carry their wor
 
 import logging
 import uuid
+from collections.abc import Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,6 +45,15 @@ def method_label(provider: str, email: str | None, is_private_email: bool, local
     return i18n.t("sign_in.method.google", locale, email=_address(email))
 
 
+# One sign-in method of a list (M242's notice): (provider or "password", email, is_private_email).
+MethodRef = tuple[str, str | None, bool]
+
+
+def method_list_label(methods: Sequence[MethodRef], locale: str) -> str:
+    separator = i18n.t("sign_in.method.sep", locale)
+    return separator.join(method_label(p, e, private, locale) for p, e, private in methods)
+
+
 def platform_label(platform: str | None, locale: str) -> str:
     return i18n.t(f"sign_in.platform.{platform if platform in PLATFORMS else 'web'}", locale)
 
@@ -58,9 +68,13 @@ async def send(
     is_private_email: bool = False,
     platform: str | None = None,
     methods: str | None = None,
+    source: str | None = None,
+    method_list: Sequence[MethodRef] | None = None,
 ) -> bool:
     """A DM from the moderation bot to one person (after the caller's commit). `key` names the
-    text (sign_in.notice.<key>, or sign_in.reminder); never raises."""
+    text (sign_in.notice.<key>, or sign_in.reminder); never raises. `source` and `method_list`
+    (M242, "merged"): the username of the account merged into theirs and the sign-in methods it
+    brought."""
     try:
         person = await users.get_user(db, user_id)
         if person is None or not person.is_active or person.role == "bot":
@@ -76,6 +90,10 @@ async def send(
             params["platform"] = platform_label(platform, locale)
         if methods is not None:
             params["methods"] = i18n.t(f"sign_in.reminder.{methods}", locale)
+        if method_list is not None:
+            params["method"] = method_list_label(method_list, locale)
+        if source is not None:
+            params["source"] = source
         text_key = "sign_in.reminder" if key == "reminder" else f"sign_in.notice.{key}"
         text = i18n.t(text_key, locale, **params)
         dm, _ = await channels.get_or_create_dm(db, bot, [person])

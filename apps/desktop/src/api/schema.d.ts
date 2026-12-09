@@ -1240,6 +1240,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/users/{source_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Users
+         * @description Merge the new account `source_id` into the old account `body.target_id` (§16.5): sign-in
+         *     methods, role, channels, DMs, posts and reactions move to it, then the new account is
+         *     anonymized. The same 404 / 409 as the preview. Returns the old account as it is now.
+         */
+        post: operations["merge_users_api_v1_admin_users__source_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/users/{source_id}/merge-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Merge Preview
+         * @description What merging the new account `source_id` (joined with an invite link) into the old account
+         *     `target_id` would do; nothing is written. 404 user_not_found; 409 cannot_modify_self /
+         *     merge_invalid_pair / merge_source_not_invited / merge_target_in_use / too_many_identities,
+         *     as the merge would answer.
+         */
+        get: operations["merge_preview_api_v1_admin_users__source_id__merge_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{user_id}": {
         parameters: {
             query?: never;
@@ -9037,6 +9082,47 @@ export interface components {
             /** Password */
             password?: string | null;
         };
+        /**
+         * AccountMergePreviewOut
+         * @description M242 (docs/SIGN_IN.md §16.6): what merging `source` (the new account, A) into `target`
+         *     (the old one, B) would do; nothing is written.
+         */
+        AccountMergePreviewOut: {
+            /** Channels Joined */
+            channels_joined: components["schemas"]["MergeChannelOut"][];
+            /** Channels Left */
+            channels_left: components["schemas"]["MergeChannelOut"][];
+            /** Dms Kept */
+            dms_kept: number;
+            /** Dms Moved */
+            dms_moved: number;
+            /** Messages */
+            messages: number;
+            /** Password Moves */
+            password_moves: boolean;
+            /** Reactions */
+            reactions: number;
+            /**
+             * Role After
+             * @enum {string}
+             */
+            role_after: "admin" | "manager" | "member" | "guest";
+            /** Sign In Methods */
+            sign_in_methods: ("password" | "google_organization" | "google_personal" | "apple")[];
+            source: components["schemas"]["AdminUserOut"];
+            target: components["schemas"]["AdminUserOut"];
+        };
+        /**
+         * AccountMergeRequest
+         * @description M242 (docs/SIGN_IN.md §16.6): the old account (B) the new one in the path merges into.
+         */
+        AccountMergeRequest: {
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+        };
         /** AckOut */
         AckOut: {
             /**
@@ -9807,6 +9893,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Joined By Invite */
+            joined_by_invite?: boolean | null;
             /** Last Active At */
             last_active_at?: string | null;
             /** Last Login At */
@@ -16441,6 +16529,16 @@ export interface components {
             items: components["schemas"]["MessageOut"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** MergeChannelOut */
+        MergeChannelOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /**
          * MessageCallOut
@@ -24434,6 +24532,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminUserCreated"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_users_api_v1_admin_users__source_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountMergeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_preview_api_v1_admin_users__source_id__merge_preview_get: {
+        parameters: {
+            query: {
+                target_id: string;
+            };
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountMergePreviewOut"];
                 };
             };
             /** @description Validation Error */

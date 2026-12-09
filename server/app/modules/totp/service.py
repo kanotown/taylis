@@ -108,6 +108,13 @@ async def remove_in_tx(db: AsyncSession, user_id: uuid.UUID) -> None:
     await repo.remove(db, user_id)
 
 
+async def move_in_tx(db: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID) -> None:
+    """M242 (docs/SIGN_IN.md §16.5 1): the target takes the source's second factor, or none when
+    the source has none (it goes with the source's password); the caller commits."""
+    await repo.remove(db, target_id)
+    await repo.move(db, source_id, target_id)
+
+
 async def admin_reset(db: AsyncSession, actor: User, user_id: uuid.UUID) -> None:
     """For a member who lost the authenticator: 2FA off, they log in with the password alone."""
     if await repo.remove(db, user_id):

@@ -167,6 +167,104 @@
         "title": "AccountDeletion",
         "type": "object"
       },
+      "AccountMergePreviewOut": {
+        "description": "M242 (docs/SIGN_IN.md §16.6): what merging `source` (the new account, A) into `target`\n(the old one, B) would do; nothing is written.",
+        "properties": {
+          "channels_joined": {
+            "items": {
+              "$ref": "#/components/schemas/MergeChannelOut"
+            },
+            "title": "Channels Joined",
+            "type": "array"
+          },
+          "channels_left": {
+            "items": {
+              "$ref": "#/components/schemas/MergeChannelOut"
+            },
+            "title": "Channels Left",
+            "type": "array"
+          },
+          "dms_kept": {
+            "title": "Dms Kept",
+            "type": "integer"
+          },
+          "dms_moved": {
+            "title": "Dms Moved",
+            "type": "integer"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "integer"
+          },
+          "password_moves": {
+            "title": "Password Moves",
+            "type": "boolean"
+          },
+          "reactions": {
+            "title": "Reactions",
+            "type": "integer"
+          },
+          "role_after": {
+            "enum": [
+              "admin",
+              "manager",
+              "member",
+              "guest"
+            ],
+            "title": "Role After",
+            "type": "string"
+          },
+          "sign_in_methods": {
+            "items": {
+              "enum": [
+                "password",
+                "google_organization",
+                "google_personal",
+                "apple"
+              ],
+              "type": "string"
+            },
+            "title": "Sign In Methods",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/AdminUserOut"
+          },
+          "target": {
+            "$ref": "#/components/schemas/AdminUserOut"
+          }
+        },
+        "required": [
+          "source",
+          "target",
+          "role_after",
+          "sign_in_methods",
+          "password_moves",
+          "channels_joined",
+          "channels_left",
+          "dms_moved",
+          "dms_kept",
+          "messages",
+          "reactions"
+        ],
+        "title": "AccountMergePreviewOut",
+        "type": "object"
+      },
+      "AccountMergeRequest": {
+        "description": "M242 (docs/SIGN_IN.md §16.6): the old account (B) the new one in the path merges into.",
+        "properties": {
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_id"
+        ],
+        "title": "AccountMergeRequest",
+        "type": "object"
+      },
       "AckOut": {
         "properties": {
           "acked_at": {
@@ -2383,6 +2481,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "joined_by_invite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Joined By Invite"
           },
           "last_active_at": {
             "anyOf": [
@@ -19776,6 +19885,25 @@
           "next_cursor"
         ],
         "title": "MentionListOut",
+        "type": "object"
+      },
+      "MergeChannelOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "MergeChannelOut",
         "type": "object"
       },
       "MessageCallOut": {
@@ -38701,6 +38829,124 @@
           }
         ],
         "summary": "Create User",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{source_id}/merge": {
+      "post": {
+        "description": "Merge the new account `source_id` into the old account `body.target_id` (§16.5): sign-in\nmethods, role, channels, DMs, posts and reactions move to it, then the new account is\nanonymized. The same 404 / 409 as the preview. Returns the old account as it is now.",
+        "operationId": "merge_users_api_v1_admin_users__source_id__merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountMergeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Merge Users",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{source_id}/merge-preview": {
+      "get": {
+        "description": "What merging the new account `source_id` (joined with an invite link) into the old account\n`target_id` would do; nothing is written. 404 user_not_found; 409 cannot_modify_self /\nmerge_invalid_pair / merge_source_not_invited / merge_target_in_use / too_many_identities,\nas the merge would answer.",
+        "operationId": "merge_preview_api_v1_admin_users__source_id__merge_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Target Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMergePreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Merge Preview",
         "tags": [
           "admin"
         ]

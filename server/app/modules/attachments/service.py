@@ -585,6 +585,19 @@ async def mark_deleted_in_tx(
     await db.flush()
 
 
+async def move_posted_uploader_in_tx(
+    db: AsyncSession,
+    source_id: uuid.UUID,
+    target_id: uuid.UUID,
+    keep_channel_ids: list[uuid.UUID],
+) -> set[uuid.UUID]:
+    """M242 (docs/SIGN_IN.md §16.5 5): an account merged into another: the files of the source's
+    posts (not those of canvases, pages, the drive or the conversations that stay with the
+    source) name the target as their uploader. Returns the messages whose files changed; the
+    caller announces them and commits."""
+    return await repo.move_posted_uploader(db, source_id, target_id, keep_channel_ids)
+
+
 async def drive_outs(
     db: AsyncSession, rows: list[Attachment]
 ) -> dict[uuid.UUID, AttachmentDriveOut]:

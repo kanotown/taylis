@@ -183,6 +183,20 @@ async def delete(db: AsyncSession, actor: User, group_id: uuid.UUID) -> None:
     await db.commit()
 
 
+async def replace_member_in_tx(db: AsyncSession, source_id: uuid.UUID, target_id: uuid.UUID) -> int:
+    """M242 (docs/SIGN_IN.md §16.5 6): in every group the source is in, the target takes its
+    place (or stays, when already in it); `group.updated` for each. Groups kept from the lab roster
+    are left alone: the roster decides them (the source's line goes with its anonymization, which
+    syncs them). Returns how many groups changed; the caller commits."""
+    groups = await repo.hand_made_groups_of(db, source_id)
+    for group in groups:
+        await repo.replace_member(db, group.id, source_id, target_id)
+        group.updated_at = utcnow()
+        members = (await repo.member_ids_for(db, [group.id])).get(group.id, [])
+        await _emit(db, group, members, deleted=False)
+    return len(groups)
+
+
 async def sync_managed_in_tx(
     db: AsyncSession, actor: User | None, key: str, description: str, member_ids: list[uuid.UUID]
 ) -> None:
