@@ -3,6 +3,7 @@ package jp.chikuwachat.android
 import jp.chikuwachat.android.api.DeviceOut
 import jp.chikuwachat.android.api.QuietHours
 import jp.chikuwachat.android.api.SessionOut
+import jp.chikuwachat.android.app.AppVersion
 import jp.chikuwachat.android.ui.Appearance
 import jp.chikuwachat.android.ui.MainNav
 import jp.chikuwachat.android.ui.MainTab
@@ -134,6 +135,16 @@ class YouTest {
         assertEquals("iPhone / iPad", YouSettings.deviceLabel(session("b", "2026-09-30T00:00:00Z", platform = "ios", name = null)))
         assertEquals("デスクトップ", YouSettings.deviceLabel(session("c", "2026-09-30T00:00:00Z", platform = "desktop", name = " ")))
         assertEquals("Web ブラウザ", YouSettings.deviceLabel(session("d", "2026-09-30T00:00:00Z", platform = "web", name = null)))
+    }
+
+    @Test fun aDeviceShowsTheVersionItReported() {
+        assertEquals(" · v1.1.1 (159)", YouSettings.versionSuffix("1.1.1 (159)"))
+        assertEquals(" · v0.1.112", YouSettings.versionSuffix("0.1.112"))
+        assertEquals(" · v0.1.112", YouSettings.versionSuffix("v0.1.112"))
+        assertEquals("", YouSettings.versionSuffix(null))
+        assertEquals("", YouSettings.versionSuffix(" "))
+        // What this phone sends: versionName and versionCode.
+        assertEquals("1.1.3 (63)", AppVersion.device("1.1.3", 63))
     }
 
     @Test fun lastUsedReadsLikeAClock() {

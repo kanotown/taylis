@@ -180,6 +180,12 @@ object YouSettings {
             else -> session.device.platform
         }
 
+    /** 「 · v1.1.3 (63)」 after the time: the version the device last reported; nothing when it sent none (the browser). */
+    fun versionSuffix(appVersion: String?): String {
+        val version = appVersion?.trim()?.takeIf { it.isNotEmpty() } ?: return ""
+        return " · " + if (version.startsWith("v")) version else "v$version"
+    }
+
     /** 「たった今」 / 「5 分前」 / 「今日 14:05」 / 「昨日 21:40」 / 「9月28日」 / 「2025年12月1日」. */
     fun lastUsedLabel(iso: String?, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault()): String {
         val at = parse(iso) ?: return ""

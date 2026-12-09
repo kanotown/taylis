@@ -1724,6 +1724,7 @@
     <string name="you_screens_theme">テーマ</string>
     <string name="you_screens_this_account_signs_in_with_google">Google でログインするアカウントです（パスワードはありません）</string>
     <string name="you_screens_this_device">この端末</string>
+    <string name="you_screens_app_version">Taylis %1$s（ビルド %2$d）</string>
     <string name="you_screens_this_setting_is_only_for_this">この端末だけの設定です</string>
     <string name="you_screens_title_optional">肩書（任意）</string>
     <string name="you_screens_turn_on">有効にする</string>

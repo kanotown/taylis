@@ -377,6 +377,10 @@ class ApiClient(
             put("push_token", pushToken?.let { JsonPrimitive(it) } ?: JsonNull)
         })
 
+    /** This session's device row gets this build's version (once per session start); the push token stays. */
+    suspend fun updateAppVersion(version: String): DeviceOut =
+        request("PUT", "/api/v1/devices/current", buildJsonObject { put("app_version", version) })
+
     override suspend fun history(channelId: String, beforeSeq: Int?, limit: Int): HistoryOut {
         val query = "limit=$limit" + (beforeSeq?.let { "&before_seq=$it" } ?: "")
         return request("GET", "/api/v1/channels/$channelId/messages?$query")

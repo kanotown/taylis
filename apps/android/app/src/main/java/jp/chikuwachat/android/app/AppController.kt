@@ -33,7 +33,6 @@ import jp.chikuwachat.android.ui.MainTabs
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import jp.chikuwachat.android.BuildConfig
 import android.content.ContentResolver
 import android.content.Context
 import android.net.ConnectivityManager
@@ -1007,7 +1006,7 @@ class AppController(private val app: Application) {
         try {
             val (key, info) = signInTarget(normalized) ?: return
             val api = makeApi(key, username)
-            val tokens = api.login(username, password, "android", Build.MODEL, BuildConfig.VERSION_NAME, totpCode?.let(Totp::normalize))
+            val tokens = api.login(username, password, "android", Build.MODEL, AppVersion.device(), totpCode?.let(Totp::normalize))
             secrets.putSetting(SERVER_KEY, key)
             secrets.putSetting(USERNAME_KEY, username)
             error = null
@@ -1148,7 +1147,7 @@ class AppController(private val app: Application) {
     private suspend fun exchangeSsoTicket(pending: PendingSso, ticket: String) {
         busy = true
         try {
-            adoptAnswer(pending.serverUrl) { client -> client.ssoExchange(ticket, pending.verifier, Sso.PLATFORM, Build.MODEL, BuildConfig.VERSION_NAME) }
+            adoptAnswer(pending.serverUrl) { client -> client.ssoExchange(ticket, pending.verifier, Sso.PLATFORM, Build.MODEL, AppVersion.device()) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1270,9 +1269,9 @@ class AppController(private val app: Application) {
         try {
             adoptAnswer(claim.serverUrl) { client ->
                 if (username == null || displayName == null) {
-                    client.recoverWithInvite(claim.token, claim.secret, Sso.PLATFORM, Build.MODEL, BuildConfig.VERSION_NAME)
+                    client.recoverWithInvite(claim.token, claim.secret, Sso.PLATFORM, Build.MODEL, AppVersion.device())
                 } else {
-                    client.acceptInvite(claim.token, username, displayName, claim.secret, Sso.PLATFORM, Build.MODEL, BuildConfig.VERSION_NAME)
+                    client.acceptInvite(claim.token, username, displayName, claim.secret, Sso.PLATFORM, Build.MODEL, AppVersion.device())
                 }
             }
             inviteGoogle = null
@@ -1298,7 +1297,7 @@ class AppController(private val app: Application) {
         val key = Workspaces.findRegistered(workspaces, normalized)?.serverUrl ?: normalized
         busy = true
         try {
-            adoptAnswer(key) { client -> client.recoverWithInvite(token, InviteSecret.Password(password), Sso.PLATFORM, Build.MODEL, BuildConfig.VERSION_NAME) }
+            adoptAnswer(key) { client -> client.recoverWithInvite(token, InviteSecret.Password(password), Sso.PLATFORM, Build.MODEL, AppVersion.device()) }
             inviteGoogle = null
             null
         } catch (e: CancellationException) {
@@ -1465,7 +1464,7 @@ class AppController(private val app: Application) {
         val api = makeApi(key, username)
         busy = true
         return try {
-            val tokens = api.acceptInvite(token, username, displayName, password, "android", Build.MODEL, BuildConfig.VERSION_NAME)
+            val tokens = api.acceptInvite(token, username, displayName, password, "android", Build.MODEL, AppVersion.device())
             val info = try {
                 api.serverInfo().takeIf { it.product == Workspaces.PRODUCT }
             } catch (e: CancellationException) {
@@ -1734,6 +1733,12 @@ class AppController(private val app: Application) {
                 attached = true
                 attachedKey = api.baseUrl
                 push.attach(api.baseUrl) // this session's device row gets the push token
+                // Its app_version becomes this build's, so 「ログイン中の端末」 shows an update without signing in again
+                // (PUSH_NOTIFICATIONS.md §3; Desktop and iOS do the same). Best effort: the next session start tries again.
+                scope.launch {
+                    runCatching { api.updateAppVersion(AppVersion.device()) }
+                        .onFailure { Log.w("AppController", "app version report failed: $it") }
+                }
             }
         }
         screen = Screen.MAIN

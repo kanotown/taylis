@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -116,6 +117,7 @@ import jp.chikuwachat.android.api.SessionOut
 import jp.chikuwachat.android.api.UserMe
 import jp.chikuwachat.android.api.activeStatus
 import jp.chikuwachat.android.app.AppController
+import jp.chikuwachat.android.app.AppVersion
 import jp.chikuwachat.android.sync.NotificationLevels
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
@@ -306,6 +308,16 @@ private fun YouList(controller: AppController, version: Int, scroll: ScrollState
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             modifier = Modifier.fillMaxWidth().clickable(onClick = onLogout),
         )
+        // This build's version (Play's versionCode too), selectable to paste into a report.
+        SelectionContainer {
+            Text(
+                stringResource(R.string.you_screens_app_version, AppVersion.name, AppVersion.code),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            )
+        }
     }
 }
 
@@ -1101,8 +1113,7 @@ private fun SessionRow(session: SessionOut, onSignOut: () -> Unit) {
                     }
                 }
             }
-            val version = session.device.appVersion?.let { " · v$it" } ?: ""
-            Hint(stringResource(R.string.you_screens_last_used) + YouSettings.lastUsedLabel(session.lastUsedAt) + version)
+            Hint(stringResource(R.string.you_screens_last_used) + YouSettings.lastUsedLabel(session.lastUsedAt) + YouSettings.versionSuffix(session.device.appVersion))
         }
         if (YouSettings.canSignOut(session)) TextButton(onClick = onSignOut) { Text(stringResource(R.string.common_sign_out), color = MaterialTheme.colorScheme.error) }
     }

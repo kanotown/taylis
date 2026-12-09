@@ -1724,6 +1724,7 @@
     <string name="you_screens_theme">主题</string>
     <string name="you_screens_this_account_signs_in_with_google">此账户使用 Google 登录 (没有密码)</string>
     <string name="you_screens_this_device">此设备</string>
+    <string name="you_screens_app_version">Taylis %1$s（构建号 %2$d）</string>
     <string name="you_screens_this_setting_is_only_for_this">此设置仅适用于此设备</string>
     <string name="you_screens_title_optional">职位 (可选)</string>
     <string name="you_screens_turn_on">启用</string>

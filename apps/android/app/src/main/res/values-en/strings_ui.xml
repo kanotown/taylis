@@ -1731,6 +1731,7 @@
     <string name="you_screens_theme">Theme</string>
     <string name="you_screens_this_account_signs_in_with_google">This account signs in with Google (it has no password)</string>
     <string name="you_screens_this_device">This device</string>
+    <string name="you_screens_app_version">Taylis %1$s (build %2$d)</string>
     <string name="you_screens_this_setting_is_only_for_this">This setting is only for this device</string>
     <string name="you_screens_title_optional">Title (optional)</string>
     <string name="you_screens_turn_on">Turn on</string>
