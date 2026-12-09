@@ -370,6 +370,9 @@ fun ChannelDetailsPane(controller: AppController, channel: ChannelState, version
         }
         // L6 (M60, RECURRING.md §5): every member reads the list; owners and admins manage it.
         if (isChannel && channel.isMember) RecurringPostsSection(controller, channel, version)
+        // M241 (docs/AI.md §15.14): the AI bots' scheduled tasks posting here, only when there are some; those who
+        // manage one pause, resume, delete or try it (making and editing them is the desktop's and the web's).
+        if (isChannel) AiTasksSection(controller, channel, version)
         // M95 (WORKFLOWS.md §8 2.): the workflows this channel offers; a tap opens the form (managing them is the desktop's).
         if (isChannel && channel.isMember) ChannelWorkflowsSection(controller, channel)
         if (isChannel && channel.isMember) {

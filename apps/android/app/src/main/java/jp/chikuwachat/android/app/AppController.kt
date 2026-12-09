@@ -62,6 +62,10 @@ import jp.chikuwachat.android.ui.Recurring
 import jp.chikuwachat.android.ui.RecurringDraft
 import jp.chikuwachat.android.api.RecurringPostOut
 import jp.chikuwachat.android.api.RecurringRunOut
+import jp.chikuwachat.android.api.AiTaskOut
+import jp.chikuwachat.android.api.AiTaskRunOut
+import jp.chikuwachat.android.sync.AiTaskRunEnd
+import jp.chikuwachat.android.sync.AiTaskRuns
 import jp.chikuwachat.android.api.TotpEnabledOut
 import jp.chikuwachat.android.api.TotpSetupOut
 import jp.chikuwachat.android.api.TotpStatusOut
@@ -3912,6 +3916,24 @@ class AppController(private val app: Application) {
     suspend fun deleteRecurringPost(postId: String): Result<Unit> = attempt { api!!.deleteRecurringPost(postId) }
 
     suspend fun runRecurringPost(postId: String): Result<RecurringRunOut> = attempt { api!!.runRecurringPost(postId) }
+
+    // --- the AI bots' scheduled tasks (M241, docs/AI.md §15.14) ---------------------------------------
+    // As the recurring posts: read when the details page opens and after each action (no events), failures as results.
+    // Phones list them and pause / resume / delete / try them; making and editing them is the desktop's and the web's.
+
+    suspend fun channelAiTasks(channelId: String): Result<List<AiTaskOut>> = attempt { api!!.channelAiTasks(channelId) }
+
+    suspend fun setAiTaskEnabled(taskId: String, enabled: Boolean): Result<AiTaskOut> = attempt { api!!.setAiTaskEnabled(taskId, enabled) }
+
+    suspend fun deleteAiTask(taskId: String): Result<Unit> = attempt { api!!.deleteAiTask(taskId) }
+
+    /** 今すぐ試す, followed to its end (the run as it moves on goes to `onUpdate`). */
+    suspend fun previewAiTask(taskId: String, onUpdate: (AiTaskRunOut) -> Unit = {}): AiTaskRunEnd =
+        api?.let { AiTaskRuns.preview(it, taskId, onUpdate = onUpdate) } ?: AiTaskRunEnd.Lost(IllegalStateException("signed out"))
+
+    /** A run under way when the list was read (started elsewhere, or before the page was opened again), to its end. */
+    suspend fun followAiTaskRun(runId: String): AiTaskRunEnd =
+        api?.let { AiTaskRuns.followOpen(it, runId) } ?: AiTaskRunEnd.Lost(IllegalStateException("signed out"))
 
     // --- workflows (M95, WORKFLOWS.md §8) -------------------------------------------------------------
     // Phones run workflows only (§8 5.). Failures of the list come back as results (the menu says so in place).

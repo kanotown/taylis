@@ -16,9 +16,17 @@ data class AiAgentPublic(
     val webSearch: Boolean = false,
 )
 
-/** GET /ai/status. `summary_available`: AI is on and this month's budget is not spent. */
+/**
+ * GET /ai/status. `summary_available`: AI is on and this month's budget is not spent. M241 (docs/AI.md §15.14):
+ * `member_tasks`, members may make the bots' scheduled tasks here (false on an older server).
+ */
 @Serializable
-data class AiStatusOut(val available: Boolean = false, val summaryAvailable: Boolean = false, val agents: List<AiAgentPublic> = emptyList())
+data class AiStatusOut(
+    val available: Boolean = false,
+    val summaryAvailable: Boolean = false,
+    val agents: List<AiAgentPublic> = emptyList(),
+    val memberTasks: Boolean = false,
+)
 
 /** A summary (or mention) run; `output` is Markdown once `status` is "done", `error` when "failed". */
 @Serializable
@@ -156,3 +164,58 @@ data class AiSummaryIn(
 /** The ai.run_updated event (to the person who asked only). */
 @Serializable
 data class AiRunUpdated(val run: AiRunOut)
+
+// --- scheduled tasks (M196, M241: docs/AI.md §15, §15.14) -------------------------------------------------------
+// Phones read a channel's tasks and pause / resume / delete / try them; the form is the desktop's and the web's, so
+// only what the list and the preview show is decoded here.
+
+/**
+ * DailySchedule (`time`) or WeeklySchedule (`weekdays`, 0 = Monday, and `time`), "HH:MM" in the task's zone. One class
+ * for both, as [RecurringSchedule], so a kind a newer server adds still decodes.
+ */
+@Serializable
+data class AiTaskSchedule(val kind: String = "weekly", val weekdays: List<Int> = emptyList(), val time: String = "09:00")
+
+/**
+ * GET /channels/{id}/ai-tasks (M241): a task posting to the channel. `owner_id` null: an administrator's (made in the
+ * admin screen). `can_manage`: whether I may pause, delete or try it — absent on an older server, read as no.
+ * `open_run_id`: a run is under way. `last_status` posted / empty / failed, null before any run.
+ */
+@Serializable
+data class AiTaskOut(
+    val id: String,
+    val agentId: String = "",
+    val name: String = "",
+    val channelId: String = "",
+    val schedule: AiTaskSchedule = AiTaskSchedule(),
+    val tz: String = "",
+    val enabled: Boolean = true,
+    val nextRunAt: String? = null,
+    val lastRunAt: String? = null,
+    val lastStatus: String? = null,
+    val lastError: String? = null,
+    val openRunId: String? = null,
+    val ownerId: String? = null,
+    val canManage: Boolean = false,
+)
+
+/**
+ * POST /ai-tasks/{id}/preview and GET /ai-task-runs/{id}: one run of a task. `status` pending / running while under way,
+ * then posted / empty (a real run), preview (a try: `body` is the would-be post, Markdown like a message; null when
+ * nothing new was found) or failed (`error`).
+ */
+@Serializable
+data class AiTaskRunOut(
+    val id: String,
+    val taskId: String = "",
+    val trigger: String = "",
+    val status: String = "pending",
+    val requestedBy: String? = null,
+    val body: String? = null,
+    val error: String? = null,
+    val candidateCount: Int = 0,
+    val pickedCount: Int = 0,
+) {
+    /** Nothing changes the run after these (a status a newer server adds counts as ended too). */
+    val finished: Boolean get() = status != "pending" && status != "running"
+}

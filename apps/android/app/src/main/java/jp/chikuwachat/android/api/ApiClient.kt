@@ -7,6 +7,7 @@ import jp.chikuwachat.android.ui.CalendarRecurrence
 import jp.chikuwachat.android.ui.OccurrenceScope
 import jp.chikuwachat.android.sync.TaskApi
 import jp.chikuwachat.android.sync.AiApi
+import jp.chikuwachat.android.sync.AiTaskApi
 import jp.chikuwachat.android.sync.CanvasApi
 import jp.chikuwachat.android.sync.MyCanvasesApi
 import jp.chikuwachat.android.sync.WikiApi
@@ -121,7 +122,7 @@ class ApiClient(
     private val sleep: suspend (Long) -> Unit = { delay(it) },
     /** 2026-11-16: how much of an answer is read into memory (tests make them small). */
     val limits: ResponseLimits = ResponseLimits(),
-) : SyncApi, DraftApi, ChannelLinksApi, ReservationsApi, AttendanceApi, ActionsApi, ActivityApi, CanvasApi, MyCanvasesApi, ChannelApi, CalendarApi, CalendarFeedApi, TaskApi, AiApi, WikiApi,
+) : SyncApi, DraftApi, ChannelLinksApi, ReservationsApi, AttendanceApi, ActionsApi, ActivityApi, CanvasApi, MyCanvasesApi, ChannelApi, CalendarApi, CalendarFeedApi, TaskApi, AiApi, AiTaskApi, WikiApi,
     jp.chikuwachat.android.sync.WikiDbApi, jp.chikuwachat.android.sync.WikiTemplatesApi, jp.chikuwachat.android.sync.DriveApi,
     jp.chikuwachat.android.sync.DriveWriteApi, jp.chikuwachat.android.sync.LendingApi, jp.chikuwachat.android.sync.AlbumApi,
     jp.chikuwachat.android.sync.MessagePreviewApi,
@@ -1410,6 +1411,21 @@ class ApiClient(
         request("GET", "/api/v1/ai/ask/target?q=" + Enc.encode(q, "UTF-8").replace("+", "%20") + (channelId?.let { "&channel_id=" + Enc.encode(it, "UTF-8") } ?: ""))
 
     override suspend fun aiRuns(kind: String): List<AiRunOut> = request("GET", "/api/v1/ai/runs?kind=" + Enc.encode(kind, "UTF-8"))
+
+    // M241 (docs/AI.md §15.14): a channel's scheduled tasks for its members (making and editing them is the desktop's)
+
+    override suspend fun channelAiTasks(channelId: String): List<AiTaskOut> = request("GET", "/api/v1/channels/$channelId/ai-tasks")
+
+    override suspend fun setAiTaskEnabled(taskId: String, enabled: Boolean): AiTaskOut =
+        request("PATCH", "/api/v1/ai-tasks/$taskId", buildJsonObject { put("enabled", enabled) })
+
+    override suspend fun deleteAiTask(taskId: String) {
+        requestRaw("DELETE", "/api/v1/ai-tasks/$taskId", null, auth = true, retry401 = true)
+    }
+
+    override suspend fun previewAiTask(taskId: String): AiTaskRunOut = request("POST", "/api/v1/ai-tasks/$taskId/preview", buildJsonObject {})
+
+    override suspend fun aiTaskRun(runId: String): AiTaskRunOut = request("GET", "/api/v1/ai-task-runs/$runId")
 
     // --- acknowledgements (M15e) ----------------------------------------------------------------
 
