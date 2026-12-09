@@ -78,7 +78,10 @@
       "lists": [[[0, "1.", "重要：締切"], [1, "◦", "来週 金曜"], [0, "2.", "提出"]]] },
     { "name": "a paragraph line ends a list", "body": "1. a\n本文\n1. b",
       "blocks": ["list", "paragraph", "list"],
-      "lists": [[[0, "1.", "a"]], [[0, "1.", "b"]]] }
+      "lists": [[[0, "1.", "a"]], [[0, "1.", "b"]]] },
+    { "name": "a full-width space is a space around the marker (2026-12-10: the Android reader read these as text)", "body": "-\u3000全角の後\n\u3000- 全角の前\n1.\u3000番号",
+      "blocks": ["list", "list"],
+      "lists": [[[0, "•", "全角の後"], [0, "•", "全角の前"]], [[0, "1.", "番号"]]] }
   ],
   "_quoted": "Lists inside a quote (2026-10-08: \"> - item\" showed the \"-\"). A quote is a run of lines starting with \">\" (one space after it is dropped, \">- a\" works too); a line without \">\" ends it — no lazy continuation, since a reply often follows a quote on the next line. Its lines are read as at the top level, as paragraphs and lists only: a run of list lines is a list (levels, numbers and markers as above, the other kind at the top a new list, bullets drawn as dot / ring / square), any other line — a blank one too — a paragraph line. `blocks`: the kinds of the body's blocks; `quotes`: each quote's blocks in order, [\"list\", [[level, marker, text]…]] or [\"paragraph\", [line text…]].",
   "quoted": [

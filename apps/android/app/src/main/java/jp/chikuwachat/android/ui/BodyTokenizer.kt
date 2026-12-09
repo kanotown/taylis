@@ -285,8 +285,14 @@ private val ESCAPED_CANVAS = Regex("""\\([_*~`$=]|\{(?=(?:gray|brown|orange|yell
 private val FULL_PATTERN = Regex("""(```([\s\S]*?)```)|$INLINE|(\n)""")
 private val FENCE_OPEN = Regex("""^```([A-Za-z0-9_+#.-]{0,20})\s*$""")
 private val FENCE_CLOSE = Regex("""^```\s*$""")
-private val BULLET = Regex("""^(\s*)[-*•]\s+(.*)$""")
-private val NUMBERED = Regex("""^(\s*)(\d{1,3})\.\s+(.*)$""")
+/**
+ * The space of a list line's indent and after its marker: JavaScript's `\s` (the desktop reader and the page editor),
+ * which also takes the full-width space and the other Unicode spaces; Java's `\s` is ASCII only, so 「-　項目」 and
+ * 「　- 項目」 were text here and a list everywhere else (2026-12-10, apps/shared/lists.json).
+ */
+private const val JS_SPACE = """[\t\n\u000B\f\r \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]"""
+private val BULLET = Regex("""^($JS_SPACE*)[-*•]$JS_SPACE+(.*)$""")
+private val NUMBERED = Regex("""^($JS_SPACE*)(\d{1,3})\.$JS_SPACE+(.*)$""")
 private val QUOTE = Regex("""^>\s?(.*)$""")
 private val HEADING = Regex("""^(#{1,4})\s+(\S.*)$""")
 private val TABLE_SEPARATOR = Regex("""^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$""")
