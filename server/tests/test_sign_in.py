@@ -5,6 +5,7 @@ the rollover's reminder. Google is the fake of test_sso.py; Apple has its own fi
 import uuid
 from datetime import timedelta
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from fastapi import FastAPI
 from httpx import AsyncClient
@@ -94,7 +95,8 @@ async def test_methods_report_personal_google_and_apple(app: FastAPI, client: As
     started = await client.get(
         "/api/v1/auth/sso/google/start", params={"platform": "web", "challenge": "c" * 43}
     )
-    assert "hd" not in started.headers["location"]
+    # The parameter, not the substring: the state and nonce are random and may contain "hd".
+    assert "hd" not in parse_qs(urlparse(started.headers["location"]).query)
 
 
 async def test_personal_google_never_runs_without_apple(app: FastAPI, client: AsyncClient) -> None:
