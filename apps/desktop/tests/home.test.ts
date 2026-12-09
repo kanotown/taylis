@@ -25,6 +25,7 @@ const channel = (id: string, patch: Partial<ChannelState> = {}): ChannelState =>
   membership: null,
   dm_user_ids: null,
   posting_policy: "everyone",
+  guest_joinable: false,
   isMember: true,
   syncedSeq: null,
   lastSeq: 0,

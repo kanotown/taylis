@@ -118,9 +118,13 @@ describe("the sidebar without 「参加できるチャンネル」 (2026-10-08)"
     expect(w.onBrowse).toHaveBeenCalledTimes(1);
   });
 
-  it("offers no 「チャンネルを追加」 row to a guest", () => {
-    world(true);
-    expect(document.querySelector("[data-add-channel-row]")).toBeNull();
-    expect(screen.queryByRole("button", { name: "チャンネルを追加" })).toBeNull();
+  it("a guest's row offers only 「チャンネルを探す」 (M244: the channels open to guests)", async () => {
+    const w = world(true);
+    const row = document.querySelector<HTMLElement>("[data-add-channel-row]")!;
+    fireEvent.keyDown(row, { key: "Enter" });
+    await act(async () => {});
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["チャンネルを探す"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "チャンネルを探す" }));
+    expect(w.onBrowse).toHaveBeenCalledTimes(1);
   });
 });

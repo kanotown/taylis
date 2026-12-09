@@ -247,6 +247,7 @@ export class FakeServer {
       membership: null,
       dm_user_ids: null,
       posting_policy: "everyone",
+      guest_joinable: false,
     };
     this.channels.set(channel.id, { channel, members: new Set([ownerId]), messages: [] });
     this.readPositions.set(`${ownerId}:${channel.id}`, 0);

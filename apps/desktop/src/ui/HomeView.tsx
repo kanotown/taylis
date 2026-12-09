@@ -136,14 +136,13 @@ export function HomeView(props: HomeViewProps) {
         <HomeSection title={t("sidebar.channels")} sectionKey="channels" collapsed={folded.has("channels")} onToggle={() => toggleFolded("channels")} action={sortMenu("channels", t("sidebar.channels"), sections.channels)}>
           <ul>
             {rows(sections.channels, folded.has("channels"))}
-            {!controller.isGuest && (
-              <FoldRow folded={folded.has("channels")}>
-                <button type="button" onClick={props.onBrowse} className={ROW}>
-                  <span className="flex w-6 shrink-0 justify-center text-muted"><Plus size={20} /></span>
-                  <span className="min-w-0 flex-1 truncate text-muted">{t("home.addChannel")}</span>
-                </button>
-              </FoldRow>
-            )}
+            {/* M244: a guest finds the channels open to guests here. */}
+            <FoldRow folded={folded.has("channels")}>
+              <button type="button" onClick={props.onBrowse} className={ROW}>
+                <span className="flex w-6 shrink-0 justify-center text-muted"><Plus size={20} /></span>
+                <span className="min-w-0 flex-1 truncate text-muted">{controller.isGuest ? t("sidebar.browse") : t("home.addChannel")}</span>
+              </button>
+            </FoldRow>
           </ul>
           {sections.channels.length === 0 && controller.isGuest && <Hint>{t("sidebar.noChannels")}</Hint>}
         </HomeSection>
@@ -263,7 +262,7 @@ function HomeHeader({ controller, gatherUnread, onGatherUnread, onAttendance, on
           <MenuItem onSelect={onReadAll}>{t("home.readAllMenu")}</MenuItem>
           <MenuCheckboxItem checked={gatherUnread} onCheckedChange={(on) => onGatherUnread(on === true)}>{t("home.gatherUnread")}</MenuCheckboxItem>
           <MenuSeparator />
-          {!controller.isGuest && <MenuItem onSelect={onBrowse}>{t("shortcuts.browse")}</MenuItem>}
+          <MenuItem onSelect={onBrowse}>{t("shortcuts.browse")}</MenuItem>
           {!controller.isGuest && <MenuItem onSelect={onNewChannel}>{t("sidebar.createChannel")}</MenuItem>}
           <MenuItem onSelect={onDirectory}>{t("sidebar.directory")}</MenuItem>
           <MenuItem onSelect={onNewSection}>{t("home.newSection")}</MenuItem>

@@ -18,7 +18,7 @@ import { Badge, Button, cn, IconButton, Input } from "./primitives";
 import { RecurringPostList } from "./RecurringPosts";
 import { ChannelWorkflowsDialog } from "./WorkflowViews";
 import { t } from "../i18n";
-import { canManageChannelByRight } from "./roles";
+import { canManageChannelByRight, canSetGuestJoinable } from "./roles";
 
 /** What the details page asks MainScreen to open (the existing dialogs). */
 export type DetailsDialog = "rename" | "archive" | "leave" | "convert" | "link" | "add-member";
@@ -157,6 +157,24 @@ export function ChannelDetails({ controller, channel, onClose, onDialog, members
         )}
         {/* CF2 (docs/CHANNEL_FILES.md §12.7): where the channel's posted files go (owners). */}
         {channel.isMember && offersFilesToDrive(controller, channel, canManage) && <FilesToDriveSetting controller={controller} channel={channel} />}
+        {/* M244 (docs/SECURITY.md §3.1): guests may find and join it themselves (administrators and managers switch it). */}
+        {isChannel && channel.isMember && (canSetGuestJoinable(channel, (capability) => controller.can(capability)) ? (
+          <section aria-label={t("channel.guestJoinable")}>
+            <label className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-panel">
+              <input
+                type="checkbox"
+                role="switch"
+                className="h-4 w-4 accent-[var(--accent)]"
+                checked={!!channel.guest_joinable}
+                onChange={(e) => void controller.setGuestJoinable(channel.id, e.target.checked)}
+              />
+              {t("channel.guestJoinable")}
+            </label>
+            <p className="px-3 text-xs text-muted">{t("channel.guestJoinableNote")}</p>
+          </section>
+        ) : channel.guest_joinable ? (
+          <p className="px-3 text-xs text-muted" data-guest-joinable="">{t("channel.guestJoinableInfo")}</p>
+        ) : null)}
         {isChannel && channel.isMember && (
           <section className="space-y-0.5">
             <h3 className={cn(HEADING, "mb-1")}>{t("settings.title")}</h3>

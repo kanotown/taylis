@@ -224,7 +224,8 @@ export function SidebarContextMenu({ guest, onNewSection, onNewChannel, onBrowse
         <ContextMenu.Content className={CONTENT} collisionPadding={8} data-sidebar-menu="">
           <ContextMenu.Item className={ITEM} data-sidebar-action="new-section" onSelect={onNewSection}>{t("sidebar.newSection")}</ContextMenu.Item>
           {onNewChannel && !guest && <ContextMenu.Item className={ITEM} data-sidebar-action="new-channel" onSelect={onNewChannel}>{t("sidebar.createChannel")}</ContextMenu.Item>}
-          {onBrowse && !guest && <ContextMenu.Item className={ITEM} data-sidebar-action="browse" onSelect={onBrowse}>{t("sidebar.browse")}</ContextMenu.Item>}
+          {/* M244: a guest browses too (the channels open to guests). */}
+          {onBrowse && <ContextMenu.Item className={ITEM} data-sidebar-action="browse" onSelect={onBrowse}>{t("sidebar.browse")}</ContextMenu.Item>}
           {onNewDm && <ContextMenu.Item className={ITEM} data-sidebar-action="new-dm" onSelect={onNewDm}>{t("sidebarMenu.newDm")}</ContextMenu.Item>}
           {onReadAll && (
             <>
@@ -340,10 +341,11 @@ export function DefaultSectionMenu({ controller, target, title, sort, shownIds, 
 
 /**
  * 「チャンネルを追加」 (2026-10-12): the channel section's ＋ and its last row open this small choice, 「チャンネルを探す」 /
- * 「チャンネルを作成」, only what I may do (a guest neither: then no trigger at all). `trigger` is the button it opens from.
+ * 「チャンネルを作成」, only what I may do (M244: a guest only browses, the channels open to guests). `trigger` is the button
+ * it opens from.
  */
 export function AddChannelMenu({ guest, onBrowse, onCreate, trigger }: { guest: boolean; onBrowse?: () => void; onCreate?: () => void; trigger: ReactNode }) {
-  const browse = guest ? undefined : onBrowse;
+  const browse = onBrowse;
   const create = guest ? undefined : onCreate;
   if (!browse && !create) return null;
   return (

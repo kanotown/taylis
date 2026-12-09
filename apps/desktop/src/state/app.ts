@@ -2078,6 +2078,18 @@ export class AppController {
     }
   }
 
+  /** M244 (administrators and managers, docs/SECURITY.md §3.1): guests may find and join the channel themselves. */
+  async setGuestJoinable(channelId: string, on: boolean): Promise<boolean> {
+    if (!this.api) return false;
+    try {
+      this.store.upsertChannel(await this.api.updateChannel(channelId, { guest_joinable: on }));
+      return true;
+    } catch (error) {
+      this.setError(error);
+      return false;
+    }
+  }
+
   /** M24 (administrators): mark a channel as someone's times (a Mattermost import's, say), or unmark it with null. */
   async setTimesOwner(channelId: string, ownerId: string | null): Promise<boolean> {
     if (!this.api) return false;

@@ -9,6 +9,9 @@ import { t } from "../i18n";
 /** Channel browser (M11h): every public channel plus my private ones, with member counts, join / leave and create. */
 export function ChannelBrowserDialog({ controller, onClose, onOpen, onCreate }: { controller: AppController; onClose: () => void; onOpen: (id: string) => void; onCreate: () => void }) {
   const store = controller.store;
+  // M244 (docs/SECURITY.md §3.1): a guest lists their channels and those open to guests, and reads one only once in (no
+  // preview: its people are not theirs to see before), so a row they are not in opens nothing; 「参加」 joins.
+  const guest = controller.isGuest;
   const [query, setQuery] = useState("");
   const [listed, setListed] = useState<ChannelOut[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -69,8 +72,9 @@ export function ChannelBrowserDialog({ controller, onClose, onOpen, onCreate }: 
           <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
           <Input value={query} autoFocus placeholder={t("browser.filter")} className="pl-9" onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <Button size="sm" onClick={() => { onClose(); onCreate(); }}>{t("sidebar.createChannel")}</Button>
+        {!guest && <Button size="sm" onClick={() => { onClose(); onCreate(); }}>{t("sidebar.createChannel")}</Button>}
       </div>
+      {guest && <p className="mt-2 text-xs text-muted">{t("browser.guestNote")}</p>}
       <ul className="mt-3 max-h-[440px] divide-y divide-line overflow-y-auto rounded-xl border border-line">
         {listed === null && <li className="px-3 py-6 text-center text-sm text-muted">{t("common.loading")}</li>}
         {rows.map((channel) => {
@@ -78,11 +82,12 @@ export function ChannelBrowserDialog({ controller, onClose, onOpen, onCreate }: 
           return (
             <li key={channel.id} className={cn("flex items-center gap-3 px-3 py-2.5 text-sm", channel.archived && "opacity-60")}>
               <span className="text-muted">{channel.type === "private" ? <Lock size={15} /> : <Hash size={15} />}</span>
-              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => { if (mine || channel.type === "public") openRow(channel, mine); }}>
+              <button type="button" className={cn("min-w-0 flex-1 text-left", guest && !mine && "cursor-default")} onClick={() => { if (mine || (channel.type === "public" && !guest)) openRow(channel, mine); }}>
                 <div className="flex items-center gap-2">
                   <span className="truncate font-medium">{channel.name}</span>
                   {channel.archived && <Badge>{t("channel.archived")}</Badge>}
                   {mine && !channel.archived && <Badge tone="accent">{t("browser.joined")}</Badge>}
+                  {channel.guest_joinable && !guest && <Badge>{t("browser.guestJoinable")}</Badge>}
                 </div>
                 <div className="flex items-center gap-2 text-xs text-muted">
                   <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"><Users size={12} /> {t("common.people", { count: channel.member_count ?? 0 })}</span>
@@ -97,7 +102,9 @@ export function ChannelBrowserDialog({ controller, onClose, onOpen, onCreate }: 
             </li>
           );
         })}
-        {listed !== null && rows.length === 0 && <li className="px-3 py-6 text-center text-sm text-muted">{t("workflow.notFound")}</li>}
+        {listed !== null && (guest && !query.trim() ? rows.every((c) => c.membership !== null || store.getChannel(c.id)?.isMember) : rows.length === 0) && (
+          <li className="px-3 py-6 text-center text-sm text-muted">{guest && !query.trim() ? t("browser.guestEmpty") : t("workflow.notFound")}</li>
+        )}
       </ul>
     </Modal>
   );

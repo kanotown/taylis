@@ -199,11 +199,11 @@ describe("the sidebar's empty space", () => {
     expect(screen.getByRole("dialog", { name: "新しいセクション" })).toBeTruthy();
   });
 
-  it("a guest: no create or browse", async () => {
+  it("a guest: browse (M244: the channels open to guests) but no create", async () => {
     draw(true);
     fireEvent.contextMenu(list());
     await act(async () => {});
-    expect(items(screen.getByRole("menu"))).toEqual(["新しいセクション", "新しい DM", "すべて既読にする", "サイドバーの表示（並べ替え・項目の配置）…"]);
+    expect(items(screen.getByRole("menu"))).toEqual(["新しいセクション", "チャンネルを探す", "新しい DM", "すべて既読にする", "サイドバーの表示（並べ替え・項目の配置）…"]);
   });
 
   it("a row's own menu wins over it", async () => {

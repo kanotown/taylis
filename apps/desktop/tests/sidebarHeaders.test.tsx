@@ -158,11 +158,15 @@ describe("「チャンネルを追加」", () => {
     expect(within(sectionOf("チャンネル")).queryByRole("button", { name: "チャンネルを探す" })).toBeNull();
   });
 
-  it("a guest may do neither: no ＋ and no row", () => {
-    draw({ guest: true });
-    expect(within(sectionOf("チャンネル")).queryByRole("button", { name: "チャンネルを追加" })).toBeNull();
-    expect(sectionOf("チャンネル").querySelector("[data-add-channel-row]")).toBeNull();
-    expect(headerButtons("チャンネル")).toEqual(["チャンネル", "チャンネル のメニュー"]);
+  it("a guest only browses (M244: the channels open to guests), from the ＋ and the row alike", async () => {
+    const w = draw({ guest: true });
+    expect(headerButtons("チャンネル")).toEqual(["チャンネル", "チャンネルを追加", "チャンネル のメニュー"]);
+    let menu = await openMenu(within(headerOf("チャンネル")).getByRole("button", { name: "チャンネルを追加" }));
+    expect(items(menu)).toEqual(["チャンネルを探す"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "チャンネルを探す" }));
+    expect(w.handlers.onBrowse).toHaveBeenCalledTimes(1);
+    menu = await openMenu(sectionOf("チャンネル").querySelector<HTMLElement>("[data-add-channel-row]")!);
+    expect(items(menu)).toEqual(["チャンネルを探す"]);
   });
 });
 
