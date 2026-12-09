@@ -971,6 +971,21 @@
    "en": "Member not found.",
    "zh-Hans": "找不到成员。"
   },
+  "merge_invalid_pair": {
+   "ja": "この 2 つのアカウントはまとめられません（同じ人・ボット・管理者、または昔のアカウントのほうが新しい）",
+   "en": "These two accounts cannot be merged (the same person, a bot or an administrator, or the old account is the newer one).",
+   "zh-Hans": "无法合并这两个账号（同一个人、机器人或管理员，或者旧账号反而更新）。"
+  },
+  "merge_source_not_invited": {
+   "ja": "まとめられるのは、招待リンクで入ってきたアカウントだけです",
+   "en": "Only an account that joined with an invite link can be merged into an old one.",
+   "zh-Hans": "只能合并通过邀请链接加入的账号。"
+  },
+  "merge_target_in_use": {
+   "ja": "このアカウントは最近（30 日以内）使われています。まとめられるのは、使われていない昔のアカウントだけです",
+   "en": "This account was used in the last 30 days. Only an old account nobody uses can be merged into.",
+   "zh-Hans": "该账号最近（30 天内）有人使用。只能合并到无人使用的旧账号。"
+  },
   "message_not_found": {
    "ja": "メッセージが見つかりません（削除された可能性があります）",
    "en": "Message not found (it may have been deleted).",
