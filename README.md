@@ -67,7 +67,8 @@ Chat and workspace (pictured at the top):
   reduced-size photos (no location) by default
 - Canvas documents, a wiki, workflows, custom emoji and stickers
 - Optional sign-in with Google (the organisation's accounts, and invited people's personal accounts for alumni) and
-  Sign in with Apple on iPhone / iPad; invitations, recovery links, guest accounts
+  Sign in with Apple on iPhone / iPad; invitations, recovery links, guest accounts; an administrator can merge an
+  account that joined with an invite into the person's old (imported) account
 - Several workspaces (servers) in one client, each with its own theme colour (six palettes, and a black dark mode on
   phones)
 - Importers for Mattermost and Slack exports, and a scheduled sync from Notion (daily or hourly)
