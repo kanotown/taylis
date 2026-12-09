@@ -11,7 +11,9 @@ import type { components } from "./schema";
 import { t } from "../i18n";
 
 /** M196 (docs/AI.md §15): the AI bots' scheduled tasks (定期のしごと), for now the paper digest. From the OpenAPI. */
-export type AiTaskOut = components["schemas"]["AiTaskOut"];
+/** M241 (docs/AI.md §15.14): `owner_id` / `can_manage` are missing from a server before it (every task was an administrator's). */
+export type AiTaskOut = Omit<components["schemas"]["AiTaskOut"], "owner_id" | "can_manage"> &
+  Partial<Pick<components["schemas"]["AiTaskOut"], "owner_id" | "can_manage">>;
 export type AiTaskCreate = components["schemas"]["AiTaskCreate"];
 export type AiTaskUpdate = components["schemas"]["AiTaskUpdate"];
 export type AiTaskRunOut = components["schemas"]["AiTaskRunOut"];

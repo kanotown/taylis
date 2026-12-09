@@ -47,8 +47,10 @@ type ServerWorkspaceSettings = components["schemas"]["WorkspaceSettingsOut"];
 type ServerAdminWorkspaceSettings = components["schemas"]["AdminWorkspaceSettingsOut"];
 /** M88 (docs/MEMBERSHIP.md §3): the workspace switches every client follows; the admin form adds who changed them. */
 export type WorkspaceSettingsOut = Omit<ServerWorkspaceSettings, CallSettingsFields> & Partial<Pick<ServerWorkspaceSettings, CallSettingsFields>>;
-export type AdminWorkspaceSettingsOut = Omit<ServerAdminWorkspaceSettings, CallSettingsFields | "in_app_calls_enabled"> &
-  Partial<Pick<ServerAdminWorkspaceSettings, CallSettingsFields | "in_app_calls_enabled">>;
+/** M241's `ai_member_tasks_enabled` (docs/AI.md §15.14) is missing from a server before it. */
+type NewAdminSettingsFields = "in_app_calls_enabled" | "ai_member_tasks_enabled";
+export type AdminWorkspaceSettingsOut = Omit<ServerAdminWorkspaceSettings, CallSettingsFields | NewAdminSettingsFields> &
+  Partial<Pick<ServerAdminWorkspaceSettings, CallSettingsFields | NewAdminSettingsFields>>;
 /**
  * M118: a server before it sends no `dm_pins` (no pins, and the pin actions are not offered); M130: one before it no
  * `active_calls`.
