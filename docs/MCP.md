@@ -108,7 +108,7 @@ McpTokenCreated  = McpTokenOut + {token}
 
 セッションはパスワードの変更で今の端末以外が失効し、管理者の無効化・パスワードのリセット・「セッションを失効」・
 匿名化ですべて失効する（SECURITY.md §2.1、§2.5）。MCP のトークンは「今の端末」ではないので、**どれでもすべて取り消す**
-（`revoke_reason` は `password_changed` / `admin` / `anonymized`）。アプリのログアウト（1 台の端末）では取り消さない。
+（`revoke_reason` は `password_changed` / `admin` / `anonymized`、M242 の引き継ぎのまとめ先は `merged`）。アプリのログアウト（1 台の端末）では取り消さない。
 無効化された人のトークンは、取り消しの有無によらず `401 token_revoked`（毎回、人が有効かを確かめる）。
 
 ### 4.4 OAuth（M195-2）との関係
@@ -457,7 +457,7 @@ McpOAuthRedirectOut = {redirect_to}
   考え方）。同じ接続のリフレッシュは行ロックで 1 つずつ。
 - **コードの再利用**：2 回目のコードは断り、1 回目で作った接続を取り消す（`code_reuse`）。
 - **取り消し**：本人が設定で「接続を解除」（`user`）、クライアントの `/oauth/revoke`（`client`）、パスワードの変更
-  （`password_changed`）、管理者の無効化・リセット・「セッションを失効」（`admin`）、匿名化（`anonymized`）。どれも
+  （`password_changed`）、管理者の無効化・リセット・「セッションを失効」（`admin`）、匿名化（`anonymized`）、引き継ぎのまとめ先（`merged`、M242、SIGN_IN.md §16）。どれも
   `mcp_tokens` の行を取り消すので、アクセスもリフレッシュも即座に効かなくなる。アプリのログアウトでは取り消さない。
 - **resource の結び付け**（RFC 8707）：接続は発行したときの `<base>/mcp`（正規形）を持ち、`/mcp` は自分の
   `<base>/mcp` と一致しないトークンを `401 invalid_token` で断る（別のホスト名で来た要求は別の resource）。

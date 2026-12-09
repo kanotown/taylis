@@ -151,6 +151,8 @@ CREATE TABLE sso_link_exclusions (                -- 本人・管理者が外し
 | `auth.recovered` | 復帰リンクを使った | `method`（`password` / `google` / `apple`） |
 | `admin.user_created`（今の） | 招待で作られた | 今の `invite_id` に `method` を足す |
 | `auth.device_login_approved`（M219） | ほかの端末を承認した | `platform`・新しいセッションの id |
+| `admin.user_merged`（M242） | 新しいアカウントを昔のアカウントにまとめた（target = 昔のアカウント） | `source_id`・`identities`（`provider`・`kind`）・`password`・`channels_joined` / `channels_left`（id）・`dms_moved` / `dms_kept`・`messages`・`reactions`（§16.5 8） |
+| `admin.user_merged_away`（M242） | まとめた新しいアカウントを匿名化した（target = 新しいアカウント） | なし |
 
 ## 5. API
 
@@ -311,7 +313,7 @@ sequenceDiagram
 - **再確認の窓**：`sessions.reauth_at` から 10 分。ログイン・招待の受諾・復帰リンクで開いたセッションは開いた時刻。端末の承認（M219）で
   開いたセッションは無し（その端末で本人が確かめていない）。窓の外は `403 reauth_required`（`details.methods`：このアカウントで使える
   確かめ方 `password` / `google` / `apple`）。今のパスワードの変更・アカウントの削除の確かめは変えない。
-- **本人への知らせ**：連携・解除・パスワードの設定と削除・復帰リンクの使用・端末の承認（M219）のコミットの後、モデレーションのボット
+- **本人への知らせ**：連携・解除・パスワードの設定と削除・復帰リンクの使用・端末の承認（M219）・管理者の引き継ぎ（M242、§16.5 8、`merged`）のコミットの後、モデレーションのボット
   （MODERATION.md §5）から本人に DM。例「ログイン方法に Google（taro@gmail.com）を追加しました（iPhone、12 月 3 日 14:05）。心当たりが
   なければ、すぐに管理者に連絡してください」。本人の `locale` の言語で。DM が送れなくても操作は残る（ログに出す）。
 - `UserMe.has_password` は残す（古いアプリが使う）。
@@ -1116,7 +1118,7 @@ v0.1.102 から 84e55ed2 までのレビュー（`REVIEW-v0.1.105-main.md`）の
 
 ## 16. 昔のアカウントにまとめる（引き継ぎ、M242）
 
-**状態（2026-12-09）**：設計。利用者の要望（2026-12-09）「招待リンクを作り、入ってきてくれた人を、あとから紐づけることはできる？」
+**状態**：実装（2026-12-09、サーバ）。画面（§16.7）はこれから。記録は §16.9。利用者の要望（2026-12-09）「招待リンクを作り、入ってきてくれた人を、あとから紐づけることはできる？」
 →「引き継ぎの機能を作って」。
 
 ### 16.1 なぜ
@@ -1211,3 +1213,55 @@ v0.1.102 から 84e55ed2 までのレビュー（`REVIEW-v0.1.105-main.md`）の
 - 開いていたアプリはログイン画面に戻る（A のセッションが消えるため）。招待のときと同じ方法（Google など）でログインすると
   B として入り、昔の名前・昔の投稿・入っていたチャンネルが見える。モデレーションのボットから「まとめました」の DM が届く。
 - 古いアプリでも動く（サーバの変更だけで、ログインし直すだけ）。
+
+### 16.9 実装の記録（2026-12-09、サーバ）
+
+- **API**：`GET /admin/users/{source_id}/merge-preview?target_id=…` → `AccountMergePreviewOut`（`source` / `target`（`AdminUserOut`）、
+  `role_after`、`sign_in_methods`、`password_moves`、`channels_joined` / `channels_left`（`[{id, name}]`、名前の順）、`dms_moved` /
+  `dms_kept`（件数）、`messages`、`reactions`）。`POST /admin/users/{source_id}/merge` `{target_id}`（`AccountMergeRequest`）→
+  `AdminUserOut`（まとめた後の B。管理者の一覧と同じ項目）。どちらも `users.manage`（運営は `403 admin_required`）、知らない id は
+  `404 user_not_found`。`AdminUserOut.joined_by_invite` は一覧全体で 1 回の問い合わせ（招待の `used_by` を `unnest`）。
+- **作り**：`server/app/modules/admin/merge.py`（確かめ・計画・移す順番）と、各モジュールの `*_in_tx`：`channels.take_place_in_tx` /
+  `dm_key_after_merge` / `move_dm_in_tx`、`messages/merge.py`（投稿・システムの行・メンション・リアクション・確認・票・ピン、
+  `message.updated`）、`attachments.move_posted_uploader_in_tx`、`threads.move_follows_in_tx`、`groups.replace_member_in_tx`、
+  `sso.repository.move_identities_in_tx`、`totp.move_in_tx`、`auth.has_session_used_since`、`invites.repository.joined_by_invite`。
+  管理者の行を作るのは `admin/views.py`（一覧と共用）。移行（migration）は要らなかった。
+- **確かめの順**：`cannot_modify_self`（操作する管理者が A か B）を最初に（管理者の B を `merge_invalid_pair` より先に断るため）、
+  次に `merge_invalid_pair`・`merge_source_not_invited`・`merge_target_in_use`・`too_many_identities`。ロックは `lock_admin_set`
+  （A が管理者のこともあり、匿名化する）の後に 2 つの行を id の順に。プレビューはロックせず同じ確かめをする。
+- **設計に無かったことの決め方**：
+  - **A は移した会話から抜ける**（「移す」なので写しではない）：公開・非公開チャンネルは B が入り（`announce=False`、行は出さない）、
+    A は `remove_member_in_tx` で抜ける（`channel.member_removed`）。B がもう入っていたチャンネルの役割は、どちらかが owner なら owner、
+    でなければ B のまま。既読位置は A の位置と B の行（前に抜けたときの行も）の進んだほう。グループも同じく A が抜けて B が入る。
+  - **移さない DM** は A と B の 1 対 1 だけでなく、B がすでに入っているグループ DM も（B を足すと人数が変わるため）。移さない DM の
+    中のもの（A の投稿・リアクション・確認・票・ピン・添付・A へのメンション）は A のまま：B が入っていない会話に B の名前が出ない。
+    移す DM には `channel.member_removed` / `channel.member_added`（B に `channel.created`）と、ほかの人に `channel.updated`（新しい
+    `member_ids`）。計画の後に同じ顔ぶれの DM が作られていた（`dm_key` の一意）ときは、セーブポイントで戻して移さない側に数える。
+  - **アンケート**：B が答えたアンケートでは A の票をすべて捨てる（行ごとに残すと 1 つだけ選ぶアンケートに 2 票残る）。日程調整の
+    コメント（`poll_comments`）も票と同じに移す。「確認しました」もメッセージごと（B が確認していれば A の分を捨てる）。
+  - **スレッド**：返信の送り手が変わるので、親の `reply_user_ids`（C3）を作り直す。フォローは B に同じスレッドの行があれば B の行。
+    B が入っていない会話のスレッドのフォローは、抜けた人と同じく見えない（threads の読み取りがメンバーで絞る）。
+  - **グループ**は名簿から作るもの（`managed_key`）を除く。名簿のグループは名簿が決め、A の名簿の行は匿名化で消えて同期し直す。
+  - **B が匿名化されたアカウント**（ユーザー名 `deleted-…`）は `merge_invalid_pair`：消したアカウントを別の人の手で戻さない。
+  - **ゲストになるとき**（`role_after = guest`）は、B が前からゲストでも、A が入っていないチャンネル（アーカイブ済みも）から外す。
+  - **`message.updated` の `change`** は新しい値を足さず、メッセージごとに 1 つ、見えるものの大きい順に選ぶ：送り手・本文
+    （メンション）・システムの行・返信した人なら `body`、次に `reactions`・`ack`・`poll`・`pin`・`attachments`。端末はどれでも
+    行を置き換える。
+  - **数**：`messages` は A の生きているふつうの投稿（システムの行・削除済みを除く。移す DM の分は含む）、`reactions` は B のものに
+    なる A のリアクション（B と重なって捨てる分を除く）。監査の `details` も同じ数。
+  - **知らせ**：移ったログイン方法をすべて並べる（パスワード、外部のアカウントの順。区切りは `sign_in.method.sep`）。文言は
+    `sign_in.notice.merged`（ja / en / zh-Hans）。
+  - **移さないもの**（設計の 7. に足す）：A の times の持ち主（`times_owner_id`。B は A の役割＝owner でメンバーになる）、
+    `users.email`（B の分のまま。A の組織のアドレスは匿名化で消えるが、外部のアカウントは `sub` で B に入る）、言語などの設定、
+    通知のキーワードの当たり（`messages.keyword_user_ids`）、編集前の本文（`message_revisions`。作者だけが読む）、名簿の行。
+  - **B の接続**：B のセッションはすべて取り消す（`session.revoked` で WebSocket も切れる）ので、ハブの再接続はしない。
+- **テスト**：`server/tests/test_account_merge.py`（18）：プレビューの数と何も書かないこと、まとめの全体（ログイン方法・セッション・
+  チャンネルと既読位置・DM の移動と残留・投稿・メンション・返信した人・ピン・リアクションと確認と票の重なり・フォロー・グループ・
+  イベント・監査・本人への DM・移った Google でのログイン）、参加の行（`system_event`）と行を出さないこと、パスワードと 2 要素認証の組、
+  パスワードの無い A、B の復帰リンクの取り消し、ゲストになる B（times と DM は残る、無効の B が有効に戻る）、owner のまま、招待の
+  ロール、途中で作られた DM、添付の `uploader_id`、§16.4 のすべての 409（同じ人・ボット・管理者・新しいほう・匿名化・無効の A、
+  管理者の作った人・復帰リンクで戻った人、`last_login_at`・`last_active_at`・使われているセッション（取り消したものは数えない）、
+  外部のアカウント 6 つ、A・B が自分）、運営の 403 と `joined_by_invite` が null、管理者の一覧の `joined_by_invite`。サーバ全体：
+  pytest 2538（`-n 8`。性能のテスト 1 つは並列の負荷で上限を 1.5 ms 越えたので単独で通した）、ruff・mypy。OpenAPI と
+  Desktop の型（`npm run gen:api`）を作り直した。
+- **画面**（§16.7、Desktop / Web）は別に作る。

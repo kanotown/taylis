@@ -949,6 +949,7 @@ System Console と同じ）。守り方：
   `admin.identity_removed`（`provider`・`kind`・`email`）、`auth.password_set` / `auth.password_removed`、
   `admin.recovery_invite_created`（`target_user_id`・`expires_at`）、`auth.recovered`（`method`）、`auth.sso_login` に
   `provider`・`kind`、`admin.user_created` に `method`。チケット・トークン・code・Apple の `sub` は載せない。
+- 引き継ぎ（M242、SIGN_IN.md §16）：`admin.user_merged`（target = まとめ先。`source_id`・`identities`（`provider`・`kind` の並び。アドレスは載せない）・`password`・`channels_joined` / `channels_left`（チャンネルの id）・`dms_moved` / `dms_kept`・`messages`・`reactions`）、新しいアカウントの匿名化は `admin.user_merged_away`（target = 新しいアカウント、id だけ）。
 - Notion からの同期（M212、§21）：設定の変更 `wiki.notion_sync_updated`、回ごとの `wiki.notion_synced`（数と結果。トークンや
   ページの中身は書かない）、「Notion の内容で上書き」の `wiki.notion_overwritten`（ページと Notion の id、結果）。
 - キャンバスの削除・復元・編集の制限の変更・版の本文の消去も `audit_logs` に記録する (`canvas.delete` / `canvas.restore` /

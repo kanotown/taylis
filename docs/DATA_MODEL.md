@@ -207,7 +207,7 @@ CREATE TABLE sessions (
   last_used_at        timestamptz NOT NULL DEFAULT now(),
   expires_at          timestamptz NOT NULL,    -- sliding: 最終ローテーション + 30 日。絶対上限は created_at + 180 日
   revoked_at          timestamptz,
-  revoke_reason       text,                    -- 'logout' | 'reuse_detected' | 'admin' | 'password_changed' | 'expired'
+  revoke_reason       text,                    -- 'logout' | 'reuse_detected' | 'admin' | 'password_changed' | 'expired' | 'anonymized' | 'merged'（M242：まとめ先の古いセッション）
   auth_method         varchar(16),             -- M214：password | google | apple | device（NULL = 0144 より前）
   reauth_at           timestamptz              -- M214：本人と最後に確かめた時刻（開いたとき・POST /auth/reauth）
 );
@@ -2996,7 +2996,7 @@ CREATE TABLE mcp_tokens (
   expires_at     timestamptz NOT NULL,                   -- personal: 作成 + 30 / 90 / 365 日。oauth: リフレッシュのたびに +90 日、作成 + 365 日まで
   last_used_at   timestamptz,                            -- 最後の要求 (1 分に 1 回まで進める)
   revoked_at     timestamptz,
-  revoke_reason  varchar(32),                            -- user | password_changed | admin | anonymized | client | refresh_reuse | code_reuse
+  revoke_reason  varchar(32),                            -- user | password_changed | admin | anonymized | merged (M242) | client | refresh_reuse | code_reuse
   client_pk      uuid REFERENCES mcp_oauth_clients(id) ON DELETE CASCADE,  -- 0135。oauth: どのクライアント
   resource       varchar(512),                           -- 0135。oauth: 発行した対象 (`<base>/mcp`、RFC 8707)
   CHECK ((kind = 'personal' AND token_hash IS NOT NULL AND client_pk IS NULL)
