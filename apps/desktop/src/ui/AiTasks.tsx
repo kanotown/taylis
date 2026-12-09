@@ -456,7 +456,7 @@ const LANGUAGES: ReadonlyArray<{ value: TaskLanguage; key: "aiTasks.lang.ja" | "
  */
 export type TaskTarget =
   | { kind: "admin"; agent: AiAgentOut }
-  | { kind: "channel"; channelId: string; agents: readonly AiAgentPublic[]; searchAnyBot: boolean };
+  | { kind: "channel"; channelId: string; privateChannel: boolean; agents: readonly AiAgentPublic[]; searchAnyBot: boolean };
 
 /** The bot choice that leaves it to the server (its default bot). */
 const DEFAULT_BOT = "";
@@ -484,9 +484,11 @@ export function TaskEditor({ controller, routes, target, task, busy, localTz, er
         : [],
     [controller.store.channels, adminAgent],
   );
-  const agents = target.kind === "channel" ? target.agents : [];
-  // A new task in a channel: the only bot, or the server's default one (/ai/status does not say which that is).
-  const [agentId, setAgentId] = useState<string>(() => (agents.length === 1 ? agents[0]!.id : DEFAULT_BOT));
+  // §15.14: a private channel offers only the bots allowed there; a new task starts on the default bot.
+  const agents = target.kind === "channel" ? target.agents.filter((a) => !target.privateChannel || a.allow_private === true) : [];
+  const [agentId, setAgentId] = useState<string>(
+    () => (agents.find((a) => a.is_default === true) ?? (agents.length === 1 ? agents[0] : undefined))?.id ?? DEFAULT_BOT,
+  );
   const [draft, setDraft] = useState<TaskDraft>(() => {
     if (task) return draftFromTask(task);
     return emptyTaskDraft(localTz, target.kind === "channel" ? target.channelId : (channels[0]?.id ?? ""));
@@ -545,8 +547,8 @@ export function TaskEditor({ controller, routes, target, task, busy, localTz, er
           ) : (
             <Field label={t("aiTasks.bot")} hint={t("aiTasks.channelNote")}>
               <select className={SELECT} value={agentId} onChange={(e) => pickBot(e.target.value)}>
-                <option value={DEFAULT_BOT}>{t("aiTasks.defaultBot")}</option>
-                {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                {agentId === DEFAULT_BOT && <option value={DEFAULT_BOT}>{t("aiTasks.defaultBot")}</option>}
+                {agents.map((a) => <option key={a.id} value={a.id}>{a.is_default ? t("aiTasks.defaultMark", { name: a.name }) : a.name}</option>)}
               </select>
             </Field>
           )}

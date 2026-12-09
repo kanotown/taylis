@@ -299,6 +299,8 @@ async def test_status_flags(
             "name": "ちくわ AI",
             "model": "claude-opus-5-5",
             "web_search": False,
+            "is_default": False,
+            "allow_private": False,
         }
     ]
     _fake(app)

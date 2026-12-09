@@ -1758,6 +1758,7 @@ export const ja = {
   "aiTasks.channelIntro": "AI のボットが決まった時刻に、研究室に関係のある新しい論文を探して、このチャンネルに投稿します。",
   "aiTasks.bot": "ボット",
   "aiTasks.defaultBot": "既定のボット",
+  "aiTasks.defaultMark": "{name}（既定）",
   "aiTasks.botOff": "（止まっているボット）",
   "aiTasks.madeBy": "作った人：{name}",
   "aiTasks.madeByAdmin": "作った人：管理者",

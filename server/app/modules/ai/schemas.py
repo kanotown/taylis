@@ -70,6 +70,10 @@ class AiAgentPublic(BaseModel):
     model: AiModel
     # docs/AI.md §14: for the notice (§4): its replies may send search queries to the web.
     web_search: bool = False
+    # M241 (§15.14): a member's new scheduled task starts on the default bot, and a private
+    # channel offers only the bots allowed there.
+    is_default: bool = False
+    allow_private: bool = False
 
 
 class AiAgentCreate(BaseModel):
@@ -315,6 +319,8 @@ def to_agent_public(agent: AiAgent) -> AiAgentPublic:
         name=agent.name,
         model=agent.model,  # type: ignore[arg-type]
         web_search=agent.web_search,
+        is_default=agent.is_default,
+        allow_private=agent.allow_private,
     )
 
 

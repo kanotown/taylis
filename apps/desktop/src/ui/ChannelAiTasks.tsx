@@ -110,7 +110,7 @@ export function ChannelAiTasks({ controller, channel }: { controller: AppControl
         <TaskEditor
           controller={controller}
           routes={routes}
-          target={{ kind: "channel", channelId: channel.id, agents, searchAnyBot: aiAdmin }}
+          target={{ kind: "channel", channelId: channel.id, privateChannel: channel.type === "private", agents, searchAnyBot: aiAdmin }}
           task={editing === "new" ? null : editing}
           busy={busy}
           localTz={localTz}

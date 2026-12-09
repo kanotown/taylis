@@ -1759,6 +1759,7 @@ export const en: Readonly<Record<MessageKey, string>> = {
   "aiTasks.channelIntro": "An AI bot looks for new papers related to the lab at set times and posts them to this channel.",
   "aiTasks.bot": "Bot",
   "aiTasks.defaultBot": "Default bot",
+  "aiTasks.defaultMark": "{name} (default)",
   "aiTasks.botOff": "(bot turned off)",
   "aiTasks.madeBy": "Made by {name}",
   "aiTasks.madeByAdmin": "Made by an admin",

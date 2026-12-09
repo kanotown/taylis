@@ -10041,6 +10041,11 @@ export interface components {
         /** AiAgentPublic */
         AiAgentPublic: {
             /**
+             * Allow Private
+             * @default false
+             */
+            allow_private: boolean;
+            /**
              * Bot User Id
              * Format: uuid
              */
@@ -10050,6 +10055,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
             /**
              * Model
              * @enum {string}

@@ -1759,6 +1759,7 @@ export const zhHans: Readonly<Record<MessageKey, string>> = {
   "aiTasks.channelIntro": "AI 机器人在固定时间查找与研究室相关的新论文，并发布到此频道。",
   "aiTasks.bot": "机器人",
   "aiTasks.defaultBot": "默认机器人",
+  "aiTasks.defaultMark": "{name}（默认）",
   "aiTasks.botOff": "（已停用的机器人）",
   "aiTasks.madeBy": "创建者：{name}",
   "aiTasks.madeByAdmin": "创建者：管理员",

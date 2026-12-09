@@ -256,15 +256,15 @@ describe("rules", () => {
 
 const ME = "11111111-1111-4111-8111-111111111111";
 const BOB = "22222222-2222-4222-8222-222222222222";
-const SEARCHER = { id: "agent-1", bot_user_id: "bot-1", name: "Claude, do it.", model: "claude-opus-5-5" as const, web_search: true };
-const QUIET = { id: "agent-2", bot_user_id: "bot-2", name: "Haiku", model: "claude-haiku-4-5" as const, web_search: false };
+const SEARCHER = { id: "agent-1", bot_user_id: "bot-1", name: "Claude, do it.", model: "claude-opus-5-5" as const, web_search: true, allow_private: true };
+const QUIET = { id: "agent-2", bot_user_id: "bot-2", name: "Haiku", model: "claude-haiku-4-5" as const, web_search: false, is_default: true };
 const STATUS: AiStatusOut = { available: true, summary_available: true, agents: [SEARCHER, QUIET], member_tasks: true };
 
 function memberTask(fields: Partial<AiTaskOut> = {}): AiTaskOut {
   return task({ owner_id: BOB, can_manage: false, ...fields });
 }
 
-function channelSetup({ tasks = [memberTask()], status = STATUS, guest = false, admin = false, role = "member", policy = "everyone", archived = false }: {
+function channelSetup({ tasks = [memberTask()], status = STATUS, guest = false, admin = false, role = "member", policy = "everyone", archived = false, type = "public" }: {
   tasks?: AiTaskOut[] | Error;
   status?: AiStatusOut | null;
   guest?: boolean;
@@ -272,6 +272,7 @@ function channelSetup({ tasks = [memberTask()], status = STATUS, guest = false, 
   role?: "member" | "owner";
   policy?: "everyone" | "owners";
   archived?: boolean;
+  type?: "public" | "private";
 } = {}) {
   const store = new Store();
   store.setMe({ id: ME, username: "me", display_name: "わたし", role: guest ? "guest" : admin ? "admin" : "member" } as unknown as UserMe);
@@ -279,7 +280,7 @@ function channelSetup({ tasks = [memberTask()], status = STATUS, guest = false, 
   store.upsertUser({ id: BOB, username: "bob", display_name: "ボブ", role: "member" } as UserPublic);
   store.setAiStatus(status);
   const channel = store.upsertChannel(
-    { id: "ch-papers", name: "papers", type: "public", archived, posting_policy: policy } as unknown as ChannelOut,
+    { id: "ch-papers", name: "papers", type, archived, posting_policy: policy } as unknown as ChannelOut,
     { isMember: true, membership: { role } as never },
   );
   let list = tasks;
@@ -387,7 +388,7 @@ describe("a channel's scheduled tasks (M241)", () => {
     expect(screen.getByText("管理者がメンバーの定期のしごとを止めています。止める・削除だけできます")).toBeTruthy();
   });
 
-  it("adds a task with the default bot, no channel picker and no web search when not every bot may search", async () => {
+  it("adds a task on the default bot, no channel picker and no web search for a bot that may not search", async () => {
     const { api } = channelSetup({ tasks: [] });
     await settle();
     expect(within(section()).getByText(/このチャンネルに投稿します/)).toBeTruthy();
@@ -396,8 +397,8 @@ describe("a channel's scheduled tasks (M241)", () => {
     expect(within(dialog).queryByLabelText(/投稿先のチャンネル/)).toBeNull();
     expect(within(dialog).getByText(/研究室のメッセージは送りません/)).toBeTruthy();
     const bot = within(dialog).getByLabelText(/^ボット/) as HTMLSelectElement;
-    expect([...bot.options].map((o) => o.textContent)).toEqual(["既定のボット", "Claude, do it.", "Haiku"]);
-    expect(bot.value).toBe("");
+    expect([...bot.options].map((o) => o.textContent)).toEqual(["Claude, do it.", "Haiku（既定）"]);
+    expect(bot.value).toBe("agent-2");
     expect(within(dialog).queryByRole("checkbox", { name: /ネット検索/ })).toBeNull();
     fireEvent.change(within(dialog).getByLabelText(/検索の語/), { target: { value: "intraoral scan" } });
     // The journal lookup goes to the members' route.
@@ -411,7 +412,7 @@ describe("a channel's scheduled tasks (M241)", () => {
     expect(api.createChannelAiTask).toHaveBeenCalledTimes(1);
     const [channelId, body] = api.createChannelAiTask.mock.calls[0]!;
     expect(channelId).toBe("ch-papers");
-    expect(body).not.toHaveProperty("agent_id");
+    expect(body).toMatchObject({ agent_id: "agent-2" });
     expect(body).not.toHaveProperty("channel_id");
     expect(body).toMatchObject({ kind: "paper_digest", keywords: ["intraoral scan"], venues: [{ name: "Journal of Dentistry", issn: "0300-5712", openalex_id: "S123" }] });
     expect(screen.queryByRole("dialog", { name: "定期のしごとを追加" })).toBeNull();
@@ -433,6 +434,18 @@ describe("a channel's scheduled tasks (M241)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "作成" }));
     await settle();
     expect(api.createChannelAiTask.mock.calls[0]![1]).toMatchObject({ agent_id: "agent-1", sources: { web_search: true } });
+  });
+
+  it("a private channel offers only the bots allowed there", async () => {
+    const { api } = channelSetup({ tasks: [], type: "private" });
+    await settle();
+    fireEvent.click(within(section()).getByRole("button", { name: "定期のしごとを追加" }));
+    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    expect(within(dialog).getByTestId("ai-task-bot").textContent).toBe("Claude, do it.");
+    fireEvent.change(within(dialog).getByLabelText(/検索の語/), { target: { value: "x" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "作成" }));
+    await settle();
+    expect(api.createChannelAiTask.mock.calls[0]![1]).toMatchObject({ agent_id: "agent-1" });
   });
 
   it("with one bot it is named and sent", async () => {

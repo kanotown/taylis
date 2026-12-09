@@ -61,6 +61,9 @@ export interface AiAgentPublic {
   model: AiModel;
   /** docs/AI.md §14: for the notice (§4). Absent on an older server. */
   web_search?: boolean;
+  /** M241 (§15.14): the default bot, and whether it may post in private channels (for a member's task). Absent before M241. */
+  is_default?: boolean;
+  allow_private?: boolean;
 }
 
 export interface AiStatusOut {

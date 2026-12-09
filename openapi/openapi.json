@@ -2907,6 +2907,11 @@
       },
       "AiAgentPublic": {
         "properties": {
+          "allow_private": {
+            "default": false,
+            "title": "Allow Private",
+            "type": "boolean"
+          },
           "bot_user_id": {
             "format": "uuid",
             "title": "Bot User Id",
@@ -2916,6 +2921,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_default": {
+            "default": false,
+            "title": "Is Default",
+            "type": "boolean"
           },
           "model": {
             "enum": [
