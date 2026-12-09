@@ -86,9 +86,6 @@ export type DriveLinkState =
 
 /** The browser build before workspaces (M16c) remembered only the user name. */
 const USERNAME_KEY = "chikuwa.username";
-/** The web build's version, and the desktop app's until Tauri says (tauri.conf.json, set from the release tag). */
-const FALLBACK_APP_VERSION = "0.1.0";
-
 /** Waits for `work` at most `ms`; past that `onTimeout` decides (it may throw). A rejection of `work` is passed on. */
 async function withDeadline(work: Promise<unknown>, ms: number, onTimeout: () => void): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -490,7 +487,8 @@ export class AppController {
     return {
       platform: isWeb() ? "web" : "desktop",
       device_name: this.deviceName ?? (isWeb() ? t("device.browser") : t("device.desktop")),
-      app_version: this.updates.currentVersion ?? FALLBACK_APP_VERSION,
+      // The browser has no version of its own: none (it used to say 0.1.0, shown on the phones' device lists).
+      app_version: this.updates.currentVersion ?? null,
     };
   }
 

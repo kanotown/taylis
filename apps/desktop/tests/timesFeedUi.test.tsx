@@ -148,7 +148,7 @@ it("the sidebar's 「フィード」 looks like the other rows: highlighted only
   // The same row as a conversation's, one step in under the Times header (2026-10-12: 「スレッド」 is an icon in the places
   // rail now, so the conversation rows are the ones to look like).
   const base = ["flex", "w-full", "items-center", "gap-2", "rounded-lg", "py-[6px]", "text-left", "text-[13.5px]", "leading-5", "pl-5", "pr-2.5"];
-  const channelRow = screen.getByRole("button", { name: /^#?c$/ });
+  const channelRow = within(screen.getByRole("navigation", { name: "チャンネルとDM" })).getByRole("button", { name: /^#?c$/ });
   for (const name of base) {
     expect(row().className.split(/\s+/)).toContain(name);
     expect(channelRow.className.split(/\s+/)).toContain(name);
@@ -163,7 +163,7 @@ it("the sidebar's 「フィード」 looks like the other rows: highlighted only
   expect(looksActive(row())).toBe(false);
   fireEvent.click(row());
   await settle(w);
-  fireEvent.click(screen.getByRole("button", { name: /^#?c$/ }));
+  fireEvent.click(within(screen.getByRole("navigation", { name: "チャンネルとDM" })).getByRole("button", { name: /^#?c$/ }));
   await settle(w);
   expect(looksActive(row())).toBe(false);
   w.engine.stop();

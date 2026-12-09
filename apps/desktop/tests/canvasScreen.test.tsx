@@ -199,7 +199,8 @@ it("a narrow header (the thread pane open): the tabs fold into one menu, then pi
   fireEvent.keyDown(screen.getByRole("button", { name: "チャンネルの操作" }), { key: "Enter" });
   await settle();
   const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
-  expect(items.slice(0, 3)).toEqual(["ピン留め", "ファイル", "キーボードショートカット"]);
+  // 2026-12-09: 「チャンネル情報」 first, as in the wide header's ⋯.
+  expect(items.slice(0, 4)).toEqual(["チャンネル情報", "ピン留め", "ファイル", "キーボードショートカット"]);
   expect(items).toContain("メンバー");
 });
 

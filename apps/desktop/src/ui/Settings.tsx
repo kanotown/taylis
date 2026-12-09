@@ -1388,6 +1388,12 @@ function platformLine(session: SessionOut): string {
   return platform === sessionName(session) ? "" : `${platform} · `;
 }
 
+/** 「 · v1.1.1 (159)」 after the time: the version the device last reported (none from a browser). */
+export function versionLine(session: SessionOut): string {
+  const version = session.device.app_version?.trim();
+  return version ? ` · ${versionLabel(version)}` : "";
+}
+
 /** This device first, then the most recently used. */
 export function orderSessions(sessions: readonly SessionOut[]): SessionOut[] {
   return [...sessions].sort((a, b) => (a.current === b.current ? Date.parse(b.last_used_at) - Date.parse(a.last_used_at) : a.current ? -1 : 1));
@@ -1435,6 +1441,7 @@ function SessionsList({ controller, version }: { controller: AppController; vers
                 </div>
                 <div className="text-xs text-muted" title={fullTimestamp(session.last_used_at)}>
                   {platformLine(session)}{t("settings.sessions.lastUsed")} <span className="whitespace-nowrap">{sinceLabel(session.last_used_at)}</span>
+                  {versionLine(session)}
                 </div>
               </div>
               {!session.current && (

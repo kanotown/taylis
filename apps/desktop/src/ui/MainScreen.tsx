@@ -58,7 +58,7 @@ import { SearchView, type SearchSnapshot, type SearchTab } from "./SearchView";
 import { WindowControls } from "./WindowControls";
 import { WorkspaceMenu } from "./WorkspaceRail";
 import { AttendancePill } from "./AttendancePill";
-import { startSummary, SummaryDialog, SummaryMenuItems, summaryAvailable } from "./ai";
+import { startSummary, SummaryDialog, SummaryMenuItems } from "./ai";
 import { customTitleBar, isWeb, overlayTitleBar, TITLE_ROW_HEIGHT, TITLE_ROW_INSET_AFTER_RAIL, TRAFFIC_LIGHTS_INSET } from "../platform/env";
 import { clearRecent, EMPTY_SEARCH, pushRecent, readRecent, recentKey, removeRecent, type SearchParams } from "./search";
 import { HomeView } from "./HomeView";
@@ -2007,7 +2007,20 @@ export function MainScreen({ controller }: { controller: AppController }) {
                   <span className="shrink-0 text-muted">
                     {isChannel ? (current.type === "private" ? <Lock size={18} /> : <Hash size={18} />) : <AtSign size={18} />}
                   </span>
-                  <strong className="min-w-0 truncate text-[15px]" data-natural-max="200" title={channelTitle(current, controller)}>{channelTitle(current, controller).replace(/^#/, "")}</strong>
+                  {current.isMember && !previewing ? (
+                    // The name opens 「チャンネル情報」 (the sidebar row menu's dialog), as on a phone (2026-12-09).
+                    <button
+                      type="button"
+                      className="-mx-1 flex min-w-0 rounded-md px-1 text-left transition-colors hover:bg-ink/6"
+                      data-natural-max="208"
+                      title={isChannel ? t("main.channelInfo") : t("main.conversationInfo")}
+                      onClick={() => setDialog("details")}
+                    >
+                      <strong className="min-w-0 truncate text-[15px]">{channelTitle(current, controller).replace(/^#/, "")}</strong>
+                    </button>
+                  ) : (
+                    <strong className="min-w-0 truncate text-[15px]" data-natural-max="200" title={channelTitle(current, controller)}>{channelTitle(current, controller).replace(/^#/, "")}</strong>
+                  )}
                 </>
               )}
               {current.archived && <Badge>{t("channel.archived")}</Badge>}
@@ -2153,7 +2166,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
                   </MenuContent>
                 </Menu>
               )}
-              {current.isMember && (isChannel || compact || tightHeader || closable || summaryAvailable(controller)) && (
+              {current.isMember && (
                 <Menu>
                   <MenuTrigger asChild>
                     <button type="button" aria-label={isChannel ? t("main.channelActions") : t("main.conversationActions")} title={isChannel ? t("main.channelActions") : t("main.conversationActions")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink transition-colors hover:bg-ink/6">
@@ -2172,26 +2185,33 @@ export function MainScreen({ controller }: { controller: AppController }) {
                       </>
                     ) : (
                       <>
+                        {/* The wide layout's details page is the sidebar row menu's dialog (2026-12-09). */}
+                        <MenuItem onSelect={() => setDialog("details")}>{isChannel ? t("main.channelInfo") : t("main.conversationInfo")}</MenuItem>
                         {/* A narrow header (headerFit "tight"): the buttons it left out. Members are below already. */}
                         {tightHeader && (
                           <>
+                            <MenuSeparator />
                             <MenuItem onSelect={() => setPinsOpen((open) => !open)}>{pinsOpen ? t("main.closePins") : t("main.pins")}</MenuItem>
                             <MenuItem onSelect={() => openFiles(current.id)}>{t("nav.files")}</MenuItem>
                             <MenuItem onSelect={() => setDialog("shortcuts")}>{t("main.shortcuts")}</MenuItem>
-                            {isChannel && <MenuSeparator />}
                           </>
                         )}
-                        {isChannel && channelMenuItems}
+                        {isChannel && (
+                          <>
+                            <MenuSeparator />
+                            {channelMenuItems}
+                          </>
+                        )}
                       </>
                     )}
                     {closable && (
                       <>
-                        {(compact || tightHeader) && <MenuSeparator />}
+                        <MenuSeparator />
                         <MenuItem onSelect={() => void controller.closeDm(current.id)}>{t("dmClose.close")}</MenuItem>
                       </>
                     )}
                     {/* M65: 「要約」 (docs/AI.md §6), only to the one who asks. */}
-                    <SummaryMenuItems controller={controller} channel={current} onSummary={(target) => startSummary(controller, target)} separator={compact || isChannel || tightHeader || closable} />
+                    <SummaryMenuItems controller={controller} channel={current} onSummary={(target) => startSummary(controller, target)} />
                   </MenuContent>
                 </Menu>
               )}
