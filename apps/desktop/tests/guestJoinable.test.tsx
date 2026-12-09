@@ -15,6 +15,7 @@ import { SyncEngine } from "../src/sync/engine";
 import { Store } from "../src/sync/store";
 import { COMPACT_QUERY } from "../src/ui/compact";
 import { ChannelBrowserDialog } from "../src/ui/ChannelBrowserDialog";
+import { AdminBody } from "../src/ui/AdminDialog";
 import { MainScreen } from "../src/ui/MainScreen";
 import { canSetGuestJoinable } from "../src/ui/roles";
 import { FakeServer } from "./fakeServer";
@@ -175,4 +176,29 @@ it("an administrator switches 「ゲストも参加できる」 in the channel's
   await settle();
   expect(plain.getByText("ゲストも参加できるチャンネルです")).toBeTruthy();
   member.engine.stop();
+});
+
+it("管理 →「チャンネル」: a public channel opens to guests from the list, without joining it", async () => {
+  const store = new Store();
+  store.upsertChannel(channelOut("c1", "lobby"), { isMember: false });
+  store.upsertChannel(channelOut("c2", "secret", { type: "private", membership: { role: "owner", joined_at: "2026-12-01T00:00:00Z" } }), { isMember: true });
+  store.upsertChannel(channelOut("c3", "times-bob", { times_owner_id: "u-bob" }), { isMember: false });
+  const setGuestJoinable = vi.fn(async (id: string, on: boolean) => {
+    store.upsertChannel({ ...channelOut(id, "lobby"), guest_joinable: on });
+    return true;
+  });
+  const api = new Proxy({}, { get: () => async () => [] });
+  const controller = { store, api, engine: null, isAdmin: true, can: () => true, version: 0, subscribe: () => () => {}, setError: vi.fn(), setNotice: vi.fn(), setGuestJoinable } as unknown as AppController;
+  render(<AdminBody controller={controller} />);
+  await settle();
+  fireEvent.click(screen.getByRole("tab", { name: "チャンネル" }));
+  await settle();
+  const rowOf = (name: string) => screen.getByText(name).closest("li") as HTMLElement;
+  expect(within(rowOf("secret")).queryByRole("switch")).toBeNull();
+  expect(within(rowOf("times-bob")).queryByRole("switch")).toBeNull();
+  const toggle = within(rowOf("lobby")).getByRole("switch", { name: "ゲストも参加可" }) as HTMLInputElement;
+  expect(toggle.checked).toBe(false);
+  fireEvent.click(toggle);
+  await settle();
+  expect(setGuestJoinable).toHaveBeenCalledWith("c1", true);
 });

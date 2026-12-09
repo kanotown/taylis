@@ -21,7 +21,7 @@ import { WebhooksTab } from "./WebhooksTab";
 import { WorkflowManager } from "./WorkflowViews";
 import { WorkspaceSettingsTab } from "./WorkspaceSettingsTab";
 import { Badge, Button, cn, Field, Input, Modal, UNDERLINE_TAB, UnderlineTabRow } from "./primitives";
-import { type AdminTab, adminTabAllowed, canManageChannelByRight } from "./roles";
+import { type AdminTab, adminTabAllowed, canManageChannelByRight, canSetGuestJoinable } from "./roles";
 import { t } from "../i18n";
 
 type Tab = AdminTab;
@@ -140,6 +140,20 @@ function ChannelsTab({ controller }: { controller: AppController }) {
             )}
             {!channel.archived && (
               <div className="flex items-center gap-1">
+                {/* M244 (docs/SECURITY.md §3.1): open it to guests without joining it. */}
+                {canSetGuestJoinable(channel, (capability) => controller.can(capability)) && (
+                  <label className="mr-1 flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-muted" title={t("channel.guestJoinableNote")}>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      className="h-3.5 w-3.5 accent-[var(--accent)]"
+                      checked={!!channel.guest_joinable}
+                      disabled={busy}
+                      onChange={(e) => { setBusy(true); void controller.setGuestJoinable(channel.id, e.target.checked).then(() => setBusy(false)); }}
+                    />
+                    {t("browser.guestJoinable")}
+                  </label>
+                )}
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setRenaming(channel); setName(channel.name ?? ""); }}>
                   <Pencil size={14} /> {t("channel.rename")}
                 </Button>
