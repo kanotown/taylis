@@ -134,6 +134,7 @@ fun AiTasksSection(controller: AppController, channel: ChannelState, version: In
                 val ownerName = remember(version, task.ownerId) { task.ownerId?.let { store.users[it]?.displayName } }
                 AiTaskRow(
                     task, ownerName, localTz, following = following[task.id], busy = busy == task.id,
+                    membersOff = AiTasks.membersOff(controller.aiStatus, controller.isAdmin),
                     onAction = { action ->
                         when (action) {
                             AiTaskAction.PREVIEW -> {
@@ -173,7 +174,7 @@ fun AiTasksSection(controller: AppController, channel: ChannelState, version: In
 
 /** `following`: null when this page follows no run of the task, true for a try it asked for, false for another run. */
 @Composable
-private fun AiTaskRow(task: AiTaskOut, ownerName: String?, localTz: String, following: Boolean?, busy: Boolean, onAction: (AiTaskAction) -> Unit) {
+private fun AiTaskRow(task: AiTaskOut, ownerName: String?, localTz: String, following: Boolean?, busy: Boolean, membersOff: Boolean, onAction: (AiTaskAction) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -205,7 +206,7 @@ private fun AiTaskRow(task: AiTaskOut, ownerName: String?, localTz: String, foll
                 }
             }
         }
-        val actions = AiTasks.actions(task, following != null)
+        val actions = AiTasks.actions(task, following != null, membersOff)
         if (actions.isNotEmpty()) {
             var menu by remember { mutableStateOf(false) }
             Box {

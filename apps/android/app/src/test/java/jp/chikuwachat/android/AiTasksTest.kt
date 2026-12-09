@@ -102,6 +102,15 @@ class AiTasksTest {
         assertEquals(listOf(AiTaskAction.PREVIEW, AiTaskAction.RESUME, AiTaskAction.DELETE), AiTasks.actions(task(enabled = false), following = false))
         // While a run is under way (open on the server, or a try this page follows) there is no 今すぐ試す (409 ai_task_busy).
         assertEquals(listOf(AiTaskAction.PAUSE, AiTaskAction.DELETE), AiTasks.actions(task(openRunId = "r9"), following = false))
+        // The administrator's switch off: a member may only pause and delete (§15.14), as on the desktop.
+        assertEquals(listOf(AiTaskAction.PAUSE, AiTaskAction.DELETE), AiTasks.actions(task(), following = false, membersOff = true))
+        assertEquals(listOf(AiTaskAction.DELETE), AiTasks.actions(task(enabled = false), following = false, membersOff = true))
+        val on = AiStatusOut(available = true, memberTasks = true)
+        val off = AiStatusOut(available = true, memberTasks = false)
+        assertEquals(false, AiTasks.membersOff(on, isAdmin = false))
+        assertEquals(true, AiTasks.membersOff(off, isAdmin = false))
+        assertEquals(false, AiTasks.membersOff(off, isAdmin = true))
+        assertEquals(false, AiTasks.membersOff(AiStatusOut(available = false, memberTasks = false), isAdmin = false))
         assertEquals(listOf(AiTaskAction.RESUME, AiTaskAction.DELETE), AiTasks.actions(task(enabled = false), following = true))
         assertTrue(AiTasks.running(task(openRunId = "r9"), following = false))
         assertTrue(AiTasks.running(task(), following = true))

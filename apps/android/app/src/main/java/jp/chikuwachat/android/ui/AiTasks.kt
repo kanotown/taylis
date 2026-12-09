@@ -83,16 +83,21 @@ object AiTasks {
 
     /**
      * The menu of a row (§15.14): nothing unless I manage the task; 今すぐ試す while no run is under way (the server
-     * would answer 409 ai_task_busy) — a paused task can be tried too (§15.3); 止める or 再開; 削除 always.
+     * would answer 409 ai_task_busy) — a paused task can be tried too (§15.3); 止める or 再開; 削除 always. With the
+     * administrator's switch off (`membersOff`), a member may only pause and delete, as on the desktop.
      */
-    fun actions(task: AiTaskOut, following: Boolean): List<AiTaskAction> {
+    fun actions(task: AiTaskOut, following: Boolean, membersOff: Boolean = false): List<AiTaskAction> {
         if (!task.canManage) return emptyList()
         return buildList {
-            if (!running(task, following)) add(AiTaskAction.PREVIEW)
-            add(if (task.enabled) AiTaskAction.PAUSE else AiTaskAction.RESUME)
+            if (!membersOff && !running(task, following)) add(AiTaskAction.PREVIEW)
+            if (task.enabled) add(AiTaskAction.PAUSE) else if (!membersOff) add(AiTaskAction.RESUME)
             add(AiTaskAction.DELETE)
         }
     }
+
+    /** The administrator's switch is off while AI works, and I am not an administrator (§15.14). */
+    fun membersOff(status: AiStatusOut?, isAdmin: Boolean): Boolean =
+        !isAdmin && status?.available == true && !status.memberTasks
 
     /**
      * The list after a read. A 404 (a server before M241, a channel I may not read) shows nothing; another failure (the
