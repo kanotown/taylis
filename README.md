@@ -32,7 +32,7 @@ For research labs:
 </p>
 
 - Attendance board: in the lab, on campus, off campus or gone home with one tap; who is in the lab at a glance, also
-  from a Home Screen widget
+  from a Home Screen widget; counts per room for labs on several campuses
 - Weekly reports: a thread every week that shows who has handed in their report before the deadline
 - Times: each student's work log channel, all in one feed, followed by their supervisor
 - Acknowledgement requests: important announcements with a confirm button, and who has not read them yet
@@ -50,7 +50,8 @@ For research labs:
 
 Chat and workspace (pictured at the top):
 
-- Public and private channels, direct messages and group DMs
+- Public and private channels, direct messages and group DMs; a one-line notice when someone joins or is added
+  (new accounts join the default channels, so everyone sees who arrived)
 - Threads, reactions, mentions, editing and deletion, unread state synchronised across devices
 - Reliable delivery: server-side ordering, idempotent sends, catch-up after reconnects (WebSocket + REST,
   [docs/SYNC_PROTOCOL.md](docs/SYNC_PROTOCOL.md))
@@ -65,11 +66,16 @@ Chat and workspace (pictured at the top):
 - Photo albums on drive folders: a grid by date taken, slideshows, HEIC support, and share links that give out only
   reduced-size photos (no location) by default
 - Canvas documents, a wiki, workflows, custom emoji and stickers
-- Optional sign-in with Google (SSO), invitations, guest accounts
+- Optional sign-in with Google (the organisation's accounts, and invited people's personal accounts for alumni) and
+  Sign in with Apple on iPhone / iPad; invitations, recovery links, guest accounts
 - Several workspaces (servers) in one client, each with its own theme colour (six palettes, and a black dark mode on
   phones)
-- Importers for Mattermost and Slack exports
-- Optional AI bot (answers mentions, private summaries, questions over past messages; [docs/AI.md](docs/AI.md))
+- Importers for Mattermost and Slack exports, and a scheduled sync from Notion (daily or hourly)
+- Recording and transcription on iPhone / iPad: meetings are transcribed on the device (the audio never leaves it)
+  and posted to the conversation
+- Optional AI bot (answers mentions, private summaries, questions over past messages, meeting minutes from a
+  transcript, and scheduled tasks such as a weekly digest of new papers that channel members can set up;
+  [docs/AI.md](docs/AI.md))
 - Backup and restore scripts, automatic deployment from a release tag
 
 Every feature is described on the documentation site: [Features](https://kanotown.github.io/taylis/features/)

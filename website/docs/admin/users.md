@@ -68,7 +68,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app \
 大学や会社の Google Workspace のアカウントでログインできるようにします。設定は管理画面ではなくサーバの環境変数で
 行うので、サーバの担当者の作業です。
 
-1. Google Cloud でプロジェクトと「OAuth 同意画面」を作ります。組織の管理者が許せば、種類は **内部** がおすすめです。
+1. Google Cloud でプロジェクトと「OAuth 同意画面」を作ります。組織のアカウントだけなら、組織の管理者が許せば種類は **内部** が
+   おすすめです。卒業生の個人の Google（下）も受けるときは **外部** にし、公開ステータスを **本番環境** にします。
 2. 「認証情報」→「OAuth クライアント ID」→ 種類「ウェブ アプリケーション」。承認済みのリダイレクト URI に
    `https://chat.example.com/api/v1/auth/sso/google/callback` (`PUBLIC_BASE_URL` + `/api/v1/auth/sso/google/callback`)
    を 1 つだけ登録します。
@@ -86,7 +87,7 @@ PUBLIC_BASE_URL=https://chat.example.com
 
 | 変数 | 意味 |
 | --- | --- |
-| `SSO_GOOGLE_ALLOWED_DOMAINS` | 受け付けるドメイン（カンマ区切り）。**空なら SSO は無効** です |
+| `SSO_GOOGLE_ALLOWED_DOMAINS` | 受け付ける組織のドメイン（カンマ区切り）。**空なら組織のアカウントは受けません**（個人の Google も受けない設定なら SSO は無効） |
 | `SSO_GOOGLE_LABEL` | ログインのボタンに出す組織の名前（「〇〇大学 のアカウントでログイン」）。空ならドメイン |
 | `SSO_AUTO_PROVISION` | `true` なら、そのドメインの人は初めてのログインでメンバーとして作られます。`false`（既定）なら、管理者が先に作った人（メールアドレスが一致する人）だけがログインできます |
 | `PUBLIC_BASE_URL` | このサーバの公開 URL |
@@ -95,19 +96,28 @@ PUBLIC_BASE_URL=https://chat.example.com
 理由が出て、SSO なしで起動します（パスワードでのログインは常に使えます）。詳しくは
 [docs/SSO.md](https://github.com/kanotown/taylis/blob/main/docs/SSO.md) をご覧ください。
 
-### 卒業生の個人の Google・Sign in with Apple（準備中）
+### 卒業生の個人の Google・Sign in with Apple { #personal-accounts }
 
-卒業すると大学の Google アカウントは使えなくなります。サーバには、招待した人が個人の Google アカウント（Gmail など）や
-iPhone の Sign in with Apple でもログインできる設定（`SSO_GOOGLE_PERSONAL_ACCOUNTS=invite`）が入りましたが、アプリの画面
-（招待の「Google で続ける」、設定「ログイン方法」など）はこれからの版で対応します。**アプリが対応するまでは `off`（既定）のまま**に
-してください。それまでは、パスワードの設定（仮パスワードのリセット）で卒業生のログインを続けられます。仕様は
-[docs/SIGN_IN.md](https://github.com/kanotown/taylis/blob/main/docs/SIGN_IN.md) にあります。
+卒業すると大学の Google アカウントは使えなくなります。`infra/.env` に `SSO_GOOGLE_PERSONAL_ACCOUNTS=invite` を足して再起動すると、
+招待した人が個人の Google アカウント（Gmail など）でもログインでき、iPhone / iPad のアプリには Sign in with Apple も出ます
+（App Store の決まりで、個人の Google を受けるときは Apple も出します。`SSO_APPLE=auto`）。すべてのアプリ（デスクトップ版・ブラウザ版・
+iPhone / iPad・Android）が対応しています。
+
+- OAuth 同意画面は **外部**・**本番環境** にしておきます（内部のままだと組織の外のアカウントは入れません）。
+- 許可ドメイン（`SSO_GOOGLE_ALLOWED_DOMAINS`）が無くても、個人の Google だけで使えます（卒業生だけのサーバなど）。
+- 個人のアカウントはメールアドレスでは結び付けず、自動でアカウントを作ることもありません。結び付くのは、招待リンクの
+  「Google で続ける」、下の復帰リンク、本人が設定の「ログイン方法」で連携したときだけです。管理者がほかの人のアカウントを
+  結び付けることはできません。
+- **今パスワードで入っている人を Google に切り替える**：本人が 設定（スマートフォンは「自分」）→「アカウント」→「ログイン方法」→
+  「Google アカウントを連携」を押します。パスワードは消すまで残るので、どちらでも入れます（[ログイン方法](../guide/login.md#sign-in-methods)）。
+
+仕様は [docs/SIGN_IN.md](https://github.com/kanotown/taylis/blob/main/docs/SIGN_IN.md) にあります。
 
 ### ログイン方法と復帰リンク（デスクトップ版・ブラウザ版） { #sign-in-methods }
 
-デスクトップ版とブラウザ版は、個人の Google アカウントと復帰リンクの画面に対応しました（iPhone / iPad と Android はそれぞれの
-次の版）。iPhone のアプリ（Sign in with Apple）が App Store に出るまでは、上のとおり `SSO_GOOGLE_PERSONAL_ACCOUNTS` は `off` の
-ままにしてください。復帰リンクとログイン方法の一覧は `off` のサーバでも使えます。
+管理の画面（デスクトップ版・ブラウザ版）で、各ユーザーのログイン方法を見たり、ログインできなくなった人に復帰リンクを渡したり
+できます。復帰リンクとログイン方法の一覧は、`SSO_GOOGLE_PERSONAL_ACCOUNTS` が `off` のサーバでも使えます（パスワードが
+分からなくなったゲストなどに）。
 
 - **一覧**：管理 →「ユーザー」の各行に「ログイン：パスワード・Google（組織）」のようにその人のログイン方法が出ます。使えるログイン
   方法が 1 つも無い人には赤い「ログインできない」が付きます（大学のアカウントだけで卒業した人、設定を変えて使えなくなった個人の
