@@ -202,3 +202,25 @@ it("管理 →「チャンネル」: a public channel opens to guests from the l
   await settle();
   expect(setGuestJoinable).toHaveBeenCalledWith("c1", true);
 });
+
+it("a guest's store holds no channel they are not in: only 「チャンネルを探す」 lists the open ones (not ✏️ / ⌘K)", async () => {
+  const server = new FakeServer();
+  const alice = server.addUser("alice");
+  const guest = server.addUser("guest");
+  (server.users.get(guest.id) as { role: string }).role = "guest";
+  const lab = server.createChannel("lab", alice.id).id;
+  server.join(lab, guest.id);
+  const lobby = server.createChannel("lobby", alice.id).id;
+  const store = new Store();
+  const engine = new SyncEngine(
+    { api: server.apiFor(guest.id), connect: server.connectorFor(guest.id), store, getAccessToken: () => "t", sleep: async () => {}, random: () => 0.5, isActive: () => true },
+    { reconnectMinMs: 0 },
+  );
+  await engine.start();
+  await engine.idle();
+  await settle();
+  expect(store.me?.role).toBe("guest");
+  expect(store.getChannel(lab)?.isMember).toBe(true);
+  expect(store.getChannel(lobby)).toBeUndefined();
+  engine.stop();
+});

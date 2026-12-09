@@ -977,7 +977,9 @@ export class SyncEngine {
     if (!this.deps.api.publicChannels) return;
     try {
       const store = this.deps.store;
-      const listed = await this.deps.api.publicChannels();
+      // M244: a guest is offered the channels open to guests only in 「チャンネルを探す」 (its own request): kept out of the
+      // store, they never show among ✏️ / ⌘K's 「参加できるチャンネル」, which would open a preview a guest is refused.
+      const listed = store.me?.role === "guest" ? [] : await this.deps.api.publicChannels();
       const listedIds = new Set(listed.map((c) => c.id));
       for (const channel of listed) {
         if (!store.getChannel(channel.id)) store.upsertChannel(channel, { isMember: false });

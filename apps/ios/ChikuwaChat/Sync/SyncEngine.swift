@@ -782,7 +782,15 @@ final class SyncEngine {
 
     /// Public channels I am not a member of; bootstrap only lists my own channels.
     func loadBrowsableChannels() async {
-        guard let listed = try? await api.publicChannels() else { return }
+        // M244: a guest is offered the channels open to guests only in 「チャンネルを探す」 (its own request): kept out of the
+        // store, they never show among the jump's 「参加できるチャンネル」, whose preview a guest is refused.
+        let listed: [ChannelOut]
+        if store.me?.role == "guest" {
+            listed = []
+        } else {
+            guard let all = try? await api.publicChannels() else { return }
+            listed = all
+        }
         let ids = Set(listed.map(\.id))
         for channel in listed where store.channel(channel.id) == nil {
             store.upsertChannel(channel, isMember: false)

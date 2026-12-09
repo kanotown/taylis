@@ -793,6 +793,30 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertNil(store.channel("old"))
     }
 
+    /// M244: a guest's store holds no channel they are not in; 「チャンネルを探す」 lists the channels open to guests itself,
+    /// so they never show among the jump's 「参加できるチャンネル」 (a guest is refused their preview).
+    func testAGuestsStoreHoldsNoChannelTheyAreNotIn() async throws {
+        let server = FakeServer()
+        let alice = server.addUser("alice")
+        let guest = server.addUser("guest", role: "guest")
+        let lab = server.createChannel("lab", ownerId: alice.id).id
+        server.join(lab, guest.id)
+        let lobby = server.createChannel("lobby", ownerId: alice.id).id
+        let store = Store()
+        var options = EngineOptions()
+        options.sleep = { _ in }
+        let engine = SyncEngine(api: server.api(for: guest.id), connect: server.connector(for: guest.id), wsUrl: URL(string: "ws://fake")!, store: store,
+                                getAccessToken: { "t" }, options: options)
+        await engine.start()
+        await engine.idle()
+        XCTAssertEqual(store.me?.role, "guest")
+        XCTAssertEqual(store.channel(lab)?.isMember, true)
+        XCTAssertNil(store.channel(lobby))
+        await engine.loadBrowsableChannels()
+        XCTAssertNil(store.channel(lobby))
+        engine.stop()
+    }
+
     func testCustomEmojiLoadFromBootstrapAndFollowEvents() async throws {
         let server = FakeServer()
         let alice = server.addUser("alice")
