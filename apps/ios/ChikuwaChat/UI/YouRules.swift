@@ -81,6 +81,13 @@ enum SessionList {
         }
     }
 
+    /// 「 · v1.1.1 (159)」 after the time: the version the device last reported (at sign-in, and each launch since
+    /// iOS build 160 / Android versionCode 63 / Desktop); nothing when it sent none (the browser).
+    static func version(_ appVersion: String?) -> String {
+        guard let version = appVersion?.trimmingCharacters(in: .whitespacesAndNewlines), !version.isEmpty else { return "" }
+        return " · " + (version.hasPrefix("v") ? version : "v" + version)
+    }
+
     /// The device's own name, else what kind of device it is.
     static func name(_ session: SessionOut) -> String {
         if let name = session.device.deviceName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { return name }

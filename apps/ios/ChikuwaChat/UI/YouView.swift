@@ -72,6 +72,12 @@ struct YouView: View {
                 Section {
                     Button(logoutTitle, role: .destructive) { confirmLogout = true }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                } footer: {
+                    // This build's version (TestFlight's build number too), selectable to paste into a report.
+                    Text(AppVersion.label())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 8)
                 }
             }
             .navigationTitle(onClose == nil ? "自分" : "設定")
@@ -1030,7 +1036,7 @@ struct AccountView: View {
                                 .background(themeColors.solid, in: Capsule())
                         }
                     }
-                    Text(SessionList.lastUsed(session.lastUsedAt) + (session.device.appVersion.map { " · \($0)" } ?? ""))
+                    Text(SessionList.lastUsed(session.lastUsedAt) + SessionList.version(session.device.appVersion))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }

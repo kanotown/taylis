@@ -344,6 +344,11 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
         ]))
     }
 
+    /// This session's device row gets this build's version (AppController.reportAppVersion); the push token stays.
+    func updateAppVersion(_ version: String) async throws -> DeviceOut {
+        try await request("PUT", "/api/v1/devices/current", body: .object(["app_version": .string(version)]))
+    }
+
     /// M77: `activity_include` as the activity calls' `include` (the badge in bootstrap counts the same kinds).
     func bootstrap() async throws -> BootstrapOut {
         try await request("GET", Self.pathWithQuery("/api/v1/sync/bootstrap",

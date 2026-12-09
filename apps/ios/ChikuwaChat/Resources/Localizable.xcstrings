@@ -12882,6 +12882,22 @@
         }
       }
     },
+    "Taylis %@（ビルド %@）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taylis %1$@ (build %2$@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taylis %1$@（构建号 %2$@）"
+          }
+        }
+      }
+    },
     "Taylis の回復コード（各 1 回だけ使えます）" : {
       "localizations" : {
         "en" : {

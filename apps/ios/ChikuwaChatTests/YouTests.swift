@@ -82,6 +82,22 @@ final class YouTests: XCTestCase {
         XCTAssertEqual(SessionList.lastUsed("", now: now, calendar: tokyo), "")
     }
 
+    /// 「ログイン中の端末」 shows the version each device reported; this phone sends 「1.1.1 (159)」 and 自分 shows it.
+    func testVersions() {
+        XCTAssertEqual(SessionList.version("1.1.1 (159)"), " · v1.1.1 (159)")
+        XCTAssertEqual(SessionList.version("0.1.112"), " · v0.1.112")
+        XCTAssertEqual(SessionList.version("v0.1.112"), " · v0.1.112")
+        XCTAssertEqual(SessionList.version(nil), "")
+        XCTAssertEqual(SessionList.version(" "), "")
+        let info: [String: Any] = ["CFBundleShortVersionString": "1.1.2", "CFBundleVersion": "160"]
+        XCTAssertEqual(AppVersion.device(info), "1.1.2 (160)")
+        XCTAssertEqual(AppVersion.label(info), "Taylis 1.1.2（ビルド 160）")
+        XCTAssertEqual(AppVersion.device([:]), "? (?)")
+        // The app's own Info.plist, no longer the fixed 0.1.0.
+        XCTAssertNotEqual(AppVersion.device(), "0.1.0")
+        XCTAssertFalse(AppVersion.device().contains("?"))
+    }
+
     func testSessionDecodesFromTheServer() throws {
         let json = """
         {"id":"8a1d","current":true,"last_ip":"127.0.0.1","created_at":"2026-09-30T02:00:00Z",

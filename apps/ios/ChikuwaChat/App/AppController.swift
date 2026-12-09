@@ -218,7 +218,6 @@ final class AppController {
     private(set) var engine: SyncEngine?
 
     private let defaults: UserDefaults
-    private static let appVersion = "0.1.0"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -260,6 +259,8 @@ final class AppController {
     /// The APNs token each workspace got in this run; a new session registers it again.
     @ObservationIgnored private var pushTokens: [String: String] = [:]
     @ObservationIgnored private var pushUploads: Set<String> = []
+    /// The workspaces told this build's version in this run (reportAppVersion).
+    @ObservationIgnored private var versionReported: Set<String> = []
     /// The open workspace's own badge (unread DMs + mentions, PUSH_NOTIFICATIONS.md §4.2).
     @ObservationIgnored private var activeBadge = 0
     /// Startup is over: a tapped notification can be routed.
@@ -625,7 +626,22 @@ final class AppController {
         return await ApiClient(baseUrl: url).loginMethods()
     }
 
-    private static var deviceInfo: DeviceInfo { .init(platform: "ios", deviceName: UIDevice.current.name, appVersion: appVersion) }
+    private static var deviceInfo: DeviceInfo { .init(platform: "ios", deviceName: UIDevice.current.name, appVersion: AppVersion.device()) }
+
+    /// Once per run and workspace, when its session first connects: PUT /devices/current with this build's
+    /// `app_version` (「1.1.1 (159)」), so 「ログイン中の端末」 shows an updated phone's version without signing in again
+    /// (PUSH_NOTIFICATIONS.md §3; Desktop does the same). Best effort: a failure is tried again at the next connection.
+    private func reportAppVersion(_ api: ApiClient, serverUrl: String) {
+        guard versionReported.insert(serverUrl).inserted else { return }
+        Task {
+            do {
+                _ = try await api.updateAppVersion(AppVersion.device())
+            } catch {
+                versionReported.remove(serverUrl)
+                print("app version report failed: \(error)")
+            }
+        }
+    }
 
     private enum SignInTarget {
         /// Sign in to this address (a registered one keeps its spelling); the GET /server answer when it is ChikuwaChat.
@@ -972,6 +988,7 @@ final class AppController {
             guard let self, self.api === api, self.engine === engine else { return }
             PushCenter.shared.bind(self)
             PushCenter.shared.sessionConnected()
+            self.reportAppVersion(api, serverUrl: serverUrl)
         }
         screen = .main
         Task { await engine.start() }
