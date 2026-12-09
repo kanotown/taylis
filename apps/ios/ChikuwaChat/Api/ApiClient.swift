@@ -400,6 +400,12 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
         try await request("PATCH", "/api/v1/channels/\(id)", body: .object(["files_to_drive": value.map(JSONValue.bool) ?? .null]))
     }
 
+    /// M244 (docs/SECURITY.md §3.1): administrators and managers (channels.manage) open a public channel that is not a
+    /// times to guests, or close it (409 guest_joinable_invalid otherwise).
+    func setChannelGuestJoinable(id: String, on: Bool) async throws -> ChannelOut {
+        try await request("PATCH", "/api/v1/channels/\(id)", body: .object(["guest_joinable": .bool(on)]))
+    }
+
     /// level nil = follow my overall setting (M35); muted nil = leave the mute until unmuted as it is.
     func setNotificationPreference(channelId: String, level: String?, mutedUntil: String?, muted: Bool? = nil) async throws -> NotificationPreferenceOut {
         var body: [String: JSONValue] = ["level": level.map(JSONValue.string) ?? .null, "muted_until": mutedUntil.map(JSONValue.string) ?? .null]

@@ -88,6 +88,12 @@ struct UserMe: Codable, Equatable {
     /// The UI language ("ja" / "en" / "zh-Hans"; null = follow the device), the same on every device. A server
     /// without it leaves the key out (`.unsupported`: the choice stays on this device).
     var locale: LocaleSetting = .unsupported
+    /// M142 (docs/ROLES.md §2.1): what I may do by right (the server's table, app/core/roles.py). nil from a server before
+    /// M142 (and a `me` cached before), where an administrator may do everything and anyone else nothing.
+    var capabilities: [String]? = nil
+
+    /// Whether a screen offers something done by right (M244: 「ゲストも参加できる」); the server checks every call anyway.
+    func can(_ capability: String) -> Bool { capabilities.map { $0.contains(capability) } ?? (role == "admin") }
 
     var asPublic: UserPublic {
         UserPublic(id: id, username: username, displayName: displayName, role: role, deactivatedAt: deactivatedAt, createdAt: createdAt, updatedAt: updatedAt,
@@ -433,10 +439,15 @@ struct ChannelOut: Codable, Identifiable, Equatable {
     /// answers about one channel (GET / PATCH /channels/{id}).
     var filesToDrive: Bool? = nil
     var filesToDriveEffective: Bool? = nil
+    /// M244 (docs/SECURITY.md §3.1): guests find this channel in their 「チャンネルを探す」 and join it themselves (only a
+    /// public channel that is not a times; every ChannelOut of a server since M244 says it). nil from a server before
+    /// M244 and in channels cached before: not open (`isGuestJoinable`).
+    var guestJoinable: Bool? = nil
 
     var isDm: Bool { type == "dm" || type == "group_dm" }
     var isAnnouncement: Bool { postingPolicy == "owners" }
     var isTimes: Bool { timesOwnerId != nil }
+    var isGuestJoinable: Bool { guestJoinable ?? false }
 }
 
 /// M49 (MOBILE_UI.md §7.1): a conversation's newest message as one line. The excerpt follows the push body's rule

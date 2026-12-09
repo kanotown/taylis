@@ -622,8 +622,9 @@ struct MainView: View {
             Button("すべて既読にする", systemImage: "checkmark.circle") { confirmMarkAll = true }
             Toggle(isOn: $groupUnread) { Label("未読をまとめる", systemImage: "tray.full") }
             Divider()
+            // M244: a guest browses too (the channels open to guests), but creates none.
+            Button("チャンネルを探す", systemImage: "safari") { sheet = .browse }
             if !controller.isGuest {
-                Button("チャンネルを探す", systemImage: "safari") { sheet = .browse }
                 Button("チャンネルを作成", systemImage: "number") { sheet = .newChannel }
             }
             Button("メンバー一覧", systemImage: "person.3") { sheet = .directory }

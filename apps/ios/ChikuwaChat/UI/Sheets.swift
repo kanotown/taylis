@@ -446,6 +446,28 @@ struct ChannelInfoView: View {
         }
     }
 
+    /// M244 (docs/SECURITY.md §3.1): guests may find and join the channel themselves. Administrators and managers switch
+    /// it (GuestJoinable.canSwitch); the other members of an open channel read one line.
+    @ViewBuilder
+    private func guestJoinableSection(_ channel: ChannelState) -> some View {
+        if GuestJoinable.canSwitch(channel.channel, can: controller.can) {
+            Section {
+                Toggle(isOn: Binding(get: { channel.channel.isGuestJoinable }, set: { on in
+                    Task { _ = await controller.setGuestJoinable(channelId, on: on) }
+                })) {
+                    Label("ゲストも参加できる", systemImage: "door.left.hand.open")
+                }
+            } footer: {
+                Text("ゲストが「チャンネルを探す」から自分で参加できます。参加したゲストは過去のメッセージも読めます。")
+            }
+        } else if channel.channel.isGuestJoinable {
+            Section {
+                Label("ゲストも参加できるチャンネルです", systemImage: "door.left.hand.open")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     /// M11h: leave for every member; rename / archive for owners and admins.
     private func manageSection(_ channel: ChannelState) -> some View {
         Section {
@@ -583,6 +605,7 @@ struct ChannelInfoView: View {
                                                                       isAdmin: controller.isAdmin))
                 }
                 if isChannel && channel.isMember {
+                    guestJoinableSection(channel)
                     manageSection(channel)
                 }
             } else {

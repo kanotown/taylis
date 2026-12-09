@@ -1,6 +1,54 @@
 import SwiftUI
 
-/// 「チャンネルを探す」 (M11h): every public channel plus my private ones, with member counts; join, leave or create.
+/// M244 (docs/SECURITY.md §3.1, MOBILE_UI.md 「参加できるチャンネル」): channels open to guests. A guest browses them (no
+/// 「作成」, no preview: a row they are not in opens nothing, 「参加」 joins); everyone else sees which channels are open;
+/// administrators and managers switch it in the channel's info.
+enum GuestJoinable {
+    /// Whether I may open the channel to guests (or close it): administrators and managers (channels.manage), for a
+    /// public channel that is not a times and not archived (the desktop's `canSetGuestJoinable`).
+    static func canSwitch(_ channel: ChannelOut, can: (String) -> Bool) -> Bool {
+        channel.type == "public" && !channel.isTimes && !channel.archived && can("channels.manage")
+    }
+
+    /// Whether a row of the browser opens its channel: one I am in, or a public one to read before joining (M27). Not
+    /// for a guest, who reads a channel only once in (its people are not theirs to see before), nor an archived one.
+    static func opensRow(_ channel: ChannelOut, mine: Bool, guest: Bool) -> Bool {
+        mine || (channel.type == "public" && !channel.archived && !guest)
+    }
+
+    /// 「ゲストも参加可」 on a row: not for a guest (every row they can join is).
+    static func showsBadge(_ channel: ChannelOut, guest: Bool) -> Bool { channel.isGuestJoinable && !guest }
+
+    /// The line under the browser's rows.
+    enum Empty: Equatable {
+        /// 「チャンネルはありません」: the server listed none.
+        case noChannels
+        /// 「見つかりません」: the filter matches none.
+        case notFound
+        /// A guest with nothing to join (and no filter): where such channels come from.
+        case nothingForGuests
+
+        var text: String {
+            switch self {
+            case .noChannels: tr("チャンネルはありません")
+            case .notFound: tr("見つかりません")
+            case .nothingForGuests: tr("参加できるチャンネルはまだありません。管理者がゲストにも開いたチャンネルがここに出ます。")
+            }
+        }
+    }
+
+    /// nil: no line. `rows` are those the filter (`query`) left; `mine`: whether I am in a channel.
+    static func empty(listed: [ChannelOut], rows: [ChannelOut], query: String, guest: Bool, mine: (ChannelOut) -> Bool) -> Empty? {
+        if guest && query.trimmingCharacters(in: .whitespaces).isEmpty {
+            return rows.allSatisfy(mine) ? .nothingForGuests : nil
+        }
+        guard rows.isEmpty else { return nil }
+        return listed.isEmpty ? .noChannels : .notFound
+    }
+}
+
+/// 「チャンネルを探す」 (M11h): every public channel plus my private ones, with member counts; join, leave or create. A guest
+/// (M244): their channels and those open to guests; join or leave only.
 struct ChannelBrowserView: View {
     @Bindable var controller: AppController
     let onOpen: (String) -> Void
@@ -11,6 +59,8 @@ struct ChannelBrowserView: View {
     @State private var query = ""
     @State private var busy: String?
     @State private var showCreate = false
+
+    private var guest: Bool { controller.isGuest }
 
     private var rows: [ChannelOut] {
         let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -27,9 +77,16 @@ struct ChannelBrowserView: View {
     var body: some View {
         NavigationStack {
             List {
+                if guest {
+                    Text("ゲストが参加できるチャンネルです。参加すると、メッセージとメンバーが見えるようになります。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .listRowSeparator(.hidden)
+                }
                 if let listed {
-                    if rows.isEmpty { Text(listed.isEmpty ? "チャンネルはありません" : "見つかりません").foregroundStyle(.secondary) }
                     ForEach(rows) { channel in row(channel) }
+                    if let empty = GuestJoinable.empty(listed: listed, rows: rows, query: query, guest: guest, mine: isMember) {
+                        Text(empty.text).foregroundStyle(.secondary)
+                    }
                 } else {
                     ProgressView()
                 }
@@ -40,7 +97,9 @@ struct ChannelBrowserView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("作成", systemImage: "plus") { showCreate = true } }
+                if !guest {
+                    ToolbarItem(placement: .confirmationAction) { Button("作成", systemImage: "plus") { showCreate = true } }
+                }
             }
             .task { if listed == nil { listed = initial }; await load() }
             .refreshable { await load() }
@@ -66,6 +125,9 @@ struct ChannelBrowserView: View {
                     } else if mine {
                         Text("参加中").font(.caption2).foregroundStyle(Color.accentColor)
                     }
+                    if GuestJoinable.showsBadge(channel, guest: guest) {
+                        Text("ゲストも参加可").font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
                 HStack(spacing: 4) {
                     Image(systemName: "person.2").font(.caption2)
@@ -87,8 +149,8 @@ struct ChannelBrowserView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            // M27: a public channel I have not joined opens read-only first (its preview, Slack).
-            if !mine && (channel.type != "public" || channel.archived) { return }
+            // M27: a public channel I have not joined opens read-only first (its preview, Slack); M244: not for a guest.
+            guard GuestJoinable.opensRow(channel, mine: mine, guest: guest) else { return }
             if !mine, controller.store.channel(channel.id) == nil { controller.store.upsertChannel(channel, isMember: false) }
             onOpen(channel.id)
             dismiss()

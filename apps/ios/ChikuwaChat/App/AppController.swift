@@ -1240,8 +1240,11 @@ final class AppController {
     }
 
     var isAdmin: Bool { me?.role == "admin" }
-    /// M13e: confined to the channels they were added to; browsing and creation are hidden.
+    /// M13e: confined to the channels they were added to; creation is hidden, and (M244) browsing shows only the
+    /// channels open to guests.
     var isGuest: Bool { me?.role == "guest" }
+    /// M142 (docs/ROLES.md §2.1): whether I may do something by right (what to show; the server checks every call).
+    func can(_ capability: String) -> Bool { (store.me ?? me)?.can(capability) ?? false }
 
     // MARK: attachments (M9a)
 
@@ -2105,6 +2108,15 @@ final class AppController {
         guard let api else { return false }
         do {
             store.upsertChannel(try await api.setChannelFilesToDrive(id: channelId, value: value))
+            return true
+        } catch { self.error = describe(error); return false }
+    }
+
+    /// M244 (docs/SECURITY.md §3.1, administrators and managers): guests may find and join the channel themselves.
+    func setGuestJoinable(_ channelId: String, on: Bool) async -> Bool {
+        guard let api else { return false }
+        do {
+            store.upsertChannel(try await api.setChannelGuestJoinable(id: channelId, on: on))
             return true
         } catch { self.error = describe(error); return false }
     }

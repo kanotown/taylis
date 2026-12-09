@@ -17918,6 +17918,86 @@
         }
       }
     },
+    "ゲストが「チャンネルを探す」から自分で参加できます。参加したゲストは過去のメッセージも読めます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guests can join it themselves from \"Browse channels\". A guest who joins can read earlier messages too."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客可以通过“浏览频道”自行加入。加入的访客也能阅读以前的消息。"
+          }
+        }
+      }
+    },
+    "ゲストが参加できるチャンネルです。参加すると、メッセージとメンバーが見えるようになります。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Channels guests can join. Once you join, you'll see their messages and members."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客可以加入的频道。加入后即可看到消息和成员。"
+          }
+        }
+      }
+    },
+    "ゲストも参加できる" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guests can join"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客可加入"
+          }
+        }
+      }
+    },
+    "ゲストも参加できるチャンネルです" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guests can join this channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客也可以加入此频道"
+          }
+        }
+      }
+    },
+    "ゲストも参加可" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guests can join"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客可加入"
+          }
+        }
+      }
+    },
     "ゲスト以外の全員がこのチャンネルを見つけて参加し、これまでのメッセージを含めて読めるようになります。" : {
       "localizations" : {
         "en" : {
@@ -27482,6 +27562,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可以参加"
+          }
+        }
+      }
+    },
+    "参加できるチャンネルはまだありません。管理者がゲストにも開いたチャンネルがここに出ます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No channels to join yet. Channels an administrator opens to guests show up here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无可加入的频道。管理员向访客开放的频道会显示在这里。"
           }
         }
       }

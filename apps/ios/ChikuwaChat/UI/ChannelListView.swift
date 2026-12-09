@@ -128,7 +128,7 @@ struct ChannelListView: View {
                     .onMove(perform: editingRows("channels", layout.channels.rows, .defaults("channels")))
                 if !channelsFolded {
                     if layout.channels.isEmpty && !groupUnread { hint(tr("参加中のチャンネルはありません。")) }
-                    if !controller.isGuest { addChannelRow }
+                    addChannelRow
                 }
             }
             if !layout.times.isEmpty || canMakeTimes {
@@ -453,9 +453,10 @@ struct ChannelListView: View {
         .listRowSeparator(.hidden)
     }
 
-    /// 「チャンネルを追加」: the browser (M11h), where a channel is joined or created.
+    /// 「チャンネルを追加」: the browser (M11h), where a channel is joined or created. A guest (M244) only joins, the
+    /// channels open to guests: 「チャンネルを探す」.
     private var addChannelRow: some View {
-        actionRow(tr("チャンネルを追加"), icon: "plus") { showBrowser = true }
+        actionRow(controller.isGuest ? tr("チャンネルを探す") : tr("チャンネルを追加"), icon: "plus") { showBrowser = true }
     }
 
     /// 「すべての DM」: the home shows the newest few, the DM tab all of them.
