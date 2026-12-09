@@ -49,7 +49,7 @@ extension ErrorMessages {
 /// Thin HTTP client: bearer auth, single-flight refresh on token_expired, structured errors.
 @MainActor
 final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasApi, MyCanvasesApi, WikiApi, CalendarApi, CalendarFeedApi, TaskApi, RecurringApi, AiApi, WorkflowApi, ReservationsApi,
-                       RecordingApi, WikiCommentsApi {
+                       RecordingApi, WikiCommentsApi, AiTaskApi {
     let baseUrl: URL
     private var sessionVersion = 0
     var accessToken: String?
@@ -1476,6 +1476,33 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
     func requestMinutes(messageId: String) async throws -> AiRunOut {
         try await request("POST", "/api/v1/ai/minutes", body: .object(["message_id": .string(messageId)]))
     }
+
+    // MARK: AI tasks (M241, docs/AI.md §15.14: the channel details list them; adding and editing are the desktop's)
+
+    /// Every task posting to the channel (an administrator's and members'), oldest first, with `can_manage` for me. For
+    /// those who read the channel; 404 on a server before M241.
+    func channelAiTasks(channelId: String) async throws -> [AiTaskOut] {
+        try await request("GET", "/api/v1/channels/\(channelId)/ai-tasks")
+    }
+
+    /// 止める / 再開: its maker, the channel's owners, administrators (403 ai_task_manage_restricted). While the
+    /// administrator's switch is off members can only pause (403 ai_member_tasks_disabled).
+    func setAiTaskEnabled(id: String, enabled: Bool) async throws -> AiTaskOut {
+        try await request("PATCH", "/api/v1/ai-tasks/\(id)", body: .object(["enabled": .bool(enabled)]))
+    }
+
+    /// What it posted stays.
+    func deleteAiTask(id: String) async throws {
+        _ = try await requestRaw("DELETE", "/api/v1/ai-tasks/\(id)", body: nil, auth: true, retry401: true)
+    }
+
+    /// 今すぐ試す: 202 with the run pending; nothing is posted (409 ai_task_busy while a run is open, 429 ai_task_run_limit).
+    func previewAiTask(id: String) async throws -> AiTaskRunOut {
+        try await request("POST", "/api/v1/ai-tasks/\(id)/preview")
+    }
+
+    /// A run of a task I manage (404 ai_task_run_not_found otherwise), read until it ends.
+    func aiTaskRun(id: String) async throws -> AiTaskRunOut { try await request("GET", "/api/v1/ai-task-runs/\(id)") }
 
     // MARK: workflows (M95, WORKFLOWS.md §4 and §8: running them only)
 

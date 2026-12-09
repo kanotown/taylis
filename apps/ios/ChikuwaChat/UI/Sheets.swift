@@ -256,6 +256,8 @@ struct ChannelInfoView: View {
     @State private var searching = false
     /// M66: the 「要約」 sheet's request.
     @State private var aiSummary: AiSummaryRequest?
+    /// M241: the AI tasks posting here (their section shows only when there are some).
+    @State private var aiTasks = ChannelAiTasks()
 
     private var channel: ChannelState? { controller.store.channel(channelId) }
     /// Owners and admins manage the channel (rename / archive); every member may leave.
@@ -572,6 +574,12 @@ struct ChannelInfoView: View {
                 }
                 if isChannel && channel.isMember {
                     RecurringPostsSection(controller: controller, channel: channel)  // L6 (M60)
+                }
+                if isChannel {
+                    // M241: next to the recurring posts, for whoever reads the channel (a public one's non-members too).
+                    AiTasksSection(controller: controller, model: aiTasks, memberTasks: controller.aiHub?.memberTasks ?? false)
+                }
+                if isChannel && channel.isMember {
                     manageSection(channel)
                 }
             } else {
@@ -613,6 +621,12 @@ struct ChannelInfoView: View {
             }
         } message: { Text(convertMessage) }
         .task(id: controller.store.memberListVersion[channelId, default: 0]) { await loadMembers() }  // L4: roles change
+        .task(id: channelId) {
+            // M241: a DM never has AI tasks (they post to channels only).
+            guard controller.store.channel(channelId)?.channel.isDm != true else { return }
+            await aiTasks.open(channelId: channelId, api: controller.api) { await controller.aiHub?.refreshStatus() }
+        }
+        .task(id: aiTasks.reads) { await aiTasks.followRuns() }  // again in a few seconds while a run is under way
         .aiSummarySheet(controller, request: $aiSummary)
         .loadsSummaryTarget(controller, channelId: channelId)
         .sheet(isPresented: $addingLink) { ChannelLinkEditor(controller: controller, channelId: channelId, link: nil) }

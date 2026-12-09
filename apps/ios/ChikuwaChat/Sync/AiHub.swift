@@ -84,6 +84,8 @@ final class AiHub {
 
     var available: Bool { status?.available == true }
     var summaryAvailable: Bool { status?.summaryAvailable == true }
+    /// M241: members may make scheduled tasks (the channel details then say where: the desktop or the web).
+    var memberTasks: Bool { status?.memberTasks == true }
     var agents: [AiAgentPublic] { status?.agents ?? [] }
     var botUserIds: Set<String> { Set(agents.map(\.botUserId)) }
     /// The AI bots once the server answered (a 404 too: none), nil before: the @-mention suggestions' filter (AI.md §2.1).

@@ -12541,6 +12541,22 @@
     "AI" : {
       "shouldTranslate" : false
     },
+    "AI は呼んでいません（費用なし）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The AI was not called (no cost)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未调用 AI（无费用）"
+          }
+        }
+      }
+    },
     "。%@ はネット検索を使うため、会話から作った検索語も %@ を通じてウェブの検索に送られます" : {
       "localizations" : {
         "ja" : {
@@ -12661,6 +12677,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "AI 机器人"
+          }
+        }
+      }
+    },
+    "AI の定期のしごと" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI scheduled tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 定期任务"
           }
         }
       }
@@ -15466,6 +15498,22 @@
         }
       }
     },
+    "この試しの費用：%@（今月の予算に数えます）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This try cost %@ (counted in this month's budget)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次试运行的费用：%@（计入本月预算）"
+          }
+        }
+      }
+    },
     "この購読 URL を削除" : {
       "localizations" : {
         "en" : {
@@ -15526,6 +15574,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已有的帖子和提交情况会保留。"
+          }
+        }
+      }
+    },
+    "これまでの投稿は残ります。投稿した論文の記録も消えるので、同じしごとを作り直すと同じ論文をもう一度紹介することがあります。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its posts stay. The record of the papers it posted goes too, so a new task may share the same papers again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已发布的内容会保留。已发布论文的记录也会删除，因此重新创建同样的任务时可能会再次介绍相同的论文。"
           }
         }
       }
@@ -23594,6 +23658,22 @@
         }
       }
     },
+    "今すぐ試す" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try it now"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即试运行"
+          }
+        }
+      }
+    },
     "今すぐ（順番待ち）" : {
       "localizations" : {
         "en" : {
@@ -24582,6 +24662,38 @@
         }
       }
     },
+    "作った人：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Made by %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建者：%@"
+          }
+        }
+      }
+    },
+    "作った人：管理者" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Made by an admin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建者：管理员"
+          }
+        }
+      }
+    },
     "作った購読 URL" : {
       "localizations" : {
         "en" : {
@@ -25170,6 +25282,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "候选"
+          }
+        }
+      }
+    },
+    "候補 %lld 件から %lld 件" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "候補 %1$lld 件から %2$lld 件"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld picked from %1$lld candidates"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从 %1$lld 篇候选中选出 %2$lld 篇"
           }
         }
       }
@@ -26780,6 +26914,92 @@
         }
       }
     },
+    "前回：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last run: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次：%@"
+          }
+        }
+      }
+    },
+    "前回：%@ · 失敗" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last run: %@ · Failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次：%@ · 失败"
+          }
+        }
+      }
+    },
+    "前回：%@ · 失敗：%@" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "前回：%1$@ · 失敗：%2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last run: %1$@ · Failed: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次：%1$@ · 失败：%2$@"
+          }
+        }
+      }
+    },
+    "前回：%@ · 投稿しました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last run: %@ · Posted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次：%@ · 已发布"
+          }
+        }
+      }
+    },
+    "前回：%@ · 新しい論文なし" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last run: %@ · Nothing new"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次：%@ · 没有新论文"
+          }
+        }
+      }
+    },
     "前日" : {
       "localizations" : {
         "en" : {
@@ -28190,6 +28410,22 @@
         }
       }
     },
+    "失敗しました：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失败：%@"
+          }
+        }
+      }
+    },
     "嫌がらせ" : {
       "localizations" : {
         "en" : {
@@ -28506,6 +28742,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加到收件人"
+          }
+        }
+      }
+    },
+    "実行しています…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在运行…"
           }
         }
       }
@@ -29050,6 +29302,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "发布"
+          }
+        }
+      }
+    },
+    "投稿される内容" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What would be posted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将要发布的内容"
           }
         }
       }
@@ -32496,6 +32764,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择一个版本，即可查看它与上一个版本或当前版本的差异。恢复版本需在电脑上进行。"
+          }
+        }
+      }
+    },
+    "次は %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "next %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下次 %@"
           }
         }
       }
@@ -43401,6 +43685,22 @@
         }
       }
     },
+    "紹介する新しい論文は見つかりませんでした（この設定では何も投稿しません）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No new papers to share were found (with these settings nothing is posted)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有找到需要介绍的新论文（按此设置不会发布任何内容）"
+          }
+        }
+      }
+    },
     "過去 n 日" : {
       "localizations" : {
         "en" : {
@@ -43737,6 +44037,22 @@
         }
       }
     },
+    "試せませんでした" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't try it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法试运行"
+          }
+        }
+      }
+    },
     "適用" : {
       "localizations" : {
         "en" : {
@@ -44021,6 +44337,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将行移到回收站"
+          }
+        }
+      }
+    },
+    "試しています…（論文を集めて、AI が選んでいます。1〜2 分かかることがあります）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trying it… (collecting papers and letting the AI pick; this can take a minute or two)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在试运行…（正在收集论文并由 AI 挑选，可能需要一两分钟）"
+          }
+        }
+      }
+    },
+    "試しです。チャンネルには投稿されません。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is only a try: nothing is posted to the channel."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这只是试运行，不会发布到频道。"
+          }
+        }
+      }
+    },
+    "追加・編集はパソコンか Web のチャンネルの設定から" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add or edit them in the channel settings on a computer or the web"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在电脑或网页版的频道设置中添加或编辑"
           }
         }
       }

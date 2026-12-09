@@ -37,17 +37,21 @@ struct AiStatusOut: Decodable, Equatable {
     var available: Bool
     var summaryAvailable: Bool
     var agents: [AiAgentPublic]
+    /// M241 (docs/AI.md §15.14): members may make the bots' scheduled tasks here (the administrator's switch is on and AI
+    /// is available). False on an older server.
+    var memberTasks: Bool
 
-    init(available: Bool, summaryAvailable: Bool, agents: [AiAgentPublic]) {
+    init(available: Bool, summaryAvailable: Bool, agents: [AiAgentPublic], memberTasks: Bool = false) {
         self.available = available
         self.summaryAvailable = summaryAvailable
         self.agents = agents
+        self.memberTasks = memberTasks
     }
 
     /// A server without AI (GET /ai/status 404) or one that said no: every AI entry point hidden.
     static let unavailable = AiStatusOut(available: false, summaryAvailable: false, agents: [])
 
-    enum CodingKeys: String, CodingKey { case available, summaryAvailable, agents }
+    enum CodingKeys: String, CodingKey { case available, summaryAvailable, agents, memberTasks }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -55,6 +59,7 @@ struct AiStatusOut: Decodable, Equatable {
         summaryAvailable = try c.decodeIfPresent(Bool.self, forKey: .summaryAvailable) ?? false
         // One malformed agent does not hide the others.
         agents = (try? c.decodeIfPresent([Lenient<AiAgentPublic>].self, forKey: .agents))?.compactMap(\.value) ?? []
+        memberTasks = (try? c.decodeIfPresent(Bool.self, forKey: .memberTasks)) ?? false
     }
 }
 
