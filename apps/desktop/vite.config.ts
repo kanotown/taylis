@@ -63,5 +63,14 @@ export default defineConfig({
     // The app, and the share links' public page (no session, no sync: an entry of its own).
     rollupOptions: { input: { main: "index.html", share: "share.html" } },
   },
-  test: { environment: "node", include: ["tests/**/*.test.{ts,tsx}"], setupFiles: ["tests/setup.ts"] },
+  test: {
+    environment: "node",
+    include: ["tests/**/*.test.{ts,tsx}"],
+    setupFiles: ["tests/setup.ts"],
+    // CI's 4 cores run every file at once: a test that takes 0.8 s here took 5.3 s there, passed the
+    // default 5 s and failed the rest of its file with it (historyPlaces, 2026-12-05). Slow is not wrong;
+    // the timed checks have their own limits.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
+  },
 });
