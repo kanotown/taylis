@@ -442,6 +442,9 @@
     <string name="change_password_screen_this_is_your_first_sign_in">This is your first sign-in, so set a new password.</string>
     <string name="channel_browser_dialog_archived">Archived</string>
     <string name="channel_browser_dialog_filter_by_name_or_topic">Filter by name or topic</string>
+    <string name="channel_browser_dialog_guest_empty">No channels to join yet. Channels an administrator opens to guests show up here.</string>
+    <string name="channel_browser_dialog_guest_joinable">Guests can join</string>
+    <string name="channel_browser_dialog_guest_note">Channels guests can join. Once you join, you\'ll see their messages and members.</string>
     <string name="channel_browser_dialog_joined">Joined</string>
     <string name="channel_details_header_mute">Mute</string>
     <string name="channel_details_header_mute_for_8_hours">Mute for 8 hours</string>
@@ -785,6 +788,9 @@
     <string name="dialogs_convert_to_public_channel">Convert to public channel</string>
     <string name="dialogs_e_g_share_design_review_requests">e.g. Share design review requests and results</string>
     <string name="dialogs_e_g_weekly_progress_updates">e.g. Weekly progress updates</string>
+    <string name="dialogs_guest_joinable">Guests can join</string>
+    <string name="dialogs_guest_joinable_info">Guests can join this channel</string>
+    <string name="dialogs_guest_joinable_note">Guests can join it themselves from \"Browse channels\". A guest who joins can read earlier messages too.</string>
     <string name="dialogs_leave_this_channel">Leave this channel?</string>
     <string name="dialogs_make_private">Make private</string>
     <string name="dialogs_make_public">Make public</string>

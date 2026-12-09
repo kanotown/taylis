@@ -120,7 +120,7 @@ fun HomeScreen(
     /** Opens a conversation from a row. */
     onSelect: (String) -> Unit,
     onTile: (HomeTile) -> Unit,
-    /** 「チャンネルを追加」: the channel browser (which also makes one). */
+    /** 「チャンネルを追加」: the channel browser (which also makes one); a guest's 「チャンネルを探す」 (M244). */
     onAddChannel: () -> Unit,
     /** 「すべての DM」: the DM tab. */
     onAllDms: () -> Unit,
@@ -272,7 +272,10 @@ fun HomeScreen(
                     if (sections.channels.isEmpty() && !groupUnread) {
                         item(key = "channels-empty") { Box(Modifier.folding(this)) { EmptyHint(stringResource(R.string.home_screen_you_havent_joined_any_channels)) } }
                     }
-                    if (!isGuest) item(key = "channels-add") { ActionRow(Icons.Default.Add, stringResource(R.string.home_screen_add_channels), onClick = onAddChannel, modifier = Modifier.folding(this)) }
+                    // M244: a guest finds the channels open to guests here (「チャンネルを探す」: they create none).
+                    item(key = "channels-add") {
+                        ActionRow(Icons.Default.Add, stringResource(if (isGuest) R.string.common_browse_channels else R.string.home_screen_add_channels), onClick = onAddChannel, modifier = Modifier.folding(this))
+                    }
                 }
                 // M24: everyone's work logs, after the channels; someone else's are quiet unread (SYNC_PROTOCOL.md §10.5).
                 if (sections.times.isNotEmpty() || canCreateTimes) {

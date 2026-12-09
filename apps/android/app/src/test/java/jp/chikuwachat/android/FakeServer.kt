@@ -486,10 +486,12 @@ class FakeServer {
             setCalls.add(lastReadSeq)
             return this@FakeServer.markRead(userId, channelId, lastReadSeq, mode = "set")
         }
+        // Like the server (channels/service.py): archived channels are not offered for joining. M13e: a guest is shown
+        // only their own channels, and (M244) those open to guests (guest_open: public, not a times).
         override suspend fun publicChannels(): List<ChannelOut> =
-            if (users[userId]?.role == "guest") emptyList() // M13e: guests are shown only their own channels
-            // Like the server (channels/service.py): archived channels are not offered for joining.
-            else channels.values.filter { it.channel.type == "public" && !it.channel.archived && userId !in it.members }.map { it.channel.copy(membership = null, memberCount = it.members.size) }
+            channels.values.filter { it.channel.type == "public" && !it.channel.archived && userId !in it.members }
+                .filter { users[userId]?.role != "guest" || (it.channel.guestJoinable && it.channel.timesOwnerId == null) }
+                .map { it.channel.copy(membership = null, memberCount = it.members.size) }
         override suspend fun threads(filter: String, cursor: String?, limit: Int): ThreadListOut { maybeFail(); return this@FakeServer.threads(userId, filter, cursor, limit) }
         override suspend fun threadState(messageId: String): ThreadState { maybeFail(); return this@FakeServer.threadState(userId, messageId) }
         override suspend fun markThreadRead(messageId: String, lastReadSeq: Int): ThreadState {

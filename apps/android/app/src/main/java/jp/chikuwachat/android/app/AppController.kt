@@ -2351,7 +2351,7 @@ class AppController(private val app: Application) {
     }
     suspend fun listFiles(channelId: String? = null, query: String? = null, cursor: String? = null): Result<jp.chikuwachat.android.api.FileListOut> =
         attempt { api!!.listFiles(channelId, query, cursor) }
-    /** M11h: every public channel plus my private ones, for the channel browser. */
+    /** M11h: every public channel plus my private ones, for the channel browser (M244: a guest's, theirs and those open to guests). */
     suspend fun browseChannels(): Result<List<jp.chikuwachat.android.api.ChannelOut>> =
         attempt { api!!.channels(includePublic = true).filter { it.type == "public" || it.type == "private" } }
 
@@ -3456,8 +3456,14 @@ class AppController(private val app: Application) {
     /** The channels I may add events to: those I may post in, not archived (§3). */
     fun writableCalendars(): List<jp.chikuwachat.android.sync.ChannelState> = CalendarChannels.writable(store.channels.values, isAdmin)
 
-    /** M13e: confined to the channels they were added to; browsing and creation are hidden. */
+    /**
+     * M13e: confined to the channels they were added to; creation is hidden. M244: they browse only the channels open
+     * to guests, and join them without a preview.
+     */
     val isGuest: Boolean get() = me?.role == "guest"
+
+    /** M142 (docs/ROLES.md): whether I have the capability ([UserMe.can]); what to show, the server checks anyway. */
+    fun can(capability: String): Boolean = me?.can(capability) == true
 
     /** M16b: one page of results (30, like the desktop); a failure shows as the error snackbar. */
     suspend fun searchMessages(query: SearchRequest, offset: Int = 0): Result<SearchOut> =
@@ -4070,6 +4076,15 @@ class AppController(private val app: Application) {
     fun clearMyPause() {
         scope.launch { updateProfileJson(jp.chikuwachat.android.ui.PresenceRules.clearPauseBody()) }
     }
+
+    /**
+     * M244 (administrators and managers, docs/SECURITY.md §3.1): guests may find and join the channel themselves. The
+     * answer replaces the channel in the Store; a refusal (409 guest_joinable_invalid, 403) is the app's error.
+     */
+    suspend fun setGuestJoinable(channelId: String, on: Boolean): Boolean = attempt {
+        store.upsertChannel(api!!.updateChannel(channelId, guestJoinable = on))
+        true
+    }.getOrElse { error = describe(it); false }
 
     /** M15b: public → private (owner / admin) or private → public (an admin who is a member, L4). */
     suspend fun convertChannel(channelId: String, type: String): Boolean = attempt {

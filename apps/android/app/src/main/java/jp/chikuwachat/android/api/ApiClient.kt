@@ -300,10 +300,13 @@ class ApiClient(
     /** M13d: owner or administrator; the channel becomes writable again. */
     suspend fun unarchiveChannel(id: String): ChannelOut = request("POST", "/api/v1/channels/$id/unarchive", buildJsonObject {})
 
-    /** `postingPolicy` (M15a) and `type` (M15b: "public" / "private") are for owners and admins. */
+    /**
+     * `postingPolicy` (M15a) and `type` (M15b: "public" / "private") are for owners and admins; `guestJoinable` (M244)
+     * for administrators and managers (channels.manage; 409 guest_joinable_invalid on a private channel or a times).
+     */
     suspend fun updateChannel(
         channelId: String, topic: String? = null, name: String? = null, purpose: String? = null,
-        postingPolicy: String? = null, type: String? = null,
+        postingPolicy: String? = null, type: String? = null, guestJoinable: Boolean? = null,
     ): ChannelOut =
         request("PATCH", "/api/v1/channels/$channelId", buildJsonObject {
             topic?.let { put("topic", it) }
@@ -311,6 +314,7 @@ class ApiClient(
             purpose?.let { put("purpose", it) }
             postingPolicy?.let { put("posting_policy", it) }
             type?.let { put("type", it) }
+            guestJoinable?.let { put("guest_joinable", it) }
         })
 
     /** M35: `level` null follows the overall setting; `muted` null leaves the mute-until-unmuted as it is. */

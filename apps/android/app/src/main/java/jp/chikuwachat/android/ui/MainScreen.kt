@@ -938,8 +938,9 @@ fun MainScreen(controller: AppController) {
                             },
                             modifier = Modifier.semantics { stateDescription = if (groupUnread) L10n.str(R.string.main_screen_on) else L10n.str(R.string.common_off) },
                         )
+                        // M244: a guest browses too (the channels open to guests), but creates none.
+                        DropdownMenuItem(text = { Text(stringResource(R.string.common_browse_channels)) }, onClick = { menuOpen = false; dialog = MainDialog.BROWSE })
                         if (!controller.isGuest) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.common_browse_channels)) }, onClick = { menuOpen = false; dialog = MainDialog.BROWSE })
                             DropdownMenuItem(text = { Text(stringResource(R.string.common_create_channel)) }, onClick = { menuOpen = false; dialog = MainDialog.NEW_CHANNEL })
                         }
                         DropdownMenuItem(text = { Text(stringResource(R.string.main_screen_member_directory)) }, onClick = { menuOpen = false; dialog = MainDialog.DIRECTORY })

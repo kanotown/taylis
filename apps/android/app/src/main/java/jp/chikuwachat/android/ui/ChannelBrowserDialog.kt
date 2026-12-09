@@ -54,11 +54,14 @@ import androidx.compose.ui.res.stringResource
  * 「チャンネルを探す」 (M11h): every public channel plus my private ones, with member counts; join, leave or
  * create. Archived channels are left out of the sidebar, so this is where they are opened (read-only; an
  * owner or admin can unarchive from its channel info). M27: tapping a public channel I have not joined opens its
- * preview (read before joining).
+ * preview (read before joining). M244 (docs/SECURITY.md §3.1): a guest lists their channels and those open to guests,
+ * with no 「作成」; a row they are not in opens nothing (no preview: its people are not theirs to see before), 「参加」
+ * joins and opens it. Everyone else sees 「ゲストも参加可」 on the channels open to guests ([GuestJoinable]).
  */
 @Composable
 fun ChannelBrowserDialog(controller: AppController, version: Int, onDismiss: () -> Unit, onOpen: (String) -> Unit, onCreate: () -> Unit) {
     val store = controller.store
+    val guest = controller.isGuest
     var listed by remember { mutableStateOf<List<ChannelOut>?>(null) }
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -76,12 +79,16 @@ fun ChannelBrowserDialog(controller: AppController, version: Int, onDismiss: () 
             }
             .sortedWith(compareBy<ChannelOut> { it.archived }.thenByDescending { it.memberCount ?: 0 }.thenBy { it.name ?: "" })
     }
+    // `version` keeps membership current after a join / leave elsewhere.
+    val emptyLine = remember(rows, query, guest, version) {
+        GuestJoinable.emptyLine(rows, query, guest) { store.channel(it.id)?.isMember ?: (it.membership != null) }
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(12.dp), shape = RoundedCornerShape(20.dp), tonalElevation = 2.dp) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.common_browse_channels), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { onDismiss(); onCreate() }) { Text(stringResource(R.string.common_create)) }
+                    if (!guest) TextButton(onClick = { onDismiss(); onCreate() }) { Text(stringResource(R.string.common_create)) }
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = stringResource(R.string.common_close)) }
                 }
                 OutlinedTextField(
@@ -90,19 +97,25 @@ fun ChannelBrowserDialog(controller: AppController, version: Int, onDismiss: () 
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+                if (guest) {
+                    Text(
+                        stringResource(R.string.channel_browser_dialog_guest_note),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
                 LazyColumn(Modifier.weight(1f)) {
-                    when {
-                        listed == null -> item { Text(stringResource(R.string.common_loading), modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        rows.isEmpty() -> item { Text(stringResource(R.string.common_nothing_found), modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        else -> items(rows, key = { it.id }) { channel ->
+                    if (listed == null) {
+                        item { Text(stringResource(R.string.common_loading), modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    } else {
+                        items(rows, key = { it.id }) { channel ->
                             // `version` keeps membership current after a join / leave elsewhere.
                             val mine = remember(version, channel.id) { store.channel(channel.id)?.isMember ?: (channel.membership != null) }
                             // M27: a public channel I have not joined opens to be read first (SYNC_PROTOCOL.md §7.6.1);
-                            // 「参加」 still joins at once.
-                            val previewable = !mine && channel.type == "public" && !controller.isGuest
+                            // 「参加」 still joins at once. M244: never for a guest (no preview).
                             Row(
                                 Modifier.fillMaxWidth()
-                                    .clickable(enabled = mine || previewable) {
+                                    .clickable(enabled = GuestJoinable.rowOpens(channel, mine, guest)) {
                                         if (!mine) controller.notePublicChannel(channel)
                                         onOpen(channel.id); onDismiss()
                                     }
@@ -117,10 +130,14 @@ fun ChannelBrowserDialog(controller: AppController, version: Int, onDismiss: () 
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(channel.name ?: "", fontWeight = FontWeight.Medium)
+                                        // The labels keep their width; a long name gives way.
+                                        Text(channel.name ?: "", fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                         when {
-                                            channel.archived -> Text(stringResource(R.string.channel_browser_dialog_archived), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
-                                            mine -> Text(stringResource(R.string.channel_browser_dialog_joined), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp))
+                                            channel.archived -> Text(stringResource(R.string.channel_browser_dialog_archived), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))
+                                            mine -> Text(stringResource(R.string.channel_browser_dialog_joined), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))
+                                        }
+                                        if (GuestJoinable.badge(channel, guest)) {
+                                            Text(stringResource(R.string.channel_browser_dialog_guest_joinable), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))
                                         }
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -145,6 +162,14 @@ fun ChannelBrowserDialog(controller: AppController, version: Int, onDismiss: () 
                                 }
                             }
                             HorizontalDivider()
+                        }
+                        emptyLine?.let { line ->
+                            item(key = "empty") {
+                                Text(
+                                    stringResource(if (line == GuestJoinable.Empty.NOTHING_TO_JOIN) R.string.channel_browser_dialog_guest_empty else R.string.common_nothing_found),
+                                    modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }

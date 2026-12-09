@@ -120,7 +120,18 @@ data class UserMe(
      * [locale] / [knowsLocale].
      */
     @SerialName("locale") val localeJson: JsonElement = LOCALE_ABSENT,
+    /**
+     * M142 (docs/ROLES.md): what I may do, as the server's capability names (app/core/roles.py is the table). Switches
+     * that need one ask [can], never the role name. Null from a server before M142 (no key).
+     */
+    val capabilities: List<String>? = null,
 ) {
+    /**
+     * Whether I have the capability (the server checks every call anyway; this is only what to show). A server before
+     * M142 sends none: an administrator may do everything there, anyone else nothing (desktop's `capabilitiesOf`).
+     */
+    fun can(capability: String): Boolean = capabilities?.contains(capability) ?: (role == "admin")
+
     /** My UI language as saved on the server; null = the device's (or an older server). */
     val locale: String? get() = (localeJson as? JsonPrimitive)?.takeIf { it.isString }?.content
 
@@ -400,6 +411,12 @@ data class ChannelOut(
      */
     val filesToDrive: Boolean? = null,
     val filesToDriveEffective: Boolean? = null,
+    /**
+     * M244 (docs/SECURITY.md §3.1): guests may find this channel in 「チャンネルを探す」 and join it themselves (only a
+     * public channel that is not a times; private ones, DMs and times are always false). Every ChannelOut of a server
+     * since M244 carries it; one before it, and channels persisted before, read as false.
+     */
+    val guestJoinable: Boolean = false,
 ) {
     val isDm: Boolean get() = type == "dm" || type == "group_dm"
     val isAnnouncement: Boolean get() = postingPolicy == "owners"

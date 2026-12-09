@@ -230,8 +230,9 @@ private fun UserPicker(users: List<UserPublic>, selected: Set<String>, enabled: 
  * Channel details (M29: a full-screen page in place of the conversation, the app bar's ← and back return to it): D1's
  * header (glyph, name, member count, topic and round buttons: favourite, notifications, search, add), topic and purpose
  * (editable by members), notifications in one row, members with roles and 「メンバーを追加」, links, posting policy,
- * convert, rename, archive, leave. `onClose` leaves the page (also after leaving or archiving); `onSearch` searches
- * this conversation. `version` (M28c): the members' names, presence and status come from the Store.
+ * whether guests may join (M244), convert, rename, archive, leave. `onClose` leaves the page (also after leaving or
+ * archiving); `onSearch` searches this conversation. `version` (M28c): the members' names, presence and status come
+ * from the Store.
  */
 @Composable
 fun ChannelDetailsPane(controller: AppController, channel: ChannelState, version: Int, onClose: () -> Unit, onSearch: () -> Unit = {}) {
@@ -439,6 +440,16 @@ fun ChannelDetailsPane(controller: AppController, channel: ChannelState, version
                     // workspace's choice (said in brackets), or this channel's own. Only with a server that files them.
                     if (controller.drive?.available == true) ChannelFilesChoice(controller, channel.channel)
                 }
+                // M244 (docs/SECURITY.md §3.1): guests may find and join it themselves — administrators and managers
+                // switch it (owners who are neither do not), the other members read one line.
+                when (GuestJoinable.info(channel, controller::can)) {
+                    GuestJoinable.Info.SWITCH -> GuestJoinableSwitch(controller, channel)
+                    GuestJoinable.Info.LINE -> Text(
+                        L10n.str(R.string.dialogs_guest_joinable_info), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                    GuestJoinable.Info.NONE -> Unit
+                }
                 if (ChannelLinks.canEdit(channel, store.me?.role)) {
                     TextButton(onClick = { addingLink = true }, contentPadding = PaddingValues(0.dp)) { Text(L10n.str(R.string.common_add_link)) }
                 }
@@ -449,6 +460,32 @@ fun ChannelDetailsPane(controller: AppController, channel: ChannelState, version
                 }
             }
         }
+    }
+}
+
+/**
+ * M244: 「ゲストも参加できる」 in channel info (administrators and managers, [GuestJoinable.canSet]): PATCH /channels/{id}
+ * `guest_joinable`; the answer replaces the channel in the Store, a refusal is the app's error. The whole row toggles.
+ */
+@Composable
+private fun GuestJoinableSwitch(controller: AppController, channel: ChannelState) {
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    val on = channel.channel.guestJoinable
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = TouchTarget.MIN)
+            .toggleable(value = on, enabled = !saving, role = Role.Switch, onValueChange = { next ->
+                saving = true
+                scope.launch { try { controller.setGuestJoinable(channel.id, next) } finally { saving = false } }
+            })
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(L10n.str(R.string.dialogs_guest_joinable), style = MaterialTheme.typography.bodyMedium)
+            Text(L10n.str(R.string.dialogs_guest_joinable_note), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = on, onCheckedChange = null, enabled = !saving)
     }
 }
 

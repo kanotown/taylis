@@ -1032,9 +1032,13 @@ class SyncEngine(
         runCatching { socket.send(ClientFrame.typing(channelId, parentId)) }
     }
 
-    /** Public channels I am not a member of; bootstrap only lists my own channels. */
+    /**
+     * Public channels I am not a member of; bootstrap only lists my own channels. M244 (SECURITY.md §3.1): a guest's
+     * list also has the channels open to guests, but a guest reads one only once in (no preview), so none is kept here:
+     * they stay in the channel browser (its own GET), and no list (✏️, the recent conversations) offers to open one.
+     */
     suspend fun loadBrowsableChannels() {
-        val listed = runCatching { api.publicChannels() }.getOrNull() ?: return
+        val listed = if (store.me?.role == "guest") emptyList() else runCatching { api.publicChannels() }.getOrNull() ?: return
         val ids = listed.map { it.id }.toSet()
         listed.filter { store.channel(it.id) == null }.forEach { store.upsertChannel(it, isMember = false) }
         // The one being read as a preview (§7.6.1) stays even when the list no longer has it: an archived channel

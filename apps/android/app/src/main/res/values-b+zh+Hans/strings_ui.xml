@@ -440,6 +440,9 @@
     <string name="change_password_screen_this_is_your_first_sign_in">这是首次登录，请设置新密码。</string>
     <string name="channel_browser_dialog_archived">已归档</string>
     <string name="channel_browser_dialog_filter_by_name_or_topic">按名称或主题筛选</string>
+    <string name="channel_browser_dialog_guest_empty">暂无可加入的频道。管理员向访客开放的频道会显示在这里。</string>
+    <string name="channel_browser_dialog_guest_joinable">访客可加入</string>
+    <string name="channel_browser_dialog_guest_note">访客可以加入的频道。加入后即可看到消息和成员。</string>
     <string name="channel_browser_dialog_joined">已加入</string>
     <string name="channel_details_header_mute">静音</string>
     <string name="channel_details_header_mute_for_8_hours">静音 8 小时</string>
@@ -780,6 +783,9 @@
     <string name="dialogs_convert_to_public_channel">转换为公开频道</string>
     <string name="dialogs_e_g_share_design_review_requests">例如：分享设计评审的请求和结果</string>
     <string name="dialogs_e_g_weekly_progress_updates">例如：每周进度分享</string>
+    <string name="dialogs_guest_joinable">访客可加入</string>
+    <string name="dialogs_guest_joinable_info">访客也可以加入此频道</string>
+    <string name="dialogs_guest_joinable_note">访客可以通过“浏览频道”自行加入。加入的访客也能阅读以前的消息。</string>
     <string name="dialogs_leave_this_channel">退出此频道？</string>
     <string name="dialogs_make_private">设为私密</string>
     <string name="dialogs_make_public">设为公开</string>

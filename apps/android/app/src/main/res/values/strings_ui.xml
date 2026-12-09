@@ -440,6 +440,9 @@
     <string name="change_password_screen_this_is_your_first_sign_in">初回ログインのため、新しいパスワードを設定してください。</string>
     <string name="channel_browser_dialog_archived">アーカイブ済み</string>
     <string name="channel_browser_dialog_filter_by_name_or_topic">名前やトピックで絞り込む</string>
+    <string name="channel_browser_dialog_guest_empty">参加できるチャンネルはまだありません。管理者がゲストにも開いたチャンネルがここに出ます。</string>
+    <string name="channel_browser_dialog_guest_joinable">ゲストも参加可</string>
+    <string name="channel_browser_dialog_guest_note">ゲストが参加できるチャンネルです。参加すると、メッセージとメンバーが見えるようになります。</string>
     <string name="channel_browser_dialog_joined">参加中</string>
     <string name="channel_details_header_mute">ミュート</string>
     <string name="channel_details_header_mute_for_8_hours">8 時間ミュート</string>
@@ -780,6 +783,9 @@
     <string name="dialogs_convert_to_public_channel">公開チャンネルに変換</string>
     <string name="dialogs_e_g_share_design_review_requests">例：デザインレビューの依頼と結果を共有する</string>
     <string name="dialogs_e_g_weekly_progress_updates">例：週次の進捗共有</string>
+    <string name="dialogs_guest_joinable">ゲストも参加できる</string>
+    <string name="dialogs_guest_joinable_info">ゲストも参加できるチャンネルです</string>
+    <string name="dialogs_guest_joinable_note">ゲストが「チャンネルを探す」から自分で参加できます。参加したゲストは過去のメッセージも読めます。</string>
     <string name="dialogs_leave_this_channel">このチャンネルを退出しますか？</string>
     <string name="dialogs_make_private">非公開にする</string>
     <string name="dialogs_make_public">公開にする</string>
