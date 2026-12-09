@@ -119,8 +119,11 @@ export type BookmarkListOut = components["schemas"]["BookmarkListOut"];
 export type TimesFeedOut = components["schemas"]["TimesFeedOut"];
 export type ReadAllScope = components["schemas"]["ReadAllIn"]["scope"];
 
-/** Administration (M11e). */
-export type AdminUserOut = components["schemas"]["AdminUserOut"];
+/**
+ * Administration (M11e). M242 (docs/SIGN_IN.md §16.6): `joined_by_invite` (made with an invite link, not a recovery
+ * link; null for a manager) is missing from a server before it.
+ */
+export type AdminUserOut = Omit<components["schemas"]["AdminUserOut"], "joined_by_invite"> & { joined_by_invite?: boolean | null };
 /** M116 (docs/ANALYTICS.md §4): the administrators' analytics. */
 export type AnalyticsOverviewOut = components["schemas"]["AnalyticsOverviewOut"];
 export type AnalyticsMemberOut = components["schemas"]["AnalyticsMemberOut"];
@@ -275,6 +278,28 @@ export type ReauthRequest = components["schemas"]["ReauthRequest"];
 export type ReauthOut = components["schemas"]["ReauthOut"];
 /** The administrators' list's summary of someone's methods (docs/SIGN_IN.md §5.8). */
 export type SignInMethodKind = NonNullable<components["schemas"]["AdminUserOut"]["sign_in_methods"]>[number];
+/** M242 (docs/SIGN_IN.md §16.6): what merging a new invited account (source) into an old one (target) would do. */
+export interface MergeChannelRef {
+  id: string;
+  name: string;
+}
+export interface AccountMergePreviewOut {
+  source: AdminUserOut;
+  target: AdminUserOut;
+  role_after: string;
+  /** The sign-in methods that move to the old account. */
+  sign_in_methods: SignInMethodKind[];
+  /** The new account's password (and its two-factor state) replaces the old one's. */
+  password_moves: boolean;
+  channels_joined: MergeChannelRef[];
+  /** A guest result leaves the channels the new account was not in. */
+  channels_left: MergeChannelRef[];
+  dms_moved: number;
+  /** DMs whose members the old account already has a DM with: they stay with the deleted new account. */
+  dms_kept: number;
+  messages: number;
+  reactions: number;
+}
 export type SignInReminderOut = components["schemas"]["SignInReminderOut"];
 
 /** Two-factor authentication (M12i). */

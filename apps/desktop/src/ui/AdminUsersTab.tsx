@@ -1,10 +1,12 @@
-import { Copy, KeyRound, LogIn, LogOut, MoreHorizontal, Pencil, Search, ShieldCheck, ShieldOff, UserCheck, UserPlus, UserX } from "lucide-react";
+import { Copy, KeyRound, LogIn, LogOut, Merge, MoreHorizontal, Pencil, Search, ShieldCheck, ShieldOff, UserCheck, UserPlus, UserX } from "lucide-react";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 import { describeError } from "../api/errors";
 import type { AdminUserOut, Role } from "../api/types";
 import type { AppController } from "../state/app";
+import { AdminMergeAccountsDialog } from "./AdminMergeAccounts";
 import { AdminSignInMethodsDialog } from "./AdminSignInMethods";
+import { canMergeFrom } from "./mergeCandidates";
 import { methodsSummary } from "./signIn";
 import { readUsersView, USER_FILTERS, USER_SORTS, userFilterCounts, type UserFilter, type UserSort, visibleUsers, matchesUserSearch, writeUsersView } from "./adminUsers";
 import { Avatar } from "./Avatar";
@@ -40,6 +42,8 @@ export function UsersTab({ controller }: { controller: AppController }) {
   const [renaming, setRenaming] = useState<AdminUserOut | null>(null);
   // M215: 「ログイン方法」 (someone's methods, 外す, 復帰リンク).
   const [signingIn, setSigningIn] = useState<AdminUserOut | null>(null);
+  // M242: 「昔のアカウントにまとめる」 (the new invited account whose ⋯ was opened).
+  const [merging, setMerging] = useState<AdminUserOut | null>(null);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [view, setView] = useState(readUsersView);
@@ -220,6 +224,7 @@ export function UsersTab({ controller }: { controller: AppController }) {
                   onRevokeSessions={() => void run(async () => { await controller.api!.adminRevokeSessions(user.id); })}
                   onResetTotp={() => void run(async () => { await controller.api!.adminResetTotp(user.id); })}
                   onSignInMethods={user.role === "bot" || anonymized || user.sign_in_methods === undefined ? null : () => setSigningIn(user)}
+                  onMerge={canMergeFrom(user, { manage, self }) ? () => setMerging(user) : null}
                   onDeactivate={() => void run(async () => { await controller.api!.adminUpdateUser(user.id, { deactivated: true }); })}
                   onReactivate={() => void run(async () => { await controller.api!.adminUpdateUser(user.id, { deactivated: false }); })}
                   onAnonymize={anonymized || self || user.role === "bot" ? null : () => setConfirm(user)}
@@ -232,6 +237,19 @@ export function UsersTab({ controller }: { controller: AppController }) {
       )}
       {signingIn && (
         <AdminSignInMethodsDialog controller={controller} user={signingIn} onClose={() => setSigningIn(null)} onChanged={() => void load()} />
+      )}
+      {merging && users && (
+        <AdminMergeAccountsDialog
+          controller={controller}
+          source={merging}
+          users={users}
+          onClose={() => setMerging(null)}
+          onMerged={(merged) => {
+            setMerging(null);
+            controller.setNotice(t("admin.merge.done", { username: merged.username }));
+            void load();
+          }}
+        />
       )}
       {profiling && (
         <ProfileEditor
@@ -328,8 +346,9 @@ function lastLoginTitle(user: AdminUserOut): string {
  * A row's ⋯ menu: what the row's buttons did before 2026-10-04, by the same rules. Someone else, active: role (not for
  * bots), ユーザー名を変更, パスワード再設定, セッション失効, 2FA を解除 (with 2FA), 無効化. Someone else, deactivated:
  * 再有効化, ユーザー名を変更, 匿名化 (not twice). Me: ユーザー名を変更 only. An anonymized person cannot be renamed.
+ * M242: 「昔のアカウントにまとめる…」 on an active person who joined with an invite link (administrators only).
  */
-function UserActions({ user, self, busy, manage, onEditProfile, onRole, onRename, onResetPassword, onRevokeSessions, onResetTotp, onSignInMethods, onDeactivate, onReactivate, onAnonymize }: {
+function UserActions({ user, self, busy, manage, onEditProfile, onRole, onRename, onResetPassword, onRevokeSessions, onResetTotp, onSignInMethods, onMerge, onDeactivate, onReactivate, onAnonymize }: {
   user: AdminUserOut;
   self: boolean;
   busy: boolean;
@@ -343,6 +362,8 @@ function UserActions({ user, self, busy, manage, onEditProfile, onRole, onRename
   onResetTotp: () => void;
   /** M215: 「ログイン方法」 (a server before M214, and bots: none). */
   onSignInMethods: (() => void) | null;
+  /** M242: 「昔のアカウントにまとめる…」 (an active person who joined with an invite link; administrators only). */
+  onMerge: (() => void) | null;
   onDeactivate: () => void;
   onReactivate: () => void;
   onAnonymize: (() => void) | null;
@@ -410,6 +431,11 @@ function UserActions({ user, self, busy, manage, onEditProfile, onRole, onRename
             {onSignInMethods && (
               <MenuItem disabled={busy} title={t("admin.users.signInMethodsTitle")} onSelect={onSignInMethods}>
                 <LogIn size={14} /> {t("admin.users.signInMethods")}
+              </MenuItem>
+            )}
+            {onMerge && (
+              <MenuItem disabled={busy} title={t("admin.users.mergeTitle")} onSelect={onMerge}>
+                <Merge size={14} /> {t("admin.users.merge")}
               </MenuItem>
             )}
             <MenuSeparator />
