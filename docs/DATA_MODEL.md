@@ -184,6 +184,9 @@ CREATE INDEX devices_user_enabled_idx ON devices (user_id) WHERE enabled;
 ```
 
 - ログインのたびに 1 行作る (クライアントが `platform` / `device_name` / `app_version` を送る)。
+  `app_version` は Desktop がタグの版（`0.1.112`）、iOS が「版 (ビルド)」（`1.1.1 (159)`）、Android が「versionName (versionCode)」
+  （`1.1.2 (62)`）、ブラウザは送らない（null。2026-12-09 までは `0.1.0`、iOS ビルド 159 までは固定の `0.1.0`）。どれもセッションが
+  始まるたびに `PUT /devices/current` で送り直す（PUSH_NOTIFICATIONS.md §3）。
   ログアウトやセッション失効で `enabled = false`。セッションは静かに期限切れになるので、有効な (失効も期限切れも
   していない) セッションが 1 つも無い端末は 1 時間ごとの掃除 (app.main の purge ループ) が
   `disabled_reason = 'session_expired'` で無効にし、プッシュの送信直前にも有効なセッションを確かめる

@@ -76,6 +76,10 @@ PUT /api/v1/devices/current
   端末名は `navigator.platform` (どの Mac でも "MacIntel") ではなく、デスクトップ版は「Mac (コンピュータ名)」/
   「Windows (COMPUTERNAME)」(Rust の `computer_name`: macOS は `scutil --get ComputerName`)、ブラウザは
   「Mac (Safari)」「Windows (Edge)」のように user agent から (`apps/desktop/src/platform/deviceName.ts`)。
+- スマホも同じく、セッションが最初につながるたびに `app_version` だけを送り直す（2026-12-09。iOS ビルド 160・Android
+  versionCode 63 から）。iOS は `1.1.1 (159)`、Android は `1.1.2 (62)` の形（それまで iOS は固定の `0.1.0`、どちらもログインの
+  時の版のまま）。ブラウザは版を持たないので送らない（null。前は `0.1.0`）。「ログイン中の端末」は 3 つのクライアントとも
+  最後に使った時刻の後に「· v1.1.1 (159)」のように出す。
 
 ### iOS の配布形態と APNs 環境
 
@@ -753,7 +757,7 @@ http(s) 以外の URL、失敗時に元の通知)、`StoreReleaseTests` (拡張�
   （サーバの「アクティブな端末がある」の判定はそのまま）。
 - サーバの側で古い端末を直す道は採らなかった。`level = all, follows_default = false` のような「古い端末にも分かる実効の
   設定」を返すと、新しい端末にも times ごとに決めた設定に見え、オフに戻したときに残る。端末の `app_version` は iOS が
-  固定の値を送り Web は送らないので、版で配り分けることもできない。
+  固定の値を送り Web は送らないので、版で配り分けることもできない（2026-12-09 から iOS も本当の版を送るが、配り分けはしない）。
 - 代わりに、効く最低の版を明記した：Desktop / Web **v0.1.84**、iOS **ビルド 137**、Android **1.0.33（versionCode 42）**。
   3 つの端末の設定（「他の人の Times もすべて通知」の説明）に「古いアプリ（Desktop v0.1.83・iOS ビルド 136・Android 1.0.32
   まで）には効かないため、各端末のアプリを更新する」を足した。Desktop は前から新しい版を「更新して再起動」のバナーで知らせる
