@@ -21,6 +21,12 @@
  * - M230 (WIKI.md §34.26): text and background colours — Notion's `highlight-red` / `highlight-red_background`, a CSS
  *   colour near one of the nine (`pasteColor`, read by the TextColor and Highlight marks' rules) — and a Notion block's
  *   colour (`block-color-*` on a paragraph, heading, list item or quote) over its line's text.
+ * - 2026-12-10 (WIKI.md §27.2): a line break inside a block (`<br>`: Notion's and Google Docs' Shift+Enter, Slack, mail,
+ *   Taylis's own reading view, which draws a paragraph's lines with `<br>`; a newline where the HTML keeps them) splits
+ *   the line there (`lineBreaks`). ProseMirror reads a `<br>` as a space, so pasted lines ran into one and were saved
+ *   so. The dialect has no break inside a block: a paragraph becomes two, a heading's rest a paragraph, a list item's
+ *   rest a paragraph under it (no extra bullet, number or box), a quote two quoted lines; a trailing `<br>` (drawn as
+ *   nothing) goes; a table's cell and a toggle's title stay one line (a space), code keeps its newlines.
  *
  * Pure DOM work (no editor): tests run it on the clipboard HTML of each source (tests/fixtures/paste/).
  */
@@ -44,7 +50,130 @@ export function pageHtmlFromPaste(html: string, depth = 0): string {
   flattenLists(doc, body);
   for (const table of Array.from(body.querySelectorAll("table"))) if (!table.parentElement?.closest("table")) gridTable(doc, table);
   containers(doc, body, depth);
+  lineBreaks(doc, body);
   return body.innerHTML;
+}
+
+// --- line breaks inside a block ---------------------------------------------------------------------------------------------
+
+/** What holds one line of text the schema reads (a `<br>` in it splits it). */
+const LINE_TAGS = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "DD", "DT", "FIGCAPTION"]);
+const HEADING_TAGS = new Set(["H1", "H2", "H3", "H4", "H5", "H6"]);
+/** The innermost element a `<br>` belongs to: a line, a wrapper of blocks, or a place that keeps one line or its newlines. */
+const BREAK_HOLDER = "p, h1, h2, h3, h4, h5, h6, li, dd, dt, figcaption, [data-list-line], [data-toggle-title], summary, td, th, pre, blockquote, div, section, article, aside, figure, details";
+/** An inline style that keeps newlines (the browser draws each as a line break). */
+const KEEPS_NEWLINES = /white-space\s*:\s*(?:pre|pre-wrap|pre-line|break-spaces)\b/i;
+
+/** Whether a fragment draws anything: text that is not only spaces, a picture, a line break. */
+function drawsSomething(fragment: DocumentFragment | Element): boolean {
+  return (fragment.textContent ?? "").trim() !== "" || fragment.querySelector("img, br, input") !== null;
+}
+
+/**
+ * Each line break inside a block (see the module comment) as the line split there. Runs last, on the blocks the steps
+ * before made (`[data-list-line]` from lists, callouts' and toggles' blocks; tables are one-line cells by then).
+ */
+function lineBreaks(doc: Document, body: HTMLElement): void {
+  // Newlines kept by an inline style (`white-space: pre-wrap` on a span) are drawn as breaks: made `<br>` first.
+  const walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const kept: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node as Text;
+    if (!/[\r\n]/.test(text.data) || text.parentElement?.closest("pre, code, td, th")) continue;
+    let keeps = false;
+    for (let el = text.parentElement; el && el !== body; el = el.parentElement) {
+      if (el.hasAttribute("style") && /white-space\s*:/i.test(el.getAttribute("style") ?? "")) {
+        keeps = KEEPS_NEWLINES.test(el.getAttribute("style") ?? "");
+        break;
+      }
+    }
+    if (keeps) kept.push(text);
+  }
+  for (const text of kept) {
+    const parts = text.data.replace(/\r\n?/g, "\n").split("\n");
+    const nodes: Node[] = [];
+    parts.forEach((part, k) => {
+      if (k > 0) nodes.push(doc.createElement("br"));
+      if (part) nodes.push(doc.createTextNode(part));
+    });
+    text.replaceWith(...nodes);
+  }
+  for (const br of Array.from(body.querySelectorAll("br"))) {
+    if (!br.isConnected) continue;
+    const holder = br.parentElement?.closest(BREAK_HOLDER) ?? null;
+    const scope = holder && body.contains(holder) ? holder : body;
+    if (scope.matches("pre, td, th")) continue; // code keeps its newlines; a cell is one line (gridTable)
+    if (scope.matches("[data-toggle-title], summary")) {
+      br.replaceWith(doc.createTextNode(" ")); // a toggle's title is one line
+      continue;
+    }
+    let line: Element;
+    if (LINE_TAGS.has(scope.tagName) || scope.hasAttribute("data-list-line") || (scope.tagName === "DIV" && !hasBlocks(scope) && !isFrame(scope))) line = scope;
+    else {
+      // Loose text in a wrapper (the page, a quote, a div around blocks): its run of inline nodes around the break.
+      const run = inlineRun(scope, br);
+      if (!run.some((node) => (node.textContent ?? "").trim() !== "" || (node instanceof Element && node.querySelector("img, input") !== null) || (node instanceof Element && (node.tagName === "IMG" || node.tagName === "INPUT")))) {
+        // Only breaks between two blocks (Google Docs puts one between a list and a table): nothing to draw.
+        br.remove();
+        continue;
+      }
+      const p = doc.createElement("p");
+      scope.insertBefore(p, run[0]!);
+      p.append(...run);
+      line = p;
+    }
+    splitAt(doc, line, br);
+  }
+}
+
+/** Whether an element holds blocks (then it is a wrapper, not a line). */
+function hasBlocks(el: Element): boolean {
+  return Array.from(el.children).some((child) => BLOCK_TAGS.has(child.tagName) || child.hasAttribute("data-list-line") || isFrame(child));
+}
+
+/** A callout's or a toggle's own elements (never split: their lines are their blocks). */
+function isFrame(el: Element): boolean {
+  return el.hasAttribute("data-callout") || el.hasAttribute("data-callout-body") || el.hasAttribute("data-toggle");
+}
+
+/** The inline nodes of `scope` around the one that holds `br` (up to a block on either side). */
+function inlineRun(scope: Element, br: Element): Node[] {
+  let top: Node = br;
+  while (top.parentNode && top.parentNode !== scope) top = top.parentNode;
+  const isBlock = (node: Node | null) => node instanceof Element && (BLOCK_TAGS.has(node.tagName) || node.hasAttribute("data-list-line") || isFrame(node));
+  let first: Node = top;
+  while (first.previousSibling && !isBlock(first.previousSibling)) first = first.previousSibling;
+  const run: Node[] = [];
+  for (let node: Node | null = first; node && !isBlock(node); node = node.nextSibling) run.push(node);
+  return run;
+}
+
+/**
+ * `line` split at `br` as Enter would split it: what is before stays in a copy of the line (its marks, its kind),
+ * what is after is the next line — a paragraph after a heading or a list item. A break with nothing after it is drawn
+ * as nothing and goes.
+ */
+function splitAt(doc: Document, line: Element, br: Element): void {
+  const after = doc.createRange();
+  after.setStartAfter(br);
+  after.setEnd(line, line.childNodes.length);
+  if (!drawsSomething(after.cloneContents())) {
+    br.remove();
+    return;
+  }
+  const before = doc.createRange();
+  before.setStart(line, 0);
+  before.setEndBefore(br);
+  const head = line.cloneNode(false) as Element;
+  head.append(before.extractContents());
+  br.remove();
+  line.before(head);
+  if (HEADING_TAGS.has(line.tagName) || line.hasAttribute("data-list-line") || line.tagName === "LI") {
+    // The rest of a heading or a list item is a paragraph (no second heading, bullet, number or box).
+    const rest = doc.createElement("p");
+    rest.append(...Array.from(line.childNodes));
+    line.replaceWith(rest);
+  }
 }
 
 // --- Office ---------------------------------------------------------------------------------------------------------------
@@ -163,8 +292,11 @@ function flattenLists(doc: Document, body: HTMLElement): void {
       for (const child of Array.from(item.childNodes)) {
         if (child instanceof Element && (child.tagName === "UL" || child.tagName === "OL")) nested.push(child);
         else if (child instanceof Element && (child.tagName === "INPUT" || child === notionBox)) continue;
-        else if (child instanceof Element && (child.tagName === "P" || child.tagName === "DIV" || child.tagName === "LABEL" || child.tagName === "SPAN") && !child.querySelector("ul, ol, table")) line.append(...Array.from(child.childNodes).filter((n) => !(n instanceof Element && n.tagName === "INPUT")));
-        else line.append(child);
+        else if (child instanceof Element && (child.tagName === "P" || child.tagName === "DIV" || child.tagName === "LABEL" || child.tagName === "SPAN") && !child.querySelector("ul, ol, table")) {
+          // 2026-12-10: a second paragraph of an item is a line of its own (lineBreaks), not run into the first.
+          if ((child.tagName === "P" || child.tagName === "DIV") && drawsSomething(line)) line.append(doc.createElement("br"));
+          line.append(...Array.from(child.childNodes).filter((n) => !(n instanceof Element && n.tagName === "INPUT")));
+        } else line.append(child);
       }
       const sign = box || notionBox || aria !== null ? null : takeCheckSign(line);
       const checked = box ? box.checked || box.hasAttribute("checked") : notionBox ? notionBox.classList.contains("checkbox-on") : aria !== null ? aria === "true" : sign;

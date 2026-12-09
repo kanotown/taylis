@@ -178,6 +178,37 @@ describe("the 見たまま editor on a page", () => {
     expect(saves(api)).toEqual([]);
   });
 
+  it("line breaks (2026-12-10): opening, leaving and Markdown and back save nothing; a line typed in is the only line saved changed", async () => {
+    const bodies = [
+      "- 項目\n  続きの行\n\t続き（タブ）\n- 次\n\n1. 一\n   続き\n2. 二",
+      "　全角で字下げ\n行末に二つ  \n> 引用一\n> 引用二\n::: callout 💡\n一\n二\n:::\n最後",
+      "一\r二\r- a\r  続き\r- b",
+    ];
+    for (const body of bodies) {
+      const { api } = await openPage(body);
+      await edit();
+      await settle(400);
+      fireEvent.click(screen.getByRole("tab", { name: "閲覧" }));
+      await settle(400);
+      const again = await edit();
+      fireEvent.click(screen.getByRole("button", { name: "Markdown" }));
+      await settle(60);
+      fireEvent.click(screen.getByRole("button", { name: "通常" }));
+      await screen.findByRole("textbox", { name: "ページの本文" }, { timeout: 4000 });
+      await settle(400);
+      expect(saves(api)).toEqual([]);
+      expect(api.bodies.get(uid(501))).toBe(body);
+      const editor = (screen.getByRole("textbox", { name: "ページの本文" }) as unknown as { editor: Editor }).editor;
+      expect(editor).not.toBe(again);
+      caretAtEndOf(editor, editor.state.doc.childCount - 1);
+      type(editor, "追");
+      await settle(450);
+      const lines = body.split(/\r\n|\r|\n/);
+      expect(api.bodies.get(uid(501))).toBe(body.slice(0, body.length - lines[lines.length - 1]!.length) + lines[lines.length - 1] + "追");
+      cleanup();
+    }
+  }, 30_000);
+
   it("a merged body from the server comes in: the other person's line appears, mine stays, no extra save", async () => {
     const api = new MergingWiki();
     await openPage(BODY, { api });

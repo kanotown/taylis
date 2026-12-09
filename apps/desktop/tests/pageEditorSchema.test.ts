@@ -11,9 +11,13 @@ import { fileURLToPath } from "node:url";
 import { Editor, type JSONContent } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { readSlashRecents, rememberSlashKey, slashSections } from "../src/ui/docEditor";
+import { type Block, parseBlocksWithLines, type Token } from "../src/ui/markdown";
+import { BlockView } from "../src/ui/MessageBody";
 import { blockPosAt, canPlace, deleteUnit, duplicateUnit, moveUnit, unitAt } from "../src/ui/pageEditorBlocks";
 import { BlockSelection, extendTo, pasteAfterBlocks } from "../src/ui/pageEditorSelection";
 import { containerDepthAt, kindOf, mathSelectable, toolbarState, turnBlocks, turnRange, wrapMath } from "../src/ui/pageEditorToolbar";
@@ -1130,5 +1134,177 @@ describe("M155: the floating toolbar, ⌘/ and 「変換」, the `/` sections, E
     type(editor, "more");
     expect(markdown()).toBe("段落\n次\n- 項目\n- 二\n```\ncode\nmore\n```");
     expect(editor.state.doc.childCount).toBe(5);
+  });
+});
+
+/**
+ * 2026-12-10 (a user's report: line breaks in lists and plain lines gone in the editor, and saved so; WIKI.md §27.2).
+ * The editor shows a page's lines as the reading view reads them and writes back only what was edited; a line break
+ * that reaches the editor as a `<br>` (pasted HTML, the browser's own `insertLineBreak`) splits the line instead of
+ * becoming a space.
+ */
+describe("line breaks: the reading view's lines in the editor, kept when saved", () => {
+  const BODIES: Record<string, string> = {
+    "a paragraph's lines": "一行目\n二行目\n三行目",
+    "a bullet and its continuation indented with spaces": "- 項目\n  続きの行\n- 次",
+    "a bullet and its continuation indented with a tab": "- 項目\n\t続きの行\n- 次",
+    "a bullet and its continuation not indented": "- 項目\n続きの行\n- 次",
+    "a numbered item and its continuation": "1. 一\n   続き\n2. 二",
+    "Notion's import (continuations four spaces in, a child)": "- 項目\n    二行目\n    - 子\n        子の続き\n- 次",
+    "nested lists": "- a\n  - b\n    - c\n- d",
+    "blank lines between items": "- a\n\n- b\n\n\n- c",
+    "two trailing spaces and a trailing backslash": "行末に二つ  \n行末\\\n次の行",
+    "full-width and tab indentation": "　全角で字下げ\n　次の段落\n\t\tタブ\n普通",
+    "CRLF": "一\r\n二\r\n- a\r\n  続き\r\n- b",
+    "lone CR": "一\r二\r- a\r- b",
+    "a quote's lines": "> 一\n> 二\n> - a\n>\n> 三",
+    "a callout's lines": "::: callout 💡\n一\n二\n- a\n  続き\n\n後\n:::",
+    "a checklist and a continuation": "- [ ] a\n  続き\n- [x] b",
+    "Mattermost's soft breaks and a code block": "item1\nitem2  \nitem3\n\n* bullet\n  * sub bullet\n\n```\ncode\n\nmore\n```",
+    "a bold run and a link label over two lines": "**太字が\n次の行まで**\n[ラベル\n続き](https://example.com)",
+  };
+
+  const tokenText = (tokens: readonly Token[]) => tokens.map((token) => (token.kind === "link" ? token.label ?? token.url : "text" in token ? token.text : "")).join("");
+  /** The lines the reading view draws: each with its kind and level (quotes and callouts one level in). */
+  const readerLines = (blocks: readonly Block[], depth = ""): string[] =>
+    blocks.flatMap((block): string[] => {
+      switch (block.kind) {
+        case "paragraph":
+          return block.lines.map((tokens) => `${depth}p ${tokenText(tokens)}`);
+        case "heading":
+          return [`${depth}h${block.level} ${tokenText(block.tokens)}`];
+        case "list":
+          return block.items.map((item) => `${depth}${item.ordered ? "ol" : "ul"}${item.level} ${tokenText(item.tokens)}`);
+        case "task":
+          return block.items.map((item) => `${depth}task${item.level}${item.done ? "x" : ""} ${tokenText(item.tokens)}`);
+        case "quote":
+          return readerLines(block.blocks as Block[], `${depth}> `);
+        case "callout":
+          return readerLines(block.blocks, `${depth}| `);
+        case "codeblock":
+          return [`${depth}code ${block.text}`];
+        default:
+          return [`${depth}${block.kind}`];
+      }
+    });
+  /** The lines the editor draws, in the same terms. */
+  const editorLines = (doc: Editor["state"]["doc"], depth = ""): string[] => {
+    const out: string[] = [];
+    doc.forEach((node) => {
+      const name = node.type.name;
+      if (name === "paragraph") out.push(`${depth}p ${node.textContent}`);
+      else if (name === "heading") out.push(`${depth}h${node.attrs.level} ${node.textContent}`);
+      else if (name === "listLine") out.push(`${depth}${node.attrs.kind === "task" ? `task${node.attrs.level}${node.attrs.checked ? "x" : ""}` : `${node.attrs.kind === "ordered" ? "ol" : "ul"}${node.attrs.level}`} ${node.textContent}`);
+      else if (name === "blockquote") out.push(...editorLines(node, `${depth}> `));
+      else if (name === "callout") out.push(...editorLines(node, `${depth}| `));
+      else if (name === "codeBlock") out.push(`${depth}code ${node.textContent}`);
+      else out.push(`${depth}${name}`);
+    });
+    return out;
+  };
+  const shownByReader = (body: string) => readerLines(parseBlocksWithLines(body, { canvas: true }).blocks);
+  /** The body's lines with line `k` replaced (its own line break kept). */
+  const lineReplaced = (body: string, k: number, line: string) => body.split(/(\r\n|\r|\n)/).map((part, i) => (i === 2 * k ? line : part)).join("");
+
+  it.each(Object.entries(BODIES))("%s: the editor shows the reader's lines; opening and closing writes the same bytes", (_name, body) => {
+    const { editor, markdown } = open(body);
+    expect(editorLines(editor.state.doc)).toEqual(shownByReader(body));
+    expect(markdown()).toBe(body);
+  });
+
+  it.each(Object.entries(BODIES))("%s: a line typed in (the first, the last) changes that line only and reads back as the editor shows it", (_name, body) => {
+    for (const index of ["first", "last"] as const) {
+      const { editor, markdown } = open(body);
+      const block = index === "first" ? 0 : editor.state.doc.childCount - 1;
+      caretInBlock(editor, block);
+      if (!editor.state.selection.$from.parent.isTextblock || editor.state.selection.$from.parent.type.spec.code) continue;
+      type(editor, "追");
+      const written = markdown();
+      expect(shownByReader(written)).toEqual(editorLines(editor.state.doc));
+      // Only one line of the body differs, and it is the line typed in.
+      const was = body.split(/\r\n|\r|\n/);
+      const now = written.split(/\r\n|\r|\n/);
+      expect(now.length).toBe(was.length);
+      const changed = now.map((line, k) => (line === was[k] ? -1 : k)).filter((k) => k >= 0);
+      expect(changed).toHaveLength(1);
+      expect(now[changed[0]!]).toContain("追");
+      expect(written).toBe(lineReplaced(body, changed[0]!, now[changed[0]!]!));
+    }
+  });
+
+  // jsdom has no ClipboardEvent (ProseMirror's pasteHTML makes one).
+  (globalThis as { ClipboardEvent?: unknown }).ClipboardEvent ??= class extends Event {
+    clipboardData = null;
+  };
+  const pasted = (html: string) => {
+    const { editor, markdown } = open("");
+    editor.commands.focus("end");
+    editor.view.pasteHTML(pageHtmlFromPaste(html));
+    return markdown();
+  };
+
+  it("pasted HTML: a <br> splits the line (it used to become a space) — a paragraph, a list item (its rest a line under it), a heading, a quote, loose text", () => {
+    expect(pasted("<p>一行目<br>二行目<br>三行目</p>")).toBe("一行目\n二行目\n三行目");
+    expect(pasted("<ul><li>項目<br>続き</li><li>次</li></ul>")).toBe("- 項目\n続き\n- 次");
+    expect(pasted("<ol><li>手順<br>補足</li><li>次</li></ol>")).toBe("1. 手順\n補足\n2. 次");
+    expect(pasted("<ul><li><input type=checkbox checked>済み<br>メモ</li></ul>")).toBe("- [x] 済み\nメモ");
+    expect(pasted("<h2>見出し<br>二行目</h2>")).toBe("## 見出し\n二行目");
+    expect(pasted("<blockquote>引用一<br>引用二</blockquote>")).toBe("> 引用一\n> 引用二");
+    expect(pasted("一つ目<br>二つ目<br><b>三つ目</b>")).toBe("一つ目\n二つ目\n**三つ目**");
+    // Marks over the break stay on both sides; two breaks are an empty line between.
+    expect(pasted("<p><b>太字の<br>続き</b><br><br>後</p>")).toBe("**太字の**\n**続き**\n\n後");
+  });
+
+  it("pasted HTML: a trailing <br> draws nothing and adds no line; a cell and a toggle's title stay one line; code keeps its newlines", () => {
+    expect(pasted("<p>a<br></p><p>b</p>")).toBe("a\nb");
+    expect(pasted("<table><tr><th>名前</th><th>メモ</th></tr><tr><td>花子</td><td>一<br>二</td></tr></table>")).toBe("| 名前 | メモ |\n| --- | --- |\n| 花子 | 一 二 |");
+    expect(pasted("<details><summary>題<br>二行目</summary><p>中</p></details>")).toBe("::: toggle 題 二行目\n中\n:::");
+    expect(pasted("<pre><code>x = 1<br>y = 2</code></pre>")).toBe("```\nx = 1\ny = 2\n```");
+  });
+
+  it("pasted HTML: a list item's second paragraph is a line of its own; newlines kept by `white-space: pre-wrap` are line breaks", () => {
+    expect(pasted("<ul><li><p>一段落目</p><p>二段落目</p></li><li><p>次</p></li></ul>")).toBe("- 一段落目\n二段落目\n- 次");
+    expect(pasted('<p><span style="white-space:pre-wrap">一行目\n二行目</span></p>')).toBe("一行目\n二行目");
+    expect(pasted("<p>ふつうの\n改行は空白</p>")).toBe("ふつうの 改行は空白");
+  });
+
+  it("the reading view copied and pasted into the editor gives its lines back (its paragraphs draw their lines with <br>)", () => {
+    // (A blank line is a gap the reader draws as a margin: a copy does not hold it.)
+    const body = "一行目\n二行目\n- 項目 A\n  - 入れ子\n- 項目 B\n1. 一\n2. 二\n> 引用一\n> 引用二\n**太字** の行\n最後の行";
+    const html = parseBlocksWithLines(body, { canvas: true }).blocks.map((block) => renderToStaticMarkup(createElement(BlockView, { block, users: new Map() }))).join("");
+    expect(html).toContain("<br/>");
+    expect(pasted(html)).toBe(body);
+  });
+
+  /** The browser's own line break (`beforeinput` with `insertLineBreak`), as Chrome on Android sends for Shift+Enter. */
+  const lineBreak = (editor: Editor, composing = false) => {
+    const event = new Event("beforeinput", { bubbles: true, cancelable: true });
+    Object.defineProperties(event, { inputType: { value: "insertLineBreak" }, isComposing: { value: composing } });
+    editor.view.dom.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it("the browser's insertLineBreak is the page's Enter (it used to leave a <br>, read back as a space): a line, a list item, a code block; not in a cell, not while composing", () => {
+    const { editor, markdown } = open("段落\n- 項目\n```\ncode\n```\n| a | b |\n| --- | --- |\n| 1 | 2 |");
+    caretInBlock(editor, 0);
+    expect(lineBreak(editor)).toBe(true);
+    type(editor, "次");
+    expect(markdown()).toBe("段落\n次\n- 項目\n```\ncode\n```\n| a | b |\n| --- | --- |\n| 1 | 2 |");
+    caretInBlock(editor, 2);
+    lineBreak(editor);
+    type(editor, "二");
+    expect(markdown()).toBe("段落\n次\n- 項目\n- 二\n```\ncode\n```\n| a | b |\n| --- | --- |\n| 1 | 2 |");
+    caretInBlock(editor, 4);
+    lineBreak(editor);
+    type(editor, "more");
+    expect(markdown()).toBe("段落\n次\n- 項目\n- 二\n```\ncode\nmore\n```\n| a | b |\n| --- | --- |\n| 1 | 2 |");
+    const table = editor.state.doc.child(5);
+    editor.commands.setTextSelection(cellPos(table, before(editor, 5), 1, 1, true));
+    const doc = editor.state.doc;
+    expect(lineBreak(editor)).toBe(true);
+    expect(editor.state.doc).toBe(doc);
+    caretInBlock(editor, 0);
+    expect(lineBreak(editor, true)).toBe(false);
+    expect(editor.state.doc).toBe(doc);
   });
 });

@@ -1119,11 +1119,41 @@ function maxLevel(editor: Editor, kind: string): number {
   return Math.min(cap, (before.attrs.level as number) + 1);
 }
 
+/**
+ * 2026-12-10 (WIKI.md §27.2): a line break the browser would put in itself (`insertLineBreak`: Shift+Enter where no key
+ * handler sees it — Chrome on Android, a hardware keyboard on a phone — and ⌥ / Ctrl + Return on a Mac) is the page's
+ * Enter. Left to the browser it was a `<br>`, which ProseMirror reads back as a space: the line break vanished and the
+ * joined line was saved. Never during an IME composition.
+ */
+const LineBreakInput = (editor: Editor) =>
+  new Plugin({
+    key: new PluginKey("pageLineBreak"),
+    props: {
+      handleDOMEvents: {
+        beforeinput: (view, event) => {
+          const input = event as InputEvent;
+          if (input.inputType !== "insertLineBreak" || view.composing || input.isComposing) return false;
+          input.preventDefault();
+          // On iOS ProseMirror lets an Enter key through and runs Enter itself 200 ms later unless the DOM changed: it
+          // must not run a second time (an internal of prosemirror-view, checked before it is touched).
+          const internal = (view as unknown as { input?: { lastIOSEnter?: unknown } }).input;
+          if (internal && typeof internal.lastIOSEnter === "number") internal.lastIOSEnter = 0;
+          // A table's cell holds one line (GFM): nothing there.
+          if (view.state.selection.$from.parent.type.name !== "tableCell") editor.commands.keyboardShortcut("Enter");
+          return true;
+        },
+      },
+    },
+  });
+
 /** Enter, Backspace, Tab on list lines and lines; ⌘S / ⌘K. */
 const PageKeys = Extension.create<{ host: PageEditorHost }>({
   name: "pageKeys",
   priority: 1000,
   addOptions: () => ({ host: null as unknown as PageEditorHost }),
+  addProseMirrorPlugins() {
+    return [LineBreakInput(this.editor)];
+  },
   addKeyboardShortcuts() {
     const editor = this.editor;
     const host = this.options.host;
