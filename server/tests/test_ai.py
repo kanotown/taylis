@@ -282,7 +282,12 @@ async def test_status_flags(
     root = await make_user(db, "root", role="admin")
     as_user(root)
     status = (await client.get(f"{API}/ai/status")).json()
-    assert status == {"available": False, "summary_available": False, "agents": []}
+    assert status == {
+        "available": False,
+        "summary_available": False,
+        "agents": [],
+        "member_tasks": False,
+    }
     agent = await _agent(client)
     # A bot but no key on this machine: still unavailable, the bots are listed for the badge.
     status = (await client.get(f"{API}/ai/status")).json()
@@ -299,6 +304,7 @@ async def test_status_flags(
     _fake(app)
     status = (await client.get(f"{API}/ai/status")).json()
     assert status["available"] is True and status["summary_available"] is True
+    assert status["member_tasks"] is True  # M241: the switch is on by default
     # The month's budget used up: summaries are off, mentions still answer with a notice.
     await _spend(db, root, Decimal("30"))
     status = (await client.get(f"{API}/ai/status")).json()

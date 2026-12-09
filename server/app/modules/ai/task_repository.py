@@ -36,6 +36,37 @@ async def count_tasks(db: AsyncSession, agent_id: uuid.UUID) -> int:
     return int((await db.execute(stmt)).scalar_one())
 
 
+async def list_channel_tasks(db: AsyncSession, channel_id: uuid.UUID) -> list[AiTask]:
+    """M241: every task posting to a channel (administrators' and members'), oldest first."""
+    stmt = (
+        select(AiTask)
+        .where(AiTask.channel_id == channel_id)
+        .order_by(AiTask.created_at, AiTask.id)
+        .execution_options(populate_existing=True)
+    )
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def count_owner_tasks(db: AsyncSession, owner_id: uuid.UUID) -> int:
+    """M241: the tasks a member made (at most 3 each)."""
+    stmt = select(func.count()).select_from(AiTask).where(AiTask.owner_id == owner_id)
+    return int((await db.execute(stmt)).scalar_one())
+
+
+async def count_requested_runs(db: AsyncSession, user_id: uuid.UUID, since: datetime) -> int:
+    """M241: 今すぐ投稿 / 今すぐ試す a person asked for since `since` (10 a day for members)."""
+    stmt = (
+        select(func.count())
+        .select_from(AiTaskRun)
+        .where(
+            AiTaskRun.requested_by == user_id,
+            AiTaskRun.trigger.in_(("manual", "preview")),
+            AiTaskRun.created_at >= since,
+        )
+    )
+    return int((await db.execute(stmt)).scalar_one())
+
+
 async def delete_tasks(db: AsyncSession, task_ids: list[uuid.UUID]) -> None:
     if task_ids:
         await db.execute(

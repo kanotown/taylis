@@ -2550,6 +2550,11 @@
       "AdminWorkspaceSettingsOut": {
         "description": "GET / PATCH /admin/workspace-settings: the settings and who changed them last.",
         "properties": {
+          "ai_member_tasks_enabled": {
+            "default": true,
+            "title": "Ai Member Tasks Enabled",
+            "type": "boolean"
+          },
           "calls_enabled": {
             "default": false,
             "title": "Calls Enabled",
@@ -3258,6 +3263,146 @@
         "title": "AiDocSourceOut",
         "type": "object"
       },
+      "AiMemberTaskCreate": {
+        "additionalProperties": false,
+        "description": "M241 (docs/AI.md §15.14): POST /channels/{id}/ai-tasks. The channel is the path's (the\nbody's channel_id must be the same, 400 otherwise); agent_id picks the bot (default: the\ndefault bot).",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "arxiv_categories": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Arxiv Categories",
+            "type": "array"
+          },
+          "channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Id"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/AiTaskFeed"
+            },
+            "maxItems": 10,
+            "title": "Feeds",
+            "type": "array"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 4200,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "keywords": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Keywords",
+            "type": "array"
+          },
+          "kind": {
+            "const": "paper_digest",
+            "default": "paper_digest",
+            "title": "Kind",
+            "type": "string"
+          },
+          "language": {
+            "default": "ja",
+            "enum": [
+              "ja",
+              "en",
+              "zh-Hans"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
+          "max_items": {
+            "default": 5,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Items",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "post_when_empty": {
+            "default": false,
+            "title": "Post When Empty",
+            "type": "boolean"
+          },
+          "schedule": {
+            "discriminator": {
+              "mapping": {
+                "daily": "#/components/schemas/DailySchedule",
+                "weekly": "#/components/schemas/WeeklySchedule"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DailySchedule"
+              },
+              {
+                "$ref": "#/components/schemas/WeeklySchedule"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/AiTaskSources"
+          },
+          "tz": {
+            "default": "Asia/Tokyo",
+            "maxLength": 64,
+            "title": "Tz",
+            "type": "string"
+          },
+          "venues": {
+            "items": {
+              "$ref": "#/components/schemas/AiTaskVenue"
+            },
+            "maxItems": 20,
+            "title": "Venues",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "schedule"
+        ],
+        "title": "AiMemberTaskCreate",
+        "type": "object"
+      },
       "AiMinutesCreate": {
         "description": "POST /ai/minutes (docs/RECORDING.md §2): the message, my own top-level one with a `.md` or\n`.txt` attachment (the transcript), whose thread gets the AI bot's minutes.",
         "properties": {
@@ -3640,6 +3785,11 @@
             "title": "Available",
             "type": "boolean"
           },
+          "member_tasks": {
+            "default": false,
+            "title": "Member Tasks",
+            "type": "boolean"
+          },
           "summary_available": {
             "title": "Summary Available",
             "type": "boolean"
@@ -3945,6 +4095,11 @@
             "title": "Arxiv Categories",
             "type": "array"
           },
+          "can_manage": {
+            "default": true,
+            "title": "Can Manage",
+            "type": "boolean"
+          },
           "channel_id": {
             "format": "uuid",
             "title": "Channel Id",
@@ -4082,6 +4237,18 @@
               }
             ],
             "title": "Open Run Id"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
           },
           "post_when_empty": {
             "title": "Post When Empty",
@@ -34412,6 +34579,17 @@
         "additionalProperties": false,
         "description": "PATCH /admin/workspace-settings: only the fields sent change.",
         "properties": {
+          "ai_member_tasks_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Member Tasks Enabled"
+          },
           "channel_files_to_drive": {
             "anyOf": [
               {
@@ -39776,6 +39954,305 @@
         ]
       }
     },
+    "/api/v1/ai-task-runs/{run_id}": {
+      "get": {
+        "description": "One run, for those who manage its task (404 ai_task_run_not_found otherwise).",
+        "operationId": "get_channel_task_run_api_v1_ai_task_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Channel Task Run",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai-tasks/{task_id}": {
+      "delete": {
+        "description": "The task goes (what it posted stays): its maker, the channel's owners, administrators.",
+        "operationId": "delete_channel_task_api_v1_ai_tasks__task_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Channel Task",
+        "tags": [
+          "ai"
+        ]
+      },
+      "patch": {
+        "description": "Its maker, the channel's owners or an administrator (403 ai_task_manage_restricted);\nwhile the switch is off members can only pause it ({\"enabled\": false}).",
+        "operationId": "update_channel_task_api_v1_ai_tasks__task_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiTaskUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Channel Task",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai-tasks/{task_id}/preview": {
+      "post": {
+        "description": "今すぐ試す: the would-be post, not posted (its model call counts against the budget).",
+        "operationId": "preview_channel_task_api_v1_ai_tasks__task_id__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Channel Task",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai-tasks/{task_id}/run": {
+      "post": {
+        "description": "今すぐ投稿 (as the admin API's); members at most 10 runs and tries a day (429\nai_task_run_limit). Follow it with GET /ai-task-runs/{id}.",
+        "operationId": "run_channel_task_api_v1_ai_tasks__task_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Channel Task",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai-tasks/{task_id}/runs": {
+      "get": {
+        "description": "The task's last 10 runs, newest first, for those who manage it.",
+        "operationId": "list_channel_task_runs_api_v1_ai_tasks__task_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiTaskRunOut"
+                  },
+                  "title": "Response List Channel Task Runs Api V1 Ai Tasks  Task Id  Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Channel Task Runs",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/ai/ask": {
       "post": {
         "description": "「AI に聞く」 (docs/AI.md §13): an answer only the requester sees, from the messages the\nsearch finds for the question (the search's scope and modifiers), citing them as [n]\n(`sources`). The result arrives as ai.run_updated and through GET /ai/runs/{id}.",
@@ -40218,6 +40695,60 @@
           }
         ],
         "summary": "Get Summary Target",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai/venues": {
+      "get": {
+        "description": "The admin API's journal lookup for members making a task (not guests).",
+        "operationId": "lookup_venues_for_members_api_v1_ai_venues_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 2,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiVenueOut"
+                  },
+                  "title": "Response Lookup Venues For Members Api V1 Ai Venues Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Lookup Venues For Members",
         "tags": [
           "ai"
         ]
@@ -43809,6 +44340,116 @@
         "summary": "Update Channel",
         "tags": [
           "channels"
+        ]
+      }
+    },
+    "/api/v1/channels/{channel_id}/ai-tasks": {
+      "get": {
+        "description": "Every scheduled task posting to the channel (administrators' and members'), oldest first,\nwith can_manage for the reader; for those who can read the channel.",
+        "operationId": "list_channel_tasks_api_v1_channels__channel_id__ai_tasks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiTaskOut"
+                  },
+                  "title": "Response List Channel Tasks Api V1 Channels  Channel Id  Ai Tasks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Channel Tasks",
+        "tags": [
+          "ai"
+        ]
+      },
+      "post": {
+        "description": "A member's scheduled task (theirs to manage with the channel's owners and administrators).\nMembers of the channel but guests and bots; in an announcement channel only those who may\npost (403 posting_restricted); 403 ai_member_tasks_disabled when the administrator's switch\nis off; 409 too_many_own_ai_tasks over 3 each; web search only with a bot allowed to (400\nai_web_search_not_allowed). The bot (agent_id, else the default one) joins the channel.",
+        "operationId": "create_channel_task_api_v1_channels__channel_id__ai_tasks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiMemberTaskCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTaskOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Channel Task",
+        "tags": [
+          "ai"
         ]
       }
     },

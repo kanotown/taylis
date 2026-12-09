@@ -81,6 +81,9 @@ class AdminWorkspaceSettingsOut(WorkspaceSettingsOut):
     # auto-provisioned accounts still join SSO_DEFAULT_CHANNELS (deprecated), shown here.
     default_channels_set: bool = False
     legacy_sso_default_channels: list[str] = []
+    # M241 (docs/AI.md §15.14): 「メンバーも定期のしごとを作れる」 (clients read
+    # /ai/status's member_tasks).
+    ai_member_tasks_enabled: bool = True
 
 
 class WorkspaceSettingsUpdate(BaseModel):
@@ -105,6 +108,8 @@ class WorkspaceSettingsUpdate(BaseModel):
     # call on.
     mcp_enabled: bool | None = None
     mcp_allow_private: bool | None = None
+    # M241 (docs/AI.md §15.14): off stops members' scheduled AI tasks (none is removed).
+    ai_member_tasks_enabled: bool | None = None
     # M117's meeting service, retired (docs/CALLS.md §11): sending it at all (an M117 desktop's
     # admin screen) is refused with 409 meeting_links_retired rather than silently dropped.
     meeting_base_url: str | None = None

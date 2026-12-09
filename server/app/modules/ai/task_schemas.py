@@ -226,6 +226,15 @@ class AiTaskCreate(BaseModel):
         return self
 
 
+class AiMemberTaskCreate(AiTaskCreate):
+    """M241 (docs/AI.md §15.14): POST /channels/{id}/ai-tasks. The channel is the path's (the
+    body's channel_id must be the same, 400 otherwise); agent_id picks the bot (default: the
+    default bot)."""
+
+    channel_id: UUID | None = None  # type: ignore[assignment]
+    agent_id: UUID | None = None
+
+
 class AiTaskUpdate(BaseModel):
     """Fields left out stay."""
 
@@ -311,6 +320,10 @@ class AiTaskOut(BaseModel):
     # A run waiting or under way (the screen follows it with GET /admin/ai/task-runs/{id}).
     open_run_id: UUID | None = None
     created_by: UUID | None
+    # M241 (docs/AI.md §15.14): the member who made it from a channel's screen (null: an
+    # administrator's task from the admin screen), and whether the reader may change it.
+    owner_id: UUID | None = None
+    can_manage: bool = True
     created_at: datetime
     updated_at: datetime
 
@@ -356,7 +369,11 @@ def schedule_of(row: AiTask) -> DailySchedule | WeeklySchedule:
 
 
 def to_task_out(
-    row: AiTask, *, last_cost: float | None = None, open_run_id: UUID | None = None
+    row: AiTask,
+    *,
+    last_cost: float | None = None,
+    open_run_id: UUID | None = None,
+    can_manage: bool = True,
 ) -> AiTaskOut:
     return AiTaskOut(
         id=row.id,
@@ -383,6 +400,8 @@ def to_task_out(
         last_cost_usd=last_cost,
         open_run_id=open_run_id,
         created_by=row.created_by,
+        owner_id=row.owner_id,
+        can_manage=can_manage,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )

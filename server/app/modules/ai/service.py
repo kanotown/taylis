@@ -97,6 +97,7 @@ from app.modules.search.schemas import SearchQuery
 from app.modules.users import service as users
 from app.modules.users.events import USER_UPDATED, emit_user_event
 from app.modules.users.models import User
+from app.modules.workspace import service as workspace
 
 log = logging.getLogger("app.ai")
 
@@ -577,6 +578,7 @@ async def status(db: AsyncSession, runtime: AiRuntime) -> AiStatusOut:
         available=available,
         summary_available=available and budget_left,
         agents=[to_agent_public(a) for a in agents],
+        member_tasks=available and await workspace.ai_member_tasks_enabled(db),
     )
 
 

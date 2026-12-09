@@ -17,6 +17,7 @@ from app.core.ids import uuid7
 from app.core.settings import Settings
 from app.core.time import utcnow
 from app.events.outbox import write_outbox
+from app.modules.ai.events import emit_status_updated as emit_ai_status_updated
 from app.modules.attachments.blobstore import BlobStore
 from app.modules.attachments.images import ImageTooLarge
 from app.modules.audit import service as audit
@@ -61,6 +62,7 @@ SETTING_FIELDS = (
     "channel_files_to_drive",
     "mcp_enabled",
     "mcp_allow_private",
+    "ai_member_tasks_enabled",
 )
 
 
@@ -106,6 +108,12 @@ async def mcp_switches(db: AsyncSession) -> tuple[bool, bool]:
     """M195-1 (docs/MCP.md §2): (MCP on, private conversations allowed); both off without a row."""
     row = await _row(db)
     return (False, False) if row is None else (row.mcp_enabled, row.mcp_allow_private)
+
+
+async def ai_member_tasks_enabled(db: AsyncSession) -> bool:
+    """M241 (docs/AI.md §15.14): members may make scheduled AI tasks (on without a row)."""
+    row = await _row(db)
+    return row is None or row.ai_member_tasks_enabled
 
 
 async def in_app_calls(db: AsyncSession) -> InAppCallsOut:
@@ -186,6 +194,7 @@ async def admin_settings(
         channel_files_to_drive=row.channel_files_to_drive,
         mcp_enabled=row.mcp_enabled,
         mcp_allow_private=row.mcp_allow_private,
+        ai_member_tasks_enabled=row.ai_member_tasks_enabled,
         updated_at=row.updated_at,
         updated_by=row.updated_by,
         default_channel_ids=[c.id for c in usable],
@@ -283,6 +292,9 @@ async def update_settings(
         row.updated_by = actor_id
         await db.flush()
         await _announce_change(db, actor_id, changes)
+        if "ai_member_tasks_enabled" in changes:
+            # /ai/status's member_tasks follows it: open apps read it again.
+            await emit_ai_status_updated(db)
     await db.commit()
     return await admin_settings(db, legacy_default_channels)
 

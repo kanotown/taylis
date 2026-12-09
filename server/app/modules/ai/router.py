@@ -23,6 +23,7 @@ from app.modules.ai.schemas import (
     AiUsageOut,
 )
 from app.modules.ai.task_schemas import (
+    AiMemberTaskCreate,
     AiTaskCreate,
     AiTaskOut,
     AiTaskRunOut,
@@ -30,6 +31,7 @@ from app.modules.ai.task_schemas import (
     AiVenueOut,
 )
 from app.modules.auth.deps import AiManager, CurrentUser
+from app.modules.channels import service as channels
 from app.modules.search.schemas import MAX_QUERY_LENGTH
 
 router = APIRouter(tags=["ai"])
@@ -171,6 +173,78 @@ async def lookup_venues(
 ) -> list[AiVenueOut]:
     """Journals and conferences whose name matches (OpenAlex), to fill a watched venue's ISSN
     and OpenAlex id. 502 ai_venue_lookup_failed when OpenAlex does not answer."""
+    return await tasks.lookup_venues(request.app.state.paper_http, q)
+
+
+# --- members: a channel's scheduled tasks (M241, docs/AI.md §15.14) ----------------------------
+
+
+@router.get("/channels/{channel_id}/ai-tasks", response_model=list[AiTaskOut])
+async def list_channel_tasks(channel_id: UUID, user: CurrentUser, db: Db) -> list[AiTaskOut]:
+    """Every scheduled task posting to the channel (administrators' and members'), oldest first,
+    with can_manage for the reader; for those who can read the channel."""
+    return await tasks.list_channel_tasks(db, user, channel_id)
+
+
+@router.post("/channels/{channel_id}/ai-tasks", response_model=AiTaskOut, status_code=201)
+async def create_channel_task(
+    channel_id: UUID, user: CurrentUser, body: AiMemberTaskCreate, db: Db
+) -> AiTaskOut:
+    """A member's scheduled task (theirs to manage with the channel's owners and administrators).
+    Members of the channel but guests and bots; in an announcement channel only those who may
+    post (403 posting_restricted); 403 ai_member_tasks_disabled when the administrator's switch
+    is off; 409 too_many_own_ai_tasks over 3 each; web search only with a bot allowed to (400
+    ai_web_search_not_allowed). The bot (agent_id, else the default one) joins the channel."""
+    return await tasks.create_member_task(db, user, channel_id, body)
+
+
+@router.patch("/ai-tasks/{task_id}", response_model=AiTaskOut)
+async def update_channel_task(
+    task_id: UUID, user: CurrentUser, body: AiTaskUpdate, db: Db
+) -> AiTaskOut:
+    """Its maker, the channel's owners or an administrator (403 ai_task_manage_restricted);
+    while the switch is off members can only pause it ({"enabled": false})."""
+    return await tasks.update_member_task(db, user, task_id, body)
+
+
+@router.delete("/ai-tasks/{task_id}", status_code=204)
+async def delete_channel_task(task_id: UUID, user: CurrentUser, db: Db) -> Response:
+    """The task goes (what it posted stays): its maker, the channel's owners, administrators."""
+    await tasks.delete_member_task(db, user, task_id)
+    return Response(status_code=204)
+
+
+@router.post("/ai-tasks/{task_id}/run", response_model=AiTaskRunOut, status_code=202)
+async def run_channel_task(task_id: UUID, user: CurrentUser, db: Db) -> AiTaskRunOut:
+    """今すぐ投稿 (as the admin API's); members at most 10 runs and tries a day (429
+    ai_task_run_limit). Follow it with GET /ai-task-runs/{id}."""
+    return await tasks.request_member_run(db, user, task_id, preview=False)
+
+
+@router.post("/ai-tasks/{task_id}/preview", response_model=AiTaskRunOut, status_code=202)
+async def preview_channel_task(task_id: UUID, user: CurrentUser, db: Db) -> AiTaskRunOut:
+    """今すぐ試す: the would-be post, not posted (its model call counts against the budget)."""
+    return await tasks.request_member_run(db, user, task_id, preview=True)
+
+
+@router.get("/ai-tasks/{task_id}/runs", response_model=list[AiTaskRunOut])
+async def list_channel_task_runs(task_id: UUID, user: CurrentUser, db: Db) -> list[AiTaskRunOut]:
+    """The task's last 10 runs, newest first, for those who manage it."""
+    return await tasks.list_member_runs(db, user, task_id)
+
+
+@router.get("/ai-task-runs/{run_id}", response_model=AiTaskRunOut)
+async def get_channel_task_run(run_id: UUID, user: CurrentUser, db: Db) -> AiTaskRunOut:
+    """One run, for those who manage its task (404 ai_task_run_not_found otherwise)."""
+    return await tasks.get_member_run(db, user, run_id)
+
+
+@router.get("/ai/venues", response_model=list[AiVenueOut])
+async def lookup_venues_for_members(
+    user: CurrentUser, request: Request, q: str = Query(min_length=2, max_length=100)
+) -> list[AiVenueOut]:
+    """The admin API's journal lookup for members making a task (not guests)."""
+    channels.require_not_guest(user)
     return await tasks.lookup_venues(request.app.state.paper_http, q)
 
 

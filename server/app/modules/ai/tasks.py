@@ -31,7 +31,8 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import Database
-from app.core.errors import AppError, bad_request, conflict, not_found
+from app.core.errors import AppError, bad_request, conflict, forbidden, not_found
+from app.core.roles import has_capability
 from app.core.time import utcnow
 from app.modules.ai import digest, papers
 from app.modules.ai import repository as repo
@@ -51,6 +52,7 @@ from app.modules.ai.models import AiAgent, AiRun, AiTask, AiTaskRun
 from app.modules.ai.pricing import estimate_usd
 from app.modules.ai.service import month_committed, record_usage
 from app.modules.ai.task_schemas import (
+    AiMemberTaskCreate,
     AiTaskCreate,
     AiTaskOut,
     AiTaskRunOut,
@@ -68,10 +70,14 @@ from app.modules.messages.schemas import MAX_BODY_LENGTH, MessageCreate
 from app.modules.recurring.schedule import next_run_after
 from app.modules.users import service as users
 from app.modules.users.models import User
+from app.modules.workspace import service as workspace
 
 log = logging.getLogger("app.ai.tasks")
 
 MAX_TASKS_PER_AGENT = 20
+# M241 (docs/AI.md §15.14): a member's own tasks, and their 今すぐ投稿 / 今すぐ試す a day.
+MAX_TASKS_PER_MEMBER = 3
+MEMBER_RUNS_PER_DAY = 10
 RECENT_RUNS = 10
 # A run's lease: the sources (well under two minutes) and the model (the SDK's worst case).
 LEASE = timedelta(minutes=15)
@@ -95,6 +101,10 @@ ALL_SOURCES_FAILED = "どの情報源からも取得できませんでした"
 REFUSED = "安全のための判断で応答が止められました"
 UNREADABLE = "AI の答えを読めませんでした"
 STUCK = "処理が完了しませんでした"
+# M241: a member's task whose maker is gone from the channel, or the administrator's switch is off.
+OWNER_GONE = "作った人がこのチャンネルにいません"
+OWNER_CANNOT_POST = "作った人はこのチャンネルに投稿できません"
+MEMBER_TASKS_OFF = "管理者がメンバーの定期のしごとを止めています"
 
 
 # --- schedule -----------------------------------------------------------------------------------
@@ -152,7 +162,11 @@ async def _target_channel(db: AsyncSession, agent: AiAgent, channel_id: uuid.UUI
     return channel
 
 
-async def _outs(db: AsyncSession, tasks: list[AiTask]) -> list[AiTaskOut]:
+async def _outs(
+    db: AsyncSession, tasks: list[AiTask], reader: User | None = None
+) -> list[AiTaskOut]:
+    """`reader`: the member reading through the channels' API (can_manage per task); None for the
+    admin API (always true)."""
     open_runs = {
         run.task_id: run.id
         for run in await task_repo.open_task_runs(db, [t.id for t in tasks], for_update=False)
@@ -164,11 +178,13 @@ async def _outs(db: AsyncSession, tasks: list[AiTask]) -> list[AiTaskOut]:
             if last is not None and last.ai_run_id is not None:
                 last_ai_runs[task.id] = last.ai_run_id
     costs = await task_repo.run_costs(db, list(last_ai_runs.values()))
+    manage = {task.id: reader is None or await can_manage(db, reader, task) for task in tasks}
     return [
         to_task_out(
             task,
             last_cost=float(costs[last_ai_runs[task.id]]) if task.id in last_ai_runs else None,
             open_run_id=open_runs.get(task.id),
+            can_manage=manage[task.id],
         )
         for task in tasks
     ]
@@ -179,8 +195,8 @@ async def list_tasks(db: AsyncSession, agent_id: uuid.UUID) -> list[AiTaskOut]:
     return await _outs(db, await task_repo.list_tasks(db, agent_id))
 
 
-async def _out(db: AsyncSession, task: AiTask) -> AiTaskOut:
-    return (await _outs(db, [task]))[0]
+async def _out(db: AsyncSession, task: AiTask, reader: User | None = None) -> AiTaskOut:
+    return (await _outs(db, [task], reader))[0]
 
 
 def _sources_dict(data: Any) -> dict[str, Any]:
@@ -191,11 +207,23 @@ async def create_task(
     db: AsyncSession, actor: User, agent_id: uuid.UUID, data: AiTaskCreate
 ) -> AiTaskOut:
     agent = await _agent(db, agent_id)
+    return await _insert_task(db, actor, agent, data.channel_id, data, owner_id=None)
+
+
+async def _insert_task(
+    db: AsyncSession,
+    actor: User,
+    agent: AiAgent,
+    channel_id: uuid.UUID,
+    data: AiTaskCreate,
+    *,
+    owner_id: uuid.UUID | None,
+) -> AiTaskOut:
     if await task_repo.count_tasks(db, agent.id) >= MAX_TASKS_PER_AGENT:
         raise conflict(
             "too_many_ai_tasks", f"A bot has at most {MAX_TASKS_PER_AGENT} scheduled tasks"
         )
-    channel = await _target_channel(db, agent, data.channel_id)
+    channel = await _target_channel(db, agent, channel_id)
     now = utcnow()
     schedule = data.schedule.model_dump(mode="json")
     task = AiTask(
@@ -217,6 +245,7 @@ async def create_task(
         enabled=data.enabled,
         next_run_at=next_slot(schedule, data.tz, now),
         created_by=actor.id,
+        owner_id=owner_id,
         created_at=now,
         updated_at=now,
     )
@@ -228,7 +257,12 @@ async def create_task(
         action="ai.task_created",
         target_type="ai_task",
         target_id=task.id,
-        details={"name": task.name, "agent_id": str(agent.id), "channel_id": str(channel.id)},
+        details={
+            "name": task.name,
+            "agent_id": str(agent.id),
+            "channel_id": str(channel.id),
+            "owner_id": str(owner_id) if owner_id else None,
+        },
     )
     out = await _out(db, task)
     await db.commit()
@@ -240,6 +274,17 @@ async def update_task(
 ) -> AiTaskOut:
     task = await _task(db, task_id, for_update=True)
     agent = await _agent(db, task.agent_id)
+    return await _apply_update(db, actor, task, agent, data)
+
+
+async def _apply_update(
+    db: AsyncSession,
+    actor: User,
+    task: AiTask,
+    agent: AiAgent,
+    data: AiTaskUpdate,
+    reader: User | None = None,
+) -> AiTaskOut:
     fields = data.model_fields_set
     now = utcnow()
     reschedule = False
@@ -291,7 +336,7 @@ async def update_task(
         target_id=task.id,
         details={"fields": sorted(fields)},
     )
-    out = await _out(db, task)
+    out = await _out(db, task, reader)
     await db.commit()
     return out
 
@@ -319,7 +364,10 @@ async def delete_tasks_in_tx(db: AsyncSession, agent_id: uuid.UUID) -> None:
 
 async def delete_task(db: AsyncSession, actor: User, task_id: uuid.UUID) -> None:
     """The task and its runs and remembered papers go; its posts stay."""
-    task = await _task(db, task_id, for_update=True)
+    await _delete(db, actor, await _task(db, task_id, for_update=True))
+
+
+async def _delete(db: AsyncSession, actor: User, task: AiTask) -> None:
     await _close_open_runs(db, [task.id], "定期のしごとが削除されました")
     await audit.record_in_tx(
         db,
@@ -340,6 +388,10 @@ async def request_run(
     screen follows it with GET /admin/ai/task-runs/{id}. One open run per task at a time (409
     ai_task_busy); also while the task is paused."""
     task = await _task(db, task_id, for_update=True)
+    return await _request(db, actor, task, preview=preview)
+
+
+async def _request(db: AsyncSession, actor: User, task: AiTask, *, preview: bool) -> AiTaskRunOut:
     agent = await _agent(db, task.agent_id)
     if await task_repo.open_task_runs(db, [task.id]):
         raise conflict("ai_task_busy", "This task is already running")
@@ -388,6 +440,10 @@ async def get_run(db: AsyncSession, run_id: uuid.UUID) -> AiTaskRunOut:
     run = await task_repo.get_task_run(db, run_id)
     if run is None:
         raise not_found("ai_task_run_not_found", "Task run not found")
+    return await _run_out(db, run)
+
+
+async def _run_out(db: AsyncSession, run: AiTaskRun) -> AiTaskRunOut:
     costs = await task_repo.run_costs(db, [run.ai_run_id] if run.ai_run_id else [])
     return to_task_run_out(
         run, cost=float(costs[run.ai_run_id]) if run.ai_run_id in costs else None
@@ -403,6 +459,180 @@ async def lookup_venues(http: papers.PaperHttp, query: str) -> list[AiVenueOut]:
     return [AiVenueOut.model_validate(v) for v in found]
 
 
+# --- members: a channel's tasks (M241, docs/AI.md §15.14) ---------------------------------------
+
+
+def _ai_admin(actor: User) -> bool:
+    return has_capability(actor, "ai.manage")
+
+
+async def can_manage(db: AsyncSession, actor: User, task: AiTask) -> bool:
+    """Its maker, the channel's owners and administrators; an administrator's task from the admin
+    screen (no owner) only administrators."""
+    if _ai_admin(actor):
+        return True
+    if task.owner_id is None:
+        return False
+    if actor.id == task.owner_id:
+        return True
+    membership = await channels.membership_of(db, actor.id, task.channel_id)
+    return membership is not None and membership.role == "owner" and not actor.is_guest
+
+
+async def _require_switch(db: AsyncSession, actor: User) -> None:
+    if not _ai_admin(actor) and not await workspace.ai_member_tasks_enabled(db):
+        raise forbidden(
+            "ai_member_tasks_disabled", "An administrator has turned off members' scheduled tasks"
+        )
+
+
+async def _postable_channel(db: AsyncSession, actor: User, channel_id: uuid.UUID) -> Channel:
+    """A channel a member may give a task: one they belong to (not as a guest or a bot), not a DM,
+    not archived, and in an announcement channel only if they may post to it themselves."""
+    channels.require_not_guest(actor)
+    if actor.role == "bot":
+        raise forbidden("forbidden", "Bots cannot make scheduled tasks")
+    channel, membership = await channels.require_member(db, actor.id, channel_id)
+    if channel.is_dm:
+        raise bad_request(
+            "ai_task_channel_unsupported", "A scheduled task posts to a channel, not a DM"
+        )
+    channels.require_writable(channel)
+    if (
+        channel.posting_policy == "owners"
+        and membership.role != "owner"
+        and not has_capability(actor, "channels.moderate")
+    ):
+        raise forbidden("posting_restricted", "Only owners and administrators can post here")
+    return channel
+
+
+def _check_web_search(actor: User, agent: AiAgent, wanted: bool) -> None:
+    if wanted and not agent.web_search and not _ai_admin(actor):
+        raise bad_request("ai_web_search_not_allowed", "This bot is not allowed to search the web")
+
+
+async def _default_agent(db: AsyncSession) -> AiAgent:
+    for agent in await repo.list_agents(db, enabled_only=True):
+        if agent.is_default:
+            return agent
+    raise not_found("ai_agent_not_found", "AI agent not found")
+
+
+async def _readable_task(
+    db: AsyncSession, actor: User, task_id: uuid.UUID, *, for_update: bool = False
+) -> AiTask:
+    """A task through the channels' API: someone who cannot read its channel does not learn it
+    exists (404 ai_task_not_found)."""
+    task = await _task(db, task_id, for_update=for_update)
+    if not _ai_admin(actor):
+        try:
+            await channels.require_readable(db, actor, task.channel_id)
+        except AppError as exc:
+            raise not_found("ai_task_not_found", "Scheduled task not found") from exc
+    return task
+
+
+async def _managed_task(
+    db: AsyncSession, actor: User, task_id: uuid.UUID, *, for_update: bool = False
+) -> AiTask:
+    task = await _readable_task(db, actor, task_id, for_update=for_update)
+    if not await can_manage(db, actor, task):
+        raise forbidden(
+            "ai_task_manage_restricted",
+            "Only the member who made the task, the channel's owners and administrators can",
+        )
+    return task
+
+
+async def list_channel_tasks(
+    db: AsyncSession, actor: User, channel_id: uuid.UUID
+) -> list[AiTaskOut]:
+    """GET /channels/{id}/ai-tasks: every task posting there, for those who can read it."""
+    await channels.require_readable(db, actor, channel_id)
+    rows = []
+    for task in await task_repo.list_channel_tasks(db, channel_id):
+        if await repo.get_agent(db, task.agent_id) is not None:
+            rows.append(task)
+    return await _outs(db, rows, actor)
+
+
+async def create_member_task(
+    db: AsyncSession, actor: User, channel_id: uuid.UUID, data: AiMemberTaskCreate
+) -> AiTaskOut:
+    if data.channel_id is not None and data.channel_id != channel_id:
+        raise bad_request("validation_error", "channel_id must be the channel of the path")
+    await _require_switch(db, actor)
+    channel = await _postable_channel(db, actor, channel_id)
+    agent = await (_agent(db, data.agent_id) if data.agent_id else _default_agent(db))
+    if not agent.enabled:
+        raise conflict("ai_unavailable", "This AI bot is turned off")
+    _check_web_search(actor, agent, data.sources.web_search)
+    if (
+        not _ai_admin(actor)
+        and await task_repo.count_owner_tasks(db, actor.id) >= MAX_TASKS_PER_MEMBER
+    ):
+        raise conflict(
+            "too_many_own_ai_tasks", f"At most {MAX_TASKS_PER_MEMBER} scheduled tasks per person"
+        )
+    base = AiTaskCreate.model_validate(
+        {**data.model_dump(exclude={"agent_id", "channel_id"}), "channel_id": channel.id}
+    )
+    out = await _insert_task(db, actor, agent, channel.id, base, owner_id=actor.id)
+    return out
+
+
+async def update_member_task(
+    db: AsyncSession, actor: User, task_id: uuid.UUID, data: AiTaskUpdate
+) -> AiTaskOut:
+    task = await _managed_task(db, actor, task_id, for_update=True)
+    agent = await _agent(db, task.agent_id)
+    pausing_only = data.model_fields_set == {"enabled"} and data.enabled is False
+    if not pausing_only:
+        await _require_switch(db, actor)
+    if data.channel_id is not None and data.channel_id != task.channel_id and not _ai_admin(actor):
+        await _postable_channel(db, actor, data.channel_id)
+    if data.sources is not None:
+        _check_web_search(actor, agent, data.sources.web_search)
+    return await _apply_update(db, actor, task, agent, data, reader=actor)
+
+
+async def delete_member_task(db: AsyncSession, actor: User, task_id: uuid.UUID) -> None:
+    await _delete(db, actor, await _managed_task(db, actor, task_id, for_update=True))
+
+
+async def request_member_run(
+    db: AsyncSession, actor: User, task_id: uuid.UUID, *, preview: bool
+) -> AiTaskRunOut:
+    task = await _managed_task(db, actor, task_id, for_update=True)
+    await _require_switch(db, actor)
+    if not _ai_admin(actor):
+        since = utcnow() - timedelta(days=1)
+        if await task_repo.count_requested_runs(db, actor.id, since) >= MEMBER_RUNS_PER_DAY:
+            raise AppError(
+                429,
+                "ai_task_run_limit",
+                f"At most {MEMBER_RUNS_PER_DAY} runs and tries a day",
+            )
+    return await _request(db, actor, task, preview=preview)
+
+
+async def list_member_runs(db: AsyncSession, actor: User, task_id: uuid.UUID) -> list[AiTaskRunOut]:
+    await _managed_task(db, actor, task_id)
+    return await list_runs(db, task_id)
+
+
+async def get_member_run(db: AsyncSession, actor: User, run_id: uuid.UUID) -> AiTaskRunOut:
+    run = await task_repo.get_task_run(db, run_id)
+    if run is None:
+        raise not_found("ai_task_run_not_found", "Task run not found")
+    try:
+        await _managed_task(db, actor, run.task_id)
+    except AppError as exc:
+        raise not_found("ai_task_run_not_found", "Task run not found") from exc
+    return await _run_out(db, run)
+
+
 # --- planning (the scheduled loop) --------------------------------------------------------------
 
 
@@ -413,7 +643,16 @@ async def plan_due(db: AsyncSession, *, now: datetime | None = None, limit: int 
     unique per task, so two workers or a restart never plan a slot twice."""
     moment = now or utcnow()
     planned = 0
+    members_on: bool | None = None
     for task in await task_repo.due_tasks(db, moment, limit):
+        if task.owner_id is not None:
+            if members_on is None:
+                members_on = await workspace.ai_member_tasks_enabled(db)
+            if not members_on:
+                # M241: the administrator's switch is off; the slot passes without a run.
+                task.next_run_at = next_slot(task.schedule, task.tz, moment)
+                await db.flush()
+                continue
         if await task_repo.insert_slot_run(db, task.id, task.next_run_at, moment) is not None:
             planned += 1
         task.next_run_at = next_slot(task.schedule, task.tz, moment)
@@ -473,6 +712,10 @@ async def _problem(
     bot = await users.get_user(db, agent.bot_user_id)
     if bot is None or not bot.is_active:
         return GONE_AGENT
+    if task.owner_id is not None:
+        owner_problem = await _owner_problem(db, task)
+        if owner_problem is not None:
+            return owner_problem
     if not posting:
         return None
     channel = await channels.find_channel(db, task.channel_id)
@@ -484,6 +727,29 @@ async def _problem(
         return NOT_MEMBER
     if channel.type != "public" and not agent.allow_private:
         return PRIVATE_REVOKED
+    return None
+
+
+async def _owner_problem(db: AsyncSession, task: AiTask) -> str | None:
+    """M241: a member's task runs only while the switch is on and its maker is still an active
+    member of the channel who may post there (nothing goes out in their name otherwise)."""
+    assert task.owner_id is not None
+    if not await workspace.ai_member_tasks_enabled(db):
+        return MEMBER_TASKS_OFF
+    owner = await users.get_user(db, task.owner_id)
+    if owner is None or not owner.is_active or owner.is_guest:
+        return OWNER_GONE
+    membership = await channels.membership_of(db, owner.id, task.channel_id)
+    if membership is None:
+        return OWNER_GONE
+    channel = await channels.find_channel(db, task.channel_id)
+    if (
+        channel is not None
+        and channel.posting_policy == "owners"
+        and membership.role != "owner"
+        and not has_capability(owner, "channels.moderate")
+    ):
+        return OWNER_CANNOT_POST
     return None
 
 

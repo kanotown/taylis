@@ -276,6 +276,9 @@ class AiTask(Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
+    # M241 (docs/AI.md §15.14): the member who made it from a channel's screen. NULL: a task an
+    # administrator made in the admin screen.
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
@@ -295,6 +298,8 @@ class AiTask(Base):
         CheckConstraint("last_status IN ('posted', 'empty', 'failed')", name="last_status_values"),
         Index("ai_tasks_due_idx", "next_run_at", postgresql_where=text("enabled")),
         Index("ai_tasks_agent_idx", "agent_id"),
+        Index("ai_tasks_channel_idx", "channel_id"),
+        Index("ai_tasks_owner_idx", "owner_id", postgresql_where=text("owner_id IS NOT NULL")),
     )
 
 

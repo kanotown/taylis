@@ -1727,6 +1727,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-task-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Channel Task Run
+         * @description One run, for those who manage its task (404 ai_task_run_not_found otherwise).
+         */
+        get: operations["get_channel_task_run_api_v1_ai_task_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Channel Task
+         * @description The task goes (what it posted stays): its maker, the channel's owners, administrators.
+         */
+        delete: operations["delete_channel_task_api_v1_ai_tasks__task_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Channel Task
+         * @description Its maker, the channel's owners or an administrator (403 ai_task_manage_restricted);
+         *     while the switch is off members can only pause it ({"enabled": false}).
+         */
+        patch: operations["update_channel_task_api_v1_ai_tasks__task_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/ai-tasks/{task_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Channel Task
+         * @description 今すぐ試す: the would-be post, not posted (its model call counts against the budget).
+         */
+        post: operations["preview_channel_task_api_v1_ai_tasks__task_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-tasks/{task_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Channel Task
+         * @description 今すぐ投稿 (as the admin API's); members at most 10 runs and tries a day (429
+         *     ai_task_run_limit). Follow it with GET /ai-task-runs/{id}.
+         */
+        post: operations["run_channel_task_api_v1_ai_tasks__task_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-tasks/{task_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Channel Task Runs
+         * @description The task's last 10 runs, newest first, for those who manage it.
+         */
+        get: operations["list_channel_task_runs_api_v1_ai_tasks__task_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/ask": {
         parameters: {
             query?: never;
@@ -1916,6 +2022,26 @@ export interface paths {
          *     for a conversation one cannot read).
          */
         get: operations["get_summary_target_api_v1_ai_summaries_target_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/venues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Venues For Members
+         * @description The admin API's journal lookup for members making a task (not guests).
+         */
+        get: operations["lookup_venues_for_members_api_v1_ai_venues_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3075,6 +3201,35 @@ export interface paths {
         head?: never;
         /** Update Channel */
         patch: operations["update_channel_api_v1_channels__channel_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/ai-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Channel Tasks
+         * @description Every scheduled task posting to the channel (administrators' and members'), oldest first,
+         *     with can_manage for the reader; for those who can read the channel.
+         */
+        get: operations["list_channel_tasks_api_v1_channels__channel_id__ai_tasks_get"];
+        put?: never;
+        /**
+         * Create Channel Task
+         * @description A member's scheduled task (theirs to manage with the channel's owners and administrators).
+         *     Members of the channel but guests and bots; in an announcement channel only those who may
+         *     post (403 posting_restricted); 403 ai_member_tasks_disabled when the administrator's switch
+         *     is off; 409 too_many_own_ai_tasks over 3 each; web search only with a bot allowed to (400
+         *     ai_web_search_not_allowed). The bot (agent_id, else the default one) joins the channel.
+         */
+        post: operations["create_channel_task_api_v1_channels__channel_id__ai_tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/channels/{channel_id}/archive": {
@@ -9696,6 +9851,11 @@ export interface components {
          */
         AdminWorkspaceSettingsOut: {
             /**
+             * Ai Member Tasks Enabled
+             * @default true
+             */
+            ai_member_tasks_enabled: boolean;
+            /**
              * Calls Enabled
              * @default false
              */
@@ -9989,6 +10149,68 @@ export interface components {
             updated_at: string;
         };
         /**
+         * AiMemberTaskCreate
+         * @description M241 (docs/AI.md §15.14): POST /channels/{id}/ai-tasks. The channel is the path's (the
+         *     body's channel_id must be the same, 400 otherwise); agent_id picks the bot (default: the
+         *     default bot).
+         */
+        AiMemberTaskCreate: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Arxiv Categories */
+            arxiv_categories?: string[];
+            /** Channel Id */
+            channel_id?: string | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Feeds */
+            feeds?: components["schemas"]["AiTaskFeed"][];
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            /** Keywords */
+            keywords?: string[];
+            /**
+             * Kind
+             * @default paper_digest
+             * @constant
+             */
+            kind: "paper_digest";
+            /**
+             * Language
+             * @default ja
+             * @enum {string}
+             */
+            language: "ja" | "en" | "zh-Hans";
+            /**
+             * Max Items
+             * @default 5
+             */
+            max_items: number;
+            /** Name */
+            name: string;
+            /**
+             * Post When Empty
+             * @default false
+             */
+            post_when_empty: boolean;
+            /** Schedule */
+            schedule: components["schemas"]["DailySchedule"] | components["schemas"]["WeeklySchedule"];
+            sources?: components["schemas"]["AiTaskSources"];
+            /**
+             * Tz
+             * @default Asia/Tokyo
+             */
+            tz: string;
+            /** Venues */
+            venues?: components["schemas"]["AiTaskVenue"][];
+        };
+        /**
          * AiMinutesCreate
          * @description POST /ai/minutes (docs/RECORDING.md §2): the message, my own top-level one with a `.md` or
          *     `.txt` attachment (the transcript), whose thread gets the AI bot's minutes.
@@ -10120,6 +10342,11 @@ export interface components {
             agents: components["schemas"]["AiAgentPublic"][];
             /** Available */
             available: boolean;
+            /**
+             * Member Tasks
+             * @default false
+             */
+            member_tasks: boolean;
             /** Summary Available */
             summary_available: boolean;
         };
@@ -10240,6 +10467,11 @@ export interface components {
             /** Arxiv Categories */
             arxiv_categories: string[];
             /**
+             * Can Manage
+             * @default true
+             */
+            can_manage: boolean;
+            /**
              * Channel Id
              * Format: uuid
              */
@@ -10293,6 +10525,8 @@ export interface components {
             next_run_at: string;
             /** Open Run Id */
             open_run_id?: string | null;
+            /** Owner Id */
+            owner_id?: string | null;
             /** Post When Empty */
             post_when_empty: boolean;
             /** Schedule */
@@ -21774,6 +22008,8 @@ export interface components {
          * @description PATCH /admin/workspace-settings: only the fields sent change.
          */
         WorkspaceSettingsUpdate: {
+            /** Ai Member Tasks Enabled */
+            ai_member_tasks_enabled?: boolean | null;
             /** Channel Files To Drive */
             channel_files_to_drive?: boolean | null;
             /** Default Channel Ids */
@@ -25028,6 +25264,194 @@ export interface operations {
             };
         };
     };
+    get_channel_task_run_api_v1_ai_task_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_channel_task_api_v1_ai_tasks__task_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_channel_task_api_v1_ai_tasks__task_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiTaskUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_channel_task_api_v1_ai_tasks__task_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_channel_task_api_v1_ai_tasks__task_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_channel_task_runs_api_v1_ai_tasks__task_id__runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_ask_api_v1_ai_ask_post: {
         parameters: {
             query?: never;
@@ -25290,6 +25714,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiSummaryTargetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_venues_for_members_api_v1_ai_venues_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiVenueOut"][];
                 };
             };
             /** @description Validation Error */
@@ -27500,6 +27955,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_channel_tasks_api_v1_channels__channel_id__ai_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_channel_task_api_v1_channels__channel_id__ai_tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiMemberTaskCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskOut"];
                 };
             };
             /** @description Validation Error */

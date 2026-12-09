@@ -110,6 +110,9 @@ class AiStatusOut(BaseModel):
     available: bool
     summary_available: bool
     agents: list[AiAgentPublic]
+    # M241 (docs/AI.md §15.14): members may make scheduled tasks here (the administrator's switch
+    # is on and a bot can answer).
+    member_tasks: bool = False
 
 
 class AiStatusUpdatedData(BaseModel):
