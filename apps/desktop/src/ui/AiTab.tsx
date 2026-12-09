@@ -6,7 +6,7 @@ import { forEachPicked, refusePicked, takePicked } from "../platform/pickedFiles
 import type { AppController } from "../state/app";
 import { formatUsd } from "./aiFormat";
 import { ApiKeysSection, goToApiKey } from "./AiKeys";
-import { AiTasksDialog } from "./AiTasks";
+import { AiTasksDialog, MemberTasksSwitch } from "./AiTasks";
 import { Avatar } from "./Avatar";
 import { McpAdminSection } from "./McpSettings";
 import { Badge, Button, cn, Field, Input, Modal, Textarea } from "./primitives";
@@ -153,6 +153,8 @@ export function AiTab({ controller }: { controller: AppController }) {
           {rows.length === 0 && <li className="px-3 py-6 text-center text-sm text-muted">{t("aiAdmin.none")}</li>}
         </ul>
       )}
+      {/* M241 (docs/AI.md §15.14): whether members may make the bots' scheduled tasks from their channels too. */}
+      {rows && <MemberTasksSwitch controller={controller} />}
       {usage && <UsageSection controller={controller} usage={usage} />}
       {editing && (
         <AgentEditor

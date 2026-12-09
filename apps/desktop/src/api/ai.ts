@@ -15,6 +15,8 @@ import { t } from "../i18n";
 export type AiTaskOut = Omit<components["schemas"]["AiTaskOut"], "owner_id" | "can_manage"> &
   Partial<Pick<components["schemas"]["AiTaskOut"], "owner_id" | "can_manage">>;
 export type AiTaskCreate = components["schemas"]["AiTaskCreate"];
+/** M241: a member's task, made from the channel (the channel is the path's; `agent_id` picks the bot, else the default one). */
+export type AiMemberTaskCreate = components["schemas"]["AiMemberTaskCreate"];
 export type AiTaskUpdate = components["schemas"]["AiTaskUpdate"];
 export type AiTaskRunOut = components["schemas"]["AiTaskRunOut"];
 export type AiTaskSources = components["schemas"]["AiTaskSources"];
@@ -65,6 +67,8 @@ export interface AiStatusOut {
   available: boolean;
   summary_available: boolean;
   agents: AiAgentPublic[];
+  /** M241 (docs/AI.md §15.14): members may make scheduled tasks here (the switch is on and AI works). Absent on an older server. */
+  member_tasks?: boolean;
 }
 
 export interface AiRunOut {

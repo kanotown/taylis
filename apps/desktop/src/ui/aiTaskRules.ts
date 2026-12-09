@@ -1,10 +1,12 @@
 /**
  * M196 (docs/AI.md §15): the pure parts of the AI bots' 「定期のしごと」 (scheduled tasks; for now the paper digest):
- * the form's draft and what it sends, and the lines the list shows.
+ * the form's draft and what it sends, and the lines the list shows. M241 (§15.14): members' tasks from a channel.
  */
-import type { AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskSources, AiTaskUpdate } from "../api/ai";
+import type { AiMemberTaskCreate, AiStatusOut, AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskSources, AiTaskUpdate } from "../api/ai";
+import type { ChannelState } from "../sync/types";
 import { t } from "../i18n";
 import { formatUsd } from "./aiFormat";
+import { canPostTopLevel } from "./channels";
 import { scheduleSummary, shortDateTime } from "./recurring";
 
 export const TASK_INSTRUCTIONS_MAX = 4000;
@@ -136,6 +138,15 @@ export function taskCreateBody(draft: TaskDraft): AiTaskCreate {
   };
 }
 
+/**
+ * M241: a task made in a channel's details. The channel is the path's (left out of the body); `agentId` null leaves the
+ * bot to the server (its default bot).
+ */
+export function memberTaskCreateBody(draft: TaskDraft, agentId: string | null): AiMemberTaskCreate {
+  const { channel_id: _channel, ...body } = taskCreateBody(draft);
+  return agentId ? { ...body, agent_id: agentId } : body;
+}
+
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** PATCH sends only what changed. */
@@ -216,4 +227,25 @@ export function runOutcome(run: AiTaskRunOut): string {
   if (run.status === "posted") return t("aiTasks.outcome.posted", { count: run.picked_count });
   if (run.status === "preview") return run.body ? t("aiTasks.outcome.preview", { count: run.picked_count }) : t("aiTasks.outcome.previewEmpty");
   return t("aiTasks.running");
+}
+
+/** M241: 「作った人：…」; a task without an owner was made in 管理 → AI (an administrator's). */
+export function taskMakerLine(task: Pick<AiTaskOut, "owner_id">, users: ReadonlyMap<string, { display_name: string }>): string {
+  if (!task.owner_id) return t("aiTasks.madeByAdmin");
+  return t("aiTasks.madeBy", { name: users.get(task.owner_id)?.display_name ?? "?" });
+}
+
+/**
+ * M241 (docs/AI.md §15.14): whether 「追加」 shows in a channel's details: the server lets members make tasks
+ * (`member_tasks`), and I may post at the top level there as a non-guest member (an announcement channel only its
+ * owners and administrators: the bot must not post where I could not).
+ */
+export function canAddChannelTask(
+  channel: ChannelState,
+  me: { isGuest: boolean; isAdmin: boolean },
+  status: Pick<AiStatusOut, "member_tasks"> | null,
+): boolean {
+  if (status?.member_tasks !== true || me.isGuest) return false;
+  if (channel.type !== "public" && channel.type !== "private") return false;
+  return channel.isMember && !channel.archived && canPostTopLevel(channel, me.isAdmin);
 }

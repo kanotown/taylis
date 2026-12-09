@@ -4,7 +4,7 @@ import { acceptLanguage } from "../i18n";
 import type { ActionAdminOut, ActionCreate, ActionInvocationOut, ActionInvokeOut, ActionListOut, ActionSettingsOut, ActionSettingsUpdate, ActionStatusListOut, ActionStatusOut, ActionUpdate } from "./types";
 import type { AttendanceAdminSettingsOut, AttendanceBoardOut, AttendanceDeliveryOut, AttendanceEntryOut, AttendanceHomePlaceOut, AttendanceIntegrationCreate, AttendanceIntegrationCreated, AttendanceIntegrationOut, AttendanceIntegrationUpdate, AttendanceLogPage, AttendanceSettingsUpdate, AttendanceStateCreate, AttendanceStateOut, AttendanceStateUpdate, AttendanceTokenOut, AttendanceWorkspaceStateCreate, AttendanceWorkspaceStateUpdate } from "./types";
 import type { ActivityFilter, ActivityListOut, ActivitySummaryOut, AckPendingOut, AckRemindOut, AdminUserCreate, AdminUserCreated, AdminUserOut, AdminUserUpdate, AttachmentOut, AuthMethodsOut, BookmarkListOut, BookmarkStateOut, BootstrapOut, LegacyCallOut, CalendarEventCreate, CalendarEventOut, CalendarEventUpdate, CalendarFeedCreated, CalendarFeedOut, CalendarFeedScope, CalendarOccurrenceUpdate, CanvasCreate, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasSaveIn, CanvasSaveOut, CanvasSearchOut, CanvasTemplateCreate, CanvasTemplateOut, CanvasTemplateUpdate, CanvasUpdate, ChannelLinkOut, ChannelOut, ChannelReadStateOut, ChannelUpdate, CustomEmojiOut, CustomEmojiUpdate, DeltaOut, DmCloseStateOut, DmPinStateOut, EmojiPackImportOut, EmojiPackOut, TextEmojiCreate, DraftOut, FavoriteStateOut, FeedBotOut, FeedBotUpdate, FeedCreate, FeedOut, FeedUpdate, FileListOut, GroupCreate, GroupOut, GroupUpdate, HistoryOut, InviteAccept, InviteCreate, InviteCreated, InviteOut, InvitePreviewOut, InviteRecover, ReauthOut, ReauthRequest, SignInMethodsOut, SignInReminderOut, SsoClaim, TicketInfoOut, LabProfileOut, LabProfilePut, LinkPreviewOut, MemberOut, MemberRole, MentionListOut, MessageOut, MessagePreviewsOut, MessageRevisionOut, MyLabProfileUpdate, NotificationLevel, NotificationPreferenceOut, OccurrenceScope, PollAnswersIn, PollCreate, PoolCreate, PoolOut, PoolUpdate, ReadAllScope, ReadStateOut, RecurringPostCreate, RecurringPostOut, RecurringPostUpdate, RecurringRunOut, ReminderCreate, ReminderOut, PageReminderCreate, RolloverApply, RolloverOut, RolloverPreviewOut, ScheduledCreate, ScheduledOut, SearchOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarDefaultOut, SidebarSort, SidebarSectionOut, TemplateCreate, TemplateOut, SubtaskUpdate, TaskColumnCreate, TaskColumnOut, TaskColumnUpdate, TaskCreate, TaskMove, TaskOut, TaskUpdate, TemplateUpdate, TemporaryPasswordOut, ThreadFilter, ThreadListOut, ThreadState, ThreadsReadAllOut, TimesFeedOut, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UnreadSummaryOut, UserMe, UserPublic, UserUpdate, WebhookCreate, WebhookCreated, WebhookOut, WebhookUpdate, AdminWorkspaceSettingsOut, WorkspaceSettingsUpdate, DefaultChannelsApplyOut, WorkflowCreate, WorkflowOut, WorkflowSubmit, WorkflowTemplateOut, WorkflowUpdate, AdminPageOut, PageCreate, PageItem, PageMeta, PageMove, PageOut, PageRef, PageRevisionMeta, PageRevisionOut, PageRevisionPage, PageSaveIn, PageSaveOut, PageSearchOut, PageUpdate, WikiAccessOut, WikiAccessUpdate, WikiChangesOut, WikiMoveOut, WikiTreeOut, DatabaseOut, DbSchemaChange, DbViewIn, DbRowQuery, DbCsvExport, DbRowQueryOut, DbRowCreate, DbRowWithRefs, DbRowMove, DbRowDetail, DbRowRef, WikiTemplatesOut, PageDuplicate, PageDuplicateOut, PageTemplateApply } from "./types";
-import type { AiAgentCreate, AiAgentOut, AiAgentUpdate, AiAskCreate, AiAskTargetOut, AiProviderOut, AiRunOut, AiStatusOut, AiSummaryCreate, AiSummaryTargetOut, AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskUpdate, AiUsageOut, AiVenueOut, KeyProvider, ProviderKeyOut, ProviderKeysOut } from "./ai";
+import type { AiAgentCreate, AiAgentOut, AiAgentUpdate, AiAskCreate, AiAskTargetOut, AiMemberTaskCreate, AiProviderOut, AiRunOut, AiStatusOut, AiSummaryCreate, AiSummaryTargetOut, AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskUpdate, AiUsageOut, AiVenueOut, KeyProvider, ProviderKeyOut, ProviderKeysOut } from "./ai";
 import type { NotionSyncIn, NotionSyncItemOut, NotionSyncOut, NotionSyncRunOut } from "./types";
 import type { PageActivityPage, PageInfoOut, WikiCommentCreate, WikiCommentsOut, WikiCommentThread, WikiFavoritesOut, WikiFollowOut, WikiRecentOut } from "./types";
 import type { McpOAuthRedirectOut, McpOAuthRequestOut, McpScope, McpStatusOut, McpTokenCreate, McpTokenCreated, McpTokenOut } from "./types";
@@ -1939,6 +1939,46 @@ export class ApiClient {
   /** Journals and conferences whose name matches (OpenAlex), to fill a watched venue's ISSN. */
   adminAiVenues(q: string): Promise<AiVenueOut[]> {
     return this.request("GET", `/api/v1/admin/ai/venues?q=${encodeURIComponent(q)}`);
+  }
+
+  /**
+   * M241 (docs/AI.md §15.14): every scheduled task posting to the channel (administrators' and members'), each with
+   * `can_manage` for me. 404 on a server before it (and for a channel I cannot read).
+   */
+  channelAiTasks(channelId: string): Promise<AiTaskOut[]> {
+    return this.request("GET", `/api/v1/channels/${channelId}/ai-tasks`);
+  }
+
+  /** A member's task in the channel: the bot is `agent_id`, else the server's default bot (which joins the channel). */
+  createChannelAiTask(channelId: string, body: AiMemberTaskCreate): Promise<AiTaskOut> {
+    return this.request("POST", `/api/v1/channels/${channelId}/ai-tasks`, body);
+  }
+
+  /** Its maker, the channel's owners or an administrator (403 ai_task_manage_restricted otherwise). */
+  updateAiTask(taskId: string, patch: AiTaskUpdate): Promise<AiTaskOut> {
+    return this.request("PATCH", `/api/v1/ai-tasks/${taskId}`, patch);
+  }
+
+  deleteAiTask(taskId: string): Promise<void> {
+    return this.request("DELETE", `/api/v1/ai-tasks/${taskId}`);
+  }
+
+  /** 今すぐ投稿 / 今すぐ試す (members: 10 a day, 429 ai_task_run_limit). */
+  startAiTaskRun(taskId: string, preview: boolean): Promise<AiTaskRunOut> {
+    return this.request("POST", `/api/v1/ai-tasks/${taskId}/${preview ? "preview" : "run"}`, {});
+  }
+
+  aiTaskRun(runId: string): Promise<AiTaskRunOut> {
+    return this.request("GET", `/api/v1/ai-task-runs/${runId}`);
+  }
+
+  aiTaskRuns(taskId: string): Promise<AiTaskRunOut[]> {
+    return this.request("GET", `/api/v1/ai-tasks/${taskId}/runs`);
+  }
+
+  /** The journal lookup for members making a task (not guests); the same answer as the admin one. */
+  aiVenues(q: string): Promise<AiVenueOut[]> {
+    return this.request("GET", `/api/v1/ai/venues?q=${encodeURIComponent(q)}`);
   }
 
   // --- polls (M14b) ------------------------------------------------------------------------
