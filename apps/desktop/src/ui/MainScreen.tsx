@@ -834,6 +834,14 @@ export function MainScreen({ controller }: { controller: AppController }) {
     openDriveAt(request);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller.openDriveRequest]);
+  // 2026-12-10 (docs/DRIVE.md §13.4): the browser opened at `<server>/drive`: 「ドライブ」 as the rail opens it.
+  const driveHomeAsked = useRef(0);
+  useEffect(() => {
+    if (controller.openDriveHomeRequest === driveHomeAsked.current) return;
+    driveHomeAsked.current = controller.openDriveHomeRequest;
+    openView("drive", false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controller.openDriveHomeRequest]);
   // M112: a reservation notification (or activity item) asked for 「予約」. M238: never as the rail's toggle (asked for
   // while 「予約」 was on screen, it went back to the conversation).
   const reservationsAsked = useRef(controller.openReservationsRequest);

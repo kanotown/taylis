@@ -320,6 +320,8 @@ export class AppController {
   private entryEvent: string | null = null;
   /** M165: a `/d/<id>` drive link opened in the browser. */
   private entryDrive: string | null = null;
+  /** 2026-12-10 (docs/DRIVE.md §13.4): the browser opened at `<server>/drive`. */
+  private entryDriveHome = false;
   /** M173: an `/eq/<id>` equipment link (the QR code on a label) opened in the browser. */
   private entryEquipment: string | null = null;
   /** M198 (docs/MCP.md §12): a `/t/<id>` task link (the MCP tools give it to the AI) opened in the browser. */
@@ -357,6 +359,7 @@ export class AppController {
     else if (entry.kind === "page") this.entryPage = entry.id;
     else if (entry.kind === "event") this.entryEvent = entry.id;
     else if (entry.kind === "drive") this.entryDrive = entry.id;
+    else if (entry.kind === "driveHome") this.entryDriveHome = true;
     else if (entry.kind === "equipment") this.entryEquipment = entry.id;
     else if (entry.kind === "task") this.entryTask = entry.id;
     else this.entryMessage = entry.id;
@@ -376,6 +379,10 @@ export class AppController {
     const driveId = this.entryDrive;
     this.entryDrive = null;
     if (driveId) await this.openDriveLink(driveId);
+    if (this.entryDriveHome) {
+      this.entryDriveHome = false;
+      this.requestOpenDriveHome();
+    }
     const equipmentId = this.entryEquipment;
     this.entryEquipment = null;
     if (equipmentId) this.requestOpenLending({ itemId: equipmentId, loanId: null });
@@ -2870,7 +2877,7 @@ export class AppController {
     }
     void engine.start();
     this.reportDeviceOnce(session, engine);
-    if (this.active === session && (this.entryMessage || this.entryCanvas || this.entryPage || this.entryEvent || this.entryDrive || this.entryTask)) {
+    if (this.active === session && (this.entryMessage || this.entryCanvas || this.entryPage || this.entryEvent || this.entryDrive || this.entryDriveHome || this.entryTask)) {
       // M12j: the browser has no local store; reveal once the first sync has brought the channels.
       const unsubscribe = engine.subscribe(() => {
         if (engine.status !== "online" || store.channels.size === 0) return;
@@ -3409,6 +3416,14 @@ export class AppController {
 
   requestShowInDrive(target: { locationId: string; folderId: string; itemId?: string }): void {
     this.openDriveRequest = target;
+    this.emit();
+  }
+
+  /** 2026-12-10 (docs/DRIVE.md §13.4): 「ドライブ」 itself, where it opens from the rail (`<server>/drive`); taken once. */
+  openDriveHomeRequest = 0;
+
+  requestOpenDriveHome(): void {
+    this.openDriveHomeRequest += 1;
     this.emit();
   }
 

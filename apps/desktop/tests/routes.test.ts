@@ -20,6 +20,14 @@ describe("browser entry routes (M12j)", () => {
     expect(parseEntryPath("/t/not-an-id")).toBeNull();
   });
 
+  it("2026-12-10: `<server>/drive` is 「ドライブ」 itself (a bookmark)", () => {
+    expect(parseEntryPath("/drive")).toEqual({ kind: "driveHome" });
+    expect(parseEntryPath("/drive/")).toEqual({ kind: "driveHome" });
+    expect(parseEntryPath("/Drive")).toEqual({ kind: "driveHome" });
+    expect(parseEntryPath("/drives")).toBeNull();
+    expect(parseEntryPath(`/d/${id}`)).toEqual({ kind: "drive", id });
+  });
+
   it("CALENDAR.md §11: event links `<server>/e/<id>` on this server only", () => {
     expect(parseEventLink("https://chat.example.com/", `https://CHAT.example.com/e/${id.toUpperCase()}#x`)).toBe(id);
     expect(parseEventLink("https://chat.example.com", `https://other.example.com/e/${id}`)).toBeNull();
