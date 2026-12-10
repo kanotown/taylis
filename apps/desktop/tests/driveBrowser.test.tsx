@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DriveChildrenOut, DriveItemOut, DriveLocationOut } from "../src/api/types";
 import type { AppController } from "../src/state/app";
 import { DriveBrowser } from "../src/ui/DriveBrowser";
+import { showInDrive, takeDriveTarget } from "../src/ui/DriveSearch";
 import { DriveHub } from "../src/sync/drive";
 
 const LOCATION: DriveLocationOut = {
@@ -469,5 +470,44 @@ describe("the list's column widths (§27.9)", () => {
     expect(table().dataset["driveColumns"]).toBe("modified size");
     expect(handleNames()).toEqual(["更新日時の幅", "大きさの幅"]);
     layout.restore();
+  });
+});
+
+// --- 2026-12-10 (docs/DRIVE.md §13.4): the browser's address by names ------------------------------------------------
+
+describe("the drive's address", () => {
+  const year = { ...row("y", "folder", "2026 年度"), parent_id: "f1" };
+  const paper = { ...file("p2", "論文 (1).pdf", "application/pdf"), parent_id: "y" };
+  const note = { ...row("n", "file", "メモ.txt"), parent_id: "y" };
+  const inYear = vi.fn(async () => ({ folder: year, path: [{ id: "root", name: "研究室ドライブ" }, { id: "f1", name: "ゼミ資料" }, { id: "y", name: "2026 年度" }], items: [paper, note], next_cursor: null, shared_above: 0 }));
+
+  beforeEach(() => {
+    const page = { getViewport: ({ scale }: { scale: number }) => ({ width: 595 * scale, height: 842 * scale }), render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }) };
+    pdf.open.mockReset().mockResolvedValue({ numPages: 1, getPage: async () => page, loadingTask: { destroy: vi.fn() } });
+  });
+
+  it("follows the folder on screen and the file in its viewer (names below the root, each escaped)", async () => {
+    const onAddress = vi.fn();
+    const controller = controllerWith({ driveChildren: inYear, searchDrive: vi.fn(), fetchBlob: vi.fn(async () => new Blob(["%PDF-1.7"])), requestDrivePreview: vi.fn(async () => ({ preview: PENDING })) });
+    render(<DriveBrowser controller={controller} location={LOCATION} folderId="y" onFolder={vi.fn()} onAddress={onAddress} />);
+    await screen.findByTitle("論文 (1).pdf");
+    const folderAddress = `/drive/lab/${encodeURIComponent("ゼミ資料")}/${encodeURIComponent("2026 年度")}`;
+    await waitFor(() => expect(onAddress).toHaveBeenLastCalledWith(folderAddress));
+    fireEvent.click(document.querySelector('[data-drive-item="p2"]')!, { detail: 1 });
+    await waitFor(() => expect(onAddress).toHaveBeenLastCalledWith(`${folderAddress}/${encodeURIComponent("論文 (1).pdf")}`));
+  });
+
+  it("a file's address opens its viewer; one no viewer shows is selected", async () => {
+    const controller = controllerWith({ driveChildren: inYear, searchDrive: vi.fn(), fetchBlob: vi.fn(async () => new Blob(["%PDF-1.7"])), requestDrivePreview: vi.fn(async () => ({ preview: PENDING })) });
+    showInDrive({ locationId: "loc", folderId: "y", itemId: "p2", open: true });
+    takeDriveTarget();
+    const { unmount } = render(<DriveBrowser controller={controller} location={LOCATION} folderId="y" onFolder={vi.fn()} />);
+    await waitFor(() => expect(document.querySelectorAll("[data-pdf-page]")).toHaveLength(1));
+    unmount();
+    showInDrive({ locationId: "loc", folderId: "y", itemId: "n", open: true });
+    takeDriveTarget();
+    render(<DriveBrowser controller={controller} location={LOCATION} folderId="y" onFolder={vi.fn()} />);
+    await screen.findByTitle("メモ.txt");
+    await waitFor(() => expect(document.querySelector('[data-drive-item="n"]')?.getAttribute("aria-selected")).toBe("true"));
   });
 });

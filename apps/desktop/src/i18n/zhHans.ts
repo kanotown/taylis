@@ -4493,6 +4493,7 @@ export const zhHans: Readonly<Record<MessageKey, string>> = {
   "driveCard.unavailable": "无法显示的文件",
   "driveCard.unavailableNote": "你没有查看此文件的权限，或它已被移到回收站或删除。",
   "driveCard.unavailableToast": "无法显示此文件（没有查看权限，或已被删除）",
+  "drive.addressNotFound": "找不到此地址的文件夹或文件（可能已重命名、移动或删除，或者您没有查看权限）",
   "driveCard.failed": "无法加载文件",
   "driveCard.retry": "点击重试。",
   "driveCard.showInDrive": "在云盘中显示",

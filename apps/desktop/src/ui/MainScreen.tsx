@@ -834,6 +834,18 @@ export function MainScreen({ controller }: { controller: AppController }) {
     openDriveAt(request);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller.openDriveRequest]);
+  // 2026-12-10 (docs/DRIVE.md §13.4): the browser's address follows 「ドライブ」 (`/drive/lab/<folder>/…`, drive/address.ts)
+  // and is `/` elsewhere. Each place's history entry is pushed above (useNavigationHistory, which leaves the address as
+  // it was); this puts that entry's own address on it, and again once the folder's names are read. Back / Forward bring
+  // an entry's address back with it. Not while an address the browser opened at waits for the first sync.
+  const [driveAddress, setDriveAddress] = useState<string | null>(null);
+  const address = view === "drive" ? (driveAddress ?? "/drive") : "/";
+  useLayoutEffect(() => {
+    if (!isWeb() || controller.entryWaiting) return;
+    if (location.pathname === address) return;
+    history.replaceState(history.state, "", address);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address]);
   // 2026-12-10 (docs/DRIVE.md §13.4): the browser opened at `<server>/drive`: 「ドライブ」 as the rail opens it.
   const driveHomeAsked = useRef(0);
   useEffect(() => {
@@ -1948,7 +1960,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
           }}
         />
       ) : view === "drive" ? (
-        <DriveView controller={controller} compact={compact} place={drivePlace} onPlace={setDrivePlace} />
+        <DriveView controller={controller} compact={compact} place={drivePlace} onPlace={setDrivePlace} onAddress={setDriveAddress} />
       ) : view === "calendar" ? (
         <CalendarView key={calendarRequest ? `channel:${calendarRequest.n}` : "all"} controller={controller} initialFilter={calendarRequest?.channelId} />
       ) : view === "tasks" ? (

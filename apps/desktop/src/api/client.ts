@@ -2323,6 +2323,11 @@ export class ApiClient {
     return this.request("GET", `/api/v1/drive/items/${itemId}`);
   }
 
+  /** 2026-12-10 (docs/DRIVE.md §13.4): the folder or file at `path` (names, `a/b/c`) in the location; "" is its root. */
+  driveLookup(locationId: string, path: string): Promise<DriveItemDetailOut> {
+    return this.request("GET", `/api/v1/drive/locations/${locationId}/lookup?path=${encodeURIComponent(path)}`);
+  }
+
   /** `name` with `client_op_id` (retries answer the same folder), or `path` (mkdir -p: the folders on the way too). */
   createDriveFolder(body: { parent_id: string; name?: string; path?: string; client_op_id?: string }): Promise<DriveItemOut> {
     return this.request("POST", "/api/v1/drive/folders", body);

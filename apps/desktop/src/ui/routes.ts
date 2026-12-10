@@ -10,6 +10,7 @@ export type EntryRoute =
   | { kind: "event"; id: string }
   | { kind: "drive"; id: string }
   | { kind: "driveHome" }
+  | { kind: "drivePath"; segments: string[] }
   | { kind: "equipment"; id: string }
   | { kind: "task"; id: string }
   | { kind: "invite"; token: string }
@@ -18,8 +19,16 @@ export type EntryRoute =
 /** What `location.pathname` asks for; null for the app root or anything unknown. */
 export function parseEntryPath(pathname: string): EntryRoute | null {
   const parts = pathname.split("/").filter(Boolean);
-  // 2026-12-10 (docs/DRIVE.md §13.4): `<server>/drive`, 「ドライブ」 itself (a bookmark).
-  if (parts.length === 1 && parts[0]!.toLowerCase() === "drive") return { kind: "driveHome" };
+  // 2026-12-10 (docs/DRIVE.md §13.4): `<server>/drive`, 「ドライブ」 itself (a bookmark), and `/drive/lab/<folder>/…`, a
+  // place in it by names (drive/address.ts); the address stays while the drive is on screen.
+  if (parts[0]?.toLowerCase() === "drive") {
+    if (parts.length === 1) return { kind: "driveHome" };
+    try {
+      return { kind: "drivePath", segments: parts.slice(1).map((part) => decodeURIComponent(part)) };
+    } catch {
+      return { kind: "driveHome" }; // a broken escape: the drive itself
+    }
+  }
   if (parts.length !== 2) return null;
   // 2026-11-05: a link another app (a chat, a mail) linked with the closing mark after it (「…/m/<id>）」, `…/m/<id>.`)
   // asks for the id with that mark, encoded: the id is still the UUID it starts with, unless letters or digits run on.

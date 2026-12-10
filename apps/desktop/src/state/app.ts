@@ -19,6 +19,7 @@ import { configureAvatars, noteVersions } from "../ui/avatars";
 import { setThemeWorkspace } from "../ui/theme";
 import { findDmWith } from "../ui/mobileTabs";
 import { parseEntryPath } from "../ui/routes";
+import { addressLocation, parseDriveAddress } from "../drive/address";
 import { forgetConsent, recalledConsent, rememberConsent } from "../ui/mcpConsent";
 import { COMMANDS, type ParsedCommand, parseDuration, SHRUG, splitStatus } from "../ui/commands";
 import { scheduleLabel } from "../ui/schedule";
@@ -27,7 +28,7 @@ import { answersBody, slotsFromEntries, slotToIn } from "../ui/scheduling";
 import { localZone } from "../ui/calendarDates";
 import { ApiError, describeError, describeFeatureError, isMissingRoute, NetworkError, UserMessageError } from "../api/errors";
 import { hostLabel, isServerInfo, loadWorkspaces, moveWorkspace, normalizeServerUrl, sameServer, saveWorkspaces as persistWorkspaces, signInName, type WorkspaceEntry } from "./workspaces";
-import type { DriveItemDetailOut, DriveMessageFileOut, DriveReachOut, InviteAccept, InviteRecover, ReauthRequest, SignInMethodsOut, SsoClaim, TicketInfoOut } from "../api/types";
+import type { DriveItemDetailOut, DriveLocationOut, DriveMessageFileOut, DriveReachOut, InviteAccept, InviteRecover, ReauthRequest, SignInMethodsOut, SsoClaim, TicketInfoOut } from "../api/types";
 import type { AttachmentOut, AuthMethodsOut, CalendarEventOut, PollAnswer, PollAnswersIn, ScheduleSlotIn, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasTemplateOut, CustomEmojiOut, CustomEmojiUpdate, EmojiPackImportOut, TextEmojiCreate, InvitePreviewOut, LinkPreviewOut, MemberOut, MemberRole, MessageOut, MessagePreviewOut, NotificationLevel, PoolCreate, PoolOut, PoolUpdate, PostingPolicy, ReadAllScope, ReminderOut, ScheduledOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarSectionOut, SidebarSort, TaskOut, TemplateCreate, TemplateOut, TemplateUpdate, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UserMe, UserUpdate, MyLabProfileUpdate, PresenceUpdate } from "../api/types";
 import { canOpenDownloaded, openDownloaded, revealDownloaded, saveDownload } from "../platform/download";
 import { browserDownload, downloadRoute, saveStreamToFile, ticketUrl } from "../drive/download";
@@ -322,6 +323,13 @@ export class AppController {
   private entryDrive: string | null = null;
   /** 2026-12-10 (docs/DRIVE.md §13.4): the browser opened at `<server>/drive`. */
   private entryDriveHome = false;
+  /** 2026-12-10 (docs/DRIVE.md §13.4): the browser opened at `<server>/drive/lab/<folder>/…` (the segments, decoded). */
+  private entryDrivePath: string[] | null = null;
+
+  /** 2026-12-10: a drive address the browser opened at, not on screen yet (the main screen leaves the address alone). */
+  get entryWaiting(): boolean {
+    return this.entryDriveHome || this.entryDrivePath !== null;
+  }
   /** M173: an `/eq/<id>` equipment link (the QR code on a label) opened in the browser. */
   private entryEquipment: string | null = null;
   /** M198 (docs/MCP.md §12): a `/t/<id>` task link (the MCP tools give it to the AI) opened in the browser. */
@@ -360,10 +368,12 @@ export class AppController {
     else if (entry.kind === "event") this.entryEvent = entry.id;
     else if (entry.kind === "drive") this.entryDrive = entry.id;
     else if (entry.kind === "driveHome") this.entryDriveHome = true;
+    else if (entry.kind === "drivePath") this.entryDrivePath = entry.segments;
     else if (entry.kind === "equipment") this.entryEquipment = entry.id;
     else if (entry.kind === "task") this.entryTask = entry.id;
     else this.entryMessage = entry.id;
-    history.replaceState(null, "", "/");
+    // The drive's address stays (2026-12-10, docs/DRIVE.md §13.4): the drive keeps it in step while on screen.
+    if (entry.kind !== "driveHome" && entry.kind !== "drivePath") history.replaceState(null, "", "/");
   }
 
   private async revealEntry(): Promise<void> {
@@ -383,6 +393,9 @@ export class AppController {
       this.entryDriveHome = false;
       this.requestOpenDriveHome();
     }
+    const drivePath = this.entryDrivePath;
+    this.entryDrivePath = null;
+    if (drivePath) await this.openDriveAddress(drivePath);
     const equipmentId = this.entryEquipment;
     this.entryEquipment = null;
     if (equipmentId) this.requestOpenLending({ itemId: equipmentId, loanId: null });
@@ -2877,7 +2890,7 @@ export class AppController {
     }
     void engine.start();
     this.reportDeviceOnce(session, engine);
-    if (this.active === session && (this.entryMessage || this.entryCanvas || this.entryPage || this.entryEvent || this.entryDrive || this.entryDriveHome || this.entryTask)) {
+    if (this.active === session && (this.entryMessage || this.entryCanvas || this.entryPage || this.entryEvent || this.entryDrive || this.entryDriveHome || this.entryDrivePath || this.entryTask)) {
       // M12j: the browser has no local store; reveal once the first sync has brought the channels.
       const unsubscribe = engine.subscribe(() => {
         if (engine.status !== "online" || store.channels.size === 0) return;
@@ -3412,9 +3425,10 @@ export class AppController {
    * Where 「ドライブ」 should open next (a `/d/<id>` card or link): the main screen takes it once. CF2: `itemId`, the
    * file to select there (「ドライブで表示」 of a message's file).
    */
-  openDriveRequest: { locationId: string; folderId: string; itemId?: string } | null = null;
+  openDriveRequest: { locationId: string; folderId: string; itemId?: string; open?: boolean } | null = null;
 
-  requestShowInDrive(target: { locationId: string; folderId: string; itemId?: string }): void {
+  /** `open` (2026-12-10, a file's address): its viewer opens too, not only the selection. */
+  requestShowInDrive(target: { locationId: string; folderId: string; itemId?: string; open?: boolean }): void {
     this.openDriveRequest = target;
     this.emit();
   }
@@ -3449,6 +3463,48 @@ export class AppController {
     );
     this.driveLinks.set(itemId, { at: Date.now(), pending });
     return pending;
+  }
+
+  /**
+   * 2026-12-10 (docs/DRIVE.md §13.4): the browser opened at `/drive/lab/<folder>/…` (drive/address.ts): that folder in
+   * 「ドライブ」, or a file's folder with its viewer. Not found (renamed, moved, in the trash, not mine to read): a notice,
+   * and the location's top when the place itself is there, else 「ドライブ」 as the rail opens it.
+   */
+  async openDriveAddress(segments: readonly string[]): Promise<boolean> {
+    const api = this.api;
+    if (!api) return false;
+    const target = parseDriveAddress(segments);
+    let found: DriveLocationOut | null = null;
+    const notFound = () => {
+      this.setError(t("drive.addressNotFound"));
+      if (found) this.requestShowInDrive({ locationId: found.id, folderId: found.root_id });
+      else this.requestOpenDriveHome();
+      return false;
+    };
+    if (!target) return notFound();
+    try {
+      found = addressLocation(target, (await api.driveLocations()).locations);
+      // マイドライブ and a channel's drive are made when first opened (DriveView does the same).
+      if (!found && target.place === "my" && !this.isGuest) found = await api.resolveDriveLocation({ kind: "me" });
+      if (!found && target.place === "channel") {
+        const name = target.name.toLowerCase();
+        const channel = [...this.store.channels.values()].find((c) => c.isMember && (c.type === "public" || c.type === "private") && (c.name ?? "").toLowerCase() === name);
+        if (channel) found = await api.resolveDriveLocation({ kind: "channel", channel_id: channel.id });
+      }
+      if (!found) return notFound();
+      if (target.path.length === 0) {
+        this.requestShowInDrive({ locationId: found.id, folderId: found.root_id });
+        return true;
+      }
+      const { item } = await api.driveLookup(found.id, target.path.join("/"));
+      if (item.kind === "folder") this.requestShowInDrive({ locationId: found.id, folderId: item.id });
+      else this.requestShowInDrive({ locationId: found.id, folderId: item.parent_id ?? found.root_id, itemId: item.id, open: true });
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && [403, 404, 422].includes(error.status)) return notFound();
+      this.setError(error);
+      return false;
+    }
   }
 
   /** A `/d/<id>` link opened (the card's 「ドライブで表示」, a browser URL): its folder in 「ドライブ」 (a folder: itself). */

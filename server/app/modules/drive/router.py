@@ -90,6 +90,18 @@ async def list_locations(user: CurrentUser, db: Db) -> DriveLocationListOut:
     return DriveLocationListOut(locations=await service.list_locations(db, user))
 
 
+@router.get("/drive/locations/{location_id}/lookup", response_model=DriveItemDetailOut)
+async def lookup_path(
+    location_id: UUID,
+    user: CurrentUser,
+    db: Db,
+    path: str = Query(default="", max_length=8192),
+) -> DriveItemDetailOut:
+    """2026-12-10 (docs/DRIVE.md §13.4): the folder or file at `path` (`a/b/c`, names) in the
+    location, for the browser's `/drive/...` address; 404 drive_item_not_found otherwise."""
+    return await service.lookup_path(db, user, location_id, path)
+
+
 @router.post("/drive/locations/resolve", response_model=DriveLocationOut)
 async def resolve_location(
     data: DriveLocationResolve, user: CurrentUser, db: Db

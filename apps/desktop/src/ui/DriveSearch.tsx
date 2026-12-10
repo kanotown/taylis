@@ -26,25 +26,28 @@ export function hitPath(hit: DriveSearchHitOut): string {
 }
 
 /** Where 「ドライブ」 should open next (a search result shown in its folder). CF2: `itemId`, a file to select there. */
-type DriveTarget = { locationId: string; folderId: string; itemId?: string };
+type DriveTarget = { locationId: string; folderId: string; itemId?: string; open?: boolean };
 const targetListeners = new Set<(target: DriveTarget) => void>();
 let pendingTarget: DriveTarget | null = null;
-/** CF2 (docs/CHANNEL_FILES.md §12.1): the file 「ドライブで表示」 asked for, selected once its folder is listed. */
-let pendingSelection: { folderId: string; itemId: string } | null = null;
+/**
+ * CF2 (docs/CHANNEL_FILES.md §12.1): the file 「ドライブで表示」 asked for, selected once its folder is listed; `open`
+ * (2026-12-10, a file's address, docs/DRIVE.md §13.4): its viewer opened instead.
+ */
+let pendingSelection: { folderId: string; itemId: string; open: boolean } | null = null;
 
 export function showInDrive(target: DriveTarget): void {
-  const { itemId, ...place } = target;
-  pendingSelection = itemId ? { folderId: place.folderId, itemId } : null;
+  const { itemId, open, ...place } = target;
+  pendingSelection = itemId ? { folderId: place.folderId, itemId, open: !!open } : null;
   pendingTarget = place;
   for (const listener of [...targetListeners]) listener(place);
 }
 
-/** The item to select in `folderId` (asked for by 「ドライブで表示」), taken once. */
-export function takeDriveSelection(folderId: string): string | null {
+/** The item to select (or open) in `folderId` (asked for by 「ドライブで表示」 or an address), taken once. */
+export function takeDriveSelection(folderId: string): { itemId: string; open: boolean } | null {
   if (!pendingSelection || pendingSelection.folderId !== folderId) return null;
-  const { itemId } = pendingSelection;
+  const { itemId, open } = pendingSelection;
   pendingSelection = null;
-  return itemId;
+  return { itemId, open };
 }
 
 /** The target asked for before 「ドライブ」 mounted, taken once. */

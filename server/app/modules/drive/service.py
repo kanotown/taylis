@@ -351,6 +351,31 @@ async def get_item(db: AsyncSession, actor: User, item_id: uuid.UUID) -> DriveIt
     )
 
 
+async def lookup_path(
+    db: AsyncSession, actor: User, location_id: uuid.UUID, raw_path: str
+) -> DriveItemDetailOut:
+    """2026-12-10 (docs/DRIVE.md §13.4): the item at `a/b/c` under a location's root, by name
+    (compared as names clash: NFC, case folded), for the browser's `/drive/<place>/a/b/c`. An
+    empty path is the root. 404 drive_item_not_found when the location is not mine to read, a
+    step is missing or in the trash, or a file stands where a folder should."""
+    location = await repo.location(db, location_id)
+    if location is None:
+        raise item_not_found()
+    (await acl.access(db, actor, location)).require_read()
+    item = await repo.item(db, location.root_id)
+    if item is None:
+        raise item_not_found()
+    segments = names.split_path(raw_path) if raw_path.strip().strip("/") else []
+    for name in segments:
+        if item.kind != "folder":
+            raise item_not_found()
+        child = await repo.child_by_key(db, item.id, names.key(name))
+        if child is None:
+            raise item_not_found()
+        item = child
+    return await get_item(db, actor, item.id)
+
+
 async def request_preview(
     db: AsyncSession, actor: User, settings: Settings, item_id: uuid.UUID
 ) -> tuple[DrivePreviewOut, bool]:

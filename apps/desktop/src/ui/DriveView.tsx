@@ -66,12 +66,14 @@ function Usage({ location }: { location: DriveLocationOut }) {
   );
 }
 
-export function DriveView({ controller, compact = false, place, onPlace }: {
+export function DriveView({ controller, compact = false, place, onPlace, onAddress }: {
   controller: AppController;
   compact?: boolean;
   /** The location and folder on screen, kept by the caller (null: not chosen yet). Without `onPlace`, kept here. */
   place?: DrivePlace | null;
   onPlace?: (place: DrivePlace) => void;
+  /** 2026-12-10 (docs/DRIVE.md §13.4): the browser's address of what is on screen (「アルバム」: `/drive`). */
+  onAddress?: (address: string) => void;
 }) {
   const api = controller.api;
   const engine = controller.engine;
@@ -148,6 +150,9 @@ export function DriveView({ controller, compact = false, place, onPlace }: {
   const location = locations?.find((loc) => loc.id === current?.locationId) ?? null;
   // AL2 (docs/ALBUMS.md §10.1): 「アルバム」, every album I can read, is a place of its own.
   const albumsOpen = !!current?.albums;
+  useEffect(() => {
+    if (albumsOpen) onAddress?.("/drive");
+  }, [albumsOpen, onAddress]);
   const openAlbums = () => {
     const base = location ?? locations?.[0];
     if (!base) return;
@@ -324,6 +329,7 @@ export function DriveView({ controller, compact = false, place, onPlace }: {
       onLost={() => void load()}
       header={toggle}
       locations={locations ? { list: locations, onChoose: (loc) => choose(loc) } : undefined}
+      onAddress={onAddress}
     />
   ) : (
     <div className="flex flex-1 items-center justify-center text-sm text-muted">

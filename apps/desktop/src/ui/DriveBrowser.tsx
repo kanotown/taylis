@@ -25,6 +25,7 @@ import { ApiError, describeError } from "../api/errors";
 import type { DriveCrumb, DriveItemOut, DriveLocationOut, DriveSearchHitOut, DriveTrashEntryOut } from "../api/types";
 import type { AppController } from "../state/app";
 import { actionsWidth, CHECK_WIDTH, clampColumn, COLUMN_LIMITS, COLUMN_STEP, columnRange, type DriveColumn, type DriveColumns, type DriveColumnWidths, driveColumns } from "../drive/columns";
+import { driveAddress } from "../drive/address";
 import { appendPage, breadcrumbs, checkAll, checkSelection, clickAction, clickSelection, headerCheck, type DriveIconKind, type DriveOrder, type DriveSort, type DriveViewMode, driveTime, exactTime, formatBytes, iconKind, itemTime, locationName, nextSort, pathLine, readViewMode, sortLabel, thumbnailPath, viewable, viewerKind, writeViewMode } from "../drive/listing";
 import { openPage } from "../drive/snippet";
 import { afterPaste, type DriveClipboard, pasteAction } from "../drive/actions";
@@ -173,7 +174,7 @@ const EMPTY_LISTING: Listing = { folder: null, path: [], items: [], cursor: null
 
 export type DriveMode = "folder" | "trash";
 
-export function DriveBrowser({ controller, location, folderId, onFolder, mode = "folder", onMode, onLost, header, locations }: {
+export function DriveBrowser({ controller, location, folderId, onFolder, mode = "folder", onMode, onLost, header, locations, onAddress }: {
   controller: AppController;
   location: DriveLocationOut;
   folderId: string;
@@ -186,6 +187,8 @@ export function DriveBrowser({ controller, location, folderId, onFolder, mode = 
   header?: ReactNode;
   /** §27: the locations the root crumb's ▾ offers (「ドライブ」 only; not a channel's tab). */
   locations?: { list: readonly DriveLocationOut[]; onChoose: (location: DriveLocationOut) => void };
+  /** 2026-12-10 (docs/DRIVE.md §13.4): the browser's address of what is on screen (the folder, or a file in its viewer). */
+  onAddress?: (address: string) => void;
 }) {
   const api = controller.api;
   const engine = controller.engine;
@@ -231,6 +234,30 @@ export function DriveBrowser({ controller, location, folderId, onFolder, mode = 
   const [columnWidths, setColumnWidths] = useState<DriveColumnWidths>(readDriveColumnWidths);
   const [heldColumns, setHeldColumns] = useState<DriveColumns | null>(null);
   const generation = useRef(0);
+  const listingRef = useRef(listing);
+  listingRef.current = listing;
+  /**
+   * 2026-12-10 (docs/DRIVE.md §13.4): a file's address opens its viewer (a file no viewer shows is selected instead).
+   * Read on its own when it is not among the rows listed so far.
+   */
+  const openAsked = async (itemId: string, rows: readonly DriveItemOut[]) => {
+    let item = rows.find((row) => row.id === itemId) ?? null;
+    if (!item && api) {
+      try {
+        item = (await api.driveItem(itemId)).item;
+      } catch {
+        return;
+      }
+    }
+    if (!item) return;
+    if (viewerKind(item)) {
+      setViewing(item);
+      return;
+    }
+    setSelected(new Set([item.id]));
+    setAnchor(item.id);
+    setFocusId(item.id);
+  };
   const canWrite = location.can_write;
 
   // --- reading ----------------------------------------------------------------------------------------------------
@@ -249,11 +276,12 @@ export function DriveBrowser({ controller, location, folderId, onFolder, mode = 
       setListing({ folder: out.folder, path: out.path, items: out.items, cursor: out.next_cursor, loading: false, error: null, sharedAbove: out.shared_above ?? 0 });
       // CF2 (docs/CHANNEL_FILES.md §12.1): 「ドライブで表示」 of a message's file selects it in its folder.
       const asked = takeDriveSelection(folderId);
-      if (asked && out.items.some((item) => item.id === asked)) {
-        setSelected(new Set([asked]));
-        setAnchor(asked);
-        setFocusId(asked);
-        requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-drive-item="${asked}"]`)?.scrollIntoView({ block: "nearest" }));
+      if (asked?.open) void openAsked(asked.itemId, out.items);
+      else if (asked && out.items.some((item) => item.id === asked.itemId)) {
+        setSelected(new Set([asked.itemId]));
+        setAnchor(asked.itemId);
+        setFocusId(asked.itemId);
+        requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-drive-item="${asked.itemId}"]`)?.scrollIntoView({ block: "nearest" }));
       }
     } catch (error) {
       if (run !== generation.current) return;
@@ -277,11 +305,28 @@ export function DriveBrowser({ controller, location, folderId, onFolder, mode = 
   useEffect(() => onDriveTarget(() => {
     const asked = takeDriveSelection(folderId);
     if (!asked) return;
-    setSelected(new Set([asked]));
-    setAnchor(asked);
-    setFocusId(asked);
-    listRef.current?.querySelector<HTMLElement>(`[data-drive-item="${asked}"]`)?.scrollIntoView({ block: "nearest" });
+    if (asked.open) {
+      void openAsked(asked.itemId, listingRef.current.items);
+      return;
+    }
+    setSelected(new Set([asked.itemId]));
+    setAnchor(asked.itemId);
+    setFocusId(asked.itemId);
+    listRef.current?.querySelector<HTMLElement>(`[data-drive-item="${asked.itemId}"]`)?.scrollIntoView({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [folderId]);
+  // 2026-12-10 (docs/DRIVE.md §13.4): the browser's address follows the folder on screen and the file in its viewer
+  // (a file of this folder; one opened from a search elsewhere leaves the folder's address). The trash: the top's.
+  useEffect(() => {
+    if (!onAddress) return;
+    if (mode !== "folder") {
+      onAddress(driveAddress(location, []));
+      return;
+    }
+    if (!listing.folder || listing.folder.id !== folderId) return;
+    const names = listing.path.slice(1).map((crumb) => crumb.name);
+    onAddress(driveAddress(location, names, viewing && viewing.parent_id === folderId ? viewing.name : null));
+  }, [onAddress, mode, location, folderId, listing.folder, listing.path, viewing]);
 
   const loadMore = useCallback(async () => {
     if (!api || !listing.cursor || listing.loading) return;

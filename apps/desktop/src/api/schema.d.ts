@@ -4526,6 +4526,27 @@ export interface paths {
         patch: operations["patch_location_api_v1_drive_locations__location_id__patch"];
         trace?: never;
     };
+    "/api/v1/drive/locations/{location_id}/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Path
+         * @description 2026-12-10 (docs/DRIVE.md §13.4): the folder or file at `path` (`a/b/c`, names) in the
+         *     location, for the browser's `/drive/...` address; 404 drive_item_not_found otherwise.
+         */
+        get: operations["lookup_path_api_v1_drive_locations__location_id__lookup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/drive/locations/{location_id}/trash": {
         parameters: {
             query?: never;
@@ -30833,6 +30854,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DriveLocationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_path_api_v1_drive_locations__location_id__lookup_get: {
+        parameters: {
+            query?: {
+                path?: string;
+            };
+            header?: never;
+            path: {
+                location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriveItemDetailOut"];
                 };
             };
             /** @description Validation Error */

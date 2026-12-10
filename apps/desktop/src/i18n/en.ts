@@ -4493,6 +4493,7 @@ export const en: Readonly<Record<MessageKey, string>> = {
   "driveCard.unavailable": "File unavailable",
   "driveCard.unavailableNote": "You can't view this file, or it was moved to the trash or deleted.",
   "driveCard.unavailableToast": "This file can't be shown (you can't view it, or it was deleted)",
+  "drive.addressNotFound": "No folder or file at this address (it was renamed, moved or deleted, or you can't view it)",
   "driveCard.failed": "Couldn't load the file",
   "driveCard.retry": "Click to try again.",
   "driveCard.showInDrive": "Show in Drive",

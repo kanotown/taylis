@@ -4493,6 +4493,7 @@ export const ja = {
   "driveCard.unavailable": "表示できないファイル",
   "driveCard.unavailableNote": "このファイルを見る権限が無いか、ゴミ箱に移されたか削除されました。",
   "driveCard.unavailableToast": "このファイルは表示できません（見る権限が無いか、削除されました）",
+  "drive.addressNotFound": "このアドレスのフォルダやファイルが見つかりません（名前が変わったか、移動・削除された、または見る権限がありません）",
   "driveCard.failed": "ファイルを読み込めませんでした",
   "driveCard.retry": "クリックでもう一度試します。",
   "driveCard.showInDrive": "ドライブで表示",
