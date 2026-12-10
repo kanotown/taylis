@@ -382,6 +382,7 @@ DriveLocationOut = {
 | --- | --- | --- |
 | GET | `/drive/folders/{id}/children?sort=name\|modified\|size&order=asc\|desc&cursor=&limit=` | `{folder: ItemOut, path: [Crumb], items: [ItemOut], next_cursor}`。フォルダが先。`path` は根から（場所の名前を含む）。`Crumb` は `{id, name, system_role}`（`system_role` は CF1 の「投稿のファイル」で `channel_posts`、ALBUMS.md §23 の「アルバム」フォルダで `albums`、ほかは null） |
 | GET | `/drive/items/{id}` | `ItemOut` と `path`（パーマリンクのカード・検索の結果から開くため） |
+| GET | `/drive/locations/{id}/lookup?path=a/b/c` | 名前でたどった項目（`/drive/items/{id}` と同じ形）。ブラウザのアドレス（§13.4、2026-12-10）。無ければ 404 `drive_item_not_found` |
 | POST | `/drive/folders` | `{parent_id, name, client_op_id}` または `{parent_id, path: "a/b/c", client_op_id}`（途中も作る、mkdir -p）→ 201 `ItemOut`。同じ `client_op_id` の再送は 200 で同じ行。同じ名前のフォルダがあれば `path` の形はそれを使い、`name` の形は 409 `drive_name_taken`（`details.existing_id`） |
 | PATCH | `/drive/items/{id}` | `{name}` → `ItemOut`。409 `drive_name_taken` |
 | POST | `/drive/items/move` | `{item_ids: [..≤500], target_folder_id, on_conflict: "fail" \| "rename"}` → `{results: [{id, ok, error?}]}`。場所をまたぐ移動は元と先の両方に書ける人だけ（容量も移る）。409 `drive_cycle` |
@@ -939,17 +940,38 @@ handle @driveparts {
 - チャンネルのドライブにファイルを足したことをチャンネルに投稿するか（「〇〇さんが 3 件のファイルを追加しました」）は §19 Q9。
   v1 の既定は投稿しない（イベントでドライブの画面だけが変わる）。
 
-### 13.4 ブラウザでドライブを開く URL（2026-12-10）
+### 13.4 ブラウザのアドレス（2026-12-10）
 
-利用者の要望「ブラウザで直接ドライブにアクセスできるような URL」。`<server>/drive`（例：`https://taylis.kano-lab.com/drive`）を
-ブラウザで開くと、Web のアプリが「ドライブ」を、アイコン列から開いたときと同じ形で開く（ブックマーク向け）。
+利用者の要望「ブラウザで直接ドライブにアクセスできるような URL」→「URL をそのままにしたい。研究室ドライブのフォルダ階層・
+ファイルがそのまま URL に」。ブラウザ版（Web のアプリ）だけ。デスクトップ版・スマホのアプリには無い。
 
-- Web のアプリの入口（`ui/routes.ts` の `driveHome`。大文字小文字と末尾の `/` は問わない）。開いたあとアドレスは `/` に戻す
-  （ほかの入口と同じ）。ログインがまだなら、そのページでログインして最初の同期が済んでから開く（Google などのログインで外の
-  ページを通ると、ほかの入口と同じく覚えていない）。
-- サーバの変更は無い：Caddy は知らないパスで Web のアプリを返す（`try_files {path} /index.html`）。
-- 特定のフォルダやファイルは今までどおり `<server>/d/<item_id>`（§13.1）。
-- デスクトップ版・スマホのアプリには入口が無い（ブラウザ用）。
+| アドレス | 開くもの |
+| --- | --- |
+| `<server>/drive` | 「ドライブ」（アイコン列から開いたときと同じ） |
+| `<server>/drive/lab/<フォルダ>/…` | 研究室ドライブのそのフォルダ |
+| `<server>/drive/lab/<フォルダ>/…/<ファイル>` | そのファイルのフォルダと、ファイルのビューア（ビューアの無い種類は選んだ状態） |
+| `<server>/drive/my/…` | マイドライブ（無ければ作る） |
+| `<server>/drive/c/<チャンネル名>/…` | 自分がメンバーのチャンネルのドライブ（無ければ作る） |
+
+- **名前でたどる**：各段は保存されている名前（`encodeURIComponent`。名前に `/` は入らない）。サーバの
+  `GET /drive/locations/{id}/lookup?path=a/b/c` が根から名前を比べてたどる（名前がぶつかるときと同じ比べ方：NFC・大文字小文字を
+  区別しない。前後の `/` は無視、空なら根）。見つからない・ゴミ箱・途中がファイル・読めない場所は 404 `drive_item_not_found`、
+  名前になれない段（`.` `..`）は 422。チャンネル名も大文字小文字を区別しない。
+- **アドレスが画面に付いてくる**：ドライブを開いている間、今のフォルダ（ビューアで開いているそのフォルダのファイルはその
+  ファイル）のアドレスに置き換える（`history.replaceState`。フォルダの名前は一覧の `path` から）。ゴミ箱は場所の根、「アルバム」は
+  `/drive`、ドライブ以外の画面は `/`。場所ごとの履歴（M238、`useNavigationHistory`）は今までどおり積み、そこにその場所のアドレスを
+  付けるので、ブラウザの「戻る / 進む」でアドレスも戻る。
+- **開いたとき**：Web のアプリの入口（`ui/routes.ts` の `driveHome` / `drivePath`、`drive/address.ts`）。ほかの入口と違って
+  アドレスを `/` に戻さない。ログインがまだなら、そのページでログインして最初の同期が済んでから開く（Google などのログインで
+  外のページを通ると覚えていない）。見つからなければ「このアドレスのフォルダやファイルが見つかりません（…）」と出し、
+  場所の根（場所も無ければ「ドライブ」）を開く。
+- 名前を変える・移すとアドレスも変わる（古いアドレスは見つからない）。項目に付いて回るリンクは今までどおり
+  `<server>/d/<item_id>`（§13.1。行の ⋯ →「リンクをコピー」）で、開くとそのフォルダのアドレスになる。
+- サーバの経路は増やさない：Caddy は知らないパスで Web のアプリを返す（`try_files {path} /index.html`）。
+- 2026-12-10 にあわせて、ブラウザの入口（`/m/`・`/d/` なども）は「最初の同期が済んだら」開くようにした（前はチャンネルが
+  1 つ以上あることも待っていて、チャンネルの無い人では開かなかった）。
+- 試験：`tests/test_drive_lookup.py`、Desktop の `driveHome.test.tsx`・`driveBrowser.test.tsx`（アドレス）・`routes.test.ts`。
+  実際の Chrome でも確かめた（アドレスで開く、フォルダに入る、戻る / 進む、読み込み直し、見つからない、ドライブを離れる）。
 
 ## 14. 同期
 
