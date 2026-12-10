@@ -2891,9 +2891,10 @@ export class AppController {
     void engine.start();
     this.reportDeviceOnce(session, engine);
     if (this.active === session && (this.entryMessage || this.entryCanvas || this.entryPage || this.entryEvent || this.entryDrive || this.entryDriveHome || this.entryDrivePath || this.entryTask)) {
-      // M12j: the browser has no local store; reveal once the first sync has brought the channels.
+      // M12j: the browser has no local store; reveal once the first sync has brought the channels. "online" comes only
+      // after that sync (2026-12-10: no longer also waiting for a channel, which someone without any never got).
       const unsubscribe = engine.subscribe(() => {
-        if (engine.status !== "online" || store.channels.size === 0) return;
+        if (engine.status !== "online") return;
         unsubscribe();
         void this.revealEntry();
       });
