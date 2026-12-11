@@ -25,6 +25,8 @@ export interface TabTarget {
   tab: string;
   /** "search": its query. */
   search: SearchParams | null;
+  /** "drive" (2026-12-11): the location and folder on screen (absent: where 「ドライブ」 opens by itself). */
+  drive?: { locationId: string; folderId: string } | null;
 }
 
 export interface Tab<S> {
@@ -146,6 +148,9 @@ export function parseTarget(value: unknown): TabTarget | null {
   const view = str(raw["view"]);
   if (!view) return null;
   const search = raw["search"];
+  const drive = raw["drive"] && typeof raw["drive"] === "object" ? (raw["drive"] as Record<string, unknown>) : null;
+  const locationId = drive ? str(drive["locationId"]) : null;
+  const folderId = drive ? str(drive["folderId"]) : null;
   return {
     view,
     currentId: str(raw["currentId"]),
@@ -155,6 +160,7 @@ export function parseTarget(value: unknown): TabTarget | null {
     filesChannelId: str(raw["filesChannelId"]),
     tab: str(raw["tab"]) ?? "messages",
     search: search && typeof search === "object" && typeof (search as SearchParams).q === "string" ? (search as SearchParams) : null,
+    drive: locationId && folderId ? { locationId, folderId } : null,
   };
 }
 
@@ -181,9 +187,13 @@ export function readStoredTabs(accountKey: string): StoredTabs | null {
   }
 }
 
+/**
+ * Kept even for one tab (2026-12-11: the screen left open comes back at the next start, after an update's restart too,
+ * also with 「タブを使う」 off); removed only when there is none.
+ */
 export function writeStoredTabs(accountKey: string, stored: StoredTabs | null): void {
   try {
-    if (!stored || stored.tabs.length <= 1) localStorage.removeItem(PREFIX + accountKey);
+    if (!stored || stored.tabs.length === 0) localStorage.removeItem(PREFIX + accountKey);
     else localStorage.setItem(PREFIX + accountKey, JSON.stringify(stored));
   } catch {
     /* a per-device convenience only */
@@ -205,6 +215,12 @@ export function restoreTabs(stored: StoredTabs | null, check: (target: TabTarget
   if (kept.length === 0) return null;
   const active = kept.find((t) => t.at === activeAt) ?? kept.find((t) => t.at > activeAt) ?? kept[kept.length - 1]!;
   return { tabs: kept.map(({ id, target }) => ({ id, target })), active: active.id };
+}
+
+/** The stored tabs cut to the one that was on screen (2026-12-11: 「タブを使う」 off brings back only that screen). */
+export function activeOnly(stored: StoredTabs | null): StoredTabs | null {
+  const active = stored?.tabs.find((entry) => entry.id === stored.active);
+  return active ? { tabs: [active], active: active.id } : null;
 }
 
 /** 「タブを使う」 (settings → 表示, this device; on by default). */

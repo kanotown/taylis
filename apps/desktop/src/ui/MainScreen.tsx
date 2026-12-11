@@ -78,7 +78,7 @@ import { composerKey, FileDropPane } from "./FileDropZone";
 import { TypingIndicator } from "./Typing";
 import { Avatar, presenceLabel } from "./Avatar";
 import { DesktopTabBar, type TabItem } from "./DesktopTabBar";
-import { insertTab, MAX_TABS, moveTab, neighbourOf, newTabId, nthTab, readStoredTabs, restoreTabs, stepTab, type Tab, type TabCommand, tabCommand, tabKeyLabels, type TabTarget, writeStoredTabs } from "./desktopTabs";
+import { activeOnly, insertTab, MAX_TABS, moveTab, neighbourOf, newTabId, nthTab, readStoredTabs, restoreTabs, stepTab, type Tab, type TabCommand, tabCommand, tabKeyLabels, type TabTarget, writeStoredTabs } from "./desktopTabs";
 import { pageTitle } from "./docsActions";
 import type { WikiHub } from "../sync/wiki";
 import { StatusGlyph } from "./UserPopover";
@@ -219,7 +219,7 @@ function snapshotFor(target: TabTarget): TabSnapshot {
     pinsOpen: false,
     pane: "main",
     filesChannelId: target.filesChannelId,
-    drive: null,
+    drive: target.drive ? { ...target.drive, trash: false } : null,
     search: target.search,
     searchTab: "messages",
     backToSearch: false,
@@ -279,8 +279,13 @@ export function MainScreen({ controller }: { controller: AppController }) {
   // The store holds this workspace (the desktop app's cache, or the first bootstrap): only then can a stored tab's
   // conversation be told gone. A browser starts empty, so its tabs come back once the bootstrap is in (below).
   const storeReady = !!store.me && (store.channels.size > 0 || engine?.status === "online");
-  const [canRestore] = useState(() => controller.useTabs && !!tabsKey && !(typeof window.matchMedia === "function" && window.matchMedia(COMPACT_QUERY).matches));
-  const [initialDeck] = useState(() => (canRestore && storeReady ? restoreTabs(readStoredTabs(tabsKey), (target) => checkTabTarget(target, controller, engine?.wiki)) : null));
+  // 2026-12-11: also with 「タブを使う」 off (the screen that was on, alone) — the last screen comes back at the next start.
+  const [canRestore] = useState(() => !!tabsKey && !(typeof window.matchMedia === "function" && window.matchMedia(COMPACT_QUERY).matches));
+  const [initialDeck] = useState(() => {
+    if (!canRestore || !storeReady) return null;
+    const restored = restoreTabs(readStoredTabs(tabsKey), (target) => checkTabTarget(target, controller, engine?.wiki));
+    return controller.useTabs ? restored : activeOnly(restored);
+  });
   /** Tabs stored on this device still to come back (the store was empty at the start); nothing is stored meanwhile. */
   const pendingRestore = useRef(canRestore && !storeReady);
   const initialTarget = initialDeck?.tabs.find((tab) => tab.id === initialDeck.active)?.target ?? null;
@@ -303,7 +308,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
   const [docsPageId, setDocsPageId] = useState<string | null>(initialTarget?.docsPageId ?? null);
   /** M11i: the channel the files view is scoped to (null: all my channels). */
   const [filesChannelId, setFilesChannelId] = useState<string | null>(initialTarget?.filesChannelId ?? null);
-  const [drivePlace, setDrivePlace] = useState<DrivePlace | null>(null);
+  const [drivePlace, setDrivePlace] = useState<DrivePlace | null>(initialTarget?.drive ? { ...initialTarget.drive, trash: false } : null);
   const [threadChannelId, setThreadChannelId] = useState<string | null>(initialTarget?.threadChannelId ?? null);
   // M16b: the search on screen (view "search"), the open search box, and the way back from a result.
   const [search, setSearch] = useState<SearchParams | null>(initialTarget?.search ?? null);
@@ -1312,7 +1317,10 @@ export function MainScreen({ controller }: { controller: AppController }) {
   const tabsOn = controller.useTabs && !compact;
   const showDeskTabs = tabsOn && deck.tabs.length >= 2;
   const wiki = engine?.wiki ?? null;
-  const liveTarget: TabTarget = { view, currentId, threadId, threadChannelId, docsPageId, filesChannelId, tab, search: view === "search" || backToSearch ? search : null };
+  const liveTarget: TabTarget = {
+    view, currentId, threadId, threadChannelId, docsPageId, filesChannelId, tab, search: view === "search" || backToSearch ? search : null,
+    drive: view === "drive" && drivePlace ? { locationId: drivePlace.locationId, folderId: drivePlace.folderId } : null,
+  };
   const deckRef = useRef(deck);
   deckRef.current = deck;
   const liveSnapshot = (): TabSnapshot => ({ nav: currentNav(), docsPageId, places, focus: controller.messageFocus });
@@ -1480,9 +1488,12 @@ export function MainScreen({ controller }: { controller: AppController }) {
   useEffect(() => {
     if (!pendingRestore.current || !storeReady) return;
     pendingRestore.current = false;
-    const restored = restoreTabs(readStoredTabs(tabsKey), (target) => checkTabTarget(target, controller, wiki));
-    if (!restored || compact || !controller.useTabs) return;
     const fromLink = controller.openedAtLink;
+    // 2026-12-11: 「タブを使う」 off brings back the screen that was on, alone (not over a link's screen).
+    if (!controller.useTabs && fromLink) return;
+    const checked = restoreTabs(readStoredTabs(tabsKey), (target) => checkTabTarget(target, controller, wiki));
+    const restored = controller.useTabs ? checked : activeOnly(checked);
+    if (!restored || compact) return;
     const tabs: Tab<TabSnapshot>[] = restored.tabs.map((entry) => ({ id: entry.id, target: entry.target, saved: !fromLink && entry.id === restored.active ? null : snapshotFor(entry.target) }));
     if (fromLink) tabs.push({ id: deckRef.current.active, target: liveTarget, saved: null });
     const updated = { active: fromLink ? deckRef.current.active : restored.active, tabs: tabs.slice(-MAX_TABS) };

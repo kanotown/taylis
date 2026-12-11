@@ -14,7 +14,7 @@ import type { ApiClient } from "../src/api/client";
 import type { MessageOut } from "../src/api/types";
 import { AppController } from "../src/state/app";
 import { COMPACT_QUERY } from "../src/ui/compact";
-import { insertTab, moveTab, neighbourOf, nthTab, readStoredTabs, restoreTabs, stepTab, type Tab, tabCommand, type TabTarget } from "../src/ui/desktopTabs";
+import { activeOnly, insertTab, moveTab, neighbourOf, nthTab, readStoredTabs, restoreTabs, stepTab, type Tab, tabCommand, type TabTarget, writeStoredTabs } from "../src/ui/desktopTabs";
 import { MainScreen } from "../src/ui/MainScreen";
 import { clearScrollMemories } from "../src/ui/scrollMemory";
 import { world, type World } from "./unreadWorld";
@@ -385,6 +385,41 @@ it("the tabs are kept on this device and come back; a tab whose conversation is 
   w.engine.stop();
 });
 
+it("2026-12-11: one tab, and 「タブを使う」 off: the screen left open comes back at the next start (an update's restart)", async () => {
+  const { w, controller, view, d } = await setup();
+  fireEvent.click(row("d"));
+  await settle(w);
+  expect(title()).toBe("d");
+  expect(tabList()).toBeNull(); // one tab: no bar
+  const key = `chikuwa.tabs.${controller.accountKey}`;
+  expect(JSON.parse(localStorage.getItem(key)!).tabs).toHaveLength(1);
+  view.unmount();
+
+  // Next start (a new engine knows no conversation yet): 「d」, not the list's first conversation.
+  w.engine.currentChannelId = null;
+  const again = render(<Screen w={w} controller={controller} />);
+  await settle(w);
+  expect(title()).toBe("d");
+  expect(w.engine.currentChannelId).toBe(d);
+  again.unmount();
+
+  // 「タブを使う」 off: two tabs were kept, only the one on screen comes back.
+  act(() => controller.setUseTabs(true));
+  const twice = render(<Screen w={w} controller={controller} />);
+  await settle(w);
+  middleClick(row("e"));
+  await settle(w);
+  expect(tabs()).toHaveLength(2);
+  twice.unmount();
+  act(() => controller.setUseTabs(false));
+  w.engine.currentChannelId = null;
+  render(<Screen w={w} controller={controller} />);
+  await settle(w);
+  expect(tabList()).toBeNull();
+  expect(title()).toBe("d");
+  w.engine.stop();
+});
+
 it("a browser's start (an empty store until the bootstrap): the stored tabs come back once it is in", async () => {
   const target = (currentId: string, view = "channel"): TabTarget => ({ view, currentId, threadId: null, threadChannelId: null, docsPageId: null, filesChannelId: null, tab: "messages", search: null });
   let key = "";
@@ -491,7 +526,7 @@ describe("desktopTabs (pure)", () => {
   });
 
   it("storage: broken entries are skipped, gone targets dropped, the active one falls to its right neighbour", () => {
-    const target = (id: string): TabTarget => ({ view: "channel", currentId: id, threadId: null, threadChannelId: null, docsPageId: null, filesChannelId: null, tab: "messages", search: null });
+    const target = (id: string): TabTarget => ({ view: "channel", currentId: id, threadId: null, threadChannelId: null, docsPageId: null, filesChannelId: null, tab: "messages", search: null, drive: null });
     localStorage.setItem("chikuwa.tabs.k", JSON.stringify({ tabs: [{ id: "a", target: target("a") }, { id: "b" }, { id: "a", target: target("x") }, { id: "c", target: target("c") }, { id: "d", target: target("d") }], active: "c" }));
     const stored = readStoredTabs("k")!;
     expect(stored.tabs.map((entry) => entry.id)).toEqual(["a", "c", "d"]);
@@ -500,5 +535,18 @@ describe("desktopTabs (pure)", () => {
     expect(restoreTabs(stored, () => null)).toBeNull();
     localStorage.setItem("chikuwa.tabs.k", "{not json");
     expect(readStoredTabs("k")).toBeNull();
+  });
+
+  it("2026-12-11: one tab is kept too (the last screen at the next start); 「タブを使う」 off keeps the active one; the drive's place", () => {
+    const one = { tabs: [{ id: "a", target: { view: "drive", currentId: null, threadId: null, threadChannelId: null, docsPageId: null, filesChannelId: null, tab: "messages", search: null, drive: { locationId: "loc", folderId: "f" } } }], active: "a" };
+    writeStoredTabs("k1", one);
+    expect(readStoredTabs("k1")).toEqual(one);
+    writeStoredTabs("k1", { tabs: [], active: "a" });
+    expect(localStorage.getItem("chikuwa.tabs.k1")).toBeNull();
+    const two = { tabs: [one.tabs[0]!, { id: "b", target: { ...one.tabs[0]!.target, view: "channel", currentId: "c", drive: null } }], active: "b" };
+    expect(activeOnly(two)).toEqual({ tabs: [two.tabs[1]], active: "b" });
+    expect(activeOnly(null)).toBeNull();
+    localStorage.setItem("chikuwa.tabs.k2", JSON.stringify({ tabs: [{ id: "a", target: { ...one.tabs[0]!.target, drive: { locationId: "loc" } } }], active: "a" }));
+    expect(readStoredTabs("k2")!.tabs[0]!.target.drive).toBeNull(); // half a place is none
   });
 });
