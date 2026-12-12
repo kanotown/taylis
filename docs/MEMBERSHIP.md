@@ -360,5 +360,7 @@ M130 からいつも false / null。docs/CALLS.md)。
   「次へ」で `dry_run` の結果（「3 人が #A に加わります（うちゲスト 1 人）」と注意）→「統合する」。統合されたチャンネルは
   入力欄の代わりに「このチャンネルは #A に統合されました（過去のメッセージは読めます）」と「#A を開く」（開けるとき）。行は
   `system_event` から今の名前で書く（チャンネルを知らなければサーバの本文）。
-- iOS / Android：古い版でも壊れない（アーカイブ済みの表示と、行はサーバの本文）。新しい版は案内と「#A を開く」、行の翻訳。
+- iOS / Android：古い版でも壊れない（アーカイブ済みの表示と、行はサーバの本文）。新しい版（iOS `ChannelMerge.swift`、Android
+  `MergedChannel.kt`）は会話と参加前のプレビューで、入力欄（アーカイブの一言）の代わりに同じ案内と「#A を開く」、行は
+  `system_event` から今の名前で（知らなければサーバの本文）。統合の操作はスマホに無い（管理は Desktop / Web）。
 - 試験：`tests/test_channel_merge.py`、Desktop の `channelMerge.test.tsx`。
