@@ -43,7 +43,7 @@
 | `roster.manage` | ○ | ○ | 名簿の行（所属・職位・学年・指導教員・研究テーマ）の変更と削除（`PUT/DELETE /lab/roster/{id}`）。運営は自分の行と管理者の行は変えない。管理グループへの出し入れは自分が入っているグループだけ（§4.2） |
 | `lab.rollover` | ○ | — | 年度更新（`/lab/rollover*`）：ロールを変え（卒業生をゲストに）チャンネルから外すため。M214：組織の Google でしかログインできない卒業生への案内の DM（`/lab/rollover/sign-in-reminder`） |
 | `channels.manage` | ○ | ○ | チャンネルの名前・トピック・説明・投稿制限・公開 → 非公開、アーカイブと戻す、メンバーの除外、オーナーの付け外し（owner と同じ操作）、times の持ち主の設定、「ゲストも参加できる」（M244、owner だけではできない。SECURITY.md §3.1）、既定のチャンネル（`PATCH /admin/workspace-settings` の `default_channel_ids`、`POST …/apply-default-channels`）。運営は公開チャンネルと、自分がメンバーの非公開チャンネルだけ |
-| `channels.manage_any` | ○ | — | 上の操作を、自分がメンバーでない非公開チャンネルにも（今までの管理者のまま） |
+| `channels.manage_any` | ○ | — | 上の操作を、自分がメンバーでない非公開チャンネルにも（今までの管理者のまま）。M245：チャンネルの統合（`POST /channels/{id}/merge`、非公開チャンネルはそのメンバーのときだけ。MEMBERSHIP.md §7） |
 | `channels.make_public` | ○ | — | 非公開 → 公開（さらにそのチャンネルのメンバーであること。L4） |
 | `channels.moderate` | ○ | — | 会話の中身への owner と同等の権限を、owner でなくても：他人のメッセージ・システム行の削除、投稿制限のチャンネルへの投稿、他人の予定・タスク・キャンバス・投票・フィード・ワークフロー・定期投稿・会話のリンクの操作、確認の催促、通話の終了 |
 | `emoji.manage` | ○ | ○ | カスタム絵文字のパックの作成・取り込み・変更・削除、他人が追加した絵文字の変更・削除 |

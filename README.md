@@ -51,7 +51,8 @@ For research labs:
 Chat and workspace (pictured at the top):
 
 - Public and private channels, direct messages and group DMs; a one-line notice when someone joins or is added
-  (new accounts join the default channels, so everyone sees who arrived)
+  (new accounts join the default channels, so everyone sees who arrived); administrators can merge channels into one
+  (their members, guests too, move over; the merged channels are archived with their history)
 - Threads, reactions, mentions, editing and deletion, unread state synchronised across devices
 - Reliable delivery: server-side ordering, idempotent sends, catch-up after reconnects (WebSocket + REST,
   [docs/SYNC_PROTOCOL.md](docs/SYNC_PROTOCOL.md))

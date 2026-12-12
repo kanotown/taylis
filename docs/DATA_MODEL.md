@@ -244,6 +244,7 @@ CREATE TABLE channels (
   times_owner_id   uuid REFERENCES users(id),  -- M24: この人の times (1 人 1 つ、DM には付けない)
   files_to_drive   boolean,                    -- CF1 (0126): 投稿したファイルをチャンネルのドライブに入れるか。NULL = workspace_settings.channel_files_to_drive に従う
   guest_joinable   boolean NOT NULL DEFAULT false, -- M244 (0154): ゲストが一覧から探して自分で参加できる。公開で times でないときだけ効く (SECURITY.md §3.1)
+  merged_into_id   uuid REFERENCES channels(id) ON DELETE SET NULL, -- M245 (0155): このチャンネルを統合した先 (アーカイブ済み。戻すと NULL、MEMBERSHIP.md §7)
   CHECK ((type IN ('public', 'private')) = (name IS NOT NULL)),
   CHECK ((type IN ('dm', 'group_dm')) = (dm_key IS NOT NULL)),
   CHECK (posting_policy IN ('everyone', 'owners'))
