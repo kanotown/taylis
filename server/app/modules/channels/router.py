@@ -8,6 +8,8 @@ from app.modules.auth.deps import CurrentUser
 from app.modules.channels import service
 from app.modules.channels.schemas import (
     ChannelCreate,
+    ChannelMerge,
+    ChannelMergeOut,
     ChannelOut,
     ChannelReadStateOut,
     ChannelUpdate,
@@ -100,6 +102,19 @@ async def unarchive_channel(
     out = await service.unarchive_channel(db, user, channel_id)
     if out.guest_joinable:  # M244: back in the guests' browsers
         await _reconnect_guests(request, db)
+    return out
+
+
+@router.post("/channels/{channel_id}/merge", response_model=ChannelMergeOut)
+async def merge_channels(
+    channel_id: UUID, body: ChannelMerge, user: CurrentUser, db: Db, request: Request
+) -> ChannelMergeOut:
+    """M245 (docs/MEMBERSHIP.md §7): merge `source_ids` into this channel (administrators): their
+    members, guests too, join it; each is archived with its history, saying where it went."""
+    out, guests = await service.merge_channels(
+        db, user, channel_id, body.source_ids, dry_run=body.dry_run
+    )
+    _reconnect(request, guests)  # M244: a guest's set of people and channels grows
     return out
 
 

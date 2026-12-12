@@ -115,6 +115,13 @@ async def guest_user_ids(db: AsyncSession) -> list[uuid.UUID]:
     return list((await db.execute(stmt)).scalars().all())
 
 
+async def get_channels(db: AsyncSession, channel_ids: list[uuid.UUID]) -> list[Channel]:
+    if not channel_ids:
+        return []
+    stmt = select(Channel).where(Channel.id.in_(channel_ids))
+    return list((await db.execute(stmt)).scalars().all())
+
+
 async def guest_member_ids(db: AsyncSession, channel_id: uuid.UUID) -> list[uuid.UUID]:
     """The active guests in a channel (M244: they learn its new members' profiles)."""
     stmt = (

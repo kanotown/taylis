@@ -1256,3 +1256,65 @@ async def post_membership_in_tx(
 
 
 channels.set_membership_writer(post_membership_in_tx)
+
+
+async def post_merge_line_in_tx(
+    db: AsyncSession,
+    channel_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    kind: str,
+    channel_ids: list[uuid.UUID],
+    user_ids: list[uuid.UUID],
+) -> int:
+    """M245 (docs/MEMBERSHIP.md §7): the merge's line (`type = "system"`, like a join line: a seq,
+    never unread, pushed or searched). channels_merged in the channel merged into
+    「A が #B、#C を統合しました（D、E が加わりました）」, channel_merged_into in a merged one
+    「A がこのチャンネルを #X に統合しました」. Always written (not a join line:
+    「参加・退出の表示」 does not hide it). Returns the seq; the caller commits. Registered with
+    channels below."""
+    seq = await repo.allocate_seq(db, channel_id, touch_last_message=False)
+    people = await users.get_users(db, [actor_id, *user_ids])
+    named = await channel_repo.get_channels(db, channel_ids)
+    by_id = {channel.id: channel for channel in named}
+
+    def name(user_id: uuid.UUID) -> str:
+        person = people.get(user_id)
+        return person.display_name if person is not None else "(不明なユーザー)"
+
+    places = "、".join(f"#{by_id[cid].name}" if cid in by_id else "#?" for cid in channel_ids)
+    if kind == "channels_merged":
+        body = f"{name(actor_id)} が {places} を統合しました"
+        if user_ids:
+            body += f"（{membership_names([name(uid) for uid in user_ids])} が加わりました）"
+    elif kind == "channel_merged_into":
+        body = f"{name(actor_id)} がこのチャンネルを {places} に統合しました"
+    else:
+        raise ValueError(f"unknown merge event {kind!r}")
+    message = Message(
+        channel_id=channel_id,
+        sender_id=actor_id,
+        seq=seq,
+        updated_seq=seq,
+        type="system",
+        body=body,
+        system_event={
+            "kind": kind,
+            "actor_id": str(actor_id),
+            "user_ids": [str(uid) for uid in user_ids],
+            "channel_ids": [str(cid) for cid in channel_ids],
+        },
+    )
+    db.add(message)
+    await db.flush()
+    await write_outbox(
+        db,
+        event_type=MESSAGE_CREATED,
+        audience_type="channel",
+        channel_id=channel_id,
+        seq=seq,
+        payload=MessageCreatedData(message=to_message_out(message)).model_dump(mode="json"),
+    )
+    return seq
+
+
+channels.set_merge_writer(post_merge_line_in_tx)

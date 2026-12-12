@@ -2114,6 +2114,19 @@
                   }
                 ]
               },
+              "merged_into_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Merged Into Id"
+              },
               "name": {
                 "anyOf": [
                   {
@@ -2683,6 +2696,19 @@
                     "type": "null"
                   }
                 ]
+              },
+              "merged_into_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Merged Into Id"
               },
               "name": {
                 "anyOf": [
@@ -4953,19 +4979,37 @@
             "type": "object"
           },
           "SystemEventOut": {
-            "description": "M88 (docs/MEMBERSHIP.md §1): what a `type = \"system\"` message says. Clients write the line\nfrom it with the names in their directory (`body` is the fallback, names as they were):\nmember_joined 「A が参加しました」, member_left 「A が退出しました」, members_added\n「A が B、C を追加しました」, member_removed 「A が B を外しました」 (A = actor_id, B, C =\nuser_ids; for joined / left user_ids is [actor_id]).",
+            "description": "M88 (docs/MEMBERSHIP.md §1): what a `type = \"system\"` message says. Clients write the line\nfrom it with the names in their directory (`body` is the fallback, names as they were):\nmember_joined 「A が参加しました」, member_left 「A が退出しました」, members_added\n「A が B、C を追加しました」, member_removed 「A が B を外しました」 (A = actor_id, B, C =\nuser_ids; for joined / left user_ids is [actor_id]). M245 (MEMBERSHIP.md §7): channels_merged\n「A が #B、#C を統合しました（D、E が加わりました）」 in the channel merged into (channel_ids =\nthe merged ones, user_ids = the people added), channel_merged_into 「A がこのチャンネルを #X に\n統合しました」 in each merged one (channel_ids = [X], user_ids empty).",
             "properties": {
               "actor_id": {
                 "format": "uuid",
                 "title": "Actor Id",
                 "type": "string"
               },
+              "channel_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Channel Ids"
+              },
               "kind": {
                 "enum": [
                   "member_joined",
                   "member_left",
                   "members_added",
-                  "member_removed"
+                  "member_removed",
+                  "channels_merged",
+                  "channel_merged_into"
                 ],
                 "title": "Kind",
                 "type": "string"
@@ -6210,19 +6254,37 @@
             "type": "object"
           },
           "SystemEventOut": {
-            "description": "M88 (docs/MEMBERSHIP.md §1): what a `type = \"system\"` message says. Clients write the line\nfrom it with the names in their directory (`body` is the fallback, names as they were):\nmember_joined 「A が参加しました」, member_left 「A が退出しました」, members_added\n「A が B、C を追加しました」, member_removed 「A が B を外しました」 (A = actor_id, B, C =\nuser_ids; for joined / left user_ids is [actor_id]).",
+            "description": "M88 (docs/MEMBERSHIP.md §1): what a `type = \"system\"` message says. Clients write the line\nfrom it with the names in their directory (`body` is the fallback, names as they were):\nmember_joined 「A が参加しました」, member_left 「A が退出しました」, members_added\n「A が B、C を追加しました」, member_removed 「A が B を外しました」 (A = actor_id, B, C =\nuser_ids; for joined / left user_ids is [actor_id]). M245 (MEMBERSHIP.md §7): channels_merged\n「A が #B、#C を統合しました（D、E が加わりました）」 in the channel merged into (channel_ids =\nthe merged ones, user_ids = the people added), channel_merged_into 「A がこのチャンネルを #X に\n統合しました」 in each merged one (channel_ids = [X], user_ids empty).",
             "properties": {
               "actor_id": {
                 "format": "uuid",
                 "title": "Actor Id",
                 "type": "string"
               },
+              "channel_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Channel Ids"
+              },
               "kind": {
                 "enum": [
                   "member_joined",
                   "member_left",
                   "members_added",
-                  "member_removed"
+                  "member_removed",
+                  "channels_merged",
+                  "channel_merged_into"
                 ],
                 "title": "Kind",
                 "type": "string"
@@ -7412,19 +7474,37 @@
             "type": "object"
           },
           "SystemEventOut": {
-            "description": "M88 (docs/MEMBERSHIP.md §1): what a `type = \"system\"` message says. Clients write the line\nfrom it with the names in their directory (`body` is the fallback, names as they were):\nmember_joined 「A が参加しました」, member_left 「A が退出しました」, members_added\n「A が B、C を追加しました」, member_removed 「A が B を外しました」 (A = actor_id, B, C =\nuser_ids; for joined / left user_ids is [actor_id]).",
+            "description": "M88 (docs/MEMBERSHIP.md §1): what a `type = \"system\"` message says. Clients write the line\nfrom it with the names in their directory (`body` is the fallback, names as they were):\nmember_joined 「A が参加しました」, member_left 「A が退出しました」, members_added\n「A が B、C を追加しました」, member_removed 「A が B を外しました」 (A = actor_id, B, C =\nuser_ids; for joined / left user_ids is [actor_id]). M245 (MEMBERSHIP.md §7): channels_merged\n「A が #B、#C を統合しました（D、E が加わりました）」 in the channel merged into (channel_ids =\nthe merged ones, user_ids = the people added), channel_merged_into 「A がこのチャンネルを #X に\n統合しました」 in each merged one (channel_ids = [X], user_ids empty).",
             "properties": {
               "actor_id": {
                 "format": "uuid",
                 "title": "Actor Id",
                 "type": "string"
               },
+              "channel_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Channel Ids"
+              },
               "kind": {
                 "enum": [
                   "member_joined",
                   "member_left",
                   "members_added",
-                  "member_removed"
+                  "member_removed",
+                  "channels_merged",
+                  "channel_merged_into"
                 ],
                 "title": "Kind",
                 "type": "string"

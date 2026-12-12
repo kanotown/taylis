@@ -98,10 +98,33 @@ class ChannelOut(BaseModel):
     # M244 (docs/SECURITY.md §3.1): guests find this channel in their browser and join it
     # themselves (always false for a private channel, a DM and a times).
     guest_joinable: bool = False
+    # M245 (docs/MEMBERSHIP.md §7): the channel this archived one was merged into (null otherwise).
+    merged_into_id: UUID | None = None
     # M49: only in answers to a member (bootstrap, GET /channels, GET /channels/{id}, POST /dms);
     # null there = no message yet. Always null elsewhere (other responses, channel.* events,
     # non-members): clients keep the one they hold (SYNC_PROTOCOL.md §7.8).
     last_message: LastMessageOut | None = None
+
+
+class ChannelMerge(BaseModel):
+    """M245 (docs/MEMBERSHIP.md §7): merge these channels into the one in the path. `dry_run`
+    answers what would happen and changes nothing."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_ids: list[UUID] = Field(min_length=1, max_length=20)
+    dry_run: bool = False
+
+
+class ChannelMergeOut(BaseModel):
+    """The channel merged into, the merged ones (archived unless a dry run), and the people added
+    to it (their number and how many are guests)."""
+
+    channel: ChannelOut
+    sources: list[ChannelOut]
+    added_count: int
+    guest_count: int
+    dry_run: bool
 
 
 class MemberOut(BaseModel):

@@ -3638,6 +3638,27 @@ export interface paths {
         patch: operations["update_member_api_v1_channels__channel_id__members__user_id__patch"];
         trace?: never;
     };
+    "/api/v1/channels/{channel_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Channels
+         * @description M245 (docs/MEMBERSHIP.md §7): merge `source_ids` into this channel (administrators): their
+         *     members, guests too, join it; each is archived with its history, saying where it went.
+         */
+        post: operations["merge_channels_api_v1_channels__channel_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{channel_id}/messages": {
         parameters: {
             query?: never;
@@ -12613,6 +12634,36 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * ChannelMerge
+         * @description M245 (docs/MEMBERSHIP.md §7): merge these channels into the one in the path. `dry_run`
+         *     answers what would happen and changes nothing.
+         */
+        ChannelMerge: {
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+            /** Source Ids */
+            source_ids: string[];
+        };
+        /**
+         * ChannelMergeOut
+         * @description The channel merged into, the merged ones (archived unless a dry run), and the people added
+         *     to it (their number and how many are guests).
+         */
+        ChannelMergeOut: {
+            /** Added Count */
+            added_count: number;
+            channel: components["schemas"]["ChannelOut"];
+            /** Dry Run */
+            dry_run: boolean;
+            /** Guest Count */
+            guest_count: number;
+            /** Sources */
+            sources: components["schemas"]["ChannelOut"][];
+        };
         /** ChannelOut */
         ChannelOut: {
             /** Archived */
@@ -12650,6 +12701,8 @@ export interface components {
             /** Member Count */
             member_count?: number | null;
             membership: components["schemas"]["MembershipOut"] | null;
+            /** Merged Into Id */
+            merged_into_id?: string | null;
             /** Name */
             name: string | null;
             notification?: components["schemas"]["NotificationPreferenceOut"] | null;
@@ -20570,7 +20623,10 @@ export interface components {
          *     from it with the names in their directory (`body` is the fallback, names as they were):
          *     member_joined 「A が参加しました」, member_left 「A が退出しました」, members_added
          *     「A が B、C を追加しました」, member_removed 「A が B を外しました」 (A = actor_id, B, C =
-         *     user_ids; for joined / left user_ids is [actor_id]).
+         *     user_ids; for joined / left user_ids is [actor_id]). M245 (MEMBERSHIP.md §7): channels_merged
+         *     「A が #B、#C を統合しました（D、E が加わりました）」 in the channel merged into (channel_ids =
+         *     the merged ones, user_ids = the people added), channel_merged_into 「A がこのチャンネルを #X に
+         *     統合しました」 in each merged one (channel_ids = [X], user_ids empty).
          */
         SystemEventOut: {
             /**
@@ -20578,11 +20634,13 @@ export interface components {
              * Format: uuid
              */
             actor_id: string;
+            /** Channel Ids */
+            channel_ids?: string[] | null;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "member_joined" | "member_left" | "members_added" | "member_removed";
+            kind: "member_joined" | "member_left" | "members_added" | "member_removed" | "channels_merged" | "channel_merged_into";
             /** User Ids */
             user_ids: string[];
         };
@@ -29083,6 +29141,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_channels_api_v1_channels__channel_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelMerge"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelMergeOut"];
                 };
             };
             /** @description Validation Error */

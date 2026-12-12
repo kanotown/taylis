@@ -91,6 +91,7 @@ async def test_join_leave_lines_are_system_messages_that_are_never_unread(
         "kind": "member_joined",
         "actor_id": str(bob.id),
         "user_ids": [str(bob.id)],
+        "channel_ids": None,  # M245's kinds only
     }
     assert line["mentioned_user_ids"] == [] and line["mention_all"] is False
     # The joiner's position is after their own line; nothing is unread for them.
@@ -148,6 +149,7 @@ async def test_adding_several_is_one_line_and_removing_says_who(
         "kind": "members_added",
         "actor_id": str(alice.id),
         "user_ids": [str(bob.id), str(carol.id)],
+        "channel_ids": None,
     }
     # Adding again (already members) writes nothing.
     again = await client.post(f"{API}/channels/{cid}/members", json={"user_id": str(bob.id)})

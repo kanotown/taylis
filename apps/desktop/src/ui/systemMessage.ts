@@ -23,14 +23,28 @@ export function joinNames(names: readonly string[]): string {
   return t("activity.andOthers", { name: names.slice(0, NAMES_SHOWN).join(t("common.listSeparator")), count: names.length - NAMES_SHOWN });
 }
 
-export function systemMessageText(message: Pick<MessageOut, "body" | "system_event">, nameOf: (userId: string) => string | undefined): string {
+/**
+ * `channelOf` (M245, docs/MEMBERSHIP.md §7): a channel's name for the merge lines (unknown: the server's body stands in).
+ */
+export function systemMessageText(
+  message: Pick<MessageOut, "body" | "system_event">,
+  nameOf: (userId: string) => string | undefined,
+  channelOf: (channelId: string) => string | null | undefined = () => undefined,
+): string {
   const event = message.system_event;
   if (!event) return message.body;
   const actor = nameOf(event.actor_id);
   const others = event.user_ids.map(nameOf);
   if (actor === undefined || others.some((name) => name === undefined)) return message.body;
   const list = joinNames(others as string[]);
+  const channels = (event.channel_ids ?? []).map(channelOf);
+  const channelList = channels.every((name) => !!name) ? channels.map((name) => `#${name}`).join(t("common.listSeparator")) : null;
   switch (event.kind) {
+    case "channels_merged":
+      if (!channelList) return message.body;
+      return t("system.merged", { actor, channels: channelList }) + (others.length > 0 ? t("system.mergedJoined", { list }) : "");
+    case "channel_merged_into":
+      return channelList ? t("system.mergedInto", { actor, channel: channelList }) : message.body;
     case "member_joined":
       return t("system.joined", { actor });
     case "member_left":

@@ -14,6 +14,7 @@ export type UserMe = Omit<components["schemas"]["UserMe"], "capabilities" | "tim
 };
 export type TokenResponse = Omit<components["schemas"]["TokenResponse"], "user"> & { user: UserMe };
 export type ChannelOut = components["schemas"]["ChannelOut"];
+export type ChannelMergeOut = components["schemas"]["ChannelMergeOut"];
 /** M49: a member's conversation's newest message as one line (MOBILE_UI.md §7.1). */
 export type LastMessageOut = components["schemas"]["LastMessageOut"];
 /** L9 (REVIEWS.md §2.2): a shared task made from a message (its chip). */

@@ -56,6 +56,10 @@ class Channel(Base):
     guest_joinable: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # M245 (docs/MEMBERSHIP.md §7): the channel this one was merged into (archived since).
+    merged_into_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("channels.id", ondelete="SET NULL")
+    )
 
     __table_args__ = (
         CheckConstraint(

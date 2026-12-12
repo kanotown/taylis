@@ -676,6 +676,16 @@
    "en": "Guests can't do this.",
    "zh-Hans": "访客不能执行此操作。"
   },
+  "merge_not_allowed": {
+   "ja": "統合できるのは、times ではない公開・非公開チャンネルだけです",
+   "en": "Only public and private channels that aren't a times can be merged.",
+   "zh-Hans": "只有不是 times 的公开或私有频道才能合并。"
+  },
+  "merge_into_itself": {
+   "ja": "チャンネルをそれ自身に統合することはできません",
+   "en": "A channel can't be merged into itself.",
+   "zh-Hans": "频道不能合并到自身。"
+  },
   "guest_joinable_invalid": {
    "ja": "ゲストに開けるのは、times ではない公開チャンネルだけです",
    "en": "Only a public channel that isn't a times can be open to guests.",

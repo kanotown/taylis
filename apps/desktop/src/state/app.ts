@@ -28,7 +28,7 @@ import { answersBody, slotsFromEntries, slotToIn } from "../ui/scheduling";
 import { localZone } from "../ui/calendarDates";
 import { ApiError, describeError, describeFeatureError, isMissingRoute, NetworkError, UserMessageError } from "../api/errors";
 import { hostLabel, isServerInfo, loadWorkspaces, moveWorkspace, normalizeServerUrl, sameServer, saveWorkspaces as persistWorkspaces, signInName, type WorkspaceEntry } from "./workspaces";
-import type { DriveItemDetailOut, DriveLocationOut, DriveMessageFileOut, DriveReachOut, InviteAccept, InviteRecover, ReauthRequest, SignInMethodsOut, SsoClaim, TicketInfoOut } from "../api/types";
+import type { ChannelMergeOut, DriveItemDetailOut, DriveLocationOut, DriveMessageFileOut, DriveReachOut, InviteAccept, InviteRecover, ReauthRequest, SignInMethodsOut, SsoClaim, TicketInfoOut } from "../api/types";
 import type { AttachmentOut, AuthMethodsOut, CalendarEventOut, PollAnswer, PollAnswersIn, ScheduleSlotIn, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasTemplateOut, CustomEmojiOut, CustomEmojiUpdate, EmojiPackImportOut, TextEmojiCreate, InvitePreviewOut, LinkPreviewOut, MemberOut, MemberRole, MessageOut, MessagePreviewOut, NotificationLevel, PoolCreate, PoolOut, PoolUpdate, PostingPolicy, ReadAllScope, ReminderOut, ScheduledOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarSectionOut, SidebarSort, TaskOut, TemplateCreate, TemplateOut, TemplateUpdate, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UserMe, UserUpdate, MyLabProfileUpdate, PresenceUpdate } from "../api/types";
 import { canOpenDownloaded, openDownloaded, revealDownloaded, saveDownload } from "../platform/download";
 import { browserDownload, downloadRoute, saveStreamToFile, ticketUrl } from "../drive/download";
@@ -2095,6 +2095,25 @@ export class AppController {
     } catch (error) {
       this.setError(error);
       return false;
+    }
+  }
+
+  /**
+   * M245 (administrators, docs/MEMBERSHIP.md §7): merge `sourceIds` into the channel — or, with `dryRun`, only say what
+   * would happen. The answer's channels go into the store (the merged ones archived, `merged_into_id` set).
+   */
+  async mergeChannels(channelId: string, sourceIds: string[], dryRun: boolean): Promise<ChannelMergeOut | null> {
+    if (!this.api) return null;
+    try {
+      const out = await this.api.mergeChannels(channelId, sourceIds, dryRun);
+      if (!dryRun) {
+        this.store.upsertChannel(out.channel);
+        for (const source of out.sources) if (this.store.getChannel(source.id)) this.store.upsertChannel(source);
+      }
+      return out;
+    } catch (error) {
+      this.setError(error);
+      return null;
     }
   }
 

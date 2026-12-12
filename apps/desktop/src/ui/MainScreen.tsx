@@ -1,4 +1,4 @@
-import { AlarmClock, ArrowLeft, ArrowRight, AtSign, Bell, BellOff, BookOpen, Bookmark, CalendarDays, ChevronDown, DoorOpen, FileText, Files, HardDrive, Hash, Keyboard, ListTodo, Lock, Megaphone, MessagesSquare, MoreHorizontal, Newspaper, NotebookText, Package, Pin, Search, Star, Ticket, Timer, Users, Zap } from "lucide-react";
+import { AlarmClock, ArrowLeft, ArrowRight, AtSign, Bell, BellOff, BookOpen, Bookmark, CalendarDays, ChevronDown, DoorOpen, FileText, Files, GitMerge, HardDrive, Hash, Keyboard, ListTodo, Lock, Megaphone, MessagesSquare, MoreHorizontal, Newspaper, NotebookText, Package, Pin, Search, Star, Ticket, Timer, Users, Zap } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { AppController } from "../state/app";
@@ -2281,7 +2281,9 @@ export function MainScreen({ controller }: { controller: AppController }) {
               )}
               {/* Under the input, as in Slack: its line above it left a wide gap over the input (2026-09-29). */}
               {current.isMember && !current.archived && <TypingIndicator controller={controller} channelId={current.id} />}
-              {current.archived && <div className="border-t border-line px-4 py-3 text-sm text-muted">{t("main.archivedNoPost")}</div>}
+              {current.archived && !current.merged_into_id && <div className="border-t border-line px-4 py-3 text-sm text-muted">{t("main.archivedNoPost")}</div>}
+              {/* M245 (docs/MEMBERSHIP.md §7): merged into another channel: where it went, and the way there. */}
+              {current.archived && current.merged_into_id && <MergedNotice controller={controller} targetId={current.merged_into_id} onOpen={open} />}
             </div>
             {shownTab === "canvas" && (
               <div role="tabpanel" aria-label={t("main.tab.canvas")} className="absolute inset-0 flex min-h-0 flex-col bg-canvas">
@@ -2685,4 +2687,17 @@ export function channelTitle(channel: ChannelState, controller: AppController): 
 /** My name as the lists show it (my own DM's title, and its placeholder row's). */
 export function myDisplayName(controller: AppController): string {
   return myName(controller.store.users, controller.store.me?.id ?? controller.me?.id ?? null, controller.store.me ?? controller.me);
+}
+
+/** M245 (docs/MEMBERSHIP.md §7): an archived channel merged into another — its name, and a button there when I may open it. */
+export function MergedNotice({ controller, targetId, onOpen }: { controller: AppController; targetId: string; onOpen: (id: string) => void }) {
+  const target = controller.store.getChannel(targetId);
+  const reachable = !!target && !target.archived && (target.isMember || (target.type === "public" && !controller.isGuest));
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3 text-sm text-muted" data-merged-notice="">
+      <GitMerge size={16} className="shrink-0" />
+      <span className="min-w-0 flex-1">{target?.name ? t("main.mergedInto", { name: target.name }) : t("main.mergedIntoUnknown")}</span>
+      {reachable && target?.name && <Button size="sm" variant="secondary" onClick={() => onOpen(target.id)}>{t("main.openMerged", { name: target.name })}</Button>}
+    </div>
+  );
 }

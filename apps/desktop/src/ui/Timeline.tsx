@@ -830,7 +830,7 @@ function BlockedMessageRow({ message, thread, onShow }: { message: MessageState;
  * visible-range read marks treat it like any row; no hover bar, menu or long-press sheet.
  */
 const SystemMessageRow = memo(function SystemMessageRow({ message, store, thread }: { message: MessageState; store: Store; rowsVersion: number; thread: boolean }) {
-  const text = systemMessageText(message, (id) => store.users.get(id)?.display_name);
+  const text = systemMessageText(message, (id) => store.users.get(id)?.display_name, (id) => store.getChannel(id)?.name);
   return (
     <article
       key={rowKey(message)}

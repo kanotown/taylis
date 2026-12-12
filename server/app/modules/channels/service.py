@@ -20,6 +20,7 @@ from app.modules.channels import repository as repo
 from app.modules.channels.models import Channel, ChannelMember
 from app.modules.channels.schemas import (
     ChannelCreate,
+    ChannelMergeOut,
     ChannelOut,
     ChannelReadStateOut,
     ChannelUpdate,
@@ -84,6 +85,7 @@ def to_channel_out(
         times_owner_id=channel.times_owner_id,
         files_to_drive=channel.files_to_drive,
         guest_joinable=guest_open(channel),
+        merged_into_id=channel.merged_into_id,
         member_count=member_count
         if member_count is not None
         else (len(dm_user_ids) if dm_user_ids else None),
@@ -267,6 +269,19 @@ _membership_writer: MembershipWriter | None = None
 def set_membership_writer(writer: MembershipWriter | None) -> None:
     global _membership_writer
     _membership_writer = writer
+
+
+# M245: the merge's lines, (db, channel_id, actor_id, kind, channel_ids, user_ids) -> seq. The
+# messages module registers it.
+MergeWriter = Callable[
+    [AsyncSession, uuid.UUID, uuid.UUID, str, list[uuid.UUID], list[uuid.UUID]], Awaitable[int]
+]
+_merge_writer: MergeWriter | None = None
+
+
+def set_merge_writer(writer: MergeWriter | None) -> None:
+    global _merge_writer
+    _merge_writer = writer
 
 
 # M141: POST /dms resolving an existing DM opens it again if I had closed it. The dm_closes module
@@ -666,6 +681,131 @@ async def update_channel_with_reach(
     return await _out_with_count(db, channel, membership), guest_open(channel) != reach_before
 
 
+# --- merge (M245, docs/MEMBERSHIP.md §7) --------------------------------------------------------
+
+MERGE_MAX_SOURCES = 20
+
+
+def _require_mergeable(channel: Channel, actor: User, membership: ChannelMember | None) -> None:
+    """A public or private channel, not archived, not a times; a private one only for an
+    administrator who is in it (as making it public, L4)."""
+    if channel.is_dm or channel.times_owner_id is not None:
+        raise conflict(
+            "merge_not_allowed", "Only public and private channels other than a times merge"
+        )
+    if channel.is_archived:
+        raise conflict("channel_archived", "Channel is archived")
+    if channel.type == "private" and membership is None:
+        raise forbidden("admin_not_member", "Only an administrator who is a member can merge it")
+
+
+async def merge_channels(
+    db: AsyncSession,
+    actor: User,
+    target_id: uuid.UUID,
+    source_ids: list[uuid.UUID],
+    *,
+    dry_run: bool,
+) -> tuple[ChannelMergeOut, list[uuid.UUID]]:
+    """M245: the sources' members (guests too; not bots, not deactivated people) join the target,
+    each source gets a line saying where it went and is archived with `merged_into_id` (its history
+    stays there, readable and searchable), and the target a line naming them and the people who
+    came. Administrators only (channels.manage_any). Returns the answer and the guests added (their
+    devices connect again, the router). `dry_run`: the same answer, nothing changed."""
+    ensure_capability(actor, "channels.manage_any")
+    ids = list(dict.fromkeys(source_ids))
+    if target_id in ids:
+        raise bad_request("merge_into_itself", "A channel cannot be merged into itself")
+    target = await require_channel(db, target_id)
+    target_membership = await repo.get_membership(db, target.id, actor.id)
+    _require_mergeable(target, actor, target_membership)
+    sources: list[Channel] = []
+    for source_id in ids:
+        source = await require_channel(db, source_id)
+        _require_mergeable(source, actor, await repo.get_membership(db, source.id, actor.id))
+        sources.append(source)
+
+    members = await repo.member_ids_for_channels(db, [target.id, *ids])
+    present = set(members.get(target.id, []))
+    wanted = [uid for sid in ids for uid in members.get(sid, []) if uid not in present]
+    people = {person.id: person for person in await load_users(db, list(dict.fromkeys(wanted)))}
+    joining = [
+        uid
+        for uid in dict.fromkeys(wanted)
+        if (person := people.get(uid)) is not None and person.is_active and person.role != "bot"
+    ]
+    guests = [uid for uid in joining if people[uid].is_guest]
+
+    def answer(added: list[uuid.UUID], dry: bool) -> ChannelMergeOut:
+        return ChannelMergeOut(
+            channel=to_channel_out(target, target_membership, None),
+            sources=[to_channel_out(source, None, None) for source in sources],
+            added_count=len(added),
+            guest_count=len([uid for uid in added if uid in set(guests)]),
+            dry_run=dry,
+        )
+
+    if dry_run:
+        return answer(joining, True), []
+    if _merge_writer is None:
+        raise RuntimeError("the messages module registers the merge writer")
+
+    actor_id = actor.id
+    added: list[uuid.UUID] = []
+    for user_id in joining:
+        try:
+            async with db.begin_nested():
+                db.add(ChannelMember(channel_id=target.id, user_id=user_id, role="member"))
+                await db.flush()
+        except IntegrityError:
+            continue  # joined meanwhile
+        await _emit_member(
+            db, events.CHANNEL_MEMBER_ADDED, target.id, user_id, audience_type="channel"
+        )
+        await _emit_channel(
+            db, events.CHANNEL_CREATED, target, audience_type="user", audience_id=user_id
+        )
+        added.append(user_id)
+    seq = await _merge_writer(db, target.id, actor_id, "channels_merged", ids, added)
+    for user_id in added:
+        await reads.initialize_in_tx(db, user_id, target.id, seq)  # the line is not news to them
+    now = utcnow()
+    for source in sources:
+        await _merge_writer(db, source.id, actor_id, "channel_merged_into", [target.id], [])
+        await db.refresh(source, ["last_seq"])
+        source.merged_into_id = target.id
+        source.archived_at = now
+        source.updated_at = now
+        await db.flush()
+        await _emit_channel(db, events.CHANNEL_UPDATED, source, audience_type="channel")
+        await write_outbox(
+            db,
+            event_type=events.CHANNEL_ARCHIVED,
+            audience_type="channel",
+            channel_id=source.id,
+            payload=events.ChannelArchivedData(channel_id=source.id).model_dump(mode="json"),
+        )
+        await workspace.drop_default_channel_in_tx(db, source.id, actor_id, "channel_archived")
+    await audit.record_in_tx(
+        db,
+        actor_id=actor_id,
+        action="channel.merged",
+        target_type="channel",
+        target_id=target.id,
+        details={"source_ids": [str(sid) for sid in ids], "added": len(added)},
+    )
+    target.updated_at = now
+    await db.commit()
+    await db.refresh(target)
+    for source in sources:
+        await db.refresh(source)
+    counts = await repo.member_counts_for_channels(db, [target.id])
+    out = answer(added, False)
+    out.channel = to_channel_out(target, target_membership, None, counts.get(target.id, 0))
+    out.sources = [to_channel_out(source, None, None) for source in sources]
+    return out, [uid for uid in added if uid in set(guests)]
+
+
 # --- times (M24, DATA_MODEL.md channels) ---------------------------------------------------------
 
 TIMES_NAME_TRIES = 20
@@ -889,6 +1029,7 @@ async def unarchive_channel(db: AsyncSession, actor: User, channel_id: uuid.UUID
     _require_not_dm(channel)
     if channel.is_archived:
         channel.archived_at = None
+        channel.merged_into_id = None  # M245: back in use, no longer 「#A に統合されました」
         channel.updated_at = utcnow()
         await db.flush()
         await _emit_channel(db, events.CHANNEL_UPDATED, channel, audience_type="channel")

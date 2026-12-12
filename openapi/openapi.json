@@ -9941,6 +9941,68 @@
         "title": "ChannelLinkOut",
         "type": "object"
       },
+      "ChannelMerge": {
+        "additionalProperties": false,
+        "description": "M245 (docs/MEMBERSHIP.md §7): merge these channels into the one in the path. `dry_run`\nanswers what would happen and changes nothing.",
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "source_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Source Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source_ids"
+        ],
+        "title": "ChannelMerge",
+        "type": "object"
+      },
+      "ChannelMergeOut": {
+        "description": "The channel merged into, the merged ones (archived unless a dry run), and the people added\nto it (their number and how many are guests).",
+        "properties": {
+          "added_count": {
+            "title": "Added Count",
+            "type": "integer"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/ChannelOut"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "guest_count": {
+            "title": "Guest Count",
+            "type": "integer"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelOut"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "channel",
+          "sources",
+          "added_count",
+          "guest_count",
+          "dry_run"
+        ],
+        "title": "ChannelMergeOut",
+        "type": "object"
+      },
       "ChannelOut": {
         "properties": {
           "archived": {
@@ -10069,6 +10131,18 @@
                 "type": "null"
               }
             ]
+          },
+          "merged_into_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged Into Id"
           },
           "name": {
             "anyOf": [
@@ -30198,19 +30272,36 @@
         "type": "object"
       },
       "SystemEventOut": {
-        "description": "M88 (docs/MEMBERSHIP.md §1): what a `type = \"system\"` message says. Clients write the line\nfrom it with the names in their directory (`body` is the fallback, names as they were):\nmember_joined 「A が参加しました」, member_left 「A が退出しました」, members_added\n「A が B、C を追加しました」, member_removed 「A が B を外しました」 (A = actor_id, B, C =\nuser_ids; for joined / left user_ids is [actor_id]).",
+        "description": "M88 (docs/MEMBERSHIP.md §1): what a `type = \"system\"` message says. Clients write the line\nfrom it with the names in their directory (`body` is the fallback, names as they were):\nmember_joined 「A が参加しました」, member_left 「A が退出しました」, members_added\n「A が B、C を追加しました」, member_removed 「A が B を外しました」 (A = actor_id, B, C =\nuser_ids; for joined / left user_ids is [actor_id]). M245 (MEMBERSHIP.md §7): channels_merged\n「A が #B、#C を統合しました（D、E が加わりました）」 in the channel merged into (channel_ids =\nthe merged ones, user_ids = the people added), channel_merged_into 「A がこのチャンネルを #X に\n統合しました」 in each merged one (channel_ids = [X], user_ids empty).",
         "properties": {
           "actor_id": {
             "format": "uuid",
             "title": "Actor Id",
             "type": "string"
           },
+          "channel_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Ids"
+          },
           "kind": {
             "enum": [
               "member_joined",
               "member_left",
               "members_added",
-              "member_removed"
+              "member_removed",
+              "channels_merged",
+              "channel_merged_into"
             ],
             "title": "Kind",
             "type": "string"
@@ -46135,6 +46226,65 @@
           }
         ],
         "summary": "Update Member",
+        "tags": [
+          "channels"
+        ]
+      }
+    },
+    "/api/v1/channels/{channel_id}/merge": {
+      "post": {
+        "description": "M245 (docs/MEMBERSHIP.md §7): merge `source_ids` into this channel (administrators): their\nmembers, guests too, join it; each is archived with its history, saying where it went.",
+        "operationId": "merge_channels_api_v1_channels__channel_id__merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelMerge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelMergeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Merge Channels",
         "tags": [
           "channels"
         ]

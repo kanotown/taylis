@@ -343,7 +343,14 @@ class CollectionOut(BaseModel):
     reminded_at: datetime | None
 
 
-SystemEventKind = Literal["member_joined", "member_left", "members_added", "member_removed"]
+SystemEventKind = Literal[
+    "member_joined",
+    "member_left",
+    "members_added",
+    "member_removed",
+    "channels_merged",
+    "channel_merged_into",
+]
 
 
 class SystemEventOut(BaseModel):
@@ -351,11 +358,15 @@ class SystemEventOut(BaseModel):
     from it with the names in their directory (`body` is the fallback, names as they were):
     member_joined 「A が参加しました」, member_left 「A が退出しました」, members_added
     「A が B、C を追加しました」, member_removed 「A が B を外しました」 (A = actor_id, B, C =
-    user_ids; for joined / left user_ids is [actor_id])."""
+    user_ids; for joined / left user_ids is [actor_id]). M245 (MEMBERSHIP.md §7): channels_merged
+    「A が #B、#C を統合しました（D、E が加わりました）」 in the channel merged into (channel_ids =
+    the merged ones, user_ids = the people added), channel_merged_into 「A がこのチャンネルを #X に
+    統合しました」 in each merged one (channel_ids = [X], user_ids empty)."""
 
     kind: SystemEventKind
     actor_id: UUID
     user_ids: list[UUID]
+    channel_ids: list[UUID] | None = None  # M245's kinds only (null on the join / leave lines)
 
 
 class MessageWorkflowOut(BaseModel):
