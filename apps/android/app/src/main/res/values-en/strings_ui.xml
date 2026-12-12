@@ -467,10 +467,13 @@
     <string name="channel_pane_failed_to_send">Failed to send</string>
     <string name="channel_pane_go_to_first_unread">Go to first unread</string>
     <string name="channel_pane_go_to_the_latest_message">Go to the latest message</string>
+    <string name="channel_pane_merged_into">This channel was merged into #%1$s (its messages can still be read)</string>
+    <string name="channel_pane_merged_into_unknown">This channel was merged into another channel (its messages can still be read)</string>
     <string name="channel_pane_message_actions">Message actions</string>
     <string name="channel_pane_new_messages">New messages</string>
     <string name="channel_pane_new_post">New post</string>
     <string name="channel_pane_only_owners_and_administrators_can_post">Only owners and administrators can post in this channel. You can reply in threads.</string>
+    <string name="channel_pane_open_merged">Open #%1$s</string>
     <string name="channel_pane_pinned_by">Pinned by %1$s</string>
     <string name="channel_pane_replied_to_a_thread">"Replied to a thread: "</string>
     <string name="channel_pane_resend">Resend</string>
@@ -1395,6 +1398,9 @@
     <string name="system_messages_added">%1$s added %2$s</string>
     <string name="system_messages_joined">%1$s joined</string>
     <string name="system_messages_left">%1$s left</string>
+    <string name="system_messages_merged">%1$s merged %2$s into this channel</string>
+    <string name="system_messages_merged_into">%1$s merged this channel into %2$s</string>
+    <string name="system_messages_merged_joined">" (%1$s joined)"</string>
     <string name="system_messages_removed">%1$s removed %2$s</string>
     <string name="tab_screens_clear_filter">Clear filter</string>
     <string name="tab_screens_filter_dms_by_name">Filter DMs by name</string>

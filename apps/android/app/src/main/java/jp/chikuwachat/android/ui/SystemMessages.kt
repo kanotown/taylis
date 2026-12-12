@@ -23,17 +23,21 @@ import jp.chikuwachat.android.R
 import jp.chikuwachat.android.L10n
 
 /**
- * M89 (MEMBERSHIP.md §5 items 2 and 3): a system row (`type != "user"`: the join / leave lines of M88). The line is written
- * from its `system_event` with the directory's names today (a renamed person reads with the new name), the same rules as
- * the desktop's `systemMessageText` (apps/desktop/src/ui/systemMessage.ts). The body (names as they were, written by the
- * server) stands in when the event is missing, of a kind this version does not know, or names someone the directory does
- * not have.
+ * M89 (MEMBERSHIP.md §5 items 2 and 3): a system row (`type != "user"`: the join / leave lines of M88, M245's merge
+ * lines). The line is written from its `system_event` with the directory's names today (a renamed person reads with the
+ * new name), the same rules as the desktop's `systemMessageText` (apps/desktop/src/ui/systemMessage.ts). The body (names
+ * as they were, written by the server) stands in when the event is missing, of a kind this version does not know, or
+ * names someone (or a channel) the directory does not have.
  */
 object SystemMessages {
     /** 「A、B」 as the server writes the list (the Japanese comma, no 「と」). */
     fun joinNames(names: List<String>): String = names.joinToString(L10n.str(R.string.common_list_separator))
 
-    fun text(body: String, event: SystemEventOut?, nameOf: (String) -> String?): String {
+    /**
+     * `channelOf` (M245, MEMBERSHIP.md §7): a channel's name for the merge lines, written 「#a、#b」; a channel it does not
+     * know (or an event naming none) leaves the body, as an unknown person does.
+     */
+    fun text(body: String, event: SystemEventOut?, nameOf: (String) -> String?, channelOf: (String) -> String? = { null }): String {
         if (event == null) return body
         val actor = nameOf(event.actorId) ?: return body
         val others = event.userIds.map { nameOf(it) ?: return body }
@@ -43,14 +47,29 @@ object SystemMessages {
             "member_left" -> L10n.str(R.string.system_messages_left, actor)
             "members_added" -> L10n.str(R.string.system_messages_added, actor, list)
             "member_removed" -> L10n.str(R.string.system_messages_removed, actor, list)
+            "channels_merged" -> {
+                val channels = channelList(event, channelOf) ?: return body
+                L10n.str(R.string.system_messages_merged, actor, channels) +
+                    (if (others.isNotEmpty()) L10n.str(R.string.system_messages_merged_joined, list) else "")
+            }
+            "channel_merged_into" -> channelList(event, channelOf)?.let { L10n.str(R.string.system_messages_merged_into, actor, it) } ?: body
             else -> body
         }
     }
 
-    /** [text] with the Store's directory (the people bootstrap listed, and me). */
-    fun text(message: MessageState, store: Store): String = text(message.body, message.systemEvent) { id ->
-        store.users[id]?.displayName ?: store.me?.takeIf { it.id == id }?.displayName
+    /** The event's channels as 「#a、#b」; null when it names none, or one without a name here. */
+    private fun channelList(event: SystemEventOut, channelOf: (String) -> String?): String? {
+        val ids = event.channelIds.orEmpty().ifEmpty { return null }
+        val names = ids.map { id -> channelOf(id)?.takeIf { it.isNotEmpty() } ?: return null }
+        return names.joinToString(L10n.str(R.string.common_list_separator)) { "#$it" }
     }
+
+    /** [text] with the Store's directory (the people bootstrap listed, and me) and its channels' names. */
+    fun text(message: MessageState, store: Store): String = text(
+        message.body, message.systemEvent,
+        nameOf = { id -> store.users[id]?.displayName ?: store.me?.takeIf { it.id == id }?.displayName },
+        channelOf = { id -> store.channel(id)?.channel?.name },
+    )
 }
 
 /**

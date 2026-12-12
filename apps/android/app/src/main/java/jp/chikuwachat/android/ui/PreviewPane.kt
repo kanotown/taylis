@@ -268,7 +268,10 @@ private fun JoinToReadPanel(controller: AppController, channel: ChannelState) {
         Text(PreviewJoin.REFUSED_TITLE, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         PreviewJoin.about(out)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center) }
         PreviewJoin.memberLine(out)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (!PreviewJoin.canJoin(out)) {
+        val merged = MergedChannel.notice(out, controller.store::channel, guest = controller.isGuest) // M245 (MEMBERSHIP.md §7.3)
+        if (merged != null) {
+            MergedNotice(merged, onOpen = { controller.pendingChannelId = it })
+        } else if (!PreviewJoin.canJoin(out)) {
             Text(PreviewJoin.ARCHIVED_NOTE, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         } else {
             Button(
@@ -285,7 +288,11 @@ private fun JoinToReadPanel(controller: AppController, channel: ChannelState) {
 private fun JoinBar(controller: AppController, channel: ChannelState) {
     var joining by remember(channel.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (!PreviewJoin.canJoin(channel.channel)) {
+        // M245 (MEMBERSHIP.md §7.3): merged into another channel: where it went, and the way there.
+        val merged = MergedChannel.notice(channel.channel, controller.store::channel, guest = controller.isGuest)
+        if (merged != null) {
+            MergedNotice(merged, onOpen = { controller.pendingChannelId = it })
+        } else if (!PreviewJoin.canJoin(channel.channel)) {
             Text(PreviewJoin.ARCHIVED_NOTE, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         } else {
             Text(stringResource(R.string.preview_pane_join_to_post_and_react), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

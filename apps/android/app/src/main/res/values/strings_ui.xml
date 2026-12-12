@@ -465,10 +465,13 @@
     <string name="channel_pane_failed_to_send">送信に失敗しました</string>
     <string name="channel_pane_go_to_first_unread">最初の未読へ</string>
     <string name="channel_pane_go_to_the_latest_message">最新のメッセージへ</string>
+    <string name="channel_pane_merged_into">このチャンネルは #%1$s に統合されました（過去のメッセージは読めます）</string>
+    <string name="channel_pane_merged_into_unknown">このチャンネルは別のチャンネルに統合されました（過去のメッセージは読めます）</string>
     <string name="channel_pane_message_actions">メッセージの操作</string>
     <string name="channel_pane_new_messages">新着メッセージ</string>
     <string name="channel_pane_new_post">新しい投稿</string>
     <string name="channel_pane_only_owners_and_administrators_can_post">このチャンネルに投稿できるのはオーナーと管理者だけです。スレッドでは返信できます。</string>
+    <string name="channel_pane_open_merged">#%1$s を開く</string>
     <string name="channel_pane_pinned_by">%1$s がピン留め</string>
     <string name="channel_pane_replied_to_a_thread">スレッドに返信：</string>
     <string name="channel_pane_resend">再送</string>
@@ -1389,6 +1392,9 @@
     <string name="system_messages_added">%1$s が %2$s を追加しました</string>
     <string name="system_messages_joined">%1$s が参加しました</string>
     <string name="system_messages_left">%1$s が退出しました</string>
+    <string name="system_messages_merged">%1$s が %2$s を統合しました</string>
+    <string name="system_messages_merged_into">%1$s がこのチャンネルを %2$s に統合しました</string>
+    <string name="system_messages_merged_joined">（%1$s が加わりました）</string>
     <string name="system_messages_removed">%1$s が %2$s を外しました</string>
     <string name="tab_screens_clear_filter">絞り込みを消す</string>
     <string name="tab_screens_filter_dms_by_name">DM を名前で絞り込む</string>

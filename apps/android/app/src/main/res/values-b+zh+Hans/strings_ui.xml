@@ -465,10 +465,13 @@
     <string name="channel_pane_failed_to_send">发送失败</string>
     <string name="channel_pane_go_to_first_unread">转到第一条未读</string>
     <string name="channel_pane_go_to_the_latest_message">转到最新消息</string>
+    <string name="channel_pane_merged_into">此频道已合并到 #%1$s（以前的消息仍可阅读）</string>
+    <string name="channel_pane_merged_into_unknown">此频道已合并到其他频道（以前的消息仍可阅读）</string>
     <string name="channel_pane_message_actions">消息操作</string>
     <string name="channel_pane_new_messages">新消息</string>
     <string name="channel_pane_new_post">新帖子</string>
     <string name="channel_pane_only_owners_and_administrators_can_post">只有所有者和管理员可以在此频道发帖。你可以在话题中回复。</string>
+    <string name="channel_pane_open_merged">打开 #%1$s</string>
     <string name="channel_pane_pinned_by">%1$s 置顶了</string>
     <string name="channel_pane_replied_to_a_thread">回复了话题：</string>
     <string name="channel_pane_resend">重新发送</string>
@@ -1389,6 +1392,9 @@
     <string name="system_messages_added">%1$s 添加了 %2$s</string>
     <string name="system_messages_joined">%1$s 加入了</string>
     <string name="system_messages_left">%1$s 退出了</string>
+    <string name="system_messages_merged">%1$s 将 %2$s 合并到了此频道</string>
+    <string name="system_messages_merged_into">%1$s 将此频道合并到了 %2$s</string>
+    <string name="system_messages_merged_joined">（%1$s 已加入）</string>
     <string name="system_messages_removed">%1$s 移除了 %2$s</string>
     <string name="tab_screens_clear_filter">清除筛选</string>
     <string name="tab_screens_filter_dms_by_name">按名称筛选私信</string>

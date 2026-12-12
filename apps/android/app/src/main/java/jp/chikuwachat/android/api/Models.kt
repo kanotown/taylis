@@ -417,6 +417,12 @@ data class ChannelOut(
      * since M244 carries it; one before it, and channels persisted before, read as false.
      */
     val guestJoinable: Boolean = false,
+    /**
+     * M245 (docs/MEMBERSHIP.md §7): the channel this archived one was merged into (its history stays here); null for
+     * every other channel, cleared when it is unarchived. A server before M245, and channels persisted before, read as
+     * null (the plain archived line).
+     */
+    val mergedIntoId: String? = null,
 ) {
     val isDm: Boolean get() = type == "dm" || type == "group_dm"
     val isAnnouncement: Boolean get() = postingPolicy == "owners"
@@ -786,10 +792,13 @@ data class BootstrapOut(
 
 /**
  * M88 (MEMBERSHIP.md §1): a system row's event. `kind`: member_joined, member_left, members_added, member_removed (an
- * unknown one falls back to the row's body). For joined / left `userIds` is `[actorId]`.
+ * unknown one falls back to the row's body). For joined / left `userIds` is `[actorId]`. M245 (MEMBERSHIP.md §7):
+ * channels_merged (in the channel merged into: `channelIds` = the merged ones, `userIds` = the people who joined) and
+ * channel_merged_into (in each merged one: `channelIds` = [the channel it went to], `userIds` empty); `channelIds` is
+ * null on the other kinds and from a server before M245.
  */
 @Serializable
-data class SystemEventOut(val kind: String, val actorId: String, val userIds: List<String> = emptyList())
+data class SystemEventOut(val kind: String, val actorId: String, val userIds: List<String> = emptyList(), val channelIds: List<String>? = null)
 
 /**
  * M88 (MEMBERSHIP.md §3): bootstrap's `workspace_settings` and workspace.settings_updated's `settings`. Not persisted: an

@@ -425,7 +425,10 @@ fun ChannelPane(controller: AppController, channelId: String, version: Int, onSc
         HorizontalDivider()
         // A channel I am not in never reaches this pane: MainScreen opens it as a preview (PreviewPane, §7.6.1).
         if (channel.channel.archived) {
-            Text(L10n.str(R.string.channel_pane_this_channel_is_archived), modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // M245 (MEMBERSHIP.md §7.3): merged into another channel: where it went, and the way there.
+            val merged = MergedChannel.notice(channel.channel, store::channel, guest = controller.isGuest)
+            if (merged != null) MergedNotice(merged, onOpen = { controller.pendingChannelId = it }, modifier = Modifier.padding(16.dp))
+            else Text(L10n.str(R.string.channel_pane_this_channel_is_archived), modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else if (!channel.canPostTopLevel(isAdmin = controller.store.me?.role == "admin")) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Campaign, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
