@@ -658,7 +658,12 @@ struct ChannelView: View {
                         }
                         .buttonStyle(.borderedProminent).prominentTint().padding()
                     } else if channel.channel.archived {
-                        Text("アーカイブ済みのチャンネルです").font(.footnote).foregroundStyle(.secondary).padding()
+                        // M245 (docs/MEMBERSHIP.md §7): merged into another channel: where it went, and the way there.
+                        if let notice = ChannelMerge.notice(channel.channel, store: controller.store, isGuest: controller.isGuest) {
+                            MergedChannelNotice(notice: notice).padding()
+                        } else {
+                            Text("アーカイブ済みのチャンネルです").font(.footnote).foregroundStyle(.secondary).padding()
+                        }
                     } else if !channel.canPostTopLevel(isAdmin: controller.store.me?.role == "admin") {
                         Label("このチャンネルに投稿できるのはオーナーと管理者だけです。スレッドでは返信できます。", systemImage: "megaphone")
                             .font(.footnote).foregroundStyle(.secondary).padding()

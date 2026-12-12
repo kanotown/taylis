@@ -158,6 +158,7 @@
 		4D946F259735F0F933A6C100 /* WorkflowsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A07E85FF7965E4D1558A04EB /* WorkflowsTests.swift */; };
 		4DF00869B691B877258C619B /* JISKanji.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64F07EFC6B60EAB910631A94 /* JISKanji.swift */; };
 		4E9179B3DFE590E7093EEA2A /* EditorBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC925B818385E4CF0F0F4DBE /* EditorBridge.swift */; };
+		4EE18D4865196260645F14BD /* ChannelMergeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2388C336408B7809D03A0442 /* ChannelMergeTests.swift */; };
 		4F2C96CF6E06B8753F4011DD /* ShareMessageSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA8BC6184A0BE68459D89563 /* ShareMessageSheet.swift */; };
 		4FCBC813DBA604CC324CDD29 /* ChannelPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E000C191299DE61BDC3CCF4F /* ChannelPreviewView.swift */; };
 		500A85FC8BEF5289D246D082 /* Invite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44AD78A04AB0A93B55D3FBD1 /* Invite.swift */; };
@@ -224,6 +225,7 @@
 		7762B4E873467B5F6ADA049A /* ActionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09FC6CCD57BE54040646DCCD /* ActionModels.swift */; };
 		779E8BC632E6E8A82EBA6362 /* ServerUrlSecurity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C79B7B9D0EF9CB41A621EB8 /* ServerUrlSecurity.swift */; };
 		7822B49D5CAAAA00D7A99746 /* LayoutCarry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F2B6036CDACA9DD2DA65C8A /* LayoutCarry.swift */; };
+		79428094509178C11BE71372 /* ChannelMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28FBF3F62017D33010F33DE9 /* ChannelMerge.swift */; };
 		79A1F830A90C101CDCB8F314 /* Multipart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10336CDC74BBB94F8C40B3D1 /* Multipart.swift */; };
 		7BD6C1F10086B24598A1976A /* UnreadWidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = B18803EB3D1E5C984CFDD659 /* UnreadWidgetData.swift */; };
 		7C7562871DAE63ED07E46D3E /* CallsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DBEC097139A79BEADBA3553 /* CallsTests.swift */; };
@@ -579,6 +581,7 @@
 		22E0FD560319E4983B3A57B4 /* CanvasPresence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasPresence.swift; sourceTree = "<group>"; };
 		234BE2448E1022BD0D1D55EB /* TypingLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypingLine.swift; sourceTree = "<group>"; };
 		235F4C3E16ABCCEF1B647BFF /* MessageRowAccessibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageRowAccessibilityTests.swift; sourceTree = "<group>"; };
+		2388C336408B7809D03A0442 /* ChannelMergeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelMergeTests.swift; sourceTree = "<group>"; };
 		239E6DE7B4E83236A6C75286 /* UnreadWidgetViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnreadWidgetViews.swift; sourceTree = "<group>"; };
 		24269094945450CF90BCAC33 /* SyncEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncEngine.swift; sourceTree = "<group>"; };
 		24279558FDF567CCB471AC23 /* CommunicationNotificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunicationNotificationTests.swift; sourceTree = "<group>"; };
@@ -595,6 +598,7 @@
 		28151A91A73B0CCA787C602C /* ShareItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareItems.swift; sourceTree = "<group>"; };
 		2868793C7D86980CC47BD4EB /* UploadNamesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UploadNamesTests.swift; sourceTree = "<group>"; };
 		288637FCBE288DB6F8DC5562 /* DocumentPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentPreviewTests.swift; sourceTree = "<group>"; };
+		28FBF3F62017D33010F33DE9 /* ChannelMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelMerge.swift; sourceTree = "<group>"; };
 		2BCDB4F28EEC01DFEC94305D /* PageSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageSearch.swift; sourceTree = "<group>"; };
 		2C178B1F2008C5C05E03D84B /* UsernameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsernameTests.swift; sourceTree = "<group>"; };
 		2C5D0DCA68A5CBA828A0AA63 /* AppController+Calendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppController+Calendar.swift"; sourceTree = "<group>"; };
@@ -1185,6 +1189,7 @@
 				607C1E9E7402F661214D90A0 /* CanvasTableTests.swift */,
 				0397FFA9C50A7ED2CC1BCCFF /* CanvasTests.swift */,
 				888C8B5471FBCF6939976F42 /* ChannelLinksTests.swift */,
+				2388C336408B7809D03A0442 /* ChannelMergeTests.swift */,
 				9FA4770AB270A20E2EC6ED9D /* ChannelRulesTests.swift */,
 				6D6ACD361FF6151716ED35A5 /* CommandsTests.swift */,
 				24279558FDF567CCB471AC23 /* CommunicationNotificationTests.swift */,
@@ -1350,6 +1355,7 @@
 				040510582EF3182E66D21640 /* ChannelIntroView.swift */,
 				1A98B6538AD4A468120DB91A /* ChannelLinks.swift */,
 				9B7251E3E02E155A12489239 /* ChannelListView.swift */,
+				28FBF3F62017D33010F33DE9 /* ChannelMerge.swift */,
 				E000C191299DE61BDC3CCF4F /* ChannelPreviewView.swift */,
 				3F7662F23ED981268EBFB0F8 /* ChannelView.swift */,
 				5A1F069A68D7455481B1FB4B /* Commands.swift */,
@@ -1812,6 +1818,7 @@
 				37B851B524C60ED03CED733D /* CanvasTests.swift in Sources */,
 				F0D4015861480BEFF75F8B6A /* CanvasesListTests.swift in Sources */,
 				26514DB9DB56AFE075EC6AA4 /* ChannelLinksTests.swift in Sources */,
+				4EE18D4865196260645F14BD /* ChannelMergeTests.swift in Sources */,
 				34C9B61D2DB29833F7AFF2AF /* ChannelRulesTests.swift in Sources */,
 				8613449A516B8C7EA5D701A8 /* CommandsTests.swift in Sources */,
 				973D167B25ACA0EFD91C908B /* CommunicationNotificationTests.swift in Sources */,
@@ -2071,6 +2078,7 @@
 				B60B25516F421B2D785D44C4 /* ChannelIntroView.swift in Sources */,
 				4A200550DAB5D48B6138873E /* ChannelLinks.swift in Sources */,
 				BCEA516CDCFE4577A8CE97B7 /* ChannelListView.swift in Sources */,
+				79428094509178C11BE71372 /* ChannelMerge.swift in Sources */,
 				4FCBC813DBA604CC324CDD29 /* ChannelPreviewView.swift in Sources */,
 				4CC82AFD90F0409F6821FE4B /* ChannelView.swift in Sources */,
 				2C1CC04036F021F758936608 /* ChikuwaChatApp.swift in Sources */,

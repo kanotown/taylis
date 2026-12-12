@@ -312,7 +312,9 @@ struct ChannelPreviewView: View {
                     Text(text).font(.subheadline).multilineTextAlignment(.center)
                 }
                 if let count { Text("メンバー \(count) 人").font(.subheadline).foregroundStyle(.secondary) }
-                if let out, !PreviewJoin.canJoin(out) {
+                if let out, let notice = ChannelMerge.notice(out, store: controller.store, isGuest: controller.isGuest) {
+                    MergedChannelNotice(notice: notice)  // M245: merged into another channel
+                } else if let out, !PreviewJoin.canJoin(out) {
                     Text(PreviewJoin.archivedNote).font(.subheadline).foregroundStyle(.secondary)
                 } else {
                     Button {
@@ -410,7 +412,9 @@ struct ChannelPreviewView: View {
 
     private var joinBar: some View {
         VStack(spacing: 6) {
-            if let channel, !PreviewJoin.canJoin(channel.channel) {
+            if let channel, let notice = ChannelMerge.notice(channel.channel, store: controller.store, isGuest: controller.isGuest) {
+                MergedChannelNotice(notice: notice)  // M245 (MEMBERSHIP.md §7): merged into another channel
+            } else if let channel, !PreviewJoin.canJoin(channel.channel) {
                 Text(PreviewJoin.archivedNote).font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             } else {
                 Text("プレビュー中です。参加すると投稿やリアクションができます。").font(.footnote).foregroundStyle(.secondary)

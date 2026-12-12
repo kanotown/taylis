@@ -443,6 +443,10 @@ struct ChannelOut: Codable, Identifiable, Equatable {
     /// public channel that is not a times; every ChannelOut of a server since M244 says it). nil from a server before
     /// M244 and in channels cached before: not open (`isGuestJoinable`).
     var guestJoinable: Bool? = nil
+    /// M245 (docs/MEMBERSHIP.md §7): the channel this archived one was merged into (cleared when it is unarchived; every
+    /// ChannelOut of a server since M245 says it, channel events included). nil from a server before M245 and in channels
+    /// cached before: not merged.
+    var mergedIntoId: String? = nil
 
     var isDm: Bool { type == "dm" || type == "group_dm" }
     var isAnnouncement: Bool { postingPolicy == "owners" }
@@ -999,15 +1003,20 @@ struct CallOut: Codable {
 
 /// M88 (MEMBERSHIP.md §1): a system line's event. `kind` stays a string: a kind this version does not know shows the
 /// line's `body`. For member_joined / member_left `userIds` is `[actorId]`.
+/// M245 (MEMBERSHIP.md §7): `channelIds` for the merge lines — channels_merged: the channels merged into this one
+/// (`userIds` = the people who joined); channel_merged_into: `[the channel it went into]`. nil on the other kinds (and
+/// from a server before M245).
 struct SystemEvent: Codable, Equatable {
     let kind: String
     let actorId: String
     var userIds: [String] = []
+    var channelIds: [String]? = nil
 
-    init(kind: String, actorId: String, userIds: [String] = []) {
+    init(kind: String, actorId: String, userIds: [String] = [], channelIds: [String]? = nil) {
         self.kind = kind
         self.actorId = actorId
         self.userIds = userIds
+        self.channelIds = channelIds
     }
 
     init(from decoder: Decoder) throws {
@@ -1015,9 +1024,10 @@ struct SystemEvent: Codable, Equatable {
         kind = try c.decode(String.self, forKey: .kind)
         actorId = try c.decode(String.self, forKey: .actorId)
         userIds = try c.decodeIfPresent([String].self, forKey: .userIds) ?? []
+        channelIds = (try? c.decodeIfPresent([String].self, forKey: .channelIds)) ?? nil
     }
 
-    enum CodingKeys: String, CodingKey { case kind, actorId, userIds }
+    enum CodingKeys: String, CodingKey { case kind, actorId, userIds, channelIds }
 }
 
 /// M88 (MEMBERSHIP.md §3): the workspace's switches every client needs, from bootstrap and workspace.settings_updated.

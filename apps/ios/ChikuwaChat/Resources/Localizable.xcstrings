@@ -274,6 +274,28 @@
         }
       }
     },
+    "%@ がこのチャンネルを %@ に統合しました" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ がこのチャンネルを %2$@ に統合しました"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ merged this channel into %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 将此频道合并到了 %2$@"
+          }
+        }
+      }
+    },
     "%@ が解決 · %@" : {
       "localizations" : {
         "en" : {
@@ -7994,6 +8016,22 @@
         }
       }
     },
+    "（%@ が加わりました）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " (%@ joined)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（%@ 已加入）"
+          }
+        }
+      }
+    },
     "（%@ まで）" : {
       "localizations" : {
         "en" : {
@@ -8784,6 +8822,22 @@
         }
       }
     },
+    "#%@ を開く" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open #%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 #%@"
+          }
+        }
+      }
+    },
     "%@\n%@回答は締め切られます（取り消すと再開します）。" : {
       "localizations" : {
         "ja" : {
@@ -9291,6 +9345,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ 移除了 %2$@"
+          }
+        }
+      }
+    },
+    "%@ が %@ を統合しました" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ が %2$@ を統合しました"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ merged %2$@ into this channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 将 %2$@ 合并到了此频道"
           }
         }
       }
@@ -14506,6 +14582,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此频道的日程（今明两天 %lld 项）"
+          }
+        }
+      }
+    },
+    "このチャンネルは #%@ に統合されました（過去のメッセージは読めます）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This channel was merged into #%@ (its messages can still be read)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此频道已合并到 #%@（以前的消息仍可阅读）"
+          }
+        }
+      }
+    },
+    "このチャンネルは別のチャンネルに統合されました（過去のメッセージは読めます）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This channel was merged into another channel (its messages can still be read)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此频道已合并到其他频道（以前的消息仍可阅读）"
           }
         }
       }
