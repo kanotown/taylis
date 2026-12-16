@@ -18,6 +18,10 @@ enum AiTaskRules {
         /// The last run's result; nil before the first.
         let last: String?
         let lastFailed: Bool
+        /// M248: 「データベース：論文リスト · 前回 3 件を追加」; nil when the task adds to no database.
+        var database: String? = nil
+        /// The last run's papers could not go into the database (the line in the error colour).
+        var databaseFailed = false
     }
 
     /// Nothing for those who only read it; else 今すぐ試す while no run is under way (the server would answer
@@ -74,10 +78,46 @@ enum AiTaskRules {
         }
     }
 
+    /// M248: the database the task's posted papers also go to, and how the last run's went there, in one line:
+    /// 「データベース：論文リスト · 前回 3 件を追加（1 件は既にあり）」, 「… · データベースに追加中」,
+    /// 「… · データベースに足せませんでした：<why>」. A database the reader may not read is named as such (the server
+    /// sends no title then). nil when the task adds to none (or the server is before M248). Choosing the database stays
+    /// on the desktop and the web.
+    static func databaseText(_ task: AiTaskOut) -> String? {
+        guard let id = task.databaseId, !id.isEmpty else { return nil }
+        let title: String
+        if let named = task.databaseTitle {
+            title = named.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? tr("無題") : named
+        } else {
+            title = tr("（読めないデータベース）")
+        }
+        let text = tr("データベース：\(title)")
+        guard let result = databaseResultText(task) else { return text }
+        return text + " · " + result
+    }
+
+    /// The last run's papers in the database: nil when nothing was to go there (or a later server's state).
+    static func databaseResultText(_ task: AiTaskOut) -> String? {
+        let error = task.lastDatabaseError?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let reason = error?.isEmpty == false ? error : nil
+        switch task.lastDatabaseState {
+        case "done":
+            let added = task.lastDatabaseAdded ?? 0
+            let merged = task.lastDatabaseMerged ?? 0
+            let text = merged > 0 ? tr("前回 \(added) 件を追加（\(merged) 件は既にあり）") : tr("前回 \(added) 件を追加")
+            return reason.map { text + " · " + $0 } ?? text
+        case "pending": return tr("データベースに追加中")
+        case "failed": return reason.map { tr("データベースに足せませんでした：\($0)") } ?? tr("データベースに足せませんでした")
+        default: return nil
+        }
+    }
+
     static func lines(_ task: AiTaskOut, userName: (String) -> String?, localTz: String = CalendarDates.zoneId) -> Lines {
         let schedule = scheduleText(task, localTz: localTz) + (nextText(task).map { " · " + $0 } ?? "")
+        let database = databaseText(task)
         return Lines(schedule: schedule, maker: makerText(task, userName: userName), last: lastText(task),
-                     lastFailed: task.lastStatus == "failed")
+                     lastFailed: task.lastStatus == "failed", database: database,
+                     databaseFailed: database != nil && task.lastDatabaseState == "failed")
     }
 
     /// 「候補 12 件から 5 件」

@@ -27204,6 +27204,124 @@
         }
       }
     },
+    "データベース：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Database: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "数据库：%@"
+          }
+        }
+      }
+    },
+    "（読めないデータベース）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(a database you can't read)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "（无法读取的数据库）"
+          }
+        }
+      }
+    },
+    "前回 %lld 件を追加" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last time %lld added"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次添加了 %lld 篇"
+          }
+        }
+      }
+    },
+    "前回 %lld 件を追加（%lld 件は既にあり）" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "前回 %1$lld 件を追加（%2$lld 件は既にあり）"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last time %1$lld added (%2$lld already there)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次添加了 %1$lld 篇（%2$lld 篇已存在）"
+          }
+        }
+      }
+    },
+    "データベースに追加中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding to the database"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在添加到数据库"
+          }
+        }
+      }
+    },
+    "データベースに足せませんでした：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't add to the database: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加到数据库：%@"
+          }
+        }
+      }
+    },
+    "データベースに足せませんでした" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't add to the database"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加到数据库"
+          }
+        }
+      }
+    },
     "前日" : {
       "localizations" : {
         "en" : {

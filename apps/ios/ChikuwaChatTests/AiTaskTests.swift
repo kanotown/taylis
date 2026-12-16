@@ -182,6 +182,103 @@ final class AiTaskTests: XCTestCase {
         XCTAssertEqual(R.usd(1.234), "$1.23")
     }
 
+    // MARK: M248, the task's database
+
+    /// The database fields decode when sent, are nil from a server before M248, and a state a later server adds is kept
+    /// as it is (the row then says only which database).
+    func testDecodesTheDatabaseFields() throws {
+        let task = try decode(AiTaskOut.self, """
+        {"id": "t1", "name": "論文ピックアップ", "database_id": "0199a0b0-2222-7000-8000-000000000002", "database_title": "論文リスト",
+         "last_database_state": "done", "last_database_added": 3, "last_database_merged": 1, "last_database_error": null}
+        """)
+        XCTAssertEqual(task.databaseId, "0199a0b0-2222-7000-8000-000000000002")
+        XCTAssertEqual(task.databaseTitle, "論文リスト")
+        XCTAssertEqual(task.lastDatabaseState, "done")
+        XCTAssertEqual(task.lastDatabaseAdded, 3)
+        XCTAssertEqual(task.lastDatabaseMerged, 1)
+        XCTAssertNil(task.lastDatabaseError)
+
+        let older = try decode(AiTaskOut.self, #"{"id": "t2", "name": "毎朝", "last_status": "posted"}"#)
+        XCTAssertNil(older.databaseId)
+        XCTAssertNil(older.databaseTitle)
+        XCTAssertNil(older.lastDatabaseState)
+        XCTAssertNil(older.lastDatabaseAdded)
+        XCTAssertNil(older.lastDatabaseMerged)
+        XCTAssertNil(older.lastDatabaseError)
+        XCTAssertNil(R.databaseText(older))
+        XCTAssertNil(R.lines(older, userName: { _ in nil }).database)
+
+        let later = try decode(AiTaskOut.self, #"{"id": "t3", "database_id": "d1", "database_title": null, "last_database_state": "a_later_state"}"#)
+        XCTAssertEqual(later.lastDatabaseState, "a_later_state")
+        XCTAssertNil(later.databaseTitle)
+        XCTAssertEqual(R.databaseText(later), "データベース：（読めないデータベース）")
+
+        let run = try decode(AiTaskRunOut.self, """
+        {"id": "r1", "status": "posted", "database_state": "failed", "database_added": 0, "database_merged": 0, "database_error": "データベースが見つかりません"}
+        """)
+        XCTAssertEqual(run.databaseState, "failed")
+        XCTAssertEqual(run.databaseAdded, 0)
+        XCTAssertEqual(run.databaseError, "データベースが見つかりません")
+        XCTAssertNil(try decode(AiTaskRunOut.self, #"{"id": "r2"}"#).databaseState)
+    }
+
+    func testTheDatabaseLine() {
+        func db(_ title: String? = "論文リスト", state: String? = nil, added: Int? = nil, merged: Int? = nil, error: String? = nil) -> AiTaskOut {
+            var out = task(lastStatus: "posted")
+            out.databaseId = "d1"
+            out.databaseTitle = title
+            out.lastDatabaseState = state
+            out.lastDatabaseAdded = added
+            out.lastDatabaseMerged = merged
+            out.lastDatabaseError = error
+            return out
+        }
+        XCTAssertNil(R.databaseText(task()), "no database")
+        XCTAssertEqual(R.databaseText(db()), "データベース：論文リスト", "no run went there yet")
+        XCTAssertEqual(R.databaseText(db(nil)), "データベース：（読めないデータベース）")
+        XCTAssertEqual(R.databaseText(db("")), "データベース：無題")
+        XCTAssertEqual(R.databaseText(db(state: "done", added: 3, merged: 0)), "データベース：論文リスト · 前回 3 件を追加")
+        XCTAssertEqual(R.databaseText(db(state: "done", added: 2, merged: 1)), "データベース：論文リスト · 前回 2 件を追加（1 件は既にあり）")
+        XCTAssertEqual(R.databaseText(db(state: "done", added: 2, merged: 0, error: "1 件は追加できませんでした")),
+                       "データベース：論文リスト · 前回 2 件を追加 · 1 件は追加できませんでした")
+        XCTAssertEqual(R.databaseText(db(state: "done", added: 2, error: " ")), "データベース：論文リスト · 前回 2 件を追加")
+        XCTAssertEqual(R.databaseText(db(nil, state: "pending")), "データベース：（読めないデータベース） · データベースに追加中")
+        XCTAssertEqual(R.databaseText(db(state: "failed", error: "データベースが見つかりません")),
+                       "データベース：論文リスト · データベースに足せませんでした：データベースが見つかりません")
+        XCTAssertEqual(R.databaseText(db(state: "failed")), "データベース：論文リスト · データベースに足せませんでした")
+
+        let failed = R.lines(db(state: "failed", error: "x"), userName: { _ in nil })
+        XCTAssertEqual(failed.database, "データベース：論文リスト · データベースに足せませんでした：x")
+        XCTAssertTrue(failed.databaseFailed)
+        XCTAssertFalse(failed.lastFailed, "the post itself went out")
+        XCTAssertFalse(R.lines(db(state: "done", added: 1), userName: { _ in nil }).databaseFailed)
+        XCTAssertFalse(R.lines(db(state: "pending"), userName: { _ in nil }).databaseFailed)
+    }
+
+    /// The catalog's English and Chinese, the two counts in their places.
+    func testTheDatabaseLineInEnglishAndChinese() {
+        let language = UILanguage.shared
+        let before = language.choice
+        defer { language.set(before) }
+        var out = task()
+        out.databaseId = "d1"
+        out.databaseTitle = "Papers"
+        out.lastDatabaseState = "done"
+        out.lastDatabaseAdded = 2
+        out.lastDatabaseMerged = 1
+        var unreadable = out
+        unreadable.databaseTitle = nil
+        unreadable.lastDatabaseState = "failed"
+        unreadable.lastDatabaseError = "gone"
+
+        language.set(.en)
+        XCTAssertEqual(R.databaseText(out), "Database: Papers · Last time 2 added (1 already there)")
+        XCTAssertEqual(R.databaseText(unreadable), "Database: (a database you can't read) · Couldn't add to the database: gone")
+        language.set(.zhHans)
+        XCTAssertEqual(R.databaseText(out), "数据库：Papers · 上次添加了 2 篇（1 篇已存在）")
+        XCTAssertEqual(R.databaseText(unreadable), "数据库：（无法读取的数据库） · 无法添加到数据库：gone")
+    }
+
     // MARK: which actions a row offers
 
     func testActionsFollowCanManagePausedAndRunning() {

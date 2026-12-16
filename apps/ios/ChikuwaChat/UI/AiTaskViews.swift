@@ -2,9 +2,10 @@ import SwiftUI
 
 /// M241 (docs/AI.md §15.14, the phone column): the channel details' 「AI の定期のしごと」 — every AI task posting here (an
 /// administrator's and members'), shown only while there is one. Each row: name, schedule and next time, who made it,
-/// the last result, 停止中 / 実行しています…; for those who manage it (`can_manage`) a tap offers 今すぐ試す, 止める /
-/// 再開 and 削除 (asked first). Adding and editing stay on the desktop and the web (the owner's decision); the footer
-/// says so while members may make tasks (/ai/status member_tasks).
+/// the last result, the database its papers also go to and how the last run's went there (M248), 停止中 /
+/// 実行しています…; for those who manage it (`can_manage`) a tap offers 今すぐ試す, 止める / 再開 and 削除 (asked first).
+/// Adding and editing (the database too) stay on the desktop and the web (the owner's decision); the footer says so
+/// while members may make tasks (/ai/status member_tasks).
 struct AiTasksSection: View {
     @Bindable var controller: AppController
     let model: ChannelAiTasks
@@ -93,6 +94,14 @@ struct AiTaskRow: View {
                 Text(lines.maker).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 if let last = lines.last {
                     Text(last).font(.footnote).foregroundStyle(lines.lastFailed ? Color.red : Color.secondary).lineLimit(3)
+                }
+                if let database = lines.database {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Image(systemName: "tablecells").imageScale(.small).accessibilityHidden(true)
+                        Text(database).lineLimit(3)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(lines.databaseFailed ? Color.red : Color.secondary)
                 }
                 if task.openRunId != nil {
                     Text("実行しています…").font(.footnote).foregroundStyle(Color.accentColor)

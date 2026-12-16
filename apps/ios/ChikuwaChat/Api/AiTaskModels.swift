@@ -28,10 +28,23 @@ struct AiTaskOut: Identifiable, Equatable, Hashable {
     /// The reader may pause, resume, delete and try it (its maker, the channel's owners, administrators). False when the
     /// server leaves it out: only the admin API, which says true anyway, could.
     var canManage: Bool
+    /// M248: the Docs database its posted papers also go to (nil: none, or a server before M248).
+    var databaseId: String?
+    /// That database's title when the reader may read it; nil when they may not.
+    var databaseTitle: String?
+    /// How the last run's papers went into the database: "pending" | "done" | "failed" (a later server's word is kept
+    /// as it is); nil when nothing was to go there.
+    var lastDatabaseState: String?
+    var lastDatabaseAdded: Int?
+    /// Papers already in the database (merged into their rows rather than added).
+    var lastDatabaseMerged: Int?
+    var lastDatabaseError: String?
 
     init(id: String, agentId: String = "", name: String, channelId: String = "", schedule: RecurringSchedule, tz: String = "",
          enabled: Bool = true, nextRunAt: String = "", lastRunAt: String? = nil, lastStatus: String? = nil, lastError: String? = nil,
-         openRunId: String? = nil, ownerId: String? = nil, canManage: Bool = false) {
+         openRunId: String? = nil, ownerId: String? = nil, canManage: Bool = false, databaseId: String? = nil,
+         databaseTitle: String? = nil, lastDatabaseState: String? = nil, lastDatabaseAdded: Int? = nil,
+         lastDatabaseMerged: Int? = nil, lastDatabaseError: String? = nil) {
         self.id = id
         self.agentId = agentId
         self.name = name
@@ -46,12 +59,19 @@ struct AiTaskOut: Identifiable, Equatable, Hashable {
         self.openRunId = openRunId
         self.ownerId = ownerId
         self.canManage = canManage
+        self.databaseId = databaseId
+        self.databaseTitle = databaseTitle
+        self.lastDatabaseState = lastDatabaseState
+        self.lastDatabaseAdded = lastDatabaseAdded
+        self.lastDatabaseMerged = lastDatabaseMerged
+        self.lastDatabaseError = lastDatabaseError
     }
 }
 
 extension AiTaskOut: Decodable {
     private enum CodingKeys: String, CodingKey {
         case id, agentId, name, channelId, schedule, tz, enabled, nextRunAt, lastRunAt, lastStatus, lastError, openRunId, ownerId, canManage
+        case databaseId, databaseTitle, lastDatabaseState, lastDatabaseAdded, lastDatabaseMerged, lastDatabaseError
     }
 
     init(from decoder: Decoder) throws {
@@ -70,6 +90,12 @@ extension AiTaskOut: Decodable {
         openRunId = try? c.decodeIfPresent(String.self, forKey: .openRunId)
         ownerId = try? c.decodeIfPresent(String.self, forKey: .ownerId)
         canManage = (try? c.decodeIfPresent(Bool.self, forKey: .canManage)) ?? false
+        databaseId = try? c.decodeIfPresent(String.self, forKey: .databaseId)
+        databaseTitle = try? c.decodeIfPresent(String.self, forKey: .databaseTitle)
+        lastDatabaseState = try? c.decodeIfPresent(String.self, forKey: .lastDatabaseState)
+        lastDatabaseAdded = try? c.decodeIfPresent(Int.self, forKey: .lastDatabaseAdded)
+        lastDatabaseMerged = try? c.decodeIfPresent(Int.self, forKey: .lastDatabaseMerged)
+        lastDatabaseError = try? c.decodeIfPresent(String.self, forKey: .lastDatabaseError)
     }
 }
 
@@ -88,9 +114,15 @@ struct AiTaskRunOut: Identifiable, Equatable {
     var pickedCount: Int
     /// What its model call cost; nil when the AI was not called.
     var costUsd: Double?
+    /// M248: its papers going into the task's database ("pending" | "done" | "failed"; nil: nothing to add there).
+    var databaseState: String?
+    var databaseAdded: Int?
+    var databaseMerged: Int?
+    var databaseError: String?
 
     init(id: String, taskId: String = "", trigger: String = "preview", status: String, body: String? = nil, error: String? = nil,
-         candidateCount: Int = 0, pickedCount: Int = 0, costUsd: Double? = nil) {
+         candidateCount: Int = 0, pickedCount: Int = 0, costUsd: Double? = nil, databaseState: String? = nil,
+         databaseAdded: Int? = nil, databaseMerged: Int? = nil, databaseError: String? = nil) {
         self.id = id
         self.taskId = taskId
         self.trigger = trigger
@@ -100,6 +132,10 @@ struct AiTaskRunOut: Identifiable, Equatable {
         self.candidateCount = candidateCount
         self.pickedCount = pickedCount
         self.costUsd = costUsd
+        self.databaseState = databaseState
+        self.databaseAdded = databaseAdded
+        self.databaseMerged = databaseMerged
+        self.databaseError = databaseError
     }
 
     /// Ended (any state past pending / running, a later server's too: following it would never stop otherwise).
@@ -107,7 +143,10 @@ struct AiTaskRunOut: Identifiable, Equatable {
 }
 
 extension AiTaskRunOut: Decodable {
-    private enum CodingKeys: String, CodingKey { case id, taskId, trigger, status, body, error, candidateCount, pickedCount, costUsd }
+    private enum CodingKeys: String, CodingKey {
+        case id, taskId, trigger, status, body, error, candidateCount, pickedCount, costUsd
+        case databaseState, databaseAdded, databaseMerged, databaseError
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -120,6 +159,10 @@ extension AiTaskRunOut: Decodable {
         candidateCount = (try? c.decodeIfPresent(Int.self, forKey: .candidateCount)) ?? 0
         pickedCount = (try? c.decodeIfPresent(Int.self, forKey: .pickedCount)) ?? 0
         costUsd = try? c.decodeIfPresent(Double.self, forKey: .costUsd)
+        databaseState = try? c.decodeIfPresent(String.self, forKey: .databaseState)
+        databaseAdded = try? c.decodeIfPresent(Int.self, forKey: .databaseAdded)
+        databaseMerged = try? c.decodeIfPresent(Int.self, forKey: .databaseMerged)
+        databaseError = try? c.decodeIfPresent(String.self, forKey: .databaseError)
     }
 }
 
