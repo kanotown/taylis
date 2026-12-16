@@ -169,9 +169,11 @@ def _instructions(principal: McpPrincipal, settings: Settings, allow_private: bo
         "You can read, and with the user's go-ahead post messages, add reactions, set their "
         "attendance, create, change, complete and reopen tasks and deadlines, create and change "
         "calendar events, create, complete and cancel their own reminders, create canvases and "
-        "pages and append to them, and save text files (.md, .txt, .csv) in the drive. Nothing "
-        "can be deleted, moved or renamed here, and a canvas or page is never replaced: only "
-        "appended to (all of that is done in the Taylis app)."
+        "pages and append to them, create databases in the pages and add rows to them, and save "
+        "text files (.md, .txt, .csv) in the drive. Nothing can be deleted, moved or renamed "
+        "here, a canvas or page is never replaced (only appended to) and a database row is "
+        "never changed (only added; a new select option may come with it): all of that is done "
+        "in the Taylis app."
         if principal.can_write
         else "This connection is read-only."
     )

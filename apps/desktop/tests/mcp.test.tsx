@@ -81,7 +81,7 @@ describe("the settings section", () => {
     expect(row.textContent).toContain("読むだけ");
     expect(row.textContent).toContain("まだ使われていません");
 
-    fireEvent.click(screen.getByLabelText("読む・書く（投稿・リアクション・自分の在室状況の変更、タスクと締切の作成・変更・完了、予定の作成・変更、リマインダー、キャンバスとページの作成・追記、ドライブへのテキストの保存も）"));
+    fireEvent.click(screen.getByLabelText("読む・書く（投稿・リアクション・自分の在室状況の変更、タスクと締切の作成・変更・完了、予定の作成・変更、リマインダー、キャンバスとページの作成・追記、データベースの作成と行の追加、ドライブへのテキストの保存も）"));
     // M199: what a connection reads includes the calendar, reminders, canvases, pages and the drive.
     expect(document.body.textContent).toContain("リマインダー・キャンバスとページ・ドライブのファイル");
     expect(document.body.textContent).toContain("一部の人にだけ共有したページは見えません");
