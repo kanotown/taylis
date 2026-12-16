@@ -92,3 +92,21 @@
     padding: 0.75em 1.2em;
   }
 }
+
+/* The icon (twemoji SVG) and the label of a download button on one centre line. */
+.md-typeset .download .md-button,
+.md-typeset .md-button[data-download-hero] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+}
+.md-typeset .download .md-button .twemoji,
+.md-typeset .md-button[data-download-hero] .twemoji {
+  display: inline-flex;
+  vertical-align: 0;
+}
+.md-typeset .download .md-button .twemoji svg,
+.md-typeset .md-button[data-download-hero] .twemoji svg {
+  display: block;
+}
