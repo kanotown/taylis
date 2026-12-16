@@ -14,7 +14,7 @@ hide:
 
 <p class="tagline">A self-hosted team chat for research labs and small teams</p>
 
-[Download](#download){ .md-button .md-button--primary }
+[Download](#download){ .md-button .md-button--primary data-download-hero="1" }
 [Run a server](self-hosting/index.md){ .md-button }
 [GitHub](https://github.com/kanotown/taylis){ .md-button }
 
@@ -106,9 +106,20 @@ conversation history. There are apps for Windows, macOS, iOS and Android, and a 
 To use Taylis you need your organisation's Taylis server and an account created by its administrator. There is no
 public sign-up in the apps.
 
+<div class="download" markdown data-others-label="Other devices">
+
+[:fontawesome-brands-apple: Download for macOS](https://github.com/kanotown/taylis/releases/latest/download/Taylis-macOS.dmg){ .md-button .md-button--primary data-os="mac" }
+[:fontawesome-brands-windows: Download for Windows](https://github.com/kanotown/taylis/releases/latest/download/Taylis-Windows-setup.exe){ .md-button .md-button--primary data-os="windows" }
+[:fontawesome-brands-app-store-ios: App Store (iPhone, iPad)](https://apps.apple.com/app/id6816679366){ .md-button data-os="ios" }
+[:fontawesome-brands-google-play: Google Play (Android)](https://play.google.com/store/apps/details?id=jp.chikuwachat.android){ .md-button data-os="android" }
+
+</div>
+
+<small>The macOS app runs on Apple silicon and Intel Macs. The Windows app is for 64-bit Windows 10 and 11. Earlier versions and the `.msi` for administrators are on [the GitHub releases](https://github.com/kanotown/taylis/releases).</small>
+
 | App | How to get it |
 | --- | --- |
-| Windows / macOS | Download the installer from [the GitHub releases](https://github.com/kanotown/taylis/releases/latest). New versions can be installed from within the app ([Install the apps](start/install.md)). |
+| Windows / macOS | Download the installer with the buttons above. New versions can be installed from within the app ([Install the apps](start/install.md)). |
 | iOS / iPadOS | Install it from [the App Store](https://apps.apple.com/app/id6816679366). |
 | Android | Install it from [Google Play](https://play.google.com/store/apps/details?id=jp.chikuwachat.android). |
 | Browser | Nothing to install: open your server's URL (for example `https://chat.example.com/`). |

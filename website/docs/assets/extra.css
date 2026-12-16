@@ -65,3 +65,30 @@
   margin: 0.6rem 0 1.2rem;
 }
 .hero .md-button { margin: 0.25rem; }
+
+/* Download buttons (assets/download.js puts this device's first and large, the others smaller below it). */
+.md-typeset .download {
+  text-align: center;
+  margin: 1.2rem 0 0.6rem;
+}
+.md-typeset .download .md-button {
+  margin: 0.25rem;
+}
+.md-typeset .download .download-main {
+  font-size: 0.95rem;
+  padding: 0.75em 2.2em;
+}
+.md-typeset .download-others-label {
+  margin: 0.9rem 0 0.1rem;
+  font-size: 0.7rem;
+  color: var(--md-default-fg-color--light);
+}
+.md-typeset .download-others .md-button {
+  font-size: 0.68rem;
+  padding: 0.45em 1.2em;
+}
+@media screen and (max-width: 600px) {
+  .md-typeset .download .download-main {
+    padding: 0.75em 1.2em;
+  }
+}

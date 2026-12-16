@@ -10,16 +10,27 @@ devices. You need your organisation's server URL and an account (or an invitatio
 
 | App | How to get it |
 | --- | --- |
-| Windows / macOS (desktop app) | Download the installer from [the GitHub releases](https://github.com/kanotown/taylis/releases/latest) |
+| Windows / macOS (desktop app) | Download the installer with [the buttons below](#desktop) |
 | Browser | Nothing to install: open your server's URL |
 | iPhone / iPad | [App Store](https://apps.apple.com/app/id6816679366) |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=jp.chikuwachat.android) |
 
-## Desktop app
+## Desktop app { #desktop }
 
-1. Open [the latest release](https://github.com/kanotown/taylis/releases/latest) and download from "Assets":
-    - **macOS**: `Taylis_<version>_universal.dmg` (Apple silicon and Intel)
-    - **Windows**: `Taylis_<version>_x64-setup.exe` (an `.msi` is there too)
+<div class="download" markdown data-others-label="Other devices">
+
+[:fontawesome-brands-apple: Download for macOS](https://github.com/kanotown/taylis/releases/latest/download/Taylis-macOS.dmg){ .md-button .md-button--primary data-os="mac" }
+[:fontawesome-brands-windows: Download for Windows](https://github.com/kanotown/taylis/releases/latest/download/Taylis-Windows-setup.exe){ .md-button .md-button--primary data-os="windows" }
+[:fontawesome-brands-app-store-ios: App Store (iPhone, iPad)](https://apps.apple.com/app/id6816679366){ .md-button data-os="ios" }
+[:fontawesome-brands-google-play: Google Play (Android)](https://play.google.com/store/apps/details?id=jp.chikuwachat.android){ .md-button data-os="android" }
+
+</div>
+
+1. Download the installer for your computer with the buttons above (the one for the device you opened this page
+   on comes first).
+    - **macOS**: `Taylis-macOS.dmg` (Apple silicon and Intel)
+    - **Windows**: `Taylis-Windows-setup.exe` (64-bit Windows 10 and 11)
+    - Earlier versions and the `.msi` are on [the GitHub releases](https://github.com/kanotown/taylis/releases).
 2. Install it. On macOS, drag Taylis to "Applications". On Windows, if SmartScreen says "Windows protected your PC",
    choose "More info" → "Run anyway".
 3. Open Taylis, enter your server's URL and sign in.

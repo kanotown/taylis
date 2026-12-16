@@ -10,22 +10,32 @@ Taylis はパソコンでもスマートフォンでも使えます。どのア�
 
 | アプリ | 入手方法 | 向いている使い方 |
 | --- | --- | --- |
-| Windows / macOS（デスクトップ版） | [GitHub のリリース](https://github.com/kanotown/taylis/releases/latest) からインストーラをダウンロード | 毎日使うパソコン。通知がいちばん確実です |
+| Windows / macOS（デスクトップ版） | 下の [ダウンロードのボタン](#desktop) からインストーラをダウンロード | 毎日使うパソコン。通知がいちばん確実です |
 | ブラウザ版 | インストールは不要。サーバの URL をブラウザで開く | 共用のパソコン、ちょっと見るとき |
 | iPhone / iPad | [App Store](https://apps.apple.com/app/id6816679366) | 外出先、プッシュ通知 |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=jp.chikuwachat.android) | 外出先、プッシュ通知 |
 
-## デスクトップ版（Windows / macOS）
+## デスクトップ版（Windows / macOS） { #desktop }
 
-1. [GitHub のリリース](https://github.com/kanotown/taylis/releases/latest) を開きます。
-2. 「Assets」から、使っているパソコンに合うファイルをダウンロードします。
-    - **macOS**：`Taylis_<バージョン>_universal.dmg`（Apple シリコンと Intel のどちらでも動きます）
-    - **Windows**：`Taylis_<バージョン>_x64-setup.exe`（管理者が配るときは `.msi` も使えます）
-3. インストールします。
+<div class="download" markdown data-others-label="ほかの端末">
+
+[:fontawesome-brands-apple: macOS 版をダウンロード](https://github.com/kanotown/taylis/releases/latest/download/Taylis-macOS.dmg){ .md-button .md-button--primary data-os="mac" }
+[:fontawesome-brands-windows: Windows 版をダウンロード](https://github.com/kanotown/taylis/releases/latest/download/Taylis-Windows-setup.exe){ .md-button .md-button--primary data-os="windows" }
+[:fontawesome-brands-app-store-ios: App Store（iPhone・iPad）](https://apps.apple.com/app/id6816679366){ .md-button data-os="ios" }
+[:fontawesome-brands-google-play: Google Play（Android）](https://play.google.com/store/apps/details?id=jp.chikuwachat.android){ .md-button data-os="android" }
+
+</div>
+
+1. 上のボタンで、使っているパソコンに合うインストーラをダウンロードします（このページを開いた端末に合うものが
+   いちばん上に出ます）。
+    - **macOS**：`Taylis-macOS.dmg`（Apple シリコンと Intel のどちらでも動きます）
+    - **Windows**：`Taylis-Windows-setup.exe`（64 ビットの Windows 10・11）
+    - 以前の版と、管理者が配るときの `.msi` は [GitHub のリリース](https://github.com/kanotown/taylis/releases) にあります。
+2. インストールします。
     - **macOS**：`.dmg` を開き、Taylis のアイコンを「Applications」へドラッグします。
     - **Windows**：`.exe` を開き、画面に従います。「Windows によって PC が保護されました」と出たときは、
       「詳細情報」→「実行」を選びます。
-4. Taylis を開き、「サーバ URL」にサーバの URL を入れてログインします（[ログイン](../guide/login.md)）。
+3. Taylis を開き、「サーバ URL」にサーバの URL を入れてログインします（[ログイン](../guide/login.md)）。
 
 ### 新しいバージョンへの更新
 

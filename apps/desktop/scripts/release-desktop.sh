@@ -314,6 +314,14 @@ else
 fi
 updater_sign "$ASSETS/$WIN_SETUP"
 
+# The two installers again under names without the version, so that
+# https://github.com/<repo>/releases/latest/download/<name> always gives the newest one: the site's download buttons
+# (website/docs/assets/download.js) link there.
+STABLE_MAC="Taylis-macOS.dmg"
+STABLE_WIN="Taylis-Windows-setup.exe"
+run cp "$DMG" "$ASSETS/$STABLE_MAC"
+run cp "$ASSETS/$WIN_SETUP" "$ASSETS/$STABLE_WIN"
+
 # --- 3. latest.json -------------------------------------------------------------------------------------
 
 step "latest.json"
@@ -364,7 +372,8 @@ release_exists() { gh release view "$TAG" -R "$1" >/dev/null 2>&1; }
 
 step "GitHub Release $TAG on $RELEASES_REPO"
 if ((DRY_RUN)); then
-  BINARIES=("$ASSETS/$WIN_SETUP" "$ASSETS/$WIN_SETUP.sig" "$ASSETS/Taylis_${VERSION}_x64_en-US.msi" "$DMG" "$ASSETS/$MAC_UPDATE" "$ASSETS/$MAC_UPDATE.sig")
+  BINARIES=("$ASSETS/$WIN_SETUP" "$ASSETS/$WIN_SETUP.sig" "$ASSETS/Taylis_${VERSION}_x64_en-US.msi" "$DMG" "$ASSETS/$MAC_UPDATE" "$ASSETS/$MAC_UPDATE.sig"
+    "$ASSETS/$STABLE_MAC" "$ASSETS/$STABLE_WIN")
 else
   BINARIES=()
   for file in "$ASSETS"/*; do [[ "$(basename "$file")" == latest.json ]] || BINARIES+=("$file"); done

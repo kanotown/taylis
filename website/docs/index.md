@@ -14,7 +14,7 @@ hide:
 
 <p class="tagline">研究室や小さなチームのための、自分たちのサーバで動かすチャット</p>
 
-[ダウンロード](#download){ .md-button .md-button--primary }
+[ダウンロード](#download){ .md-button .md-button--primary data-download-hero="1" }
 [サーバを立てる](self-hosting/index.md){ .md-button }
 [GitHub](https://github.com/kanotown/taylis){ .md-button }
 
@@ -106,9 +106,20 @@ Taylis は、大学の研究室のためのワークスペースです。チャ�
 Taylis を使うには、所属する組織の Taylis サーバと、管理者が発行したアカウントが必要です。
 アプリから新しく登録することはできません。
 
+<div class="download" markdown data-others-label="ほかの端末">
+
+[:fontawesome-brands-apple: macOS 版をダウンロード](https://github.com/kanotown/taylis/releases/latest/download/Taylis-macOS.dmg){ .md-button .md-button--primary data-os="mac" }
+[:fontawesome-brands-windows: Windows 版をダウンロード](https://github.com/kanotown/taylis/releases/latest/download/Taylis-Windows-setup.exe){ .md-button .md-button--primary data-os="windows" }
+[:fontawesome-brands-app-store-ios: App Store（iPhone・iPad）](https://apps.apple.com/app/id6816679366){ .md-button data-os="ios" }
+[:fontawesome-brands-google-play: Google Play（Android）](https://play.google.com/store/apps/details?id=jp.chikuwachat.android){ .md-button data-os="android" }
+
+</div>
+
+<small>macOS 版は Apple シリコンと Intel のどちらの Mac でも動きます。Windows 版は 64 ビットの Windows 10・11 用です。以前の版と管理者向けの `.msi` は [GitHub のリリース](https://github.com/kanotown/taylis/releases) にあります。</small>
+
 | アプリ | 入手方法 |
 | --- | --- |
-| Windows / macOS | [GitHub のリリース](https://github.com/kanotown/taylis/releases/latest) からインストーラをダウンロードしてください。アプリの中から新しいバージョンに更新できます（[アプリを入れる](start/install.md)）。 |
+| Windows / macOS | 上のボタンからインストーラをダウンロードしてください。アプリの中から新しいバージョンに更新できます（[アプリを入れる](start/install.md)）。 |
 | iOS / iPadOS | [App Store](https://apps.apple.com/app/id6816679366) からインストールしてください。 |
 | Android | [Google Play](https://play.google.com/store/apps/details?id=jp.chikuwachat.android) からインストールしてください。 |
 | ブラウザ | インストールは要りません。サーバの URL（例：`https://chat.example.com/`）をブラウザで開いてください。 |

@@ -128,6 +128,10 @@ apps/desktop/scripts/sync-release-notes.sh v0.1.30                  # GitHub で
 2. macOS: タグの一時的な worktree で `npm ci` → universal (Apple silicon + Intel) をビルド。`Taylis.app.tar.gz` は tauri が
    同じ鍵で署名する。cargo の target は `~/Library/Caches/taylis-release` に残して次回を速くする。
 3. `latest.json` を作る (`windows-x86_64` は NSIS、`darwin-aarch64` と `darwin-x86_64` は同じ universal の tar.gz)。
+   あわせて、dmg と NSIS のインストーラを版番号の無い名前（`Taylis-macOS.dmg`・`Taylis-Windows-setup.exe`）でも添付する。
+   `https://github.com/kanotown/taylis/releases/latest/download/<その名前>` がいつも最新版になり、サイトのダウンロードの
+   ボタン（`website/docs/assets/download.js`。見ている端末の OS を判定して、合うボタンを先に大きく出す）がそこを指す
+   （2026-12-17。v0.1.118 までのリリースには無い）。
 4. kanotown/taylis のタグ `vX.Y.Z` に GitHub Release を作る（`TAYLIS_RELEASES_REPO`）。まず下書き（draft）で作り、
    バイナリ → `latest.json` の順に添付してから、公開して「Latest」にする。リリースが既にあれば `--clobber` で上書きし、
    本文とタイトルも差し替える（やり直してよい）。そのリポジトリの Latest がこのタグより新しい版なら、Latest は動かさない
