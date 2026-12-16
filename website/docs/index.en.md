@@ -20,7 +20,7 @@ hide:
 
 </div>
 
-Taylis is a workspace for university research labs. Next to channels, threads, direct messages and search, it has
+Taylis is a workspace for university research labs. Alongside channels, threads, direct messages and search, it has
 the tools a lab uses every day: who is in the lab now, weekly reports and who has handed them in, students' work logs,
 announcements that ask for acknowledgement, deadlines, tasks and calendars, a drive for the lab's files with photo
 albums, and equipment lending.

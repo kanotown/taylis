@@ -34,11 +34,11 @@ Apache-2.0）をサーバの CPU で動かします。**検索の語もメッセ
 
 ## ネットに出られないサーバ
 
-インターネットにつながる機械の Taylis（同じ版）でモデルを取り、そのフォルダ（`cl-nagoya--ruri-v3-30m`）をネットに出られない
-サーバの同じ場所に写します。サーバは起動時に同じ確かめ（大きさと SHA-256）をします。
+インターネットにつながる別のマシンの Taylis（同じ版）でモデルを取り、そのフォルダ（`cl-nagoya--ruri-v3-30m`）をネットに出られない
+サーバの同じ場所にコピーします。サーバは起動時に、同じように大きさと SHA-256 を確認します。
 
 ```sh
-# つながる機械で（オフのままでも使えます）
+# つながるマシンで（オフのままでも使えます）
 docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app \
   python -m app.cli semantic-fetch-model --dir /data/models
 docker compose -f docker-compose.yml -f docker-compose.prod.yml cp \

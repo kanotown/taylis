@@ -3,7 +3,7 @@
 [日本語](README.ja.md)
 
 Taylis is a self-hosted workspace for university research labs: one server the lab runs itself, and native clients
-for Windows, macOS, iOS and Android plus a browser client. Next to channels, threads and direct messages it has the
+for Windows, macOS, iOS and Android plus a browser client. Alongside channels, threads and direct messages it has the
 tools a lab uses every day: who is in the lab now, weekly reports and who has handed them in, students' work logs,
 announcements that ask for acknowledgement, deadlines, tasks and calendars, a drive for the lab's files and photos,
 and equipment lending.
@@ -50,16 +50,18 @@ For research labs:
 
 Chat and workspace (pictured at the top):
 
-- Public and private channels, direct messages and group DMs; a one-line notice when someone joins or is added
-  (new accounts join the default channels, so everyone sees who arrived); administrators can merge channels into one
-  (their members, guests too, move over; the merged channels are archived with their history)
+- Public and private channels, direct messages and group DMs
+- A one-line notice in the channel when someone joins or is added; new accounts join the default channels, so
+  everyone sees who arrived
+- Administrators can merge channels into one: their members, guests too, move over, and the merged channels are
+  archived with their history
 - Threads, reactions, mentions, editing and deletion, unread state synchronised across devices
 - Reliable delivery: server-side ordering, idempotent sends, catch-up after reconnects (WebSocket + REST,
   [docs/SYNC_PROTOCOL.md](docs/SYNC_PROTOCOL.md))
 - Push notifications through APNs (iOS) and FCM (Android), sent from a transactional outbox
 - Japanese and English full-text search (PostgreSQL + PGroonga), a search tab on phones, people search for new DMs
 - File attachments in S3-compatible object storage (versitygw by default); videos (and, on desktop, audio) play in
-  place, animated GIFs move on phones too
+  place, animated GIFs play on phones too
 - Drive: lab, channel and personal drives with resumable uploads of large files, versions, share links for people
   outside the lab and search inside PDF and Office files
 - Files posted in a channel are kept in its drive automatically; files over the attachment limit go there and are
@@ -68,17 +70,19 @@ Chat and workspace (pictured at the top):
   reduced-size photos (no location) by default
 - Canvas documents, a wiki, workflows, custom emoji and stickers
 - Optional sign-in with Google (the organisation's accounts, and invited people's personal accounts for alumni) and
-  Sign in with Apple on iPhone / iPad; invitations, recovery links, guest accounts (who can also join the channels an
-  administrator opens to guests); an administrator can merge an account that joined with an invite into the
-  person's old (imported) account
+  Sign in with Apple on iPhone / iPad
+- Invitations, recovery links and guest accounts; guests can themselves join the channels an administrator opens to
+  guests, and an administrator can merge an account that joined with an invite into the person's old (imported)
+  account
 - Several workspaces (servers) in one client, each with its own theme colour (six palettes, and a black dark mode on
   phones)
 - Importers for Mattermost and Slack exports, and a scheduled sync from Notion (daily or hourly)
 - Recording and transcription on iPhone / iPad: meetings are transcribed on the device (the audio never leaves it)
   and posted to the conversation
-- Optional AI bot (answers mentions, private summaries, questions over past messages, meeting minutes from a
-  transcript, and scheduled tasks such as a weekly digest of new papers that channel members can set up;
-  [docs/AI.md](docs/AI.md))
+- Optional AI bot: answers mentions, private summaries, questions over past messages, meeting minutes from a
+  transcript
+- AI scheduled tasks such as a weekly digest of new papers, which channel members can set up too
+  ([docs/AI.md](docs/AI.md))
 - Backup and restore scripts, automatic deployment from a release tag
 
 Every feature is described on the documentation site: [Features](https://kanotown.github.io/taylis/features/)

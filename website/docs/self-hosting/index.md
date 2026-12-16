@@ -10,7 +10,7 @@ Taylis のサーバは、Linux のサーバ 1 台に Docker Compose で立てま
 
 ## 必要なもの { #requirements }
 
-| もの | 内容 |
+| 項目 | 内容 |
 | --- | --- |
 | サーバ | Linux（Debian 12 / 13 で確かめています）、2 vCPU / メモリ 4 GB 以上がおすすめ（2 GB ならスワップを足す） |
 | ソフトウェア | Docker Engine と compose プラグイン |

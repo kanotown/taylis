@@ -23,7 +23,7 @@ flowchart TD
 
 ## 毎日のバックアップ
 
-`infra/backup.sh` は、データベースを `pg_dump` で書き出した後に、添付ファイルを写します。cron で毎日動かします。
+`infra/backup.sh` は、データベースを `pg_dump` で書き出した後に、添付ファイルをコピーします。cron で毎日動かします。
 
 ```sh
 # crontab (root)
@@ -53,11 +53,11 @@ flowchart TD
 （暗号化・重複排除・増分。restic は Docker のイメージで動くので、サーバに入れるものはありません）。
 [ドライブ](../admin/drive.md#backup) を使うなら必須です。
 
-送り先は `infra/offsite.conf`（`offsite.conf.example` を写して書く。リポジトリには入りません）で選びます。
+送り先は `infra/offsite.conf`（`offsite.conf.example` をコピーして書く。リポジトリには入りません）で選びます。
 
 | 送り先 | 書き方 |
 | --- | --- |
-| SSH で入れる別の機械（大学の NAS・別のサーバ） | `RESTIC_REPOSITORY=sftp:ユーザー@ホスト:/パス`（この用途だけの鍵と、相手のホスト鍵を用意） |
+| SSH で入れる別のマシン（大学の NAS・別のサーバ） | `RESTIC_REPOSITORY=sftp:ユーザー@ホスト:/パス`（この用途だけの鍵と、相手のホスト鍵を用意） |
 | サーバにつないだディスク・NAS の共有 | `RESTIC_REPOSITORY=/mnt/offsite/taylis-restic` |
 
 ```sh
@@ -74,8 +74,8 @@ openssl rand -base64 32 > secrets/restic-password && chmod 600 secrets/restic-pa
 - **restic のパスワード（`secrets/restic-password`）はサーバの外にも控えてください。** 無いとバックアップは読めません。
 - 残すのは 14 日・8 週・12 か月分です。`maintain` は整理と、データの 5% の読み戻し（`check`）をします。
 - `OFFSITE_INCLUDE_SECRETS=1` にすると `.env` と `secrets/` も（暗号化されて）入ります。
-- **別の機械で戻せることを確かめる**：サーバとは別の機械で `infra/offsite-rehearsal.sh` を動かすと、サーバの外から戻して使い捨ての環境に入れ、
-  件数を比べて `REHEARSAL OK` を出し、片付けます。半年に一度と、Nextcloud を止める前には必ず。
+- **別のマシンで戻せることを確かめる**：サーバとは別のマシンで `infra/offsite-rehearsal.sh` を動かすと、サーバの外から戻して使い捨ての環境に入れ、
+  件数を比べて `REHEARSAL OK` を出し、片付けます。半年に一度、また Nextcloud など移行元のサービスを止める前には必ず行ってください。
 
 ## 復元
 
@@ -96,7 +96,7 @@ CHIKUWA_PROD=1 ./restore.sh /srv/backups/20260926T033000Z
 `infra/restore-rehearsal.sh` は、動いているサーバからバックアップを取り、別の compose プロジェクトに復元して、
 ユーザー・メッセージ・添付ファイルの件数を比べてから片付けます。今のサーバには触れません。
 **四半期に一度** は実行して、本当に戻せることを確かめてください。同じディスクにもう 1 組を作るので、ドライブが大きいときは、
-サーバの外から別の機械で戻す `offsite-rehearsal.sh`（上）を使ってください。
+サーバの外から別のマシンで戻す `offsite-rehearsal.sh`（上）を使ってください。
 
 ## 運用のコマンド
 

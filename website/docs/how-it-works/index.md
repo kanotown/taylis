@@ -14,7 +14,7 @@ GitHub の [docs/](https://github.com/kanotown/taylis/tree/main/docs) にあり�
 2. 端末の間で確実に同期する
 3. 通知を確実に届ける（ただし、通知に頼らなくても正しく動く）
 4. 長い期間の履歴を、日本語と英語で探せる
-5. バックアップと復元がかんたん
+5. バックアップと復元が簡単
 6. 余計な複雑さのない、保守しやすい構成
 
 規模の目安は **数十人・数百の同時接続・数十万〜数百万件のメッセージ** です。マイクロサービスや Kubernetes は使わず、
@@ -52,9 +52,9 @@ flowchart TD
 | --- | --- |
 | サーバ | Python、FastAPI、SQLAlchemy、Alembic（移行） |
 | データベース | PostgreSQL 17 と PGroonga（全文検索） |
-| 添付ファイル | S3 互換のオブジェクトストレージ（既定は versitygw）。`BlobStore` の抽象の後ろにあり、ほかの S3 互換のものに替えられます |
-| リアルタイム | WebSocket。イベントの配り方は `EventBus` の抽象の後ろにあり、今はメモリの中の実装です（横に増やすときは Redis などに替えられます） |
-| 通知 | APNs（iOS）、FCM（Android）。`PushProvider` の抽象の後ろ |
+| 添付ファイル | S3 互換のオブジェクトストレージ（既定は versitygw）。`BlobStore` で抽象化しており、ほかの S3 互換のものに替えられます |
+| リアルタイム | WebSocket。イベントの配り方は `EventBus` で抽象化しており、今はメモリの中の実装です（スケールアウトするときは Redis などに替えられます） |
+| 通知 | APNs（iOS）、FCM（Android）。`PushProvider` で抽象化しています |
 | デスクトップ / ブラウザ | Tauri 2、React、TypeScript（同じ画面をブラウザ版としても配信） |
 | iOS | Swift、SwiftUI、Swift Concurrency |
 | Android | Kotlin、Jetpack Compose、Coroutines / Flow |
@@ -65,8 +65,8 @@ flowchart TD
 ## 使わないもの
 
 Redis、Kafka、RabbitMQ、Elasticsearch、Kubernetes、分散データベースは使いません。この規模では PostgreSQL 1 台で
-十分で、部品が少ないほど壊れにくく、バックアップも簡単だからです。将来、横に増やす必要が出たときに替えられるように、
-境目（EventBus、BlobStore、PushProvider）だけを決めてあります。
+十分で、部品が少ないほど壊れにくく、バックアップも簡単だからです。将来、スケールアウトが必要になったときに替えられるように、
+境界（EventBus、BlobStore、PushProvider）だけを決めてあります。
 
 ## もっと詳しく
 

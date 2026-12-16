@@ -23,7 +23,7 @@ description: iOS（APNs）と Android（FCM）のプッシュ通知をサーバ�
 APNs は .p8 の鍵による認証（token 認証）を使います。証明書は要りません。
 
 1. **App ID の登録**：Apple Developer → Certificates, Identifiers & Profiles → Identifiers →「+」→ App IDs → App。
-   Bundle ID を Explicit で決め（例 `jp.example.chikuwachat`）、Capabilities で Push Notifications にチェックします。
+   Bundle ID を Explicit で決め（例 `jp.example.taylis`）、Capabilities で Push Notifications にチェックします。
 2. **認証キーの発行**：Keys →「+」→ Apple Push Notifications service（APNs）にチェック → Register → Download。
     - `.p8` は **一度しかダウンロードできません**。なくしたら Revoke して作り直します。
     - Key ID（10 桁）と、Membership details の Team ID（10 桁）を控えます。
@@ -35,7 +35,7 @@ PUSH_APNS_ENABLED=true
 PUSH_APNS_KEY_PATH=/run/secrets/apns_key.p8
 PUSH_APNS_KEY_ID=XXXXXXXXXX
 PUSH_APNS_TEAM_ID=YYYYYYYYYY
-PUSH_APNS_BUNDLE_ID=jp.example.chikuwachat
+PUSH_APNS_BUNDLE_ID=jp.example.taylis
 ```
 
 Xcode から入れた開発用のビルドは sandbox、TestFlight と App Store のビルドは production の APNs を使います。

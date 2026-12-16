@@ -5,7 +5,7 @@ description: The desktop app for Windows and macOS, the browser client, and the 
 
 # Install the apps
 
-You can use Taylis on a computer and on a phone with the same account; your read position is kept in step across
+You can use Taylis on a computer and on a phone with the same account; your read position is kept in sync across
 devices. You need your organisation's server URL and an account (or an invitation link) from its administrator.
 
 | App | How to get it |

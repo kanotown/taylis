@@ -28,7 +28,7 @@ Apache License の対象 **外** です（Apache License 2.0 の第 6 条）。�
 
 Taylis は多くのオープンソースのソフトウェアとデータを使っています。同梱しているものの例：
 
-| もの | ライセンス |
+| 対象 | ライセンス |
 | --- | --- |
 | 絵文字のデータ（Unicode の絵文字のデータ、CLDR の注釈） | Unicode License v3 |
 | 絵文字の名前のデータ（iamcal/emoji-data） | MIT License |

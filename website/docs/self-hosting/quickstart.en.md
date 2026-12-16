@@ -85,7 +85,7 @@ temporary password and no forced change at the first login.
 - Open `https://chat.example.com/` in a browser and log in as `admin` with the password you just chose.
 - In the desktop and mobile apps, enter `https://chat.example.com` as the server URL on the login screen.
 
-Then create accounts or send invitation links from Settings → 管理 (Admin) in the desktop or browser client.
+Then create accounts or send invitation links from Settings → Admin in the desktop or browser client.
 
 ## What next
 

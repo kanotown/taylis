@@ -21,12 +21,12 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile proxy 
 - 切り替えの間、数秒だけ API が止まります。アプリは自動で再接続し、足りない分を取り寄せます。
 - 後方互換のない変更があるときは、リリースノートに書きます。
 
-## 更新の後に流すコマンド { #after-upgrade }
+## 更新の後に実行するコマンド { #after-upgrade }
 
 ほとんどの更新は、上の手順だけで済みます。前からあるデータに新しい機能を当てるときだけ、サーバの `infra` のフォルダでコマンドを
-流します（どれも何度流してもよく、止めても続きから流せます）。
+実行します（どれも何度実行してもよく、止めても続きから実行できます）。
 
-| 上げたバージョン | 流すもの | 内容 |
+| 上げたバージョン | 実行するコマンド | 内容 |
 | --- | --- | --- |
 | v0.1.74 から | `drive-index --limit 500` | ドライブの Word / Excel / PowerPoint の中身を検索に入れる（[ドライブの管理](../admin/drive.md#drive-index-office)） |
 | v0.1.79 から | 任意：`channel-files-backfill` | 前からのチャンネルの添付をチャンネルのドライブの「投稿のファイル」に入れる（[ドライブの管理](../admin/drive.md#channel-files-backfill)） |
