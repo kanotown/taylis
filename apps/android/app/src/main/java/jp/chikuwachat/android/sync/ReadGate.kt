@@ -1,6 +1,7 @@
 package jp.chikuwachat.android.sync
 
 import jp.chikuwachat.android.api.MessageOut
+import jp.chikuwachat.android.api.SystemEventOut
 
 /**
  * SYNC_PROTOCOL.md §10.1 / §10.2 (M17): visible-range reads only once every unread row is held and the first one
@@ -119,14 +120,31 @@ object ReadGate {
 
     /**
      * §10.1 rule 12: a row the server counts as unread: someone else's "user" row in the timeline (top-level, or a reply
-     * also sent to the channel), and not a tombstone (a message posted and deleted while a catch-up's gap was open).
+     * also sent to the channel) or (M246) someone else's line that added me, and not a tombstone (a message posted and
+     * deleted while a catch-up's gap was open). The vectors are apps/shared/unread-count-rules.json, shared with
+     * Desktop / Web and iOS.
      */
     fun countsAsUnread(message: MessageState, meId: String?): Boolean =
-        !message.deleted && countableRow(message.senderId, message.type, message.parentId, message.alsoInChannel, meId)
+        !message.deleted &&
+            countableRow(message.senderId, message.type, message.parentId, message.alsoInChannel, message.systemEvent, meId)
 
-    /** The kind of row the server counts, alive or not. */
-    fun countableRow(senderId: String, type: String, parentId: String?, alsoInChannel: Boolean, meId: String?): Boolean =
-        senderId != meId && type == "user" && (parentId == null || alsoInChannel)
+    /** The kind of row the server counts, alive or not: a "user" one, or a line that added me (M246). */
+    fun countableRow(
+        senderId: String, type: String, parentId: String?, alsoInChannel: Boolean, systemEvent: SystemEventOut?, meId: String?,
+    ): Boolean {
+        if (senderId == meId || (parentId != null && !alsoInChannel)) return false
+        return type == "user" || (type == "system" && addedMe(systemEvent, meId))
+    }
+
+    /** M246: the system lines that put the reader in the conversation (someone added them, a merge brought them). */
+    private val ADDED_ME_KINDS = setOf("members_added", "channels_merged")
+
+    /**
+     * M246 (SYNC_PROTOCOL.md §10.1 12.): a line that added me (「A が B を追加しました」, a merge's 「… が加わりました」):
+     * unread to me like one message without a mention (bold, no badge number), so a channel someone put me in shows up.
+     */
+    fun addedMe(event: SystemEventOut?, meId: String?): Boolean =
+        meId != null && event != null && event.kind in ADDED_ME_KINDS && meId in event.userIds
 
     /** A conversation's counts as held, and what a deletion leaves of them (SYNC_PROTOCOL.md §10.6). */
     data class DeleteCounts(
@@ -149,7 +167,7 @@ object ReadGate {
         eventSeq: Int, message: MessageOut, held: HeldRow?, meId: String?,
     ): DeleteCounts {
         val same = DeleteCounts(unread, mentions, firstUnreadAt, refetch = false)
-        if (eventSeq <= countedTo || !countableRow(message.senderId, message.type, message.parentId, message.alsoInChannel, meId) ||
+        if (eventSeq <= countedTo || !countableRow(message.senderId, message.type, message.parentId, message.alsoInChannel, message.systemEvent, meId) ||
             message.seq <= lastReadSeq || held?.deleted == true || unread <= 0) return same
         val left = unread - 1
         if (left == 0) return DeleteCounts(0, 0, null, refetch = false)

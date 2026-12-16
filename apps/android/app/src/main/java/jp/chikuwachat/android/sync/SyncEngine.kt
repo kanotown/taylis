@@ -1998,7 +1998,7 @@ class SyncEngine(
             val meId = store.me?.id
             val uncounted = brought.values.any {
                 it.deleted && it.seq <= counted && it.updatedSeq > counted && it.seq > (after?.lastReadSeq ?: channel.lastReadSeq) &&
-                    ReadGate.countableRow(it.senderId, it.type, it.parentId, it.alsoInChannel, meId)
+                    ReadGate.countableRow(it.senderId, it.type, it.parentId, it.alsoInChannel, it.systemEvent, meId)
             }
             if (uncounted && (after?.unreadCount ?: 0) > 0) refetchCounts(channelId)
         }
