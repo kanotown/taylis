@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, ColumnElement, Uuid, and_, column, func, select, values
+from sqlalchemy import BigInteger, ColumnElement, Uuid, and_, column, func, or_, select, values
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -114,13 +114,29 @@ async def states_for_user(
     return {channel_id: int(seq) for channel_id, seq in (await db.execute(stmt)).all()}
 
 
+# M246 (SYNC_PROTOCOL.md §10.1 12.): the system lines that put the reader in the conversation.
+ADDED_ME_KINDS = ("members_added", "channels_merged")
+
+
+def added_me(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """M246: someone else's line that added the user (「A が B を追加しました」, a merge's
+    「A が #B を統合しました（B が加わりました）」): unread to the people it names alone, like one
+    message without a mention (no badge number, never pushed), so a channel someone put them in
+    shows up bold. Other system lines (joins, leaves, renames) are never unread."""
+    return and_(
+        Message.type == "system",
+        Message.system_event["kind"].astext.in_(ADDED_ME_KINDS),
+        Message.system_event["user_ids"].contains([str(user_id)]),
+    )
+
+
 def _counted(user_id: uuid.UUID) -> list[ColumnElement[bool]]:
     """The rows that are unread for the user (DATA_MODEL.md: no counters, derived from seq)."""
     return [
         Message.sender_id != user_id,  # my own posts are never unread (replies no longer read)
         timeline_filter(),  # replies count only when also sent to the channel (M15c)
         Message.deleted_at.is_(None),
-        Message.type == "user",
+        or_(Message.type == "user", added_me(user_id)),
     ]
 
 

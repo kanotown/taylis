@@ -1218,8 +1218,9 @@ async def post_membership_in_tx(
     user_ids: list[uuid.UUID],
 ) -> int:
     """A join / leave line in the channel's timeline (`type = "system"`): it takes a seq like any
-    message, so sync carries it, but the unread counts, pushes, mentions and search leave it out
-    (they count `type = "user"` only). The sender is the actor (clients before M88 show the
+    message, so sync carries it, but pushes, mentions and search leave it out (they take
+    `type = "user"` only) and so do the unread counts, except an added line to the people it
+    names (M246, reads.added_me). The sender is the actor (clients before M88 show the
     fallback body under their name). Returns the seq; the caller commits. Registered with
     channels below (channels does not depend on messages)."""
     seq = await repo.allocate_seq(db, channel_id, touch_last_message=False)
@@ -1267,7 +1268,8 @@ async def post_merge_line_in_tx(
     user_ids: list[uuid.UUID],
 ) -> int:
     """M245 (docs/MEMBERSHIP.md §7): the merge's line (`type = "system"`, like a join line: a seq,
-    never unread, pushed or searched). channels_merged in the channel merged into
+    never pushed or searched; unread only to the people channels_merged names, M246).
+    channels_merged in the channel merged into
     「A が #B、#C を統合しました（D、E が加わりました）」, channel_merged_into in a merged one
     「A がこのチャンネルを #X に統合しました」. Always written (not a join line:
     「参加・退出の表示」 does not hide it). Returns the seq; the caller commits. Registered with

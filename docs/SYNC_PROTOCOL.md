@@ -304,7 +304,7 @@
 | `threads.read_all` | user | — | `{ summary: { unread_count, mention_count }, threads: [{ parent_id, channel_id, last_read_seq, unread_count, mention_count }] }` (2026-10-09、THREADS.md §3.2)。自分の他端末の「スレッド」一覧の「すべて既読にする」(`POST /threads/read-all`)。位置が動いたスレッドだけを並べる。保持している行の位置を進め (下げない)、数を置き換え、バッジは `summary`。アクティビティのバッジも取り直す (`thread.updated` の `read` と同じ) |
 | `notification_preference.updated` | user | — | `{ channel_id, level, muted_until }` |
 | `notification.test` | user | — | `{ title, body, device_id, sent_at }` (PUSH_NOTIFICATIONS.md §15)。自分が「テスト通知を送る」を押した。Desktop / Web は OS の通知を出す (`device_id` の端末、つまり押した端末は自分で出し済み)。iOS / Android は無視する (プッシュが届く)。表示は変えない |
-| `channel.created` | channel (public は all)。参加・追加された本人には user 宛てにも送る | — | `{ channel, member_ids }`。`channel` は bootstrap と同じ形だが `membership` は null。受信者は `member_ids` に自分が含まれるかで所属を判定する (public は非メンバーにも届く) |
+| `channel.created` | channel (public は all)。参加・追加された本人には user 宛てにも送る | — | `{ channel, member_ids }`。`channel` は bootstrap と同じ形だが `membership` は null。受信者は `member_ids` に自分が含まれるかで所属を判定する (public は非メンバーにも届く)。ほかの人に追加された本人 (追加・統合) への user 宛ての分だけ `read_state` = `{last_read_seq: 追加の行の直前の seq, unread_count: 0, …}` (M246: クライアントはこれを既読位置にし、続く追加の行が未読 1 件になって「新着メッセージ」の線がその上に出る。過去の上には出ない) |
 | `channel.updated` | channel。公開 ↔ 非公開の変換 (M15b) だけは all (guest を除く) | — | `{ channel, member_ids }`。`channel.posting_policy` (M15a) を含む。メンバーでない受信者は、public ならブラウズ用に保持し、public でなくなった (非公開に変換された) 会話は手元から消す。非公開への変換ではメンバーに通常の event、メンバー以外には `topic` / `purpose` / `member_count` が null で `member_ids` が空の event が届く (消すのに要る `id` と `type` だけ。メンバーの一覧を非メンバーに配らない、M28a)。DM・グループ DM の顔ぶれが変わるのは引き継ぎ（M242、SIGN_IN.md §16.5 4）だけで、そのときも `channel.updated`（新しい `member_ids`）が `channel.member_removed` / `channel.member_added` と一緒に届く |
 | `channel.archived` | channel | — | `{ channel_id }` |
 | `channel.member_added` | channel | — | `{ channel_id, user_id }`。追加された本人には `channel.created` も送る。クライアントは保持している `member_count` を +1 (`member_removed` は −1) して、次の一覧取得までの表示に使う (M11h) |
@@ -322,7 +322,8 @@
 | `call.started` / `call.updated` / `call.ended` | channel | — | `{ call: CallOut }` (M130、docs/CALLS.md §5.3)。`CallOut` = `{ id, channel_id, message_id, started_by, started_at, ended_at, participants: [{ user_id, joined_at }], participant_count, peak_participants }`。通話が始まった / 人が入った・抜けた / 終わった。会話の「通話中 (n)」を id で置き換える (ended なら外す)。seq は無く取りこぼしうるので、再接続のあとは bootstrap の `active_calls` か `GET /calls?active=true` で置き換える。通話の記録はメッセージの側 (終わると `message.updated` の change `call`) |
 
 `message.created` の `message.type` が `"system"` の行 (M88 の参加・退出の一言。`system_event` に `{kind, actor_id, user_ids}`) も
-seq を 1 つ取り、ふつうの行と同じに差分・マージする。未読・通知・メンションには数えない (§10.1 12.、docs/MEMBERSHIP.md §1)。
+seq を 1 つ取り、ふつうの行と同じに差分・マージする。通知・メンションには数えない。未読にも数えない。ただし自分を加えた
+行 (`members_added` / `channels_merged` で `user_ids` に自分がいる、M246) だけは未読 1 件 (§10.1 12.、docs/MEMBERSHIP.md §1)。
 
 `message.call` が null でない行 (M130: `{kind: "livekit" | "link", url, started_by, call_id, started_at, ended_at, duration_seconds, participant_count}`。M117 の会議リンクは `kind: "link"` で `url` / `started_by` だけ) は通話を始めたメッセージ (docs/CALLS.md §5.4)。LiveKit の通話の `url` は `<PUBLIC_BASE_URL>/call/<id>`。通話が終わると `message.updated` (change `call`、新しい seq) で終わった時刻・長さ・人数が入る。ふつうの
 `type = "user"` の行なので、未読・通知・検索も同じに扱う。
@@ -1007,9 +1008,11 @@ read_range_ready = unread_count == 0 or (covers(last_read_seq) and caught_up)
     (2xx) で既読位置を進め、タイムラインを最下部へ移す (応答とイベントのどちらが先に届いても)。以前は他端末からの
     投稿と同じ扱いで、途中を読んでいるとアンケートが画面に出なかった (テスター、2026-09-29)。
 12. **ローカルで数える未読**: ライブの `message.created` で `unread_count` に 1 足すのは、サーバが数える行 (§4.1 の
-    `first_unread_at` と同じ条件) だけ: 他人の、`type == "user"` の、タイムラインの行 (トップレベルか
-    `also_in_channel`) で `seq > last_read_seq`。システム行を数えると、次にサーバの値が届くまで未読数とバナーの
-    「… 以降」がサーバとずれる。
+    `first_unread_at` と同じ条件) だけ: 他人の、タイムラインの行 (トップレベルか `also_in_channel`) で
+    `seq > last_read_seq` の、`type == "user"` の行か、自分を加えたシステム行 (M246: `system_event.kind` が
+    `members_added` / `channels_merged` で `user_ids` に自分がいる)。ほかのシステム行を数えると、次にサーバの値が届く
+    まで未読数とバナーの「… 以降」がサーバとずれる。例は `apps/shared/unread-count-rules.json` (サーバの
+    `reads.added_me` と 3 つのクライアントの `countsAsUnread` が同じ答えを出す)。
 
 ### 10.2 スレッドの既読 (M17)
 

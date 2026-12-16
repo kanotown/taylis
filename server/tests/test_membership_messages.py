@@ -156,8 +156,44 @@ async def test_adding_several_is_one_line_and_removing_says_who(
     assert again.status_code == 200
     assert len(await _history(client, cid)) == 1
 
+    # M246: the line that added Bob is his one unread row (bold, no badge number); Carol's too.
     as_user(bob)
-    assert (await _state(client, cid))["last_read_seq"] == 1  # after the line that added him
+    state = await _state(client, cid)
+    assert state["last_read_seq"] == 0
+    assert state["unread_count"] == 1 and state["mention_count"] == 0
+    assert state["first_unread_at"] == rows[0]["created_at"]
+    summary = (await client.get(f"{API}/sync/summary")).json()
+    assert summary["has_unread"] is True and summary["badge"] == 0
+    # The channel.created that tells Bob carries that position, so his app's 「新着メッセージ」
+    # line sits above the line, not above the channel's history.
+    told = (
+        (
+            await db.execute(
+                select(OutboxEvent)
+                .where(
+                    OutboxEvent.event_type == "channel.created",
+                    OutboxEvent.audience_id == bob.id,
+                )
+                .order_by(OutboxEvent.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert told[-1].payload["channel"]["read_state"] == {
+        "last_read_seq": 0,
+        "unread_count": 0,
+        "mention_count": 0,
+        "first_unread_at": None,
+    }
+    # Alice, who added them, has nothing unread.
+    as_user(alice)
+    assert (await _state(client, cid))["unread_count"] == 0
+    # Reading the line clears it.
+    as_user(bob)
+    read = await client.put(f"{API}/channels/{cid}/read", json={"last_read_seq": 1})
+    assert read.status_code == 200, read.text
+    assert (await _state(client, cid))["unread_count"] == 0
 
     as_user(alice)
     removed = await client.delete(f"{API}/channels/{cid}/members/{carol.id}")

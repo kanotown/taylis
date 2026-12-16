@@ -10,6 +10,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.events.models import OutboxEvent
 from app.modules.audit.models import AuditLog
 from app.modules.users.models import User
 from tests.helpers import make_user
@@ -112,14 +113,40 @@ async def test_the_merged_channels_people_guests_too_join_and_each_is_archived_s
     assert away["body"] == "Root がこのチャンネルを #seminar に統合しました"
     assert "去年の資料" in [m["body"] for m in old]  # the history stays where it was
 
-    # The guest reads the channel merged into, its past included, and nothing is unread for them.
+    # The guest reads the channel merged into, its past included; the merge's line is their one
+    # unread row (M246: the channel shows up bold, no badge number), the past is not.
     as_user(guest)
     history = await client.get(f"{API}/channels/{target}/messages")
     assert history.status_code == 200
     assert "ゼミの連絡" in [m["body"] for m in history.json()["messages"]]
     boot = (await client.get(f"{API}/sync/bootstrap")).json()
     joined = next(c for c in boot["channels"] if c["id"] == target)
-    assert joined["read_state"]["unread_count"] == 0
+    assert joined["read_state"]["unread_count"] == 1
+    assert joined["read_state"]["mention_count"] == 0
+    assert joined["read_state"]["last_read_seq"] == joined["last_seq"] - 1
+    told = (
+        (
+            await db.execute(
+                select(OutboxEvent)
+                .where(
+                    OutboxEvent.event_type == "channel.created",
+                    OutboxEvent.audience_id == guest.id,
+                    OutboxEvent.channel_id == uuid.UUID(target),
+                )
+                .order_by(OutboxEvent.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert told[-1].payload["channel"]["read_state"]["last_read_seq"] == joined["last_seq"] - 1
+    # Alice was in already: the line names only the newcomers, so her one unread row is still
+    # 「ゼミの連絡」.
+    as_user(alice)
+    boot = (await client.get(f"{API}/sync/bootstrap")).json()
+    hers = next(c for c in boot["channels"] if c["id"] == target)
+    assert hers["read_state"]["unread_count"] == 1
+    as_user(guest)
     archived = next(c for c in boot["channels"] if c["id"] == beta)
     assert archived["archived"] and archived["merged_into_id"] == target
     blocked = await client.post(

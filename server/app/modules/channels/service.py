@@ -184,9 +184,13 @@ async def _emit_channel(
     audience_type: AudienceType,
     audience_id: uuid.UUID | None = None,
     bare: bool = False,
+    read_position: int | None = None,
 ) -> None:
     """`bare`: the event for people outside a channel that just became private, without the
-    topic, purpose, member count or member list (empty, so the clients drop the channel)."""
+    topic, purpose, member count or member list (empty, so the clients drop the channel).
+    `read_position` (M246): to someone just added, their read position (the channel's newest
+    seq before the line that added them): the clients take `read_state` as their position, so
+    the line, their one unread row, gets the 「新着メッセージ」 line above it, not the history."""
     member_ids = (await repo.member_ids_for_channels(db, [channel.id])).get(channel.id, [])
     if bare:
         out = to_channel_out(channel, None, None, None).model_copy(
@@ -194,10 +198,17 @@ async def _emit_channel(
         )
         data = events.ChannelEventData(channel=out, member_ids=[])
     else:
+        read = (
+            None
+            if read_position is None
+            else ReadStateOut(
+                last_read_seq=read_position, unread_count=0, mention_count=0, first_unread_at=None
+            )
+        )
         data = events.ChannelEventData(
             channel=to_channel_out(
                 channel, None, member_ids if channel.is_dm else None, len(member_ids)
-            ),
+            ).model_copy(update={"read_state": read}),
             member_ids=member_ids,
         )
     await write_outbox(
@@ -333,12 +344,15 @@ async def _joined_in_tx(
     db: AsyncSession, channel: Channel, actor_id: uuid.UUID, user_ids: list[uuid.UUID]
 ) -> None:
     """After memberships were added: the line (joined when the actor is the one who came, added
-    otherwise), and the newcomers' read position after it (their own line is not news to them)."""
+    otherwise). Someone who joined is read past their own line; the people someone else added
+    stay read up to just before it, so the line is their one unread row (M246, SYNC_PROTOCOL.md
+    §10.1 12.: the channel shows up bold, no badge number)."""
     kind = "member_joined" if user_ids == [actor_id] else "members_added"
     seq = await announce_membership_in_tx(db, channel, actor_id, kind, user_ids)
     if seq is not None:
         for user_id in user_ids:
-            await reads.initialize_in_tx(db, user_id, channel.id, seq)
+            position = seq if user_id == actor_id else seq - 1
+            await reads.initialize_in_tx(db, user_id, channel.id, position)
 
 
 # --- access checks ----------------------------------------------------------------------------
@@ -763,12 +777,18 @@ async def merge_channels(
             db, events.CHANNEL_MEMBER_ADDED, target.id, user_id, audience_type="channel"
         )
         await _emit_channel(
-            db, events.CHANNEL_CREATED, target, audience_type="user", audience_id=user_id
+            db,
+            events.CHANNEL_CREATED,
+            target,
+            audience_type="user",
+            audience_id=user_id,
+            read_position=target.last_seq,
         )
         added.append(user_id)
     seq = await _merge_writer(db, target.id, actor_id, "channels_merged", ids, added)
     for user_id in added:
-        await reads.initialize_in_tx(db, user_id, target.id, seq)  # the line is not news to them
+        # M246: read up to just before the line, which is their one unread row (§10.1 12.)
+        await reads.initialize_in_tx(db, user_id, target.id, seq - 1)
     now = utcnow()
     for source in sources:
         await _merge_writer(db, source.id, actor_id, "channel_merged_into", [target.id], [])
@@ -1136,7 +1156,12 @@ async def add_members(
             db, events.CHANNEL_MEMBER_ADDED, channel_id, target_id, audience_type="channel"
         )
         await _emit_channel(
-            db, events.CHANNEL_CREATED, channel, audience_type="user", audience_id=target_id
+            db,
+            events.CHANNEL_CREATED,
+            channel,
+            audience_type="user",
+            audience_id=target_id,
+            read_position=channel.last_seq,
         )
         added.append(target_id)
     if added:
@@ -1182,7 +1207,12 @@ async def add_member_in_tx(
         db, events.CHANNEL_MEMBER_ADDED, channel.id, user_id, audience_type="channel"
     )
     await _emit_channel(
-        db, events.CHANNEL_CREATED, channel, audience_type="user", audience_id=user_id
+        db,
+        events.CHANNEL_CREATED,
+        channel,
+        audience_type="user",
+        audience_id=user_id,
+        read_position=channel.last_seq,
     )
     if announce:
         await _joined_in_tx(db, channel, actor_id or user_id, [user_id])
@@ -1211,7 +1241,12 @@ async def add_members_in_tx(
             db, events.CHANNEL_MEMBER_ADDED, channel.id, user_id, audience_type="channel"
         )
         await _emit_channel(
-            db, events.CHANNEL_CREATED, channel, audience_type="user", audience_id=user_id
+            db,
+            events.CHANNEL_CREATED,
+            channel,
+            audience_type="user",
+            audience_id=user_id,
+            read_position=channel.last_seq,
         )
         added.append(user_id)
     if added:
