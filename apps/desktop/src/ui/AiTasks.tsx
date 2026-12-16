@@ -8,7 +8,7 @@
  * M241 (§15.14): members make tasks from a channel's details too (ChannelAiTasks.tsx). The row, the form, the run
  * following and the preview here serve both lists; each list brings its routes (the admin API or the channels').
  */
-import { Bot, CalendarClock, FlaskConical, Loader2, Pause, Pencil, Play, Plus, Search, Send, Trash2, X } from "lucide-react";
+import { Bot, CalendarClock, Database, FlaskConical, Loader2, Pause, Pencil, Play, Plus, Search, Send, Trash2, X } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { AiAgentOut, AiAgentPublic, AiTaskOut, AiTaskRunOut, AiTaskUpdate, AiVenueOut } from "../api/ai";
@@ -17,6 +17,8 @@ import { ApiError } from "../api/errors";
 import type { AppController } from "../state/app";
 import { formatUsd } from "./aiFormat";
 import {
+  databaseChoices,
+  databaseLine,
   draftFromTask,
   emptyTaskDraft,
   type FeedDraft,
@@ -39,6 +41,7 @@ import {
   type VenueDraft,
 } from "./aiTaskRules";
 import { localZone } from "./calendarDates";
+import { useWikiHub } from "./DocsTree";
 import { MessageBody } from "./MessageBody";
 import { Badge, Button, cn, Field, Input, Modal, Textarea } from "./primitives";
 import { shortDateTime } from "./recurring";
@@ -298,6 +301,9 @@ export function TaskRow({ row, run, busy, localTz, place, maker, actions, onStar
 }) {
   const last = lastRunLine(row);
   const all = actions === "all";
+  const database = row.database_id
+    ? databaseLine({ state: row.last_database_state, added: row.last_database_added, merged: row.last_database_merged, error: row.last_database_error })
+    : null;
   return (
     <li className={cn("space-y-1.5 px-3 py-2.5 text-sm", !row.enabled && "opacity-70")} data-testid="ai-task-row">
       <div className="flex flex-wrap items-center gap-2">
@@ -322,6 +328,13 @@ export function TaskRow({ row, run, busy, localTz, place, maker, actions, onStar
           {row.last_status === "failed" && row.last_error ? t("aiTasks.lastFailed", { line: last, error: row.last_error }) : t("aiTasks.last", { line: last })}
         </div>
       ) : null}
+      {row.database_id && (
+        <div className="flex flex-wrap items-center gap-1 text-xs text-muted" data-testid="ai-task-database">
+          <Database size={12} className="shrink-0" />
+          <span>{t("aiTasks.database.to", { title: row.database_title ?? t("aiTasks.database.unreadable") })}</span>
+          {database && <span className={cn(row.last_database_state === "failed" && "text-danger")}>{`· ${database}`}</span>}
+        </div>
+      )}
       {actions !== "none" && (
         <div className="flex flex-wrap gap-1">
           {all && (
@@ -495,6 +508,12 @@ export function TaskEditor({ controller, routes, target, task, busy, localTz, er
   });
   const set = (patch: Partial<TaskDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const problem = taskDraftProblem(draft);
+  // M248: the databases I can edit (the tree), and the one set now.
+  const hub = useWikiHub(controller);
+  useEffect(() => {
+    if (hub && !hub.hasTree) void hub.loadTree();
+  }, [hub]);
+  const databases = databaseChoices(hub?.pages.values() ?? [], task?.database_id ? { id: task.database_id, title: task.database_title ?? null } : null);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!problem) onSave(draft, target.kind === "channel" && !task && agentId !== DEFAULT_BOT ? agentId : null);
@@ -649,6 +668,13 @@ export function TaskEditor({ controller, routes, target, task, busy, localTz, er
             </select>
           </Field>
         </div>
+        <Field label={t("aiTasks.database.label")}>
+          <select className={SELECT} value={draft.databaseId} onChange={(e) => set({ databaseId: e.target.value })} data-testid="ai-task-database-select">
+            <option value="">{t("aiTasks.database.none")}</option>
+            {databases.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
+          </select>
+          <span className="mt-1 block text-xs text-muted">{t("aiTasks.database.note")}</span>
+        </Field>
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={draft.postWhenEmpty} onChange={(e) => set({ postWhenEmpty: e.target.checked })} />
           <span>

@@ -235,9 +235,22 @@ async def purge_finished(db: AsyncSession, before: datetime) -> int:
             AiTaskRun.finished_at < before,
             AiTaskRun.body.is_not(None)
             | AiTaskRun.candidates.is_not(None)
-            | AiTaskRun.picks.is_not(None),
+            | AiTaskRun.picks.is_not(None)
+            | AiTaskRun.database_rows.is_not(None),
         )
-        .values(body=None, candidates=None, picks=None)
+        .values(body=None, candidates=None, picks=None, database_rows=None)
         .execution_options(synchronize_session=False)
     )
     return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
+
+async def pending_database_runs(db: AsyncSession, before: datetime, limit: int) -> list[uuid.UUID]:
+    """M248 (docs/AI.md §15.15): posted runs whose database rows are still to be written, posted
+    before `before` (the process went down between the post and the rows)."""
+    stmt = (
+        select(AiTaskRun.id)
+        .where(AiTaskRun.database_state == "pending", AiTaskRun.finished_at < before)
+        .order_by(AiTaskRun.finished_at)
+        .limit(limit)
+    )
+    return list((await db.execute(stmt)).scalars().all())

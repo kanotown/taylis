@@ -3418,6 +3418,18 @@
             ],
             "title": "Channel Id"
           },
+          "database_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Id"
+          },
           "enabled": {
             "default": true,
             "title": "Enabled",
@@ -4066,6 +4078,18 @@
             "title": "Channel Id",
             "type": "string"
           },
+          "database_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Id"
+          },
           "enabled": {
             "default": true,
             "title": "Enabled",
@@ -4241,6 +4265,29 @@
             ],
             "title": "Created By"
           },
+          "database_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Id"
+          },
+          "database_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Title"
+          },
           "enabled": {
             "title": "Enabled",
             "type": "boolean"
@@ -4292,6 +4339,55 @@
               }
             ],
             "title": "Last Cost Usd"
+          },
+          "last_database_added": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Database Added"
+          },
+          "last_database_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Database Error"
+          },
+          "last_database_merged": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Database Merged"
+          },
+          "last_database_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "done",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Database State"
           },
           "last_error": {
             "anyOf": [
@@ -4465,6 +4561,55 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "database_added": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Added"
+          },
+          "database_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Error"
+          },
+          "database_merged": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Merged"
+          },
+          "database_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "done",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database State"
           },
           "error": {
             "anyOf": [
@@ -4709,6 +4854,18 @@
               }
             ],
             "title": "Channel Id"
+          },
+          "database_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Database Id"
           },
           "enabled": {
             "anyOf": [

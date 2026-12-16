@@ -2084,6 +2084,7 @@ CREATE TABLE ai_tasks (
   covered_until timestamptz,                       -- 前の成功した回が見た期間の終わり
   created_by uuid REFERENCES users(id) ON DELETE SET NULL,
   owner_id uuid REFERENCES users(id) ON DELETE CASCADE,  -- M241 (0153)：チャンネルの画面から作った人。NULL = 管理画面の管理者のしごと
+  database_id uuid REFERENCES wiki_pages(id) ON DELETE SET NULL,  -- M248 (0156)：投稿した論文も足すデータベース（AI.md §15.15）
   created_at, updated_at timestamptz NOT NULL
 );
 CREATE INDEX ai_tasks_due_idx ON ai_tasks (next_run_at) WHERE enabled;
@@ -2105,11 +2106,15 @@ CREATE TABLE ai_task_runs (
   candidate_count int NOT NULL DEFAULT 0, source_counts jsonb, picked_count int NOT NULL DEFAULT 0,
   body text, picks jsonb,                          -- 投稿する本文 / 試しの「投稿される内容」と覚える論文。終わって 1 日で NULL
   message_id uuid REFERENCES messages(id) ON DELETE SET NULL,
-  error text, created_at timestamptz NOT NULL, started_at timestamptz, finished_at timestamptz
+  error text, created_at timestamptz NOT NULL, started_at timestamptz, finished_at timestamptz,
+  database_state varchar(16),                     -- M248 (0156)：pending / done / failed（データベースに足す行）
+  database_rows jsonb,                            -- M248：足す行（書き終えたら NULL、J-STAGE は入れない）
+  database_added int, database_merged int, database_error text  -- M248：作った行・チャンネルを足した既存の行・理由
 );
 CREATE UNIQUE INDEX ai_task_runs_slot_uniq ON ai_task_runs (task_id, slot) WHERE trigger = 'schedule';  -- 1 つの予定に 1 回
 CREATE INDEX ai_task_runs_open_idx ON ai_task_runs (created_at) WHERE status IN ('pending', 'running');
 CREATE INDEX ai_task_runs_task_idx ON ai_task_runs (task_id, created_at DESC);
+CREATE INDEX ai_task_runs_database_pending_idx ON ai_task_runs (finished_at) WHERE database_state = 'pending';  -- M248
 
 CREATE TABLE ai_task_items (
   id uuid PRIMARY KEY,

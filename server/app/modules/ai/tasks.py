@@ -34,7 +34,7 @@ from app.core.db import Database
 from app.core.errors import AppError, bad_request, conflict, forbidden, not_found
 from app.core.roles import has_capability
 from app.core.time import utcnow
-from app.modules.ai import digest, papers
+from app.modules.ai import digest, papers, task_database
 from app.modules.ai import repository as repo
 from app.modules.ai import task_repository as task_repo
 from app.modules.ai.llm import (
@@ -172,11 +172,17 @@ async def _outs(
         for run in await task_repo.open_task_runs(db, [t.id for t in tasks], for_update=False)
     }
     last_ai_runs: dict[uuid.UUID, uuid.UUID] = {}
+    last_runs: dict[uuid.UUID, AiTaskRun] = {}
+    titles: dict[uuid.UUID, str | None] = {}
     for task in tasks:
         if task.last_run_id is not None:
             last = await task_repo.get_task_run(db, task.last_run_id)
-            if last is not None and last.ai_run_id is not None:
-                last_ai_runs[task.id] = last.ai_run_id
+            if last is not None:
+                last_runs[task.id] = last
+                if last.ai_run_id is not None:
+                    last_ai_runs[task.id] = last.ai_run_id
+        if task.database_id is not None:
+            titles[task.id] = await task_database.title_for(db, reader, task.database_id)
     costs = await task_repo.run_costs(db, list(last_ai_runs.values()))
     manage = {task.id: reader is None or await can_manage(db, reader, task) for task in tasks}
     return [
@@ -185,6 +191,8 @@ async def _outs(
             last_cost=float(costs[last_ai_runs[task.id]]) if task.id in last_ai_runs else None,
             open_run_id=open_runs.get(task.id),
             can_manage=manage[task.id],
+            database_title=titles.get(task.id),
+            last_run=last_runs.get(task.id),
         )
         for task in tasks
     ]
@@ -224,6 +232,9 @@ async def _insert_task(
             "too_many_ai_tasks", f"A bot has at most {MAX_TASKS_PER_AGENT} scheduled tasks"
         )
     channel = await _target_channel(db, agent, channel_id)
+    if data.database_id is not None:
+        # M248: the maker (who makes the rows) needs edit access there.
+        await task_database.check_target(db, actor, data.database_id)
     now = utcnow()
     schedule = data.schedule.model_dump(mode="json")
     task = AiTask(
@@ -246,6 +257,7 @@ async def _insert_task(
         next_run_at=next_slot(schedule, data.tz, now),
         created_by=actor.id,
         owner_id=owner_id,
+        database_id=data.database_id,
         created_at=now,
         updated_at=now,
     )
@@ -304,6 +316,13 @@ async def _apply_update(
         task.venues = [v.model_dump(mode="json") for v in data.venues]
     if data.feeds is not None:
         task.feeds = [f.model_dump(mode="json") for f in data.feeds]
+    if "database_id" in fields and data.database_id != task.database_id:
+        if data.database_id is not None:
+            # M248: checked for the task's maker (who makes the rows), not whoever edits it.
+            writer_id = task_database.writer_of(task)
+            writer = await db.get(User, writer_id) if writer_id else None
+            await task_database.check_target(db, writer or actor, data.database_id)
+        task.database_id = data.database_id
     if data.schedule is not None:
         task.schedule = data.schedule.model_dump(mode="json")
         reschedule = True
@@ -686,6 +705,9 @@ class _Context:
     instructions: str
     keywords: list[str]
     venue_names: list[str]
+    # M248 (docs/AI.md §15.15): the database the posted papers also go to, and who writes them.
+    database_id: uuid.UUID | None = None
+    writer_id: uuid.UUID | None = None
 
 
 class _Retry(Exception):
@@ -810,6 +832,8 @@ async def _load(
             instructions=task.instructions,
             keywords=list(task.keywords or []),
             venue_names=[v["name"] for v in task.venues or []],
+            database_id=task.database_id,
+            writer_id=task_database.writer_of(task),
         )
         return ctx, run, None
 
@@ -1030,8 +1054,10 @@ async def _choose(
     ctx: _Context,
     candidates: list[papers.Candidate],
     ai_run_id: uuid.UUID,
+    categories: digest.Categories | None = None,
 ) -> digest.Answer:
-    """Ask the bot's model to pick; once more when the answer is not the JSON asked for."""
+    """Ask the bot's model to pick (M248: and to classify them with the database's options);
+    once more when the answer is not the JSON asked for."""
     provider = await runtime.get_provider(ctx.model)
     if provider is None:
         raise _Fail(NO_KEY)
@@ -1043,8 +1069,9 @@ async def _choose(
         max_items=ctx.max_items,
         language=ctx.language,
         web_search=ctx.web_search,
+        categories=categories,
     )
-    system = digest.system_prompt(web_search=ctx.web_search)
+    system = digest.system_prompt(web_search=ctx.web_search, categories=bool(categories))
     last_error = ""
     for call in range(MODEL_CALLS):
         prompt = user if call == 0 else f"{user}\n\n{digest.RETRY_NOTE}"
@@ -1072,6 +1099,7 @@ async def _choose(
                 count=len(candidates),
                 max_items=ctx.max_items,
                 cited_urls=[s.url for s in result.sources] if ctx.web_search else None,
+                categories=categories,
             )
         except digest.AnswerError as exc:
             last_error = str(exc)
@@ -1157,6 +1185,10 @@ async def _post(
         run.status = status
         run.message_id = message.id
         run.error = None
+        # M248: the rows are written right after this commit (or by the loop, if the process
+        # goes down first).
+        if task.database_id is not None and run.database_rows:
+            run.database_state = "pending"
         run.finished_at = now
         run.locked_until = None
         run.candidates = None
@@ -1180,6 +1212,7 @@ async def _execute(
         # A crash after the model answered and before the post: post what was kept.
         if run.body is not None and run.picks is not None and ctx.trigger != "preview":
             await _post(database, ctx, run.body, list(run.picks), "posted")
+            await task_database.fill(database, run_id)
             return
         candidates = await _candidates(database, http, ctx, run)
         if not candidates:
@@ -1189,10 +1222,16 @@ async def _execute(
             len(digest.candidate_block(i, c, ctx.language)) for i, c in enumerate(candidates)
         )
         chars += len(ctx.instructions) + 2000
+        categories = None
+        if ctx.database_id is not None:
+            async with database.session_factory() as db:
+                categories = await task_database.categories(db, ctx.writer_id, ctx.database_id)
+            if categories:
+                chars += sum(len(n) + 3 for n in (*categories.areas, *categories.themes))
         if await runtime.get_provider(ctx.model) is None:  # before anything is reserved
             raise _Fail(NO_KEY)
         ai_run_id = await _open_ai_run(database, runtime, ctx, chars)
-        answer = await _choose(database, runtime, ctx, candidates, ai_run_id)
+        answer = await _choose(database, runtime, ctx, candidates, ai_run_id, categories)
         entries = digest.entries_for(answer, candidates, ctx.language)
         async with database.session_factory() as db:
             current = await _owned(db, ctx)
@@ -1211,14 +1250,21 @@ async def _execute(
             await _end(database, ctx, run_id, generation, status="preview", body=body)
             return
         picks = _picked(answer, candidates)
+        rows = (
+            task_database.rows_for(answer, candidates, ctx.language)
+            if ctx.database_id is not None
+            else None
+        )
         async with database.session_factory() as db:
             current = await _owned(db, ctx)
             if current is None:
                 await db.commit()
                 return
             current.body, current.picks = body, picks
+            current.database_rows = rows or None
             await db.commit()
         await _post(database, ctx, body, picks, "posted")
+        await task_database.fill(database, run_id)
     except _Retry as exc:
         await _later(database, ctx, str(exc))
     except _Fail as exc:
@@ -1266,6 +1312,8 @@ async def process_due(
         await db.commit()
     for run_id, generation in claimed:
         await _execute(database, runtime, http, run_id, generation)
+    # M248: rows a run could not write after its post (the process went down in between).
+    await task_database.fill_stale(database)
     return len(claimed)
 
 

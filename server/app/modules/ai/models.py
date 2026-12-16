@@ -279,6 +279,11 @@ class AiTask(Base):
     # M241 (docs/AI.md §15.14): the member who made it from a channel's screen. NULL: a task an
     # administrator made in the admin screen.
     owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # M248 (docs/AI.md §15.15): a database of the Docs the posted papers also go to (a row each,
+    # made by the task's maker). NULL when the database goes.
+    database_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("wiki_pages.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
@@ -345,6 +350,14 @@ class AiTaskRun(Base):
         ForeignKey("messages.id", ondelete="SET NULL")
     )
     error: Mapped[str | None] = mapped_column(Text)
+    # M248 (docs/AI.md §15.15): the rows for the task's database. pending: posted, not written
+    # yet (the loop writes them, idempotently); done; failed (database_error says why).
+    # database_rows: what to write, from before the post until written (never J-STAGE's).
+    database_state: Mapped[str | None] = mapped_column(String(16))
+    database_rows: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    database_added: Mapped[int | None] = mapped_column(Integer)
+    database_merged: Mapped[int | None] = mapped_column(Integer)
+    database_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
@@ -353,6 +366,14 @@ class AiTaskRun(Base):
 
     __table_args__ = (
         CheckConstraint("trigger IN ('schedule', 'manual', 'preview')", name="trigger_values"),
+        CheckConstraint(
+            "database_state IN ('pending', 'done', 'failed')", name="database_state_values"
+        ),
+        Index(
+            "ai_task_runs_database_pending_idx",
+            "finished_at",
+            postgresql_where=text("database_state = 'pending'"),
+        ),
         CheckConstraint(
             "status IN ('pending', 'running', 'posted', 'empty', 'preview', 'failed')",
             name="status_values",

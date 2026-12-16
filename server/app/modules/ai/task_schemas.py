@@ -29,6 +29,8 @@ AiTaskLanguage = Literal["ja", "en", "zh-Hans"]
 AiTaskTrigger = Literal["schedule", "manual", "preview"]
 AiTaskRunStatus = Literal["pending", "running", "posted", "empty", "preview", "failed"]
 AiTaskLastStatus = Literal["posted", "empty", "failed"]
+# M248 (docs/AI.md §15.15): the rows of a posted run in the task's database.
+AiTaskDatabaseState = Literal["pending", "done", "failed"]
 
 
 class DailySchedule(BaseModel):
@@ -211,6 +213,9 @@ class AiTaskCreate(BaseModel):
     language: AiTaskLanguage = "ja"
     post_when_empty: bool = False
     enabled: bool = True
+    # M248 (docs/AI.md §15.15): a database of the Docs the posted papers also go to (one row each,
+    # made by the task's maker, who needs edit access there).
+    database_id: UUID | None = None
 
     _name = field_validator("name")(_clean_name)
     _instructions = field_validator("instructions")(_clean_instructions)
@@ -254,6 +259,8 @@ class AiTaskUpdate(BaseModel):
     language: AiTaskLanguage | None = None
     post_when_empty: bool | None = None
     enabled: bool | None = None
+    # M248: the database (null: no longer to any database).
+    database_id: UUID | None = None
 
     _name = field_validator("name")(_clean_name)
     _instructions = field_validator("instructions")(_clean_instructions)
@@ -263,7 +270,7 @@ class AiTaskUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _no_nulls(self) -> "AiTaskUpdate":
-        for name in self.model_fields_set:
+        for name in self.model_fields_set - {"database_id"}:
             if getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
@@ -324,6 +331,14 @@ class AiTaskOut(BaseModel):
     # administrator's task from the admin screen), and whether the reader may change it.
     owner_id: UUID | None = None
     can_manage: bool = True
+    # M248 (docs/AI.md §15.15): the database the posted papers also go to, its title when the
+    # reader can read it (null otherwise), and how the last posted run's rows went there.
+    database_id: UUID | None = None
+    database_title: str | None = None
+    last_database_state: AiTaskDatabaseState | None = None
+    last_database_added: int | None = None
+    last_database_merged: int | None = None
+    last_database_error: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -348,6 +363,11 @@ class AiTaskRunOut(BaseModel):
     body: str | None
     error: str | None
     cost_usd: float | None = None
+    # M248: the rows in the task's database (null: the run had none to write).
+    database_state: AiTaskDatabaseState | None = None
+    database_added: int | None = None
+    database_merged: int | None = None
+    database_error: str | None = None
 
 
 class AiVenueOut(BaseModel):
@@ -374,6 +394,8 @@ def to_task_out(
     last_cost: float | None = None,
     open_run_id: UUID | None = None,
     can_manage: bool = True,
+    database_title: str | None = None,
+    last_run: AiTaskRun | None = None,
 ) -> AiTaskOut:
     return AiTaskOut(
         id=row.id,
@@ -402,6 +424,12 @@ def to_task_out(
         created_by=row.created_by,
         owner_id=row.owner_id,
         can_manage=can_manage,
+        database_id=row.database_id,
+        database_title=database_title if row.database_id is not None else None,
+        last_database_state=last_run.database_state if last_run else None,  # type: ignore[arg-type]
+        last_database_added=last_run.database_added if last_run else None,
+        last_database_merged=last_run.database_merged if last_run else None,
+        last_database_error=last_run.database_error if last_run else None,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -431,4 +459,8 @@ def to_task_run_out(run: AiTaskRun, *, cost: float | None = None) -> AiTaskRunOu
         body=run.body if run.status == "preview" else None,
         error=run.error,
         cost_usd=cost,
+        database_state=run.database_state,  # type: ignore[arg-type]
+        database_added=run.database_added,
+        database_merged=run.database_merged,
+        database_error=run.database_error,
     )

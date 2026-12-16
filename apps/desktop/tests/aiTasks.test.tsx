@@ -13,7 +13,7 @@ import type { AppController } from "../src/state/app";
 import { Store } from "../src/sync/store";
 import type { ChannelState } from "../src/sync/types";
 import type { AdminWorkspaceSettingsOut, ChannelOut, UserMe, UserPublic } from "../src/api/types";
-import { canAddChannelTask, emptyTaskDraft, memberTaskCreateBody, splitList, taskCreateBody, taskDraftProblem, taskMakerLine, taskPatch, taskScheduleLabel, draftFromTask, lastRunLine, sourceCountsLine } from "../src/ui/aiTaskRules";
+import { canAddChannelTask, databaseChoices, databaseLine, emptyTaskDraft, memberTaskCreateBody, splitList, taskCreateBody, taskDraftProblem, taskMakerLine, taskPatch, taskScheduleLabel, draftFromTask, lastRunLine, sourceCountsLine } from "../src/ui/aiTaskRules";
 import { AiTasksDialog, MemberTasksSwitch, taskPolling } from "../src/ui/AiTasks";
 import { ChannelAiTasks } from "../src/ui/ChannelAiTasks";
 
@@ -264,8 +264,10 @@ function memberTask(fields: Partial<AiTaskOut> = {}): AiTaskOut {
   return task({ owner_id: BOB, can_manage: false, ...fields });
 }
 
-function channelSetup({ tasks = [memberTask()], status = STATUS, guest = false, admin = false, role = "member", policy = "everyone", archived = false, type = "public" }: {
+function channelSetup({ tasks = [memberTask()], status = STATUS, guest = false, admin = false, role = "member", policy = "everyone", archived = false, type = "public", pages = [] }: {
   tasks?: AiTaskOut[] | Error;
+  /** M248: the Docs' tree the form offers databases from. */
+  pages?: { id: string; kind: "page" | "database" | "row"; title: string; my_level: "view" | "edit" | "full" }[];
   status?: AiStatusOut | null;
   guest?: boolean;
   admin?: boolean;
@@ -298,8 +300,9 @@ function channelSetup({ tasks = [memberTask()], status = STATUS, guest = false, 
     aiVenues: vi.fn(async () => [{ name: "Journal of Dentistry", issn: "0300-5712", openalex_id: "S123", publisher: "Elsevier BV", type: "journal", works_count: 9000 }]),
   };
   const setError = vi.fn();
+  const wiki = { pages: new Map(pages.map((p) => [p.id, p])), hasTree: true, version: 1, subscribe: () => () => {}, loadTree: vi.fn(async () => {}) };
   const controller = {
-    store, api, setError, isAdmin: admin, isGuest: guest, can: () => admin, subscribe: () => () => {},
+    store, api, setError, isAdmin: admin, isGuest: guest, can: () => admin, subscribe: () => () => {}, engine: { wiki },
   } as unknown as AppController;
   const view = render(<ChannelAiTasks controller={controller} channel={channel as ChannelState} />);
   return { api, setError, view };
@@ -614,5 +617,72 @@ describe("member task rules (M241)", () => {
     expect(taskMakerLine({ owner_id: BOB }, users)).toBe("作った人：ボブ");
     expect(taskMakerLine({ owner_id: null }, users)).toBe("作った人：管理者");
     expect(taskMakerLine({}, users)).toBe("作った人：管理者");
+  });
+});
+
+// --- M248 (docs/AI.md §15.15): the posted papers also into a database ----------------------------------------------------
+
+describe("a task's database (M248)", () => {
+  const PAGES = [
+    { id: "db-papers", kind: "database" as const, title: "関連研究データベース", my_level: "edit" as const },
+    { id: "db-view", kind: "database" as const, title: "見るだけの表", my_level: "view" as const },
+    { id: "page-1", kind: "page" as const, title: "ふつうのページ", my_level: "full" as const },
+    { id: "db-gear", kind: "database" as const, title: "備品台帳", my_level: "full" as const },
+  ];
+
+  it("the form offers the databases I can edit and sends the one chosen", async () => {
+    const { api } = channelSetup({ tasks: [], pages: PAGES });
+    await settle();
+    fireEvent.click(within(section()).getByRole("button", { name: "定期のしごとを追加" }));
+    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    const select = within(dialog).getByTestId("ai-task-database-select") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["足さない", "備品台帳", "関連研究データベース"]);
+    expect(within(dialog).getByText(/J-STAGE の論文は足しません/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText(/検索の語/), { target: { value: "intraoral scan" } });
+    fireEvent.change(select, { target: { value: "db-papers" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "作成" }));
+    await settle();
+    expect(api.createChannelAiTask.mock.calls[0]![1]).toMatchObject({ database_id: "db-papers" });
+  });
+
+  it("the row names the database and how the last run went; an edit sends only the change", async () => {
+    const mine = memberTask({
+      owner_id: ME,
+      can_manage: true,
+      database_id: "db-papers",
+      database_title: "関連研究データベース",
+      last_database_state: "done",
+      last_database_added: 3,
+      last_database_merged: 1,
+    });
+    const failed = memberTask({ id: "task-2", database_id: "db-secret", database_title: null, last_database_state: "failed", last_database_error: "しごとを作った人がこのデータベースを編集できません" });
+    const { api } = channelSetup({ tasks: [mine, failed], pages: PAGES });
+    await settle();
+    const rows = within(section()).getAllByTestId("ai-task-database");
+    expect(rows[0]!.textContent).toBe("データベース：関連研究データベース· 前回 3 件を追加（1 件は既にあり）");
+    expect(rows[1]!.textContent).toContain("（読めないデータベース）");
+    expect(rows[1]!.textContent).toContain("データベースに足せませんでした：しごとを作った人がこのデータベースを編集できません");
+
+    fireEvent.click(within(within(section()).getAllByTestId("ai-task-row")[0]!).getByRole("button", { name: /編集/ }));
+    const dialog = screen.getByRole("dialog");
+    const select = within(dialog).getByTestId("ai-task-database-select") as HTMLSelectElement;
+    expect(select.value).toBe("db-papers");
+    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    await settle();
+    expect(api.updateAiTask).toHaveBeenCalledWith(mine.id, { database_id: null });
+  });
+
+  it("rules", () => {
+    expect(databaseChoices(PAGES, null).map((d) => d.id)).toEqual(["db-gear", "db-papers"]);
+    expect(databaseChoices(PAGES, { id: "db-secret", title: null })[0]).toEqual({ id: "db-secret", title: "（読めないデータベース）" });
+    expect(databaseLine({ state: "done", added: 2, merged: 0 })).toBe("前回 2 件を追加");
+    expect(databaseLine({ state: "done", added: 1, merged: 0, error: "1 件を足せませんでした（invalid_value）" })).toBe("前回 1 件を追加 · 1 件を足せませんでした（invalid_value）");
+    expect(databaseLine({ state: "pending" })).toBe("データベースに追加中");
+    expect(databaseLine({ state: null })).toBeNull();
+    const row = task({ database_id: "db-papers" });
+    expect(taskPatch(row, draftFromTask(row))).toEqual({});
+    expect(taskPatch(row, { ...draftFromTask(row), databaseId: "db-gear" })).toEqual({ database_id: "db-gear" });
+    expect(taskCreateBody({ ...emptyTaskDraft("Asia/Tokyo", "ch"), keywords: "x" }).database_id).toBeNull();
   });
 });

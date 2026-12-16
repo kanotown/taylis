@@ -3,6 +3,7 @@
  * the form's draft and what it sends, and the lines the list shows. M241 (§15.14): members' tasks from a channel.
  */
 import type { AiMemberTaskCreate, AiStatusOut, AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskSources, AiTaskUpdate } from "../api/ai";
+import type { PageItem } from "../api/types";
 import type { ChannelState } from "../sync/types";
 import { t } from "../i18n";
 import { formatUsd } from "./aiFormat";
@@ -49,6 +50,8 @@ export interface TaskDraft {
   language: TaskLanguage;
   postWhenEmpty: boolean;
   enabled: boolean;
+  /** M248 (docs/AI.md §15.15): the database the posted papers also go to ("" = none). */
+  databaseId: string;
 }
 
 export function emptyTaskDraft(tz: string, channelId = ""): TaskDraft {
@@ -69,6 +72,7 @@ export function emptyTaskDraft(tz: string, channelId = ""): TaskDraft {
     language: "ja",
     postWhenEmpty: false,
     enabled: true,
+    databaseId: "",
   };
 }
 
@@ -91,6 +95,7 @@ export function draftFromTask(task: AiTaskOut): TaskDraft {
     language: task.language,
     postWhenEmpty: task.post_when_empty,
     enabled: task.enabled,
+    databaseId: task.database_id ?? "",
   };
 }
 
@@ -135,6 +140,7 @@ export function taskCreateBody(draft: TaskDraft): AiTaskCreate {
     language: draft.language,
     post_when_empty: draft.postWhenEmpty,
     enabled: draft.enabled,
+    database_id: draft.databaseId || null,
   };
 }
 
@@ -167,6 +173,7 @@ export function taskPatch(task: AiTaskOut, draft: TaskDraft): AiTaskUpdate {
   if (body.language !== task.language) patch.language = body.language;
   if (body.post_when_empty !== task.post_when_empty) patch.post_when_empty = body.post_when_empty;
   if (body.enabled !== task.enabled) patch.enabled = body.enabled;
+  if ((body.database_id ?? null) !== (task.database_id ?? null)) patch.database_id = body.database_id ?? null;
   return patch;
 }
 
@@ -218,6 +225,38 @@ export function sourceCountsLine(run: Pick<AiTaskRunOut, "source_counts">): stri
       return `${label} ${count.found}`;
     })
     .join(" · ");
+}
+
+/**
+ * M248: how the last posted run's papers went into the database: 「データベースに 2 件（1 件は既にあり）」, the reason it
+ * failed, or null (no database, or nothing written yet).
+ */
+export function databaseLine(
+  result: { state?: string | null; added?: number | null; merged?: number | null; error?: string | null },
+): string | null {
+  if (result.state === "failed") return t("aiTasks.database.failed", { error: result.error ?? "" });
+  if (result.state === "pending") return t("aiTasks.database.pending");
+  if (result.state !== "done") return null;
+  const added = result.added ?? 0;
+  const merged = result.merged ?? 0;
+  const line = merged ? t("aiTasks.database.doneMerged", { added, merged }) : t("aiTasks.database.done", { added });
+  return result.error ? `${line} · ${result.error}` : line;
+}
+
+/**
+ * M248: the databases a task may send its papers to: those I can edit, by title, and the one set now even when I cannot
+ * read it (so that saving keeps it). The server checks the task's maker, who makes the rows.
+ */
+export function databaseChoices(
+  pages: Iterable<Pick<PageItem, "id" | "kind" | "title" | "my_level">>,
+  current: { id: string; title: string | null } | null,
+): { id: string; title: string }[] {
+  const out = [...pages]
+    .filter((p) => p.kind === "database" && (p.my_level === "edit" || p.my_level === "full"))
+    .map((p) => ({ id: p.id, title: p.title || t("docs.untitled") }))
+    .sort((a, b) => a.title.localeCompare(b.title));
+  if (current && !out.some((d) => d.id === current.id)) out.unshift({ id: current.id, title: current.title ?? t("aiTasks.database.unreadable") });
+  return out;
 }
 
 /** The result of a finished run in a sentence (posted / nothing new / failed with why). */

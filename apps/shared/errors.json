@@ -2265,6 +2265,21 @@
       "ja": "このトークンは取り消されました。新しいトークンを作ってください",
       "en": "This token was revoked. Make a new one.",
       "zh-Hans": "此令牌已被撤销。请创建新的令牌。"
+    },
+    "ai_task_database_not_found": {
+      "ja": "データベースが見つかりません（しごとを作った人が読めるデータベースを選んでください）",
+      "en": "Database not found (choose one the task's maker can read).",
+      "zh-Hans": "找不到数据库（请选择任务创建者能读取的数据库）。"
+    },
+    "ai_task_not_a_database": {
+      "ja": "このページはデータベースではありません",
+      "en": "This page is not a database.",
+      "zh-Hans": "此页面不是数据库。"
+    },
+    "ai_task_database_edit_restricted": {
+      "ja": "しごとを作った人がこのデータベースを編集できません",
+      "en": "The task's maker can't edit this database.",
+      "zh-Hans": "任务创建者无法编辑此数据库。"
     }
   },
   "status": {

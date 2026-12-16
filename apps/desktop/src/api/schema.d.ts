@@ -10305,6 +10305,8 @@ export interface components {
             arxiv_categories?: string[];
             /** Channel Id */
             channel_id?: string | null;
+            /** Database Id */
+            database_id?: string | null;
             /**
              * Enabled
              * @default true
@@ -10541,6 +10543,8 @@ export interface components {
              * Format: uuid
              */
             channel_id: string;
+            /** Database Id */
+            database_id?: string | null;
             /**
              * Enabled
              * @default true
@@ -10627,6 +10631,10 @@ export interface components {
             created_at: string;
             /** Created By */
             created_by: string | null;
+            /** Database Id */
+            database_id?: string | null;
+            /** Database Title */
+            database_title?: string | null;
             /** Enabled */
             enabled: boolean;
             /** Feeds */
@@ -10652,6 +10660,14 @@ export interface components {
             language: "ja" | "en" | "zh-Hans";
             /** Last Cost Usd */
             last_cost_usd?: number | null;
+            /** Last Database Added */
+            last_database_added?: number | null;
+            /** Last Database Error */
+            last_database_error?: string | null;
+            /** Last Database Merged */
+            last_database_merged?: number | null;
+            /** Last Database State */
+            last_database_state?: ("pending" | "done" | "failed") | null;
             /** Last Error */
             last_error: string | null;
             /** Last Run At */
@@ -10699,6 +10715,14 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Database Added */
+            database_added?: number | null;
+            /** Database Error */
+            database_error?: string | null;
+            /** Database Merged */
+            database_merged?: number | null;
+            /** Database State */
+            database_state?: ("pending" | "done" | "failed") | null;
             /** Error */
             error: string | null;
             /** Finished At */
@@ -10804,6 +10828,8 @@ export interface components {
             arxiv_categories?: string[] | null;
             /** Channel Id */
             channel_id?: string | null;
+            /** Database Id */
+            database_id?: string | null;
             /** Enabled */
             enabled?: boolean | null;
             /** Feeds */
