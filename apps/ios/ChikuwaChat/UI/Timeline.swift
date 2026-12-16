@@ -257,9 +257,27 @@ enum ReadGate {
         channel.syncedSeq.map { $0 >= channel.lastSeq } ?? false
     }
 
-    /// The kind of row the server counts, alive or not: someone else's "user" row in the timeline.
+    /// The kind of row the server counts, alive or not: someone else's row in the timeline, a "user" one or (M246) a
+    /// line that added me. The vectors are apps/shared/unread-count-rules.json, shared with the desktop and Android.
     static func countableRow(_ message: MessageOut, meId: String?) -> Bool {
-        message.senderId != meId && message.type == "user" && (message.parentId == nil || message.alsoInChannel)
+        countableRow(senderId: message.senderId, type: message.type, parentId: message.parentId, alsoInChannel: message.alsoInChannel,
+                     systemEvent: message.systemEvent, meId: meId)
+    }
+
+    static func countableRow(senderId: String, type: String, parentId: String?, alsoInChannel: Bool, systemEvent: SystemEvent?,
+                             meId: String?) -> Bool {
+        guard senderId != meId, parentId == nil || alsoInChannel else { return false }
+        return type == "user" || (type == "system" && addedMe(systemEvent, meId: meId))
+    }
+
+    /// M246: the system lines that put the reader in the conversation (someone added them, a merge brought them).
+    static let addedMeKinds: Set<String> = ["members_added", "channels_merged"]
+
+    /// M246 (SYNC_PROTOCOL.md §10.1 12.): a line that added me (「A が B を追加しました」, a merge's 「… が加わりました」):
+    /// unread to me like one message without a mention (bold, no badge number), so a channel someone put me in shows up.
+    static func addedMe(_ event: SystemEvent?, meId: String?) -> Bool {
+        guard let meId, let event else { return false }
+        return addedMeKinds.contains(event.kind) && event.userIds.contains(meId)
     }
 
     /// A conversation's counts after a deletion (SYNC_PROTOCOL.md §10.6). `refetch`: the counts cannot be told here, ask

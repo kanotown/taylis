@@ -1117,7 +1117,8 @@ final class SyncEngine {
     }
 
     /// §7.4 / §10: someone else's message is unread until read.updated says otherwise. Counted as the server counts
-    /// (§10.1 12.): rows from others, of type "user", in the timeline (top-level, or a reply also sent there, M15c).
+    /// (§10.1 12.): rows from others, of type "user", in the timeline (top-level, or a reply also sent there, M15c), and
+    /// (M246) someone else's line that added me.
     /// My own message moves nothing here (§10.1 11.): this device's send moves the position from its POST response
     /// (`readOwnPost`), a post from my other device is followed by the server's read.updated, and a scheduled send
     /// (M12d) reads nothing on the server either.

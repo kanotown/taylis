@@ -413,6 +413,37 @@ final class ReadGateTests: XCTestCase {
         XCTAssertFalse(hides(focused: true, connecting: true, waits: true)) // the search context
     }
 
+    // MARK: §10.1 12.: which row counts as unread (apps/shared/unread-count-rules.json, M246)
+
+    private struct CountRules: Decodable {
+        struct Message: Decodable {
+            let senderId, type: String
+            let parentId: String?
+            let alsoInChannel, deleted: Bool
+            let systemEvent: SystemEvent?
+        }
+        struct Case: Decodable { let name: String; let message: Message; let expect: Bool }
+        let me: String
+        let cases: [Case]
+    }
+
+    func testTheSharedCountRules() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/unread-count-rules.json")
+        let rules = try JSON.snakeDecoder.decode(CountRules.self, from: Data(contentsOf: url))
+        XCTAssertFalse(rules.cases.isEmpty)
+        for c in rules.cases {
+            var message = MessageOut(id: "m", channelId: "c", senderId: c.message.senderId, seq: 5, updatedSeq: 5, clientMsgId: "k",
+                                     body: "", createdAt: "2026-12-16T00:00:00Z", editedAt: nil, deleted: c.message.deleted)
+            message.type = c.message.type
+            message.parentId = c.message.parentId
+            message.alsoInChannel = c.message.alsoInChannel
+            message.systemEvent = c.message.systemEvent
+            XCTAssertEqual(MessageState(message).countsAsUnread(meId: rules.me), c.expect, c.name)
+            if !c.message.deleted { XCTAssertEqual(ReadGate.countableRow(message, meId: rules.me), c.expect, c.name) }
+        }
+    }
+
     // MARK: §10.6: a deletion's effect on the counts (apps/shared/unread-delete-rules.json)
 
     private struct DeleteRules: Decodable {

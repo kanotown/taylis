@@ -174,8 +174,12 @@ struct MessageState: Codable, Identifiable, Equatable {
     var isReply: Bool { parentId != nil }
     /// The channel timeline shows top-level messages and replies also sent to the channel (M15c).
     var inTimeline: Bool { parentId == nil || alsoInChannel }
-    /// Counted in unread_count the way the server counts it (§10.1 12.): someone else's user message in the timeline.
-    func countsAsUnread(meId: String?) -> Bool { senderId != meId && type == "user" && inTimeline && !deleted && !pending }
+    /// Counted in unread_count the way the server counts it (§10.1 12.): someone else's user message in the timeline, or
+    /// (M246) someone else's line that added me.
+    func countsAsUnread(meId: String?) -> Bool {
+        !deleted && !pending
+            && ReadGate.countableRow(senderId: senderId, type: type, parentId: parentId, alsoInChannel: alsoInChannel, systemEvent: systemEvent, meId: meId)
+    }
 
     init(_ message: MessageOut) {
         id = message.id
