@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -45,8 +46,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import jp.chikuwachat.android.L10n
 import jp.chikuwachat.android.R
@@ -60,8 +64,9 @@ import java.time.ZoneId
 /**
  * Channel details (M241, docs/AI.md §15.14): 「AI の定期のしごと」, only when tasks post to this channel. Each row has
  * the name, the schedule and the next time, who made it, the last result, 停止中, and 実行しています… while a run is
- * under way; for those who manage it (its maker, the channel's owners, administrators: `can_manage`) 今すぐ試す,
- * 止める / 再開 and 削除 (confirmed) behind the row's menu. The list is read when the page opens and after each action
+ * under way, and the database its papers also go to with how the last run's went there (M248); for those who manage
+ * it (its maker, the channel's owners, administrators: `can_manage`) 今すぐ試す, 止める / 再開 and 削除 (confirmed)
+ * behind the row's menu. The list is read when the page opens and after each action
  * (its changes send no events, like the recurring posts); a run under way is read every 2 s until it ends, and a try of
  * mine then opens its would-be post in a sheet. Outcomes are said under the list, as in 「定期投稿」.
  */
@@ -202,6 +207,23 @@ private fun AiTaskRow(task: AiTaskOut, ownerName: String?, localTz: String, foll
                     Text(
                         line, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         color = if (AiTasks.lastFailed(task)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            AiTasks.databaseLine(task)?.let { line ->
+                val errorColor = MaterialTheme.colorScheme.error
+                // Top-aligned: a long title or error wraps under the text, the icon stays by its first line.
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp)) {
+                    Icon(Icons.Outlined.TableChart, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 1.dp).size(14.dp))
+                    Text(
+                        buildAnnotatedString {
+                            append(line.name)
+                            line.last?.let { last ->
+                                append(" · ")
+                                if (line.failed) withStyle(SpanStyle(color = errorColor)) { append(last) } else append(last)
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

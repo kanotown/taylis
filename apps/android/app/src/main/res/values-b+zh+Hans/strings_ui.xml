@@ -27,6 +27,13 @@
     <string name="ai_couldnt_summarize">无法总结</string>
     <string name="ai_summary_not_found">找不到总结</string>
     <string name="ai_tasks_actions_for">「%1$s」的操作</string>
+    <string name="ai_tasks_database">数据库：%1$s</string>
+    <string name="ai_tasks_database_added">上次添加了 %1$d 篇</string>
+    <string name="ai_tasks_database_added_merged">上次添加了 %1$d 篇（%2$d 篇已存在）</string>
+    <string name="ai_tasks_database_failed">无法添加到数据库：%1$s</string>
+    <string name="ai_tasks_database_failed_plain">无法添加到数据库</string>
+    <string name="ai_tasks_database_pending">正在添加到数据库</string>
+    <string name="ai_tasks_database_unreadable">（无法读取的数据库）</string>
     <string name="ai_tasks_delete_confirm">删除</string>
     <string name="ai_tasks_delete_note">已发布的内容会保留。已发布论文的记录也会删除，因此重新创建同样的任务时可能会再次介绍相同的论文。</string>
     <string name="ai_tasks_delete_title">要删除「%1$s」吗？</string>

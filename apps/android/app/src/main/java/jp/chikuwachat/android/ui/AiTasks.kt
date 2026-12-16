@@ -30,6 +30,14 @@ sealed interface AiTaskRunOutcome {
 }
 
 /**
+ * M248: a row's database line — 「データベース：論文リスト」 (`name`) and how the last run's papers went there (`last`,
+ * null before any or on a state a newer server adds); `failed` draws `last` in the error colour.
+ */
+data class AiTaskDatabaseLine(val name: String, val last: String?, val failed: Boolean) {
+    val text: String get() = if (last == null) name else "$name · $last"
+}
+
+/**
  * M241 (docs/AI.md §15.14): the words and the choices of a channel's 「AI の定期のしごと」 on phones, which list the
  * tasks and let those who manage one pause, resume, delete or try it (the form is the desktop's and the web's). Kept
  * apart from the views for the unit tests; the desktop's ui/aiTaskRules.ts says the same lines.
@@ -77,6 +85,30 @@ object AiTasks {
     }
 
     fun lastFailed(task: AiTaskOut): Boolean = task.lastStatus == "failed"
+
+    /**
+     * M248 (§15.14): the database the posted papers also go to, null when the task has none. Its title, or
+     * 「（読めないデータベース）」 when I may not read it; then 「前回 3 件を追加（1 件は既にあり）」 (with the error of a
+     * partly failed add), 「データベースに追加中」 or 「データベースに足せませんでした：…」. Choosing the database stays on
+     * the desktop and the web, as the rest of the form.
+     */
+    fun databaseLine(task: AiTaskOut): AiTaskDatabaseLine? {
+        if (task.databaseId == null) return null
+        val name = L10n.str(R.string.ai_tasks_database, task.databaseTitle ?: L10n.str(R.string.ai_tasks_database_unreadable))
+        val error = task.lastDatabaseError?.takeIf { it.isNotBlank() }
+        val last = when (task.lastDatabaseState) {
+            "done" -> {
+                val added = task.lastDatabaseAdded ?: 0
+                val merged = task.lastDatabaseMerged ?: 0
+                val counts = if (merged > 0) L10n.str(R.string.ai_tasks_database_added_merged, added, merged) else L10n.str(R.string.ai_tasks_database_added, added)
+                if (error != null) "$counts · $error" else counts
+            }
+            "pending" -> L10n.str(R.string.ai_tasks_database_pending)
+            "failed" -> if (error != null) L10n.str(R.string.ai_tasks_database_failed, error) else L10n.str(R.string.ai_tasks_database_failed_plain)
+            else -> null
+        }
+        return AiTaskDatabaseLine(name, last, failed = task.lastDatabaseState == "failed")
+    }
 
     /** Under way: the server says a run is open, or this page follows one (a try it asked for a moment ago). */
     fun running(task: AiTaskOut, following: Boolean): Boolean = following || task.openRunId != null

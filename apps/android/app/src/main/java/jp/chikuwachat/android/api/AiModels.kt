@@ -180,6 +180,10 @@ data class AiTaskSchedule(val kind: String = "weekly", val weekdays: List<Int> =
  * GET /channels/{id}/ai-tasks (M241): a task posting to the channel. `owner_id` null: an administrator's (made in the
  * admin screen). `can_manage`: whether I may pause, delete or try it — absent on an older server, read as no.
  * `open_run_id`: a run is under way. `last_status` posted / empty / failed, null before any run.
+ *
+ * M248: `database_id`, the Docs database the posted papers also go to (null: none); `database_title` its title, null
+ * when I may not read it; `last_database_state` pending / done / failed (a String, so a state a newer server adds
+ * never breaks decoding), with `last_database_added` / `_merged` (already there) and `_error`. All absent before M248.
  */
 @Serializable
 data class AiTaskOut(
@@ -197,12 +201,19 @@ data class AiTaskOut(
     val openRunId: String? = null,
     val ownerId: String? = null,
     val canManage: Boolean = false,
+    val databaseId: String? = null,
+    val databaseTitle: String? = null,
+    val lastDatabaseState: String? = null,
+    val lastDatabaseAdded: Int? = null,
+    val lastDatabaseMerged: Int? = null,
+    val lastDatabaseError: String? = null,
 )
 
 /**
  * POST /ai-tasks/{id}/preview and GET /ai-task-runs/{id}: one run of a task. `status` pending / running while under way,
  * then posted / empty (a real run), preview (a try: `body` is the would-be post, Markdown like a message; null when
- * nothing new was found) or failed (`error`).
+ * nothing new was found) or failed (`error`). M248: `database_state` pending / done / failed (null: the task has no
+ * database), `database_added` / `database_merged` / `database_error` — absent before M248.
  */
 @Serializable
 data class AiTaskRunOut(
@@ -215,6 +226,10 @@ data class AiTaskRunOut(
     val error: String? = null,
     val candidateCount: Int = 0,
     val pickedCount: Int = 0,
+    val databaseState: String? = null,
+    val databaseAdded: Int? = null,
+    val databaseMerged: Int? = null,
+    val databaseError: String? = null,
 ) {
     /** Nothing changes the run after these (a status a newer server adds counts as ended too). */
     val finished: Boolean get() = status != "pending" && status != "running"

@@ -27,6 +27,13 @@
     <string name="ai_couldnt_summarize">要約できませんでした</string>
     <string name="ai_summary_not_found">要約が見つかりません</string>
     <string name="ai_tasks_actions_for">「%1$s」の操作</string>
+    <string name="ai_tasks_database">データベース：%1$s</string>
+    <string name="ai_tasks_database_added">前回 %1$d 件を追加</string>
+    <string name="ai_tasks_database_added_merged">前回 %1$d 件を追加（%2$d 件は既にあり）</string>
+    <string name="ai_tasks_database_failed">データベースに足せませんでした：%1$s</string>
+    <string name="ai_tasks_database_failed_plain">データベースに足せませんでした</string>
+    <string name="ai_tasks_database_pending">データベースに追加中</string>
+    <string name="ai_tasks_database_unreadable">（読めないデータベース）</string>
     <string name="ai_tasks_delete_confirm">削除する</string>
     <string name="ai_tasks_delete_note">これまでの投稿は残ります。投稿した論文の記録も消えるので、同じしごとを作り直すと同じ論文をもう一度紹介することがあります。</string>
     <string name="ai_tasks_delete_title">「%1$s」を削除しますか？</string>

@@ -27,6 +27,13 @@
     <string name="ai_couldnt_summarize">Couldn\'t summarize</string>
     <string name="ai_summary_not_found">Summary not found</string>
     <string name="ai_tasks_actions_for">Actions for \"%1$s\"</string>
+    <string name="ai_tasks_database">Database: %1$s</string>
+    <string name="ai_tasks_database_added">Last time %1$d added</string>
+    <string name="ai_tasks_database_added_merged">Last time %1$d added (%2$d already there)</string>
+    <string name="ai_tasks_database_failed">Couldn\'t add to the database: %1$s</string>
+    <string name="ai_tasks_database_failed_plain">Couldn\'t add to the database</string>
+    <string name="ai_tasks_database_pending">Adding to the database</string>
+    <string name="ai_tasks_database_unreadable">(a database you can\'t read)</string>
     <string name="ai_tasks_delete_confirm">Delete</string>
     <string name="ai_tasks_delete_note">Its posts stay. The record of the papers it posted goes too, so a new task may share the same papers again.</string>
     <string name="ai_tasks_delete_title">Delete \"%1$s\"?</string>
