@@ -28,19 +28,43 @@ export function readRangeReady(channel: { unreadCount: number; oldestLoadedSeq: 
   return channel.unreadCount === 0 || (covers(channel.oldestLoadedSeq, channel.lastReadSeq) && caughtUp(channel));
 }
 
+/** The fields of a row the unread rules read. */
+interface CountedRow {
+  sender_id: string;
+  type?: string | null;
+  parent_id?: string | null;
+  also_in_channel?: boolean;
+  system_event?: { kind: string; user_ids?: string[] | null } | null;
+}
+
+/** M246: the system lines that put the reader in the conversation (someone added them, a merge brought them). */
+const ADDED_ME_KINDS = new Set(["members_added", "channels_merged"]);
+
 /**
  * §10.1 12.: what the server counts as unread (and dates first_unread_at by): someone else's "user" row in the
- * timeline (top-level, or a reply also sent to the channel). System rows counted here would make the count and the
- * banner's 「… 以降」 disagree with the server until its next value.
+ * timeline (top-level, or a reply also sent to the channel), or (M246) someone else's line that added me. Other system
+ * rows counted here would make the count and the banner's 「… 以降」 disagree with the server until its next value.
+ * The vectors are apps/shared/unread-count-rules.json, shared with iOS and Android.
  */
-export function countsAsUnread(message: { sender_id: string; type?: string | null; parent_id?: string | null; also_in_channel?: boolean; deleted?: boolean }, meId: string | null | undefined): boolean {
+export function countsAsUnread(message: CountedRow & { deleted?: boolean }, meId: string | null | undefined): boolean {
   // A tombstone is never counted (a message posted and deleted while a catch-up's gap was open came in deleted).
   return message.deleted !== true && countableRow(message, meId);
 }
 
-/** The kind of row the server counts, alive or not: someone else's "user" row in the timeline. */
-function countableRow(message: { sender_id: string; type?: string | null; parent_id?: string | null; also_in_channel?: boolean }, meId: string | null | undefined): boolean {
-  return message.sender_id !== meId && (message.type ?? "user") === "user" && (!message.parent_id || message.also_in_channel === true);
+/** The kind of row the server counts, alive or not: someone else's row in the timeline, a "user" one or a line adding me. */
+function countableRow(message: CountedRow, meId: string | null | undefined): boolean {
+  if (message.sender_id === meId || (message.parent_id && message.also_in_channel !== true)) return false;
+  const type = message.type ?? "user";
+  return type === "user" || (type === "system" && addedMe(message, meId));
+}
+
+/**
+ * M246: a line that added me (「A が B を追加しました」, a merge's 「… が加わりました」): unread to me like one message
+ * without a mention (bold, no badge number), so a channel someone put me in shows up.
+ */
+export function addedMe(message: Pick<CountedRow, "system_event">, meId: string | null | undefined): boolean {
+  const event = message.system_event;
+  return !!meId && !!event && ADDED_ME_KINDS.has(event.kind) && (event.user_ids ?? []).includes(meId);
 }
 
 /** A conversation's counts as held, and what a deletion leaves of them (SYNC_PROTOCOL.md §10.6). */
@@ -61,7 +85,7 @@ export interface DeleteCounts {
 export function countsAfterDelete(
   channel: { lastReadSeq: number; countedTo: number; unread: number; mentions: number; firstUnreadAt: string | null },
   eventSeq: number,
-  message: { seq: number; sender_id: string; type?: string | null; parent_id?: string | null; also_in_channel?: boolean; created_at: string },
+  message: CountedRow & { seq: number; created_at: string },
   held: { deleted: boolean; mentionsMe: boolean } | null,
   meId: string | null | undefined,
 ): DeleteCounts {

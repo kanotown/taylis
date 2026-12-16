@@ -69,8 +69,9 @@ async function world() {
 describe("join / leave lines in the engine", () => {
   it("are neither counted as unread nor notified, at level all too", async () => {
     const w = await world();
+    const carol = w.server.addUser("carol");
     w.store.setMe({ ...(w.server.users.get(w.bob.id) as unknown as UserMe), notification_default: "all" });
-    w.server.post(w.general.id, w.alice.id, "Alice が Carol を追加しました", undefined, null, [], { type: "system", systemEvent: { kind: "members_added", actor_id: w.alice.id, user_ids: [w.bob.id] } });
+    w.server.post(w.general.id, w.alice.id, "Alice が Carol を追加しました", undefined, null, [], { type: "system", systemEvent: { kind: "members_added", actor_id: w.alice.id, user_ids: [carol.id] } });
     await w.engine.idle();
     expect(w.store.getChannel(w.general.id)?.unreadCount).toBe(0);
     expect(w.notified).toEqual([]);
@@ -78,6 +79,16 @@ describe("join / leave lines in the engine", () => {
     await w.engine.idle();
     expect(w.store.getChannel(w.general.id)?.unreadCount).toBe(1);
     expect(w.notified).toEqual(["hello"]);
+  });
+
+  it("a line that added me counts as one unread row (M246), still without a notification or a mention", async () => {
+    const w = await world();
+    w.store.setMe({ ...(w.server.users.get(w.bob.id) as unknown as UserMe), notification_default: "all" });
+    w.server.post(w.general.id, w.alice.id, "Alice が Bob を追加しました", undefined, null, [], { type: "system", systemEvent: { kind: "members_added", actor_id: w.alice.id, user_ids: [w.bob.id] } });
+    await w.engine.idle();
+    expect(w.store.getChannel(w.general.id)?.unreadCount).toBe(1);
+    expect(w.store.getChannel(w.general.id)?.mentionCount).toBe(0);
+    expect(w.notified).toEqual([]);
   });
 });
 
