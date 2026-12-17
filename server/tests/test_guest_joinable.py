@@ -100,6 +100,51 @@ async def test_a_guest_finds_and_joins_only_channels_open_to_guests(
     assert left.status_code == 204 and reconnected == [guest.id]
 
 
+async def test_a_guest_finds_and_joins_a_times_opened_to_guests(
+    client: AsyncClient,
+    db: AsyncSession,
+    as_user: Callable[[User], None],
+    reconnected: list[uuid.UUID],
+) -> None:
+    """M249: a times opened by an administrator is in the guests' browser like any other, and
+    once in, in their times feed."""
+    root = await make_user(db, "root", role="admin")
+    alice = await make_user(db, "alice")
+    guest = await make_user(db, "guest", role="guest")
+
+    as_user(alice)
+    times = await _channel(client, "times-alice")
+    await client.post(
+        f"/api/v1/channels/{times['id']}/messages",
+        json={"client_msg_id": str(uuid.uuid4()), "body": "今日の進み"},
+    )
+    as_user(root)
+    marked = await client.patch(
+        f"/api/v1/channels/{times['id']}", json={"times_owner_id": str(alice.id)}
+    )
+    assert marked.status_code == 200 and marked.json()["times_owner_id"] == str(alice.id)
+    as_user(guest)
+    listed = await client.get("/api/v1/channels", params={"include": "public"})
+    assert [c["name"] for c in listed.json() if c["membership"] is None] == []
+
+    as_user(root)
+    reconnected.clear()
+    opened = await client.patch(f"/api/v1/channels/{times['id']}", json={"guest_joinable": True})
+    assert opened.status_code == 200 and opened.json()["guest_joinable"] is True
+    assert reconnected == [guest.id]
+
+    as_user(guest)
+    listed = await client.get("/api/v1/channels", params={"include": "public"})
+    browsable = [c for c in listed.json() if c["membership"] is None]
+    assert [c["name"] for c in browsable] == ["times-alice"]
+    assert browsable[0]["times_owner_id"] == str(alice.id)
+    joined = await client.post(f"/api/v1/channels/{times['id']}/join")
+    assert joined.status_code == 200
+    feed = await client.get("/api/v1/times/feed")
+    assert feed.status_code == 200
+    assert [m["body"] for m in feed.json()["items"]] == ["今日の進み"]
+
+
 async def test_only_administrators_and_managers_open_a_channel_and_only_a_public_one(
     client: AsyncClient,
     db: AsyncSession,
@@ -141,15 +186,24 @@ async def test_only_administrators_and_managers_open_a_channel_and_only_a_public
     public = await client.patch(f"/api/v1/channels/{mine['id']}", json={"type": "public"})
     assert public.json()["guest_joinable"] is False
 
-    # A times: never open to guests; marking an open channel as a times closes it.
+    # M249: a times too. Marking an open channel as a times keeps it open, and a times can be
+    # closed and opened again (by administrators and managers, not by its owner alone).
     opened = await client.patch(f"/api/v1/channels/{mine['id']}", json={"guest_joinable": True})
     assert opened.json()["guest_joinable"] is True
+    reconnected.clear()
     times = await client.patch(
         f"/api/v1/channels/{mine['id']}", json={"times_owner_id": str(owner.id)}
     )
-    assert times.status_code == 200 and times.json()["guest_joinable"] is False
+    assert times.status_code == 200 and times.json()["guest_joinable"] is True
+    assert reconnected == []
+    closed = await client.patch(f"/api/v1/channels/{mine['id']}", json={"guest_joinable": False})
+    assert closed.status_code == 200 and closed.json()["guest_joinable"] is False
+    as_user(owner)
+    by_owner = await client.patch(f"/api/v1/channels/{mine['id']}", json={"guest_joinable": True})
+    assert by_owner.status_code == 403
+    as_user(root)
     again = await client.patch(f"/api/v1/channels/{mine['id']}", json={"guest_joinable": True})
-    assert again.status_code == 409 and again.json()["error"]["code"] == "guest_joinable_invalid"
+    assert again.status_code == 200 and again.json()["guest_joinable"] is True
 
     # A DM: as for every other channel setting.
     as_user(owner)

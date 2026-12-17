@@ -123,11 +123,11 @@ export function canManageChannelByRight(channel: { type: string; isMember: boole
 
 /**
  * M244 (docs/SECURITY.md §3.1): whether I may open a channel to guests (or close it) — administrators and managers
- * (channels.manage), for a public channel that is not a times and not archived.
+ * (channels.manage), for a public channel (M249: a times too) that is not archived.
  */
 export function canSetGuestJoinable(
   channel: { type: string; times_owner_id?: string | null; archived?: boolean },
   can: (capability: Capability) => boolean,
 ): boolean {
-  return channel.type === "public" && !channel.times_owner_id && !channel.archived && can("channels.manage");
+  return channel.type === "public" && !channel.archived && can("channels.manage");
 }

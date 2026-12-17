@@ -366,10 +366,10 @@ def require_not_guest(actor: User) -> None:
 
 
 def guest_open(channel: Channel) -> bool:
-    """M244 (SECURITY.md §3.1): a public channel, not a times, that administrators or managers
-    opened to guests: guests find it in their browser and join it themselves (they read it only
-    once in: no preview, since its people are not theirs to see before)."""
-    return channel.guest_joinable and channel.type == "public" and channel.times_owner_id is None
+    """M244 (SECURITY.md §3.1): a public channel (M249: a times too) that administrators or
+    managers opened to guests: guests find it in their browser and join it themselves (they read
+    it only once in: no preview, since its people are not theirs to see before)."""
+    return channel.guest_joinable and channel.type == "public"
 
 
 async def guest_ids(db: AsyncSession) -> list[uuid.UUID]:
@@ -599,8 +599,8 @@ async def update_channel_with_reach(
     db: AsyncSession, actor: User, channel_id: uuid.UUID, data: ChannelUpdate
 ) -> tuple[ChannelOut, bool]:
     """PATCH /channels/{id}; True when guests' reach changed (M244: the channel was opened to
-    them or closed, by its switch, by being made private or marked as a times), so the router
-    has the guests' devices connect again for their browser."""
+    them or closed, by its switch or by being made private), so the router has the guests'
+    devices connect again for their browser."""
     channel, membership = await _load_for_manage(db, actor, channel_id)
     _require_not_dm(channel)
     reach_before = guest_open(channel)
@@ -652,13 +652,10 @@ async def update_channel_with_reach(
             await workspace.drop_default_channel_in_tx(
                 db, channel.id, actor.id, "channel_made_private"
             )
-    if channel.guest_joinable and (channel.type != "public" or channel.times_owner_id is not None):
+    if channel.guest_joinable and channel.type != "public":
         if data.guest_joinable:
-            raise conflict(
-                "guest_joinable_invalid",
-                "Only a public channel that is not a times can be open to guests",
-            )
-        channel.guest_joinable = False  # M244: made private or marked as a times: closed again
+            raise conflict("guest_joinable_invalid", "Only a public channel can be open to guests")
+        channel.guest_joinable = False  # M244: made private: closed again (M249: a times stays)
     if membership is None or membership.role != "owner":
         # M142 (docs/ROLES.md §6): a change made by right (channels.manage), not as an owner.
         await audit.record_in_tx(

@@ -5,9 +5,9 @@ import SwiftUI
 /// administrators and managers switch it in the channel's info.
 enum GuestJoinable {
     /// Whether I may open the channel to guests (or close it): administrators and managers (channels.manage), for a
-    /// public channel that is not a times and not archived (the desktop's `canSetGuestJoinable`).
+    /// public channel (M249: a times too) that is not archived (the desktop's `canSetGuestJoinable`).
     static func canSwitch(_ channel: ChannelOut, can: (String) -> Bool) -> Bool {
-        channel.type == "public" && !channel.isTimes && !channel.archived && can("channels.manage")
+        channel.type == "public" && !channel.archived && can("channels.manage")
     }
 
     /// Whether a row of the browser opens its channel: one I am in, or a public one to read before joining (M27). Not

@@ -687,9 +687,9 @@
    "zh-Hans": "频道不能合并到自身。"
   },
   "guest_joinable_invalid": {
-   "ja": "ゲストに開けるのは、times ではない公開チャンネルだけです",
-   "en": "Only a public channel that isn't a times can be open to guests.",
-   "zh-Hans": "只有不是 times 的公开频道才能向访客开放。"
+   "ja": "ゲストに開けるのは公開チャンネルだけです",
+   "en": "Only a public channel can be open to guests.",
+   "zh-Hans": "只有公开频道才能向访客开放。"
   },
   "idempotency_conflict": {
    "ja": "送信に失敗しました。もう一度お試しください",

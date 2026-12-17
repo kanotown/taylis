@@ -38,8 +38,8 @@ class ChannelUpdate(BaseModel):
     # manage the channel; it applies to later posts only.
     files_to_drive: bool | None = None
     # M244 (docs/SECURITY.md §3.1): whether guests may find and join this public channel
-    # themselves. Administrators and managers (channels.manage); public channels that are not a
-    # times only (409 guest_joinable_invalid).
+    # themselves. Administrators and managers (channels.manage); public channels only, a times
+    # too since M249 (409 guest_joinable_invalid).
     guest_joinable: bool | None = None
 
 

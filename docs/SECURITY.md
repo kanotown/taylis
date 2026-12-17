@@ -366,13 +366,15 @@ guest は上の表の「誰でも」「メンバー」のうち、一覧・参�
 未参加の公開チャンネルは `GET /channels/{id}` (名前・トピック・人数) も guest には `403` (メッセージの読み取りと同じ規則。M28a)。
 
 **ゲストに開いたチャンネル（M244、2026-12-10）**：利用者の要望「ゲストも、あらかじめ入れておくチャンネルだけじゃなくて、
-いくつかのチャンネルは自分で検索して入れるように」。times は対象にしない（利用者の判断：作業ログは研究室の中だけのつもりで
-書かれている）。
-- `channels.guest_joinable`（移行 0154）。効くのは公開チャンネルで times でないときだけ（`guest_open(channel)`）。
-  `ChannelOut.guest_joinable` はその結果（非公開・DM・times は常に false）。
+いくつかのチャンネルは自分で検索して入れるように」。初めは times を対象にしなかった（利用者の判断：作業ログは研究室の中だけの
+つもりで書かれている）が、M249（2026-12-18、利用者の要望「times も、設定次第でゲストが選択して参加できるように」）で times も
+ほかの公開チャンネルと同じに、管理者と運営が開けるようにした（持ち主だけでは開けない。本人に確かめるのは運用：管理者ガイド）。
+- `channels.guest_joinable`（移行 0154）。効くのは公開チャンネルのときだけ（`guest_open(channel)`）。
+  `ChannelOut.guest_joinable` はその結果（非公開・DM は常に false）。
 - 切り替えは `PATCH /channels/{id} {guest_joinable}`、**管理者と運営だけ**（`channels.manage`。部外者に過去ログまで見せる操作なので、
-  非公開 → 公開を管理者に限るのと同じ考え。チャンネルの owner でも member なら `403 manager_required`）。非公開・times に
-  true を送ると `409 guest_joinable_invalid`。非公開にした・times に指定したチャンネルは false に戻る（公開に戻しても開かない）。
+  非公開 → 公開を管理者に限るのと同じ考え。チャンネルの owner でも member なら `403 manager_required`）。非公開に
+  true を送ると `409 guest_joinable_invalid`。非公開にしたチャンネルは false に戻る（公開に戻しても開かない）。times に指定しても
+  そのまま（M249）。
   変えたら監査ログ `channel.guest_joinable {guest_joinable}`（owner の操作でも残す）。
 - ゲストは `GET /channels?include=public` でそのチャンネル（アーカイブ済みは出ない）を受け取り、`GET /channels/{id}` で名前・
   トピック・説明・人数を読み、`POST /channels/{id}/join` で参加する。**参加前のプレビューは無い**（メッセージ・メンバー・検索は

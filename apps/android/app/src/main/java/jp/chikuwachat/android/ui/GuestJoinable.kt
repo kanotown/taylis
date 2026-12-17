@@ -5,7 +5,7 @@ import jp.chikuwachat.android.sync.ChannelState
 
 /**
  * M244 (docs/SECURITY.md §3.1, MOBILE_UI.md 「参加できるチャンネル」): channels open to guests. Administrators and managers
- * open a public channel that is not a times to guests in its channel info; guests find it in 「チャンネルを探す」 and join
+ * open a public channel (M249: a times too) to guests in its channel info; guests find it in 「チャンネルを探す」 and join
  * it themselves. A guest reads one only once in (no preview: its people are not theirs to see before), so in their
  * browser a row they are not in opens nothing and 「参加」 joins. The same rules as desktop's `canSetGuestJoinable` and
  * ChannelBrowserDialog.
@@ -14,9 +14,9 @@ object GuestJoinable {
     /** The capability that switches it (docs/ROLES.md: administrators and managers). */
     const val CAPABILITY = "channels.manage"
 
-    /** Whether I may open the channel to guests (or close it): channels.manage, a public channel, not a times, not archived. */
+    /** Whether I may open the channel to guests (or close it): channels.manage, a public channel (M249: a times too), not archived. */
     fun canSet(channel: ChannelOut, can: (String) -> Boolean): Boolean =
-        channel.type == "public" && channel.timesOwnerId == null && !channel.archived && can(CAPABILITY)
+        channel.type == "public" && !channel.archived && can(CAPABILITY)
 
     /** What channel info shows a member: the switch, the one line 「ゲストも参加できるチャンネルです」, or nothing. */
     enum class Info { SWITCH, LINE, NONE }

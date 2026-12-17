@@ -400,8 +400,8 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
         try await request("PATCH", "/api/v1/channels/\(id)", body: .object(["files_to_drive": value.map(JSONValue.bool) ?? .null]))
     }
 
-    /// M244 (docs/SECURITY.md §3.1): administrators and managers (channels.manage) open a public channel that is not a
-    /// times to guests, or close it (409 guest_joinable_invalid otherwise).
+    /// M244 (docs/SECURITY.md §3.1): administrators and managers (channels.manage) open a public channel (M249: a times
+    /// too) to guests, or close it (409 guest_joinable_invalid otherwise).
     func setChannelGuestJoinable(id: String, on: Bool) async throws -> ChannelOut {
         try await request("PATCH", "/api/v1/channels/\(id)", body: .object(["guest_joinable": .bool(on)]))
     }

@@ -72,9 +72,9 @@ class GuestJoinableTest {
         // An owner who is a plain member may not (403 manager_required); nor a member.
         assertFalse(GuestJoinable.canSet(open.copy(membership = MembershipOut("owner", "")), member::can))
         assertFalse(GuestJoinable.canSet(open, member::can))
-        // Only a public channel that is not a times (409 guest_joinable_invalid) and not archived.
+        // Only a public channel (409 guest_joinable_invalid), a times too since M249, and not archived.
         assertFalse(GuestJoinable.canSet(channel(type = "private"), admin::can))
-        assertFalse(GuestJoinable.canSet(channel(timesOwnerId = "u2"), admin::can))
+        assertTrue(GuestJoinable.canSet(channel(timesOwnerId = "u2"), admin::can))
         assertFalse(GuestJoinable.canSet(channel(archived = true), admin::can))
         assertFalse(GuestJoinable.canSet(channel(type = "dm"), admin::can))
         assertFalse(GuestJoinable.canSet(channel(type = "group_dm"), admin::can))

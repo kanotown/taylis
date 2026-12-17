@@ -77,7 +77,7 @@ final class GuestJoinableTests: XCTestCase {
         XCTAssertTrue(GuestJoinable.canSwitch(channel("c"), can: manage))
         XCTAssertFalse(GuestJoinable.canSwitch(channel("c"), can: none))
         XCTAssertFalse(GuestJoinable.canSwitch(channel("c", type: "private"), can: manage))
-        XCTAssertFalse(GuestJoinable.canSwitch(channel("c", times: "u2"), can: manage))
+        XCTAssertTrue(GuestJoinable.canSwitch(channel("c", times: "u2"), can: manage))  // M249: a times too
         XCTAssertFalse(GuestJoinable.canSwitch(channel("c", archived: true), can: manage))
         XCTAssertFalse(GuestJoinable.canSwitch(channel("c", type: "dm"), can: manage))
         XCTAssertFalse(GuestJoinable.canSwitch(channel("c", type: "group_dm"), can: manage))
@@ -232,13 +232,15 @@ final class GuestJoinableTests: XCTestCase {
 
     func testARefusalSaysWhyAndChangesNothing() async {
         let controller = AppController()
-        controller.store.upsertChannel(channel("c", times: "u2", mine: true), isMember: true)
+        // A channel made private on another device meanwhile (M249: a times may be opened).
+        controller.store.upsertChannel(channel("c", mine: true), isMember: true)
         controller.api = client { _, _ in
-            (409, #"{"error":{"code":"guest_joinable_invalid","message":"Only a public channel that is not a times can be open to guests"}}"#)
+            (409, #"{"error":{"code":"guest_joinable_invalid","message":"Only a public channel can be open to guests"}}"#)
         }
         let done = await controller.setGuestJoinable("c", on: true)
         XCTAssertFalse(done)
         XCTAssertEqual(controller.store.channel("c")?.channel.isGuestJoinable, false)
-        XCTAssertEqual(controller.error?.contains("times"), true)  // the generated text (ErrorMessages), in every language
+        // The generated text (ErrorMessages) in the app's language, not the server's English.
+        XCTAssertEqual(controller.error?.contains(ErrorMessages.byCode["guest_joinable_invalid"]!), true)
     }
 }

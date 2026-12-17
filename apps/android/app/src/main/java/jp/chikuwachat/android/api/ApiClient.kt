@@ -302,7 +302,7 @@ class ApiClient(
 
     /**
      * `postingPolicy` (M15a) and `type` (M15b: "public" / "private") are for owners and admins; `guestJoinable` (M244)
-     * for administrators and managers (channels.manage; 409 guest_joinable_invalid on a private channel or a times).
+     * for administrators and managers (channels.manage; 409 guest_joinable_invalid on a private channel; a times may since M249).
      */
     suspend fun updateChannel(
         channelId: String, topic: String? = null, name: String? = null, purpose: String? = null,

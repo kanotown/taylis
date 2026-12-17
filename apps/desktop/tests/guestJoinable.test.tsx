@@ -103,7 +103,7 @@ it("who may switch it: administrators and managers, a public channel that is not
   expect(canSetGuestJoinable({ type: "public" }, manage)).toBe(true);
   expect(canSetGuestJoinable({ type: "public" }, none)).toBe(false);
   expect(canSetGuestJoinable({ type: "private" }, manage)).toBe(false);
-  expect(canSetGuestJoinable({ type: "public", times_owner_id: "u" }, manage)).toBe(false);
+  expect(canSetGuestJoinable({ type: "public", times_owner_id: "u" }, manage)).toBe(true); // M249
   expect(canSetGuestJoinable({ type: "public", archived: true }, manage)).toBe(false);
   expect(canSetGuestJoinable({ type: "dm" }, manage)).toBe(false);
 });
@@ -178,7 +178,7 @@ it("an administrator switches 「ゲストも参加できる」 in the channel's
   member.engine.stop();
 });
 
-it("管理 →「チャンネル」: a public channel opens to guests from the list, without joining it", async () => {
+it("管理 →「チャンネル」: a public channel (a times too) opens to guests from the list, without joining it", async () => {
   const store = new Store();
   store.upsertChannel(channelOut("c1", "lobby"), { isMember: false });
   store.upsertChannel(channelOut("c2", "secret", { type: "private", membership: { role: "owner", joined_at: "2026-12-01T00:00:00Z" } }), { isMember: true });
@@ -195,7 +195,8 @@ it("管理 →「チャンネル」: a public channel opens to guests from the l
   await settle();
   const rowOf = (name: string) => screen.getByText(name).closest("li") as HTMLElement;
   expect(within(rowOf("secret")).queryByRole("switch")).toBeNull();
-  expect(within(rowOf("times-bob")).queryByRole("switch")).toBeNull();
+  // M249: a times too.
+  expect(within(rowOf("times-bob")).getByRole("switch", { name: "ゲストも参加可" })).toBeTruthy();
   const toggle = within(rowOf("lobby")).getByRole("switch", { name: "ゲストも参加可" }) as HTMLInputElement;
   expect(toggle.checked).toBe(false);
   fireEvent.click(toggle);

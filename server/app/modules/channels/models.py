@@ -52,7 +52,7 @@ class Channel(Base):
     # channel_files_to_drive (NULL: follow the workspace).
     files_to_drive: Mapped[bool | None] = mapped_column(Boolean)
     # M244 (SECURITY.md §3.1): guests find this public channel in their browser and join it
-    # themselves. Only public channels that are not a times (guest_open()).
+    # themselves. Only public channels, a times too since M249 (guest_open()).
     guest_joinable: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
