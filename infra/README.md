@@ -1016,8 +1016,8 @@ CHIKUWA_PROD=1 ./backup.sh /srv/backups && ./offsite-backup.sh backup     # 1 �
 
 ```sh
 30 3 * * * CHIKUWA_PROD=1 /srv/chikuwachat/infra/backup.sh /srv/backups >> /var/log/chikuwachat-backup.log 2>&1
-30 4 * * * /srv/chikuwachat/infra/offsite-backup.sh backup >> /var/log/chikuwachat-offsite.log 2>&1
-30 5 * * 0 /srv/chikuwachat/infra/offsite-backup.sh maintain >> /var/log/chikuwachat-offsite.log 2>&1
+30 4 * * * flock -n /run/chikuwachat-offsite.lock /srv/chikuwachat/infra/offsite-backup.sh backup >> /var/log/chikuwachat-offsite.log 2>&1
+30 5 * * 0 flock -n /run/chikuwachat-offsite.lock /srv/chikuwachat/infra/offsite-backup.sh maintain >> /var/log/chikuwachat-offsite.log 2>&1
 0 2 * * 0 BACKUP_VERIFY=1 CHIKUWA_PROD=1 /srv/chikuwachat/infra/backup.sh /srv/backups >> /var/log/chikuwachat-backup.log 2>&1
 ```
 
@@ -1029,6 +1029,19 @@ CHIKUWA_PROD=1 ./backup.sh /srv/backups && ./offsite-backup.sh backup     # 1 �
 - 保持：14 日・8 週・12 か月（`OFFSITE_KEEP_*`）。`backup` は `forget` だけ、`maintain`（週 1 回）が `prune` とデータの 5% の読み戻し
   （`restic check --read-data-subset`）。全部を読み戻すなら `./offsite-backup.sh check all`（年に一度など、時間がかかる）。
 - `BACKUP_VERIFY=1` の `backup.sh`（週 1 回）は、サーバの中のバックアップの全オブジェクトを読み直し、引き継いだ SHA-256 と違うものがあれば失敗する。
+- `flock -n`：1 回目の全部の送信（回線によっては 1 日を超える）や長い `maintain` が終わらないうちに次の回が来たら、重ねずに飛ばす
+  （restic の `forget` / `prune` は排他のロックを取るので、重なると失敗する）。1 回目も同じロックで `nohup flock -n … backup &` と始めるとよい。
+- **外から入れない NAS（大学の中など）**：NAS とサーバに [Tailscale](https://tailscale.com/) を入れ、`RESTIC_REPOSITORY` には NAS の
+  Tailscale のアドレス（100.x）を書く。サーバは `tailscale up --accept-dns=false --shields-up`（サーバの DNS を変えず、tailnet から
+  サーバへは入らせない）。Tailscale のアクセス制御で、サーバから届く先を NAS の SFTP のポートだけに絞る。
+  - Synology の Tailscale パッケージ（DSM 7、userspace networking）は、tailnet からの接続を NAS の中で **127.0.0.1 から** 来たものとして
+    渡す。authorized_keys に `from=` を付けるなら `from="127.0.0.1,100.64.0.0/10"`（`100.64.0.0/10` だけだと `Refused by key options`）。
+    DSM の自動ブロックの許可リストには 127.0.0.1 を入れられない。
+  - DSM でユーザーホームを有効にし、送り先のユーザー（アプリの権限は SFTP だけ、共有フォルダ 1 つだけ読み書き）の
+    `~/.ssh/authorized_keys` を置く（ホーム 755・`.ssh` 700・ファイル 600、持ち主はそのユーザー）。管理者の SSH が使えなければ、
+    コントロールパネルの「タスクスケジューラ」で root のユーザー指定のスクリプトとして 1 回動かせばよい。SFTP のパスは共有フォルダ名から
+    （`sftp:USER@100.x.y.z:/共有フォルダ/サーバ名`）。共有フォルダのごみ箱は切る（`prune` で消したファイルがたまる）。
+    巻き戻しの備えは Btrfs のスナップショット（Snapshot Replication）で。
 
 **別の機械での復元のリハーサル**（Nextcloud を止める前に必ず 1 回。その後は半年に 1 回）：サーバとは別の機械（手元の Mac・研究室の PC）で、
 サーバの外のリポジトリから戻せることを確かめる。サーバの中の `restore-rehearsal.sh` と違い、サーバのディスクを使わない。

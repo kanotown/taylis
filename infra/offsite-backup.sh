@@ -29,8 +29,9 @@
 #   OFFSITE_CACHE_VOLUME   the Docker volume of restic's cache (default taylis-restic-cache)
 #   RESTIC_IMAGE           default restic/restic:0.17.3
 # Cron example (root, after the nightly backup.sh at 03:30):
-#   30 4 * * *  /srv/chikuwachat/infra/offsite-backup.sh backup   >> /var/log/chikuwachat-offsite.log 2>&1
-#   30 5 * * 0  /srv/chikuwachat/infra/offsite-backup.sh maintain >> /var/log/chikuwachat-offsite.log 2>&1
+#   30 4 * * *  flock -n /run/chikuwachat-offsite.lock /srv/chikuwachat/infra/offsite-backup.sh backup   >> /var/log/chikuwachat-offsite.log 2>&1
+#   30 5 * * 0  flock -n /run/chikuwachat-offsite.lock /srv/chikuwachat/infra/offsite-backup.sh maintain >> /var/log/chikuwachat-offsite.log 2>&1
+# (flock -n: a run still going, such as the first full upload, makes the next one skip instead of overlapping)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

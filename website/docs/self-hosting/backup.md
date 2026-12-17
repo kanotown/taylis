@@ -67,11 +67,16 @@ openssl rand -base64 32 > secrets/restic-password && chmod 600 secrets/restic-pa
 ./offsite-backup.sh init
 ./offsite-backup.sh backup
 # crontab (root): 毎晩 backup.sh の後に送り、週に一度 古いものを整理して一部を読み戻す
-30 4 * * * /srv/chikuwachat/infra/offsite-backup.sh backup >> /var/log/chikuwachat-offsite.log 2>&1
-30 5 * * 0 /srv/chikuwachat/infra/offsite-backup.sh maintain >> /var/log/chikuwachat-offsite.log 2>&1
+30 4 * * * flock -n /run/chikuwachat-offsite.lock /srv/chikuwachat/infra/offsite-backup.sh backup >> /var/log/chikuwachat-offsite.log 2>&1
+30 5 * * 0 flock -n /run/chikuwachat-offsite.lock /srv/chikuwachat/infra/offsite-backup.sh maintain >> /var/log/chikuwachat-offsite.log 2>&1
 ```
 
 - **restic のパスワード（`secrets/restic-password`）はサーバの外にも控えてください。** 無いとバックアップは読めません。
+- `flock -n` は、1 回目の送信（量と回線によっては 1 日を超えます）が終わらないうちに次の回が来たとき、重ねずに飛ばすためのものです。
+- **外から入れない NAS（大学の中など）**：NAS とサーバに [Tailscale](https://tailscale.com/) を入れ、送り先に NAS の Tailscale のアドレス
+  （100.x）を書きます。Synology では、Tailscale からの接続が NAS の中では 127.0.0.1 から来たように見えるので、鍵に送り元の制限
+  （`from=`）を付けるなら 127.0.0.1 も入れてください。共有フォルダのごみ箱は切り、巻き戻しの備えにはスナップショットを使います。
+  詳しくは `infra/README.md` の「サーバの外へのバックアップ」にあります。
 - 残すのは 14 日・8 週・12 か月分です。`maintain` は整理と、データの 5% の読み戻し（`check`）をします。
 - `OFFSITE_INCLUDE_SECRETS=1` にすると `.env` と `secrets/` も（暗号化されて）入ります。
 - **別のマシンで戻せることを確かめる**：サーバとは別のマシンで `infra/offsite-rehearsal.sh` を動かすと、サーバの外から戻して使い捨ての環境に入れ、
