@@ -157,12 +157,18 @@ async def test_a_database_that_cannot_be_written_stops_the_run_before_anything_i
     provider = _fake(app, reply=_classified({"n": 1, "summary": "a"}))
     as_user(w["root"])
     database = await _papers_database(client, access_="private")
-    editors = [("user", str(w["root"].id), "full"), ("user", str(w["alice"].id), "edit")]
+    editors: list[tuple[str, str | None, str]] = [
+        ("user", str(w["root"].id), "full"),
+        ("user", str(w["alice"].id), "edit"),
+    ]
     await set_access(client, database["page_id"], editors)
     as_user(w["alice"])
     task = await _make(client, w["cid"], post_to_channel=False, database_id=database["page_id"])
     as_user(w["root"])
-    viewers = [("user", str(w["root"].id), "full"), ("user", str(w["alice"].id), "view")]
+    viewers: list[tuple[str, str | None, str]] = [
+        ("user", str(w["root"].id), "full"),
+        ("user", str(w["alice"].id), "view"),
+    ]
     await set_access(client, database["page_id"], viewers)
     await _plan(app, task["id"], db)
     await _work(app)
