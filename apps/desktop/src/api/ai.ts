@@ -11,9 +11,10 @@ import type { components } from "./schema";
 import { t } from "../i18n";
 
 /** M196 (docs/AI.md §15): the AI bots' scheduled tasks (定期のしごと), for now the paper digest. From the OpenAPI. */
-/** M241 (docs/AI.md §15.14): `owner_id` / `can_manage` are missing from a server before it (every task was an administrator's). */
-export type AiTaskOut = Omit<components["schemas"]["AiTaskOut"], "owner_id" | "can_manage"> &
-  Partial<Pick<components["schemas"]["AiTaskOut"], "owner_id" | "can_manage">>;
+/** M241 (docs/AI.md §15.14): `owner_id` / `can_manage` are missing from a server before it (every task was an administrator's);
+ *  M250 (§15.16): `post_to_channel` too (every task posted). */
+export type AiTaskOut = Omit<components["schemas"]["AiTaskOut"], "owner_id" | "can_manage" | "post_to_channel"> &
+  Partial<Pick<components["schemas"]["AiTaskOut"], "owner_id" | "can_manage" | "post_to_channel">>;
 export type AiTaskCreate = components["schemas"]["AiTaskCreate"];
 /** M241: a member's task, made from the channel (the channel is the path's; `agent_id` picks the bot, else the default one). */
 export type AiMemberTaskCreate = components["schemas"]["AiMemberTaskCreate"];

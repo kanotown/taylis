@@ -141,7 +141,14 @@ export function ChannelAiTasks({ controller, channel }: { controller: AppControl
           onDelete={() => { const target = deleting; void change(() => routes.remove(target.id), t("common.deleted")).then((error) => { show(error); setDeleting(null); }); }}
         />
       )}
-      {preview && <PreviewDialog controller={controller} run={preview} onClose={() => setPreview(null)} />}
+      {preview && (
+        <PreviewDialog
+          controller={controller}
+          run={preview}
+          databaseOnly={list?.find((r) => r.id === preview.task_id)?.post_to_channel === false}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </section>
   );
 }

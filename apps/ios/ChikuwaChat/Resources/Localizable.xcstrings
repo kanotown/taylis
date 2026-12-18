@@ -27188,6 +27188,22 @@
         }
       }
     },
+    "前回：%@ · データベースに足しました" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last run: %@ · Added to the database"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次：%@ · 已添加到数据库"
+          }
+        }
+      }
+    },
     "前回：%@ · 新しい論文なし" : {
       "localizations" : {
         "en" : {
@@ -27216,6 +27232,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "数据库：%@"
+          }
+        }
+      }
+    },
+    "データベースにだけ：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only to the database: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只添加到数据库：%@"
           }
         }
       }

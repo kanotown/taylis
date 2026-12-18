@@ -11,7 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** M248 (docs/AI.md §15.14): a scheduled task's database on phones — decoding and the row's line. */
+/** M248 (docs/AI.md §15.15): a scheduled task's database on phones — decoding and the row's line; M250 (§15.16): only to it. */
 class AiTaskDatabaseTest {
     private fun task(
         databaseId: String? = "d1",
@@ -91,6 +91,25 @@ class AiTaskDatabaseTest {
         assertEquals("データベースに足せませんでした：データベースが削除されました", failed.last)
         assertTrue(failed.failed)
         assertEquals("データベース：論文リスト · データベースに足せませんでした", AiTasks.databaseLine(task(state = "failed", error = " "))?.text)
+    }
+
+    /** M250: a task that only adds to its database says so in both lines; true from a server before M250. */
+    @Test fun aTaskThatOnlyAddsToItsDatabase() {
+        val json = """{"id":"t1","database_id":"d1","database_title":"関連研究","post_to_channel":false,"last_run_at":"2026-12-18T00:00:00Z",
+            "last_status":"posted","last_database_state":"done","last_database_added":4,"last_database_merged":0}"""
+        val only = Codec.snake.decodeFromString(AiTaskOut.serializer(), json)
+        assertFalse(only.postToChannel)
+        assertTrue(Codec.snake.decodeFromString(AiTaskOut.serializer(), """{"id":"t2"}""").postToChannel)
+        assertEquals("データベースにだけ：関連研究 · 前回 4 件を追加", AiTasks.databaseLine(only)?.text)
+        assertTrue(AiTasks.lastLine(only)!!.contains(" · データベースに足しました"))
+        assertTrue(AiTasks.lastLine(only.copy(postToChannel = true))!!.contains(" · 投稿しました"))
+
+        val en = XmlStrings.load("values-en")
+        val zh = XmlStrings.load("values-b+zh+Hans")
+        assertEquals("Only to the database: %1\$s", en.strings["ai_tasks_database_only"])
+        assertEquals("Added to the database", en.strings["ai_tasks_status_added"])
+        assertEquals("只添加到数据库：%1\$s", zh.strings["ai_tasks_database_only"])
+        assertEquals("已添加到数据库", zh.strings["ai_tasks_status_added"])
     }
 
     @Test fun theWordsAreInEveryLanguage() {

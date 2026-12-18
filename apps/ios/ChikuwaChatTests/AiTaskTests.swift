@@ -279,6 +279,35 @@ final class AiTaskTests: XCTestCase {
         XCTAssertEqual(R.databaseText(unreadable), "数据库：（无法读取的数据库） · 无法添加到数据库：gone")
     }
 
+    // MARK: M250, only to the database
+
+    /// `post_to_channel` decodes when sent and is true from a server before M250; a task that only adds to its database
+    /// says so in both lines, in the three languages.
+    func testATaskThatOnlyAddsToItsDatabase() throws {
+        let only = try decode(AiTaskOut.self, """
+        {"id": "t1", "name": "論文", "database_id": "d1", "database_title": "関連研究", "post_to_channel": false,
+         "last_run_at": "2026-12-18T00:00:00Z", "last_status": "posted", "last_database_state": "done", "last_database_added": 4,
+         "last_database_merged": 0}
+        """)
+        XCTAssertFalse(only.postToChannel)
+        XCTAssertTrue(try decode(AiTaskOut.self, #"{"id": "t2"}"#).postToChannel, "a server before M250")
+        XCTAssertEqual(R.databaseText(only), "データベースにだけ：関連研究 · 前回 4 件を追加")
+        XCTAssertTrue(R.lastText(only)?.hasSuffix(" · データベースに足しました") == true)
+        var posting = only
+        posting.postToChannel = true
+        XCTAssertTrue(R.lastText(posting)?.hasSuffix(" · 投稿しました") == true)
+
+        let language = UILanguage.shared
+        let before = language.choice
+        defer { language.set(before) }
+        language.set(.en)
+        XCTAssertEqual(R.databaseText(only), "Only to the database: 関連研究 · Last time 4 added")
+        XCTAssertTrue(R.lastText(only)?.hasSuffix(" · Added to the database") == true)
+        language.set(.zhHans)
+        XCTAssertEqual(R.databaseText(only), "只添加到数据库：関連研究 · 上次添加了 4 篇")
+        XCTAssertTrue(R.lastText(only)?.hasSuffix(" · 已添加到数据库") == true)
+    }
+
     // MARK: which actions a row offers
 
     func testActionsFollowCanManagePausedAndRunning() {

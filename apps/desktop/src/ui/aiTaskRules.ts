@@ -1,6 +1,7 @@
 /**
  * M196 (docs/AI.md §15): the pure parts of the AI bots' 「定期のしごと」 (scheduled tasks; for now the paper digest):
- * the form's draft and what it sends, and the lines the list shows. M241 (§15.14): members' tasks from a channel.
+ * the form's draft and what it sends, and the lines the list shows. M241 (§15.14): members' tasks from a channel. M250
+ * (§15.16): a task that only adds its papers to its database.
  */
 import type { AiMemberTaskCreate, AiStatusOut, AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskSources, AiTaskUpdate } from "../api/ai";
 import type { PageItem } from "../api/types";
@@ -52,6 +53,8 @@ export interface TaskDraft {
   enabled: boolean;
   /** M248 (docs/AI.md §15.15): the database the posted papers also go to ("" = none). */
   databaseId: string;
+  /** M250 (§15.16): false: the papers only go to the database (needs one; J-STAGE off). */
+  postToChannel: boolean;
 }
 
 export function emptyTaskDraft(tz: string, channelId = ""): TaskDraft {
@@ -73,6 +76,7 @@ export function emptyTaskDraft(tz: string, channelId = ""): TaskDraft {
     postWhenEmpty: false,
     enabled: true,
     databaseId: "",
+    postToChannel: true,
   };
 }
 
@@ -96,6 +100,7 @@ export function draftFromTask(task: AiTaskOut): TaskDraft {
     postWhenEmpty: task.post_when_empty,
     enabled: task.enabled,
     databaseId: task.database_id ?? "",
+    postToChannel: task.post_to_channel !== false,
   };
 }
 
@@ -124,6 +129,8 @@ function feeds(draft: TaskDraft): NonNullable<AiTaskCreate["feeds"]> {
 }
 
 export function taskCreateBody(draft: TaskDraft): AiTaskCreate {
+  // M250: a task that only adds to its database has J-STAGE off (its papers are never kept there).
+  const databaseOnly = !draft.postToChannel;
   return {
     kind: "paper_digest",
     name: draft.name.trim(),
@@ -133,7 +140,7 @@ export function taskCreateBody(draft: TaskDraft): AiTaskCreate {
     schedule: schedule(draft),
     tz: draft.tz,
     max_items: draft.maxItems,
-    sources: { ...draft.sources },
+    sources: databaseOnly ? { ...draft.sources, jstage: false } : { ...draft.sources },
     arxiv_categories: splitList(draft.categories, /[\s,、]+/),
     venues: venues(draft),
     feeds: feeds(draft),
@@ -141,6 +148,7 @@ export function taskCreateBody(draft: TaskDraft): AiTaskCreate {
     post_when_empty: draft.postWhenEmpty,
     enabled: draft.enabled,
     database_id: draft.databaseId || null,
+    post_to_channel: !databaseOnly,
   };
 }
 
@@ -174,6 +182,7 @@ export function taskPatch(task: AiTaskOut, draft: TaskDraft): AiTaskUpdate {
   if (body.post_when_empty !== task.post_when_empty) patch.post_when_empty = body.post_when_empty;
   if (body.enabled !== task.enabled) patch.enabled = body.enabled;
   if ((body.database_id ?? null) !== (task.database_id ?? null)) patch.database_id = body.database_id ?? null;
+  if (draft.postToChannel !== (task.post_to_channel !== false)) patch.post_to_channel = draft.postToChannel;
   return patch;
 }
 
@@ -183,6 +192,7 @@ const ISSN = /^\d{4}-?\d{3}[\dXx]$/;
 export function taskDraftProblem(draft: TaskDraft): string | null {
   if (!draft.name.trim()) return t("aiTasks.problem.name");
   if (!draft.channelId) return t("aiTasks.problem.channel");
+  if (!draft.postToChannel && !draft.databaseId) return t("aiTasks.problem.databaseRequired");
   if (draft.instructions.length > TASK_INSTRUCTIONS_MAX) return t("aiTasks.problem.instructions", { max: TASK_INSTRUCTIONS_MAX });
   if (draft.kind === "weekly" && draft.weekdays.length === 0) return t("aiTasks.problem.weekdays");
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time)) return t("aiTasks.problem.time");
@@ -206,7 +216,9 @@ export function taskScheduleLabel(task: Pick<AiTaskOut, "schedule" | "tz">, loca
 /** The last run as one line: 「11/30 (月) 9:00 · 投稿しました · $0.08」, or the error. Null before any run. */
 export function lastRunLine(task: AiTaskOut): string | null {
   if (!task.last_run_at || !task.last_status) return null;
-  const parts = [shortDateTime(task.last_run_at), t(`aiTasks.status.${task.last_status}`)];
+  // M250: a task that only adds to its database ends its runs posted, without a post.
+  const status = task.last_status === "posted" && task.post_to_channel === false ? t("aiTasks.status.added") : t(`aiTasks.status.${task.last_status}`);
+  const parts = [shortDateTime(task.last_run_at), status];
   if (task.last_cost_usd != null) parts.push(formatUsd(task.last_cost_usd));
   return parts.join(" · ");
 }
@@ -263,6 +275,10 @@ export function databaseChoices(
 export function runOutcome(run: AiTaskRunOut): string {
   if (run.status === "failed") return t("aiTasks.outcome.failed", { error: run.error ?? "" });
   if (run.status === "empty") return t("aiTasks.outcome.empty");
+  // M250: posted without a message: the papers went only to the database.
+  if (run.status === "posted" && !run.message_id && run.database_state === "done") {
+    return t("aiTasks.outcome.added", { count: (run.database_added ?? 0) + (run.database_merged ?? 0) });
+  }
   if (run.status === "posted") return t("aiTasks.outcome.posted", { count: run.picked_count });
   if (run.status === "preview") return run.body ? t("aiTasks.outcome.preview", { count: run.picked_count }) : t("aiTasks.outcome.previewEmpty");
   return t("aiTasks.running");

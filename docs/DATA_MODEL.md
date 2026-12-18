@@ -2085,6 +2085,7 @@ CREATE TABLE ai_tasks (
   created_by uuid REFERENCES users(id) ON DELETE SET NULL,
   owner_id uuid REFERENCES users(id) ON DELETE CASCADE,  -- M241 (0153)：チャンネルの画面から作った人。NULL = 管理画面の管理者のしごと
   database_id uuid REFERENCES wiki_pages(id) ON DELETE SET NULL,  -- M248 (0156)：投稿した論文も足すデータベース（AI.md §15.15）
+  post_to_channel boolean NOT NULL DEFAULT true,  -- M250 (0157)：false = 投稿せず、データベースにだけ足す（AI.md §15.16）
   created_at, updated_at timestamptz NOT NULL
 );
 CREATE INDEX ai_tasks_due_idx ON ai_tasks (next_run_at) WHERE enabled;

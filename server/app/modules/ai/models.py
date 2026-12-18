@@ -284,6 +284,11 @@ class AiTask(Base):
     database_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("wiki_pages.id", ondelete="SET NULL")
     )
+    # M250 (docs/AI.md §15.16): false for a task that only adds its papers to its database (then
+    # required), posting nothing in its channel (still the task's home).
+    post_to_channel: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )

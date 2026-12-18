@@ -16,6 +16,8 @@ Flow:
    The posted papers are remembered with the message in the same transaction.
 3. A preview (今すぐ試す) does all of it but posting: the would-be post goes back to the admin
    (its model call counts against the budget). 今すぐ投稿 is a real run now.
+4. M250 (docs/AI.md §15.16): a task that does not post (`post_to_channel` false) writes the picks
+   to its database instead (task_database.write_run), then remembers those that went in.
 
 Only paper metadata and the task's own instructions go to the model's provider; no message of
 the lab is ever sent (docs/AI.md §15.10).
@@ -211,6 +213,22 @@ def _sources_dict(data: Any) -> dict[str, Any]:
     return dict(data.model_dump(mode="json"))
 
 
+def _check_delivery(
+    post_to_channel: bool, database_id: uuid.UUID | None, sources: dict[str, Any]
+) -> None:
+    """M250: a task that does not post needs its database, and no J-STAGE (its papers are never
+    written to a database, docs/AI.md §15.8: they would go nowhere)."""
+    if post_to_channel:
+        return
+    if database_id is None:
+        raise bad_request("ai_task_database_required", "A task that does not post needs a database")
+    if sources.get("jstage"):
+        raise bad_request(
+            "ai_task_jstage_database_only",
+            "J-STAGE cannot be used by a task that only adds to a database",
+        )
+
+
 async def create_task(
     db: AsyncSession, actor: User, agent_id: uuid.UUID, data: AiTaskCreate
 ) -> AiTaskOut:
@@ -231,6 +249,7 @@ async def _insert_task(
         raise conflict(
             "too_many_ai_tasks", f"A bot has at most {MAX_TASKS_PER_AGENT} scheduled tasks"
         )
+    _check_delivery(data.post_to_channel, data.database_id, _sources_dict(data.sources))
     channel = await _target_channel(db, agent, channel_id)
     if data.database_id is not None:
         # M248: the maker (who makes the rows) needs edit access there.
@@ -258,6 +277,7 @@ async def _insert_task(
         created_by=actor.id,
         owner_id=owner_id,
         database_id=data.database_id,
+        post_to_channel=data.post_to_channel,
         created_at=now,
         updated_at=now,
     )
@@ -323,6 +343,9 @@ async def _apply_update(
             writer = await db.get(User, writer_id) if writer_id else None
             await task_database.check_target(db, writer or actor, data.database_id)
         task.database_id = data.database_id
+    if data.post_to_channel is not None:
+        task.post_to_channel = data.post_to_channel
+    _check_delivery(task.post_to_channel, task.database_id, task.sources or {})
     if data.schedule is not None:
         task.schedule = data.schedule.model_dump(mode="json")
         reschedule = True
@@ -708,6 +731,8 @@ class _Context:
     # M248 (docs/AI.md §15.15): the database the posted papers also go to, and who writes them.
     database_id: uuid.UUID | None = None
     writer_id: uuid.UUID | None = None
+    # M250 (docs/AI.md §15.16): false: the picks only go to the database.
+    post_to_channel: bool = True
 
 
 class _Retry(Exception):
@@ -745,6 +770,9 @@ async def _problem(
         return GONE_CHANNEL
     if channel.is_archived:
         return ARCHIVED
+    if not task.post_to_channel:
+        # M250: nothing is posted there (the channel stays the task's home): the bot need not be in.
+        return None
     if await channels.membership_of(db, agent.bot_user_id, channel.id) is None:
         return NOT_MEMBER
     if channel.type != "public" and not agent.allow_private:
@@ -811,6 +839,10 @@ async def _load(
         if run.attempts > MAX_ATTEMPTS:
             return None, run, STUCK
         problem = await _problem(db, task, agent, posting=run.trigger != "preview")
+        if problem is None and run.trigger != "preview" and not task.post_to_channel:
+            # M250: the database is all such a run has; nothing is spent when it cannot be written.
+            writer_id = task_database.writer_of(task)
+            problem = await task_database.problem(db, writer_id, task.database_id)
         if problem is not None or agent is None:
             return None, run, problem or GONE_AGENT
         ctx = _Context(
@@ -834,6 +866,7 @@ async def _load(
             venue_names=[v["name"] for v in task.venues or []],
             database_id=task.database_id,
             writer_id=task_database.writer_of(task),
+            post_to_channel=task.post_to_channel,
         )
         return ctx, run, None
 
@@ -1196,6 +1229,76 @@ async def _post(
         await db.commit()
 
 
+async def _store(database: Database, ctx: _Context, picks: list[dict[str, Any]]) -> None:
+    """M250 (docs/AI.md §15.16): a task that only adds to its database. Its rows are written first
+    (each keyed by the run: a repeated attempt doubles nothing); then the papers that went in are
+    remembered and the run ends (posted, without a message), in one transaction. Nothing went in:
+    the run fails with why, its papers left unremembered (the next run may pick them again)."""
+    async with database.session_factory() as db:
+        run = await _owned(db, ctx)
+        if run is None:
+            await db.commit()
+            return
+        task = await task_repo.get_task(db, ctx.task_id)
+        agent = await repo.get_agent_any(db, ctx.agent_id)
+        if task is None:
+            await db.commit()
+            raise _Fail("定期のしごとが削除されました")
+        problem = await _problem(db, task, agent, posting=True)
+        await db.commit()
+    if problem is not None:
+        raise _Fail(problem)
+    outcome = await task_database.write_run(database, ctx.run_id)
+    if outcome.failed:
+        raise _Fail(outcome.error or task_database.GONE)
+    async with database.session_factory() as db:
+        run = await _owned(db, ctx)
+        if run is None:
+            await db.commit()
+            return
+        task = await task_repo.get_task(db, ctx.task_id, for_update=True)
+        if task is None:
+            await db.commit()
+            raise _Fail("定期のしごとが削除されました")
+        now = utcnow()
+        written = outcome.written
+        await task_repo.remember_items(
+            db,
+            [
+                {**row, "task_id": task.id, "message_id": None, "posted_at": now}
+                for row in picks
+                if row["key"] in written.keys
+            ],
+        )
+        if run.ai_run_id is not None:
+            await _settle_ai_run(db, run.ai_run_id, error=None, now=now)
+        run.status = "posted"
+        run.message_id = None
+        run.error = None
+        run.database_state = "done"
+        run.database_added = written.made
+        run.database_merged = written.merged
+        run.database_error = outcome.error
+        run.database_rows = None
+        run.finished_at = now
+        run.locked_until = None
+        run.candidates = None
+        _note_on_task(task, run, now)
+        await db.commit()
+
+
+async def _deliver(
+    database: Database, ctx: _Context, body: str, picks: list[dict[str, Any]]
+) -> None:
+    """The picks to their places: the post (and the database after it, M248), or only the
+    database (M250)."""
+    if not ctx.post_to_channel:
+        await _store(database, ctx, picks)
+        return
+    await _post(database, ctx, body, picks, "posted")
+    await task_database.fill(database, ctx.run_id)
+
+
 async def _execute(
     database: Database,
     runtime: AiRuntime,
@@ -1211,8 +1314,7 @@ async def _execute(
     try:
         # A crash after the model answered and before the post: post what was kept.
         if run.body is not None and run.picks is not None and ctx.trigger != "preview":
-            await _post(database, ctx, run.body, list(run.picks), "posted")
-            await task_database.fill(database, run_id)
+            await _deliver(database, ctx, run.body, list(run.picks))
             return
         candidates = await _candidates(database, http, ctx, run)
         if not candidates:
@@ -1263,8 +1365,7 @@ async def _execute(
             current.body, current.picks = body, picks
             current.database_rows = rows or None
             await db.commit()
-        await _post(database, ctx, body, picks, "posted")
-        await task_database.fill(database, run_id)
+        await _deliver(database, ctx, body, picks)
     except _Retry as exc:
         await _later(database, ctx, str(exc))
     except _Fail as exc:
@@ -1277,8 +1378,10 @@ async def _execute(
 
 async def _finish_empty(database: Database, ctx: _Context) -> None:
     """Nothing new or relevant: nothing posted (status empty), or the short notice when the task
-    posts even then. A preview shows the notice it would post (or none)."""
+    posts even then (M250: never for a task that does not post). A preview shows the notice it
+    would post (or none)."""
     text = digest.empty_post(ctx.language, ctx.period)
+    notice = ctx.post_when_empty and ctx.post_to_channel
     if ctx.trigger == "preview":
         await _end(
             database,
@@ -1286,10 +1389,10 @@ async def _finish_empty(database: Database, ctx: _Context) -> None:
             ctx.run_id,
             ctx.generation,
             status="preview",
-            body=text if ctx.post_when_empty else "",
+            body=text if notice else "",
         )
         return
-    if ctx.post_when_empty:
+    if notice:
         await _post(database, ctx, text, [], "empty")
         return
     await _end(database, ctx, ctx.run_id, ctx.generation, status="empty")

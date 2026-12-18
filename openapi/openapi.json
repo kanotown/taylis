@@ -3486,6 +3486,11 @@
             "title": "Name",
             "type": "string"
           },
+          "post_to_channel": {
+            "default": true,
+            "title": "Post To Channel",
+            "type": "boolean"
+          },
           "post_when_empty": {
             "default": false,
             "title": "Post When Empty",
@@ -4146,6 +4151,11 @@
             "title": "Name",
             "type": "string"
           },
+          "post_to_channel": {
+            "default": true,
+            "title": "Post To Channel",
+            "type": "boolean"
+          },
           "post_when_empty": {
             "default": false,
             "title": "Post When Empty",
@@ -4464,6 +4474,11 @@
               }
             ],
             "title": "Owner Id"
+          },
+          "post_to_channel": {
+            "default": true,
+            "title": "Post To Channel",
+            "type": "boolean"
           },
           "post_when_empty": {
             "title": "Post When Empty",
@@ -4961,6 +4976,17 @@
               }
             ],
             "title": "Name"
+          },
+          "post_to_channel": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post To Channel"
           },
           "post_when_empty": {
             "anyOf": [

@@ -276,7 +276,14 @@ export function AiTasksDialog({ controller, agent, onClose }: { controller: AppC
           onDelete={() => { const target = deleting; void change(() => routes.remove(target.id)).then((error) => { report(error); setDeleting(null); }); }}
         />
       )}
-      {preview && <PreviewDialog controller={controller} run={preview} onClose={() => setPreview(null)} />}
+      {preview && (
+        <PreviewDialog
+          controller={controller}
+          run={preview}
+          databaseOnly={Array.isArray(rows) && rows.find((r) => r.id === preview.task_id)?.post_to_channel === false}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </Modal>
   );
 }
@@ -331,7 +338,7 @@ export function TaskRow({ row, run, busy, localTz, place, maker, actions, onStar
       {row.database_id && (
         <div className="flex flex-wrap items-center gap-1 text-xs text-muted" data-testid="ai-task-database">
           <Database size={12} className="shrink-0" />
-          <span>{t("aiTasks.database.to", { title: row.database_title ?? t("aiTasks.database.unreadable") })}</span>
+          <span>{t(row.post_to_channel === false ? "aiTasks.database.only" : "aiTasks.database.to", { title: row.database_title ?? t("aiTasks.database.unreadable") })}</span>
           {database && <span className={cn(row.last_database_state === "failed" && "text-danger")}>{`· ${database}`}</span>}
         </div>
       )}
@@ -343,7 +350,7 @@ export function TaskRow({ row, run, busy, localTz, place, maker, actions, onStar
                 <FlaskConical size={14} /> {t("aiTasks.preview")}
               </Button>
               <Button size="sm" variant="secondary" disabled={busy || !!run} onClick={() => onStart(false)}>
-                <Send size={14} /> {t("aiTasks.runNow")}
+                {row.post_to_channel === false ? <><Database size={14} /> {t("aiTasks.runNowAdd")}</> : <><Send size={14} /> {t("aiTasks.runNow")}</>}
               </Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={onEdit}>
                 <Pencil size={14} /> {t("canvas.edit")}
@@ -378,11 +385,17 @@ export function DeleteTaskDialog({ task, busy, onClose, onDelete }: { task: AiTa
   );
 }
 
-export function PreviewDialog({ controller, run, onClose }: { controller: AppController; run: AiTaskRunOut; onClose: () => void }) {
+export function PreviewDialog({ controller, run, databaseOnly = false, onClose }: {
+  controller: AppController;
+  run: AiTaskRunOut;
+  /** M250: the task only adds to its database (the papers are shown as what would be added). */
+  databaseOnly?: boolean;
+  onClose: () => void;
+}) {
   const store = controller.store;
   const counts = sourceCountsLine(run);
   return (
-    <Modal onClose={onClose} title={t("aiTasks.previewTitle")} className="w-[640px]">
+    <Modal onClose={onClose} title={t(databaseOnly ? "aiTasks.previewTitleDatabase" : "aiTasks.previewTitle")} className="w-[640px]">
       <div className="mt-3 space-y-3" data-testid="ai-task-preview">
         {run.status === "failed" ? (
           <p role="alert" className="rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-danger">{runOutcome(run)}</p>
@@ -623,15 +636,19 @@ export function TaskEditor({ controller, routes, target, task, busy, localTz, er
 
         <fieldset className="space-y-2 rounded-lg border border-line p-3">
           <legend className="px-1 text-xs font-medium text-muted">{t("aiTasks.sources")}</legend>
-          {SOURCE_KEYS.filter((key) => key !== "web_search" || offersWebSearch).map((key) => (
-            <label key={key} className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={draft.sources[key]} onChange={(e) => setSource(key, e.target.checked)} />
-              <span>
-                {t(`aiTasks.source.${key}`)}
-                <span className="block text-xs text-muted">{t(`aiTasks.source.${key}Note`)}</span>
-              </span>
-            </label>
-          ))}
+          {SOURCE_KEYS.filter((key) => key !== "web_search" || offersWebSearch).map((key) => {
+            // M250: J-STAGE's papers are never kept in a database: none for a task that only adds to one.
+            const blocked = key === "jstage" && !draft.postToChannel;
+            return (
+              <label key={key} className={cn("flex items-start gap-2 text-sm", blocked && "opacity-60")}>
+                <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" disabled={blocked} checked={draft.sources[key] && !blocked} onChange={(e) => setSource(key, e.target.checked)} />
+                <span>
+                  {t(`aiTasks.source.${key}`)}
+                  <span className="block text-xs text-muted">{blocked ? t("aiTasks.source.jstageDatabaseOnly") : t(`aiTasks.source.${key}Note`)}</span>
+                </span>
+              </label>
+            );
+          })}
           {draft.sources.arxiv && (
             <Field label={t("aiTasks.categories")} hint={t("aiTasks.categoriesNote")}>
               <Input value={draft.categories} placeholder="cs.CV eess.IV" onChange={(e) => set({ categories: e.target.value })} />
@@ -669,19 +686,36 @@ export function TaskEditor({ controller, routes, target, task, busy, localTz, er
           </Field>
         </div>
         <Field label={t("aiTasks.database.label")}>
-          <select className={SELECT} value={draft.databaseId} onChange={(e) => set({ databaseId: e.target.value })} data-testid="ai-task-database-select">
+          <select className={SELECT} value={draft.databaseId} onChange={(e) => set(e.target.value ? { databaseId: e.target.value } : { databaseId: "", postToChannel: true })} data-testid="ai-task-database-select">
             <option value="">{t("aiTasks.database.none")}</option>
             {databases.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
           </select>
           <span className="mt-1 block text-xs text-muted">{t("aiTasks.database.note")}</span>
         </Field>
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={draft.postWhenEmpty} onChange={(e) => set({ postWhenEmpty: e.target.checked })} />
-          <span>
-            {t("aiTasks.postWhenEmpty")}
-            <span className="block text-xs text-muted">{t("aiTasks.postWhenEmptyNote")}</span>
-          </span>
-        </label>
+        {draft.databaseId && (
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+              checked={!draft.postToChannel}
+              onChange={(e) => set(e.target.checked ? { postToChannel: false, sources: { ...draft.sources, jstage: false } } : { postToChannel: true })}
+              data-testid="ai-task-database-only"
+            />
+            <span>
+              {t("aiTasks.databaseOnly")}
+              <span className="block text-xs text-muted">{t("aiTasks.databaseOnlyNote")}</span>
+            </span>
+          </label>
+        )}
+        {draft.postToChannel && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" checked={draft.postWhenEmpty} onChange={(e) => set({ postWhenEmpty: e.target.checked })} />
+            <span>
+              {t("aiTasks.postWhenEmpty")}
+              <span className="block text-xs text-muted">{t("aiTasks.postWhenEmptyNote")}</span>
+            </span>
+          </label>
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={draft.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
           {t("admin.users.filter.active")}

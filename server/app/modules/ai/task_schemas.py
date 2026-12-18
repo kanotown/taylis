@@ -216,6 +216,9 @@ class AiTaskCreate(BaseModel):
     # M248 (docs/AI.md §15.15): a database of the Docs the posted papers also go to (one row each,
     # made by the task's maker, who needs edit access there).
     database_id: UUID | None = None
+    # M250 (docs/AI.md §15.16): false: the papers only go to the database (required then, and
+    # J-STAGE off: its papers are never written), nothing is posted in the channel.
+    post_to_channel: bool = True
 
     _name = field_validator("name")(_clean_name)
     _instructions = field_validator("instructions")(_clean_instructions)
@@ -261,6 +264,8 @@ class AiTaskUpdate(BaseModel):
     enabled: bool | None = None
     # M248: the database (null: no longer to any database).
     database_id: UUID | None = None
+    # M250: whether the papers are posted (false: only to the database).
+    post_to_channel: bool | None = None
 
     _name = field_validator("name")(_clean_name)
     _instructions = field_validator("instructions")(_clean_instructions)
@@ -339,6 +344,9 @@ class AiTaskOut(BaseModel):
     last_database_added: int | None = None
     last_database_merged: int | None = None
     last_database_error: str | None = None
+    # M250 (docs/AI.md §15.16): false: the papers only go to the database (a run then ends
+    # posted without a message_id).
+    post_to_channel: bool = True
     created_at: datetime
     updated_at: datetime
 
@@ -430,6 +438,7 @@ def to_task_out(
         last_database_added=last_run.database_added if last_run else None,
         last_database_merged=last_run.database_merged if last_run else None,
         last_database_error=last_run.database_error if last_run else None,
+        post_to_channel=row.post_to_channel,
         created_at=row.created_at,
         updated_at=row.updated_at,
     )

@@ -184,6 +184,9 @@ data class AiTaskSchedule(val kind: String = "weekly", val weekdays: List<Int> =
  * M248: `database_id`, the Docs database the posted papers also go to (null: none); `database_title` its title, null
  * when I may not read it; `last_database_state` pending / done / failed (a String, so a state a newer server adds
  * never breaks decoding), with `last_database_added` / `_merged` (already there) and `_error`. All absent before M248.
+ *
+ * M250: `post_to_channel` false for a task that only adds its papers to its database, posting nothing (its runs end
+ * posted without a message); absent before M250, read as true (every task posted).
  */
 @Serializable
 data class AiTaskOut(
@@ -207,6 +210,7 @@ data class AiTaskOut(
     val lastDatabaseAdded: Int? = null,
     val lastDatabaseMerged: Int? = null,
     val lastDatabaseError: String? = null,
+    val postToChannel: Boolean = true,
 )
 
 /**

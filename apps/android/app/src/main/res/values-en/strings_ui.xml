@@ -28,6 +28,7 @@
     <string name="ai_summary_not_found">Summary not found</string>
     <string name="ai_tasks_actions_for">Actions for \"%1$s\"</string>
     <string name="ai_tasks_database">Database: %1$s</string>
+    <string name="ai_tasks_database_only">Only to the database: %1$s</string>
     <string name="ai_tasks_database_added">Last time %1$d added</string>
     <string name="ai_tasks_database_added_merged">Last time %1$d added (%2$d already there)</string>
     <string name="ai_tasks_database_failed">Couldn\'t add to the database: %1$s</string>
@@ -58,6 +59,7 @@
     <string name="ai_tasks_status_empty">Nothing new</string>
     <string name="ai_tasks_status_failed">Failed</string>
     <string name="ai_tasks_status_posted">Posted</string>
+    <string name="ai_tasks_status_added">Added to the database</string>
     <string name="ai_tasks_title">Scheduled AI tasks</string>
     <string name="ai_this_months_ai_budget_has_been">This month\'s AI budget has been reached. Summaries are unavailable until next month.</string>
     <string name="ai_views_and">" and "</string>

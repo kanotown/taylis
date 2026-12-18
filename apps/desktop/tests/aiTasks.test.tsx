@@ -2,6 +2,7 @@
 /**
  * M196 (docs/AI.md §15): 管理 →「AI」→ a bot's 「定期のしごと」 — the list, the form, 今すぐ試す / 今すぐ投稿, the journal lookup.
  * M241 (§15.14): the channel details' 「AI の定期のしごと」 (members' tasks), the admin's switch and who made each task.
+ * M248 (§15.15): the papers also into a database; M250 (§15.16): only into the database.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +14,7 @@ import type { AppController } from "../src/state/app";
 import { Store } from "../src/sync/store";
 import type { ChannelState } from "../src/sync/types";
 import type { AdminWorkspaceSettingsOut, ChannelOut, UserMe, UserPublic } from "../src/api/types";
-import { canAddChannelTask, databaseChoices, databaseLine, emptyTaskDraft, memberTaskCreateBody, splitList, taskCreateBody, taskDraftProblem, taskMakerLine, taskPatch, taskScheduleLabel, draftFromTask, lastRunLine, sourceCountsLine } from "../src/ui/aiTaskRules";
+import { canAddChannelTask, databaseChoices, databaseLine, emptyTaskDraft, memberTaskCreateBody, splitList, taskCreateBody, taskDraftProblem, taskMakerLine, taskPatch, taskScheduleLabel, draftFromTask, lastRunLine, runOutcome, sourceCountsLine } from "../src/ui/aiTaskRules";
 import { AiTasksDialog, MemberTasksSwitch, taskPolling } from "../src/ui/AiTasks";
 import { ChannelAiTasks } from "../src/ui/ChannelAiTasks";
 
@@ -684,5 +685,87 @@ describe("a task's database (M248)", () => {
     expect(taskPatch(row, draftFromTask(row))).toEqual({});
     expect(taskPatch(row, { ...draftFromTask(row), databaseId: "db-gear" })).toEqual({ database_id: "db-gear" });
     expect(taskCreateBody({ ...emptyTaskDraft("Asia/Tokyo", "ch"), keywords: "x" }).database_id).toBeNull();
+  });
+});
+
+// --- M250 (docs/AI.md §15.16): only into the database ------------------------------------------------------------------
+
+describe("a task that only adds to its database (M250)", () => {
+  const PAGES = [{ id: "db-papers", kind: "database" as const, title: "関連研究データベース", my_level: "edit" as const }];
+
+  it("the switch comes with a database, turns J-STAGE and 「新しい論文が無いときも投稿する」 off, and is sent", async () => {
+    const { api } = channelSetup({ tasks: [], pages: PAGES });
+    await settle();
+    fireEvent.click(within(section()).getByRole("button", { name: "定期のしごとを追加" }));
+    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    expect(within(dialog).queryByTestId("ai-task-database-only")).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText(/検索の語/), { target: { value: "intraoral scan" } });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: /^J-STAGE/ }));
+    fireEvent.change(within(dialog).getByTestId("ai-task-database-select"), { target: { value: "db-papers" } });
+    fireEvent.click(within(dialog).getByTestId("ai-task-database-only"));
+    const jstage = within(dialog).getByRole("checkbox", { name: /^J-STAGE/ }) as HTMLInputElement;
+    expect(jstage.disabled).toBe(true);
+    expect(jstage.checked).toBe(false);
+    expect(within(dialog).getByText(/データベースにだけ足すしごとでは使えません/)).toBeTruthy();
+    expect(within(dialog).queryByText("新しい論文が無いときも投稿する")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "作成" }));
+    await settle();
+    expect(api.createChannelAiTask.mock.calls[0]![1]).toMatchObject({
+      database_id: "db-papers",
+      post_to_channel: false,
+      sources: expect.objectContaining({ jstage: false }),
+    });
+  });
+
+  it("taking the database away posts again", async () => {
+    const mine = memberTask({ owner_id: ME, can_manage: true, database_id: "db-papers", database_title: "関連研究データベース", post_to_channel: false });
+    const { api } = channelSetup({ tasks: [mine], pages: PAGES });
+    await settle();
+    fireEvent.click(within(within(section()).getAllByTestId("ai-task-row")[0]!).getByRole("button", { name: /編集/ }));
+    const dialog = screen.getByRole("dialog");
+    expect((within(dialog).getByTestId("ai-task-database-only") as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(within(dialog).getByTestId("ai-task-database-select"), { target: { value: "" } });
+    expect(within(dialog).queryByTestId("ai-task-database-only")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    await settle();
+    expect(api.updateAiTask).toHaveBeenCalledWith(mine.id, { database_id: null, post_to_channel: true });
+  });
+
+  it("the row says it only adds, with 「今すぐ足す」 and the last run as added", async () => {
+    const mine = memberTask({
+      owner_id: ME,
+      can_manage: true,
+      database_id: "db-papers",
+      database_title: "関連研究データベース",
+      post_to_channel: false,
+      last_run_at: "2026-12-18T00:00:00Z",
+      last_status: "posted",
+      last_database_state: "done",
+      last_database_added: 4,
+      last_database_merged: 0,
+    });
+    channelSetup({ tasks: [mine], pages: PAGES });
+    await settle();
+    const row = within(section()).getAllByTestId("ai-task-row")[0]!;
+    expect(within(row).getByTestId("ai-task-database").textContent).toBe("データベースにだけ：関連研究データベース· 前回 4 件を追加");
+    expect(within(row).getByTestId("ai-task-last").textContent).toContain("データベースに足しました");
+    expect(within(row).getByRole("button", { name: /今すぐ足す/ })).toBeTruthy();
+    expect(within(row).queryByRole("button", { name: /今すぐ投稿/ })).toBeNull();
+  });
+
+  it("rules", () => {
+    const draft = { ...emptyTaskDraft("Asia/Tokyo", "ch"), keywords: "x" };
+    expect(taskCreateBody(draft).post_to_channel).toBe(true);
+    expect(taskDraftProblem({ ...draft, postToChannel: false })).toBe("データベースにだけ足すときは、足し先のデータベースを選んでください");
+    const only = { ...draft, databaseId: "db-papers", postToChannel: false, sources: { ...draft.sources, jstage: true } };
+    expect(taskDraftProblem(only)).toBeNull();
+    expect(taskCreateBody(only)).toMatchObject({ post_to_channel: false, sources: { jstage: false } });
+    const row = task({ database_id: "db-papers", post_to_channel: false });
+    expect(draftFromTask(row).postToChannel).toBe(false);
+    expect(taskPatch(row, draftFromTask(row))).toEqual({});
+    expect(taskPatch(row, { ...draftFromTask(row), postToChannel: true })).toEqual({ post_to_channel: true });
+    expect(draftFromTask(task()).postToChannel).toBe(true); // a server before M250: every task posts
+    expect(runOutcome(run({ status: "posted", message_id: null, database_state: "done", database_added: 2, database_merged: 1 }))).toBe("3 件の論文をデータベースに足しました");
+    expect(runOutcome(run({ status: "posted", message_id: "m-1", picked_count: 2 }))).toBe("2 件の論文を投稿しました");
   });
 });

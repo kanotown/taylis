@@ -74,11 +74,15 @@ object AiTasks {
         else -> null
     }
 
-    /** 「前回：12/8 (月) 9:00 · 投稿しました」, a failure with its reason; null before any run. */
+    /**
+     * 「前回：12/8 (月) 9:00 · 投稿しました」 (M250: 「… · データベースに足しました」 for a task that only adds to its database),
+     * a failure with its reason; null before any run.
+     */
     fun lastLine(task: AiTaskOut, zone: ZoneId = ZoneId.systemDefault()): String? {
         val status = task.lastStatus ?: return null
         if (task.lastRunAt == null) return null
-        val line = listOfNotNull(Recurring.shortDateTime(task.lastRunAt, zone).ifEmpty { null }, statusLabel(status)).joinToString(" · ")
+        val label = if (status == "posted" && !task.postToChannel) L10n.str(R.string.ai_tasks_status_added) else statusLabel(status)
+        val line = listOfNotNull(Recurring.shortDateTime(task.lastRunAt, zone).ifEmpty { null }, label).joinToString(" · ")
         if (line.isEmpty()) return null
         val error = task.lastError?.takeIf { it.isNotBlank() }
         return if (status == "failed" && error != null) L10n.str(R.string.ai_tasks_last_failed, line, error) else L10n.str(R.string.ai_tasks_last, line)
@@ -89,12 +93,13 @@ object AiTasks {
     /**
      * M248 (§15.14): the database the posted papers also go to, null when the task has none. Its title, or
      * 「（読めないデータベース）」 when I may not read it; then 「前回 3 件を追加（1 件は既にあり）」 (with the error of a
-     * partly failed add), 「データベースに追加中」 or 「データベースに足せませんでした：…」. Choosing the database stays on
-     * the desktop and the web, as the rest of the form.
+     * partly failed add), 「データベースに追加中」 or 「データベースに足せませんでした：…」. M250: 「データベースにだけ：…」 for a
+     * task that posts nothing. Choosing the database stays on the desktop and the web, as the rest of the form.
      */
     fun databaseLine(task: AiTaskOut): AiTaskDatabaseLine? {
         if (task.databaseId == null) return null
-        val name = L10n.str(R.string.ai_tasks_database, task.databaseTitle ?: L10n.str(R.string.ai_tasks_database_unreadable))
+        val title = task.databaseTitle ?: L10n.str(R.string.ai_tasks_database_unreadable)
+        val name = L10n.str(if (task.postToChannel) R.string.ai_tasks_database else R.string.ai_tasks_database_only, title)
         val error = task.lastDatabaseError?.takeIf { it.isNotBlank() }
         val last = when (task.lastDatabaseState) {
             "done" -> {

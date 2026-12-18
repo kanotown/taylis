@@ -28,6 +28,7 @@
     <string name="ai_summary_not_found">要約が見つかりません</string>
     <string name="ai_tasks_actions_for">「%1$s」の操作</string>
     <string name="ai_tasks_database">データベース：%1$s</string>
+    <string name="ai_tasks_database_only">データベースにだけ：%1$s</string>
     <string name="ai_tasks_database_added">前回 %1$d 件を追加</string>
     <string name="ai_tasks_database_added_merged">前回 %1$d 件を追加（%2$d 件は既にあり）</string>
     <string name="ai_tasks_database_failed">データベースに足せませんでした：%1$s</string>
@@ -58,6 +59,7 @@
     <string name="ai_tasks_status_empty">新しい論文なし</string>
     <string name="ai_tasks_status_failed">失敗</string>
     <string name="ai_tasks_status_posted">投稿しました</string>
+    <string name="ai_tasks_status_added">データベースに足しました</string>
     <string name="ai_tasks_title">AI の定期のしごと</string>
     <string name="ai_this_months_ai_budget_has_been">今月の AI の予算の上限に達しました。来月まで要約は使えません</string>
     <string name="ai_views_and">" と "</string>

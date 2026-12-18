@@ -39,12 +39,15 @@ struct AiTaskOut: Identifiable, Equatable, Hashable {
     /// Papers already in the database (merged into their rows rather than added).
     var lastDatabaseMerged: Int?
     var lastDatabaseError: String?
+    /// M250: false for a task that only adds its papers to its database, posting nothing in the channel (true from a
+    /// server before M250: every task posted).
+    var postToChannel: Bool
 
     init(id: String, agentId: String = "", name: String, channelId: String = "", schedule: RecurringSchedule, tz: String = "",
          enabled: Bool = true, nextRunAt: String = "", lastRunAt: String? = nil, lastStatus: String? = nil, lastError: String? = nil,
          openRunId: String? = nil, ownerId: String? = nil, canManage: Bool = false, databaseId: String? = nil,
          databaseTitle: String? = nil, lastDatabaseState: String? = nil, lastDatabaseAdded: Int? = nil,
-         lastDatabaseMerged: Int? = nil, lastDatabaseError: String? = nil) {
+         lastDatabaseMerged: Int? = nil, lastDatabaseError: String? = nil, postToChannel: Bool = true) {
         self.id = id
         self.agentId = agentId
         self.name = name
@@ -65,6 +68,7 @@ struct AiTaskOut: Identifiable, Equatable, Hashable {
         self.lastDatabaseAdded = lastDatabaseAdded
         self.lastDatabaseMerged = lastDatabaseMerged
         self.lastDatabaseError = lastDatabaseError
+        self.postToChannel = postToChannel
     }
 }
 
@@ -72,6 +76,7 @@ extension AiTaskOut: Decodable {
     private enum CodingKeys: String, CodingKey {
         case id, agentId, name, channelId, schedule, tz, enabled, nextRunAt, lastRunAt, lastStatus, lastError, openRunId, ownerId, canManage
         case databaseId, databaseTitle, lastDatabaseState, lastDatabaseAdded, lastDatabaseMerged, lastDatabaseError
+        case postToChannel
     }
 
     init(from decoder: Decoder) throws {
@@ -96,6 +101,7 @@ extension AiTaskOut: Decodable {
         lastDatabaseAdded = try? c.decodeIfPresent(Int.self, forKey: .lastDatabaseAdded)
         lastDatabaseMerged = try? c.decodeIfPresent(Int.self, forKey: .lastDatabaseMerged)
         lastDatabaseError = try? c.decodeIfPresent(String.self, forKey: .lastDatabaseError)
+        postToChannel = (try? c.decodeIfPresent(Bool.self, forKey: .postToChannel)) ?? true
     }
 }
 

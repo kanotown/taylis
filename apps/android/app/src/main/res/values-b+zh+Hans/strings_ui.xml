@@ -28,6 +28,7 @@
     <string name="ai_summary_not_found">找不到总结</string>
     <string name="ai_tasks_actions_for">「%1$s」的操作</string>
     <string name="ai_tasks_database">数据库：%1$s</string>
+    <string name="ai_tasks_database_only">只添加到数据库：%1$s</string>
     <string name="ai_tasks_database_added">上次添加了 %1$d 篇</string>
     <string name="ai_tasks_database_added_merged">上次添加了 %1$d 篇（%2$d 篇已存在）</string>
     <string name="ai_tasks_database_failed">无法添加到数据库：%1$s</string>
@@ -58,6 +59,7 @@
     <string name="ai_tasks_status_empty">没有新论文</string>
     <string name="ai_tasks_status_failed">失败</string>
     <string name="ai_tasks_status_posted">已发布</string>
+    <string name="ai_tasks_status_added">已添加到数据库</string>
     <string name="ai_tasks_title">AI 定期任务</string>
     <string name="ai_this_months_ai_budget_has_been">本月的 AI 预算已用完。下个月之前无法使用总结。</string>
     <string name="ai_views_and">" 和"</string>

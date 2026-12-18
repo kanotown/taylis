@@ -2280,6 +2280,16 @@
    "ja": "しごとを作った人がこのデータベースを編集できません",
    "en": "The task's maker can't edit this database.",
    "zh-Hans": "任务创建者无法编辑此数据库。"
+  },
+  "ai_task_database_required": {
+   "ja": "チャンネルに投稿しないしごとには、足し先のデータベースが必要です",
+   "en": "A task that doesn't post to the channel needs a database to add to.",
+   "zh-Hans": "不在频道中发布的任务需要指定要添加到的数据库。"
+  },
+  "ai_task_jstage_database_only": {
+   "ja": "データベースにだけ足すしごとでは J-STAGE を使えません（J-STAGE の論文はデータベースに保存できません）",
+   "en": "J-STAGE can't be used by a task that only adds to a database (J-STAGE papers can't be kept in a database).",
+   "zh-Hans": "仅添加到数据库的任务不能使用 J-STAGE（J-STAGE 的论文不能保存在数据库中）。"
   }
  },
  "status": {

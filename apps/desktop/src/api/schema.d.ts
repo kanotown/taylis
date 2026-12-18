@@ -10341,6 +10341,11 @@ export interface components {
             /** Name */
             name: string;
             /**
+             * Post To Channel
+             * @default true
+             */
+            post_to_channel: boolean;
+            /**
              * Post When Empty
              * @default false
              */
@@ -10579,6 +10584,11 @@ export interface components {
             /** Name */
             name: string;
             /**
+             * Post To Channel
+             * @default true
+             */
+            post_to_channel: boolean;
+            /**
              * Post When Empty
              * @default false
              */
@@ -10687,6 +10697,11 @@ export interface components {
             open_run_id?: string | null;
             /** Owner Id */
             owner_id?: string | null;
+            /**
+             * Post To Channel
+             * @default true
+             */
+            post_to_channel: boolean;
             /** Post When Empty */
             post_when_empty: boolean;
             /** Schedule */
@@ -10844,6 +10859,8 @@ export interface components {
             max_items?: number | null;
             /** Name */
             name?: string | null;
+            /** Post To Channel */
+            post_to_channel?: boolean | null;
             /** Post When Empty */
             post_when_empty?: boolean | null;
             /** Schedule */

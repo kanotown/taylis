@@ -17,12 +17,17 @@ The rows are kept on the run before the post (`database_rows`) and written after
 (`database_state` pending → done / failed). Every write has an idempotency key from the run, so
 the loop may write a pending run again (a crash in between) without doubling anything. A problem
 here never fails the post: the run says why (`database_error`).
+
+M250 (docs/AI.md §15.16): a task that does not post (`post_to_channel` false) has only this. Its
+run writes the rows while it still holds the run (`write_run`); the papers that went in are then
+remembered and the run ends (tasks._store). Nothing went in: the run fails, so the papers may be
+picked again.
 """
 
 import logging
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
@@ -112,6 +117,25 @@ async def check_target(db: AsyncSession, writer: User, database_id: uuid.UUID) -
             "The task's maker needs edit access to the database",
         )
     return page
+
+
+async def problem(
+    db: AsyncSession, writer_id: uuid.UUID | None, database_id: uuid.UUID | None
+) -> str | None:
+    """M250: why the task's rows could not be written now (None: they can), before a run of a task
+    that only adds to its database spends anything."""
+    if database_id is None:
+        return GONE
+    writer = await db.get(User, writer_id) if writer_id else None
+    if writer is None or not writer.is_active:
+        return NO_WRITER
+    page = await db.get(WikiPage, database_id)
+    rank = await wiki_access.level_of(db, writer, database_id) if page is not None else 0
+    if page is None or page.deleted_at is not None or page.kind != "database" or rank < 1:
+        return GONE
+    if rank < EDIT:
+        return NOT_EDITABLE
+    return None
 
 
 async def title_for(db: AsyncSession, reader: User | None, database_id: uuid.UUID) -> str | None:
@@ -406,29 +430,48 @@ async def _write_row(
         return True
 
 
-async def _write(database: Database, job: _Job) -> tuple[int, int, list[str]]:
-    """The run's rows into the task's database: (made, merged, the rows' problems)."""
+@dataclass
+class Written:
+    """What one run's rows came to: rows made, existing rows the channel was added to, the keys of
+    the papers that went in (either way), and the rows' problems (error codes)."""
+
+    made: int = 0
+    merged: int = 0
+    keys: set[str] = field(default_factory=set)
+    problems: list[str] = field(default_factory=list)
+
+
+async def _write(database: Database, job: _Job) -> Written:
+    """The run's rows into the task's database."""
     fields, option = await _prepare(database, job)
     base = get_settings().public_base_url.strip().rstrip("/")
     post = f"{base}/m/{job.message_id}" if base and job.message_id else None
-    made = merged = 0
-    problems: list[str] = []
+    out = Written()
     for row in job.rows:
         try:
             if await _write_row(database, job, fields, option, post, row):
-                made += 1
+                out.made += 1
             else:
-                merged += 1
+                out.merged += 1
+            out.keys.add(str(row.get("key") or row.get("title")))
         except AppError as exc:
-            problems.append(exc.code)
+            out.problems.append(exc.code)
             log.warning("AI task run %s: a database row failed (%s)", job.run_id, exc.code)
-    return made, merged, problems
+    return out
 
 
-async def _job(database: Database, run_id: uuid.UUID) -> _Job | None:
+def _rows_error(written: Written) -> str | None:
+    if not written.problems:
+        return None
+    return f"{len(written.problems)} 件を足せませんでした（{written.problems[0]}）"
+
+
+async def _job(database: Database, run_id: uuid.UUID, *, pending: bool = True) -> _Job | None:
+    """The run's rows to write: a posted run's while pending (M248); `pending` False: a run that
+    only adds to the database, still under way (M250)."""
     async with database.session_factory() as db:
         run = await task_repo.get_task_run(db, run_id)
-        if run is None or run.database_state != "pending":
+        if run is None or (pending and run.database_state != "pending"):
             return None
         task = await task_repo.get_task(db, run.task_id)
         if task is None:
@@ -453,9 +496,8 @@ async def fill(database: Database, run_id: uuid.UUID) -> None:
         state, error = "done", None
         made = merged = 0
         try:
-            made, merged, problems = await _write(database, job)
-            if problems:
-                error = f"{len(problems)} 件を足せませんでした（{problems[0]}）"
+            written = await _write(database, job)
+            made, merged, error = written.made, written.merged, _rows_error(written)
         except _Problem as exc:
             state, error = "failed", str(exc)
         except AppError as exc:
@@ -472,6 +514,35 @@ async def fill(database: Database, run_id: uuid.UUID) -> None:
     except Exception:
         log.exception("AI task run %s: writing its database rows crashed", run_id)
         await _give_up(database, run_id)
+
+
+@dataclass
+class Outcome:
+    """M250: how a run that only adds to its database wrote its rows. `error`: why nothing could be
+    written at all (`written` empty then), else how many rows failed (or None)."""
+
+    written: Written
+    error: str | None
+    failed: bool
+
+
+async def write_run(database: Database, run_id: uuid.UUID) -> Outcome:
+    """M250 (docs/AI.md §15.16): the rows of a run of a task that only adds to its database, written
+    while the run is still under way. A database problem is told, not raised; anything else (the
+    database server, a bug) is raised, and the run is tried again (the writes are keyed by the
+    run: nothing doubles)."""
+    job = await _job(database, run_id, pending=False)
+    if job is None:
+        return Outcome(Written(), None, False)
+    try:
+        written = await _write(database, job)
+    except _Problem as exc:
+        return Outcome(Written(), str(exc), True)
+    except AppError as exc:
+        return Outcome(Written(), f"データベースに足せませんでした（{exc.code}）", True)
+    if job.rows and not written.keys:
+        return Outcome(written, f"データベースに足せませんでした（{written.problems[0]}）", True)
+    return Outcome(written, _rows_error(written), False)
 
 
 async def _give_up(database: Database, run_id: uuid.UUID) -> None:

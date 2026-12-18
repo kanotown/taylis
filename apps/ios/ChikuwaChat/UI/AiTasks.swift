@@ -63,13 +63,14 @@ enum AiTaskRules {
         return tr("作った人：\(userName(owner) ?? "?")")
     }
 
-    /// The last run in one line: 「前回：12/7 (月) 9:00 · 投稿しました」, 「… · 新しい論文なし」, 「… · 失敗：<why>」. nil
-    /// before the first run.
+    /// The last run in one line: 「前回：12/7 (月) 9:00 · 投稿しました」 (M250: 「… · データベースに足しました」 for a task that
+    /// only adds to its database), 「… · 新しい論文なし」, 「… · 失敗：<why>」. nil before the first run.
     static func lastText(_ task: AiTaskOut) -> String? {
         guard let at = task.lastRunAt, !at.isEmpty, let status = task.lastStatus else { return nil }
         let when = RecurringRules.shortDateTime(at)
         switch status {
-        case "posted": return tr("前回：\(when) · 投稿しました")
+        case "posted":
+            return task.postToChannel ? tr("前回：\(when) · 投稿しました") : tr("前回：\(when) · データベースに足しました")
         case "empty": return tr("前回：\(when) · 新しい論文なし")
         case "failed":
             guard let error = task.lastError?.trimmingCharacters(in: .whitespacesAndNewlines), !error.isEmpty else { return tr("前回：\(when) · 失敗") }
@@ -81,8 +82,8 @@ enum AiTaskRules {
     /// M248: the database the task's posted papers also go to, and how the last run's went there, in one line:
     /// 「データベース：論文リスト · 前回 3 件を追加（1 件は既にあり）」, 「… · データベースに追加中」,
     /// 「… · データベースに足せませんでした：<why>」. A database the reader may not read is named as such (the server
-    /// sends no title then). nil when the task adds to none (or the server is before M248). Choosing the database stays
-    /// on the desktop and the web.
+    /// sends no title then). nil when the task adds to none (or the server is before M248). M250: 「データベースにだけ：…」
+    /// for a task that posts nothing. Choosing the database stays on the desktop and the web.
     static func databaseText(_ task: AiTaskOut) -> String? {
         guard let id = task.databaseId, !id.isEmpty else { return nil }
         let title: String
@@ -91,7 +92,7 @@ enum AiTaskRules {
         } else {
             title = tr("（読めないデータベース）")
         }
-        let text = tr("データベース：\(title)")
+        let text = task.postToChannel ? tr("データベース：\(title)") : tr("データベースにだけ：\(title)")
         guard let result = databaseResultText(task) else { return text }
         return text + " · " + result
     }
