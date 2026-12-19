@@ -157,7 +157,7 @@ Use Keychain for authentication secrets.
 
 Use APNs for remote push notifications.
 
-The app will initially be installed directly onto registered devices using Xcode rather than distributed through the App Store.
+The app is distributed through TestFlight and the App Store (docs/STORE_RELEASE.md), and it can also be built and installed with Xcode (docs/DEVELOPMENT.md).
 
 Do not make assumptions that require App Store distribution.
 
@@ -228,12 +228,15 @@ ChannelMember
 
 # Roles
 
-Initial system roles:
+System roles (docs/ROLES.md):
 
 - admin
+- manager
 - member
+- guest
+- bot (an account that does not sign in)
 
-Initial channel roles:
+Channel roles:
 
 - owner
 - member
@@ -432,9 +435,9 @@ PostgreSQL is sufficient initially.
 
 # Authentication
 
-There is no public user registration in the initial version.
+There is no open sign-up.
 
-Administrators create users.
+Accounts come from administrators: an administrator creates the user, sends an invite link (docs/SIGN_IN.md §5.6), or, on a server with `SSO_AUTO_PROVISION=true`, lets people from the allowed domain be created at their first SSO sign-in (docs/SSO.md).
 
 Use secure password hashing such as Argon2id.
 
@@ -461,26 +464,16 @@ Messages will contain both Japanese and English.
 
 Use PostgreSQL with PGroonga for full-text search.
 
-Search should eventually support:
+Search covers:
 
 - message body
 - author
 - channel
 - date range
 
-Initial implementation does not need embeddings or an LLM.
+AI features are described in docs/AI.md: an AI bot that answers mentions, private summaries, question answering over past messages, pages and drive files, and scheduled AI tasks. Semantic search over messages (embeddings computed on the server, off by default) is in docs/SEMANTIC_SEARCH.md; using it in the client screens is still planned.
 
-However, avoid architecture that would make future semantic search or RAG difficult.
-
-Future AI capabilities may include:
-
-- semantic search
-- conversation summaries
-- decision extraction
-- task extraction
-- question answering over past discussions
-
-These were out of scope for the first implementation. Since M65 (2026-10-02) an AI bot that answers mentions, private summaries and (M70) question answering over past messages through the full-text search exist; see docs/AI.md. Semantic search (embeddings) is still to come.
+Keep the design open to AI work not built yet, such as decision extraction and task extraction.
 
 ---
 
@@ -670,120 +663,15 @@ Work in small milestones.
 
 Do not attempt to implement the complete system in one task.
 
-Preferred milestone sequence:
-
-## Milestone 1
-
-Backend foundation:
-
-- PostgreSQL
-- authentication
-- users
-- channels
-- channel membership
-- basic message creation
-- message retrieval
-
-Completion condition:
-
-A test client can log in, post a message, store it in PostgreSQL, and retrieve it.
-
-## Milestone 2
-
-Reliable synchronization:
-
-- channel sequence
-- idempotency
-- WebSocket
-- reconnect synchronization
-
-## Milestone 3
-
-Desktop client:
-
-- login
-- channel list
-- message list
-- send message
-- real-time updates
-
-## Milestone 4
-
-iOS client:
-
-- login
-- channel list
-- messages
-- send message
-- real-time synchronization
-
-## Milestone 5
-
-APNs:
-
-- device registration
-- push token registration
-- push delivery
-- notification handling
-- synchronization after notification
-
-## Milestone 6
-
-Android client:
-
-- login
-- channel list
-- messages
-- send message
-- synchronization
-
-## Milestone 7
-
-FCM:
-
-- device registration
-- token handling
-- push delivery
-
-## Milestone 8
-
-Messaging features:
-
-- threads
-- reactions
-- mentions
-- edit
-- delete
-- unread state
-
-## Milestone 9
-
-Attachments and search:
-
-- versitygw (S3-compatible object storage)
-- attachments
-- PGroonga
-- search UI
-
-## Milestone 10
-
-Operational reliability:
-
-- backup
-- restore
-- security review
-- logging
-- deployment documentation
+The milestones, their order and their status are in docs/IMPLEMENTATION_PLAN.md. The first ten (backend foundation, reliable synchronization, desktop client, iOS client, APNs, Android client, FCM, messaging features, attachments and search, operational reliability) are done; new work goes there as the next milestone.
 
 Do not start a later milestone until the current milestone is reasonably functional.
 
 ---
 
-# Initial Development Rule
+# Before Large Changes
 
-When first entering this repository, do not immediately implement large amounts of code.
-
-First inspect the repository and create or review:
+Before implementing a large change, inspect the repository and review the docs it touches, such as:
 
 - docs/ARCHITECTURE.md
 - docs/DATA_MODEL.md
