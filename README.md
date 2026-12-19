@@ -34,7 +34,7 @@ For research labs:
 - Attendance board: in the lab, on campus, off campus or gone home with one tap; who is in the lab at a glance, also
   from a Home Screen widget; counts per room for labs on several campuses
 - Weekly reports: a thread every week that shows who has handed in their report before the deadline
-- Times: each student's work log channel, all in one feed, followed by their supervisor
+- Times: each student's work log channel, all in one feed, followed by their supervisor; join every times you are not in with one button
 - Acknowledgement requests: important announcements with a confirm button, and who has not read them yet
 - Deadlines with countdowns, tasks, and a calendar with recurring events and iCal; a new channel event is announced
   in the channel

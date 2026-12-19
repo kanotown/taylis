@@ -291,3 +291,67 @@ it("search: 「is:times」 among the empty box's suggestions, the 「Times」 ch
   expect(s.store.getChannel(s.satoTimes.id)).toMatchObject({ isMember: false, archived: true });
   expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: s.hit.id }));
 });
+
+/** M259: bob in #c only; the server's public list is `listed(w)`; joining adds bob on the fake server. */
+async function feedWithPublic(listed: (w: World) => Array<Record<string, unknown> & { id: string }>) {
+  const w = world({ posts: 1, lastRead: 1 });
+  const list = listed(w);
+  const channels = vi.fn(async (includePublic: boolean) => (includePublic ? list.filter((c) => !w.store.getChannel(c.id)?.isMember) : []));
+  const joinChannel = vi.fn(async (id: string) => {
+    w.server.join(id, w.bob.id);
+    return { ...list.find((c) => c.id === id)!, membership: { role: "member" } };
+  });
+  const inner = w.api as unknown as Record<string, unknown>;
+  const api = new Proxy<Record<string, unknown>>({ ...inner, channels, joinChannel }, { get: (target, key: string) => target[key] ?? (async () => []) }) as unknown as ApiClient;
+  await w.engine.start();
+  await w.engine.idle();
+  const controller = new AppController();
+  (controller as unknown as { active: unknown }).active = { serverUrl: "http://server", username: "bob", api, store: w.store, engine: w.engine, me: w.store.me, leaving: false };
+  render(<Screen w={w} controller={controller} />);
+  await flush();
+  fireEvent.keyDown(screen.getByRole("button", { name: "Times のメニュー" }), { key: "Enter" });
+  await flush();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Times フィード" }));
+  await settle(w);
+  return { w, controller, list, joinChannel };
+}
+
+const joinBar = () => document.querySelector<HTMLElement>("[data-times-join-all]");
+const listedTimes = (w: World, owner: { id: string } | null, name: string, extra: Record<string, unknown> = {}) => {
+  const channel = w.server.createChannel(name, (owner ?? w.alice).id);
+  channel.times_owner_id = owner?.id ?? null;
+  return { ...channel, membership: null, archived: false, ...extra };
+};
+
+it("M259: 「まとめて参加」 joins every times I am not in (not mine, not archived) after a confirmation", async () => {
+  const { w, controller, list, joinChannel } = await feedWithPublic((w) => {
+    const carol = w.server.addUser("carol");
+    const dave = w.server.addUser("dave");
+    return [listedTimes(w, w.alice, "times-alice"), listedTimes(w, carol, "times-carol"), listedTimes(w, dave, "times-dave", { archived: true }), listedTimes(w, w.bob, "times-bob"), listedTimes(w, null, "random")];
+  });
+  const [aliceTimes, carolTimes] = list;
+  await waitFor(() => expect(joinBar()?.textContent).toContain("まだ参加していない times が 2 件あります"));
+  // Not without saying yes.
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+  fireEvent.click(within(joinBar()!).getByRole("button", { name: "まとめて参加" }));
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("2 件の times"));
+  expect(joinChannel).not.toHaveBeenCalled();
+  confirm.mockReturnValueOnce(true);
+  fireEvent.click(within(joinBar()!).getByRole("button", { name: "まとめて参加" }));
+  await settle(w);
+  expect(joinChannel.mock.calls.map(([id]) => id)).toEqual([aliceTimes!.id, carolTimes!.id]);
+  expect(w.store.getChannel(aliceTimes!.id)?.isMember).toBe(true);
+  expect(w.store.getChannel(carolTimes!.id)?.isMember).toBe(true);
+  expect(controller.notice).toBe("2 件の times に参加しました");
+  await waitFor(() => expect(joinBar()).toBeNull());
+  w.engine.stop();
+});
+
+it("M259: 「×」 hides the bar on this device until a times not seen here comes", async () => {
+  const { w } = await feedWithPublic((w) => [listedTimes(w, w.server.addUser("erin"), "times-erin")]);
+  await waitFor(() => expect(joinBar()).not.toBeNull());
+  fireEvent.click(within(joinBar()!).getByRole("button", { name: "この案内を閉じる" }));
+  expect(joinBar()).toBeNull();
+  expect(JSON.parse(localStorage.getItem("chikuwa.timesFeed.joinAllDismissed")!)).toHaveLength(1);
+  w.engine.stop();
+});

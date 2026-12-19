@@ -8,6 +8,7 @@ import { BackButton } from "./compact";
 import { channelTitle } from "./MainScreen";
 import { Button, IconButton, Menu, MenuContent, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "./primitives";
 import { MessageRow } from "./Timeline";
+import { TimesJoinAll } from "./TimesJoinAll";
 import { t } from "../i18n";
 
 export function timesFeedEmpty(): string {
@@ -165,6 +166,8 @@ export function TimesFeedView({ controller, onReveal, onOpenThread, onOpenChanne
           )
         )}
       </header>
+      {/* M259 (TIMES_FEED.md §13): the times I am not in yet, joined in one go. */}
+      {hub && hub.status !== "unsupported" && <TimesJoinAll controller={controller} onJoined={() => void hub.refresh()} />}
       <div ref={scroller} data-scroll-memory className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
         {body}
       </div>
