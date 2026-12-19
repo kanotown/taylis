@@ -622,10 +622,9 @@ If a documented architecture decision appears wrong, explain the problem and upd
 Before changing significant architecture:
 
 1. inspect the existing repository
-2. read AGENTS.md
-3. read relevant files in `/docs`
-4. understand the existing implementation
-5. preserve compatible behavior where possible
+2. read relevant files in `/docs`
+3. understand the existing implementation
+4. preserve compatible behavior where possible
 
 Do not invent API behavior when the specification already exists.
 
