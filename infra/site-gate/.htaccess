@@ -1,4 +1,7 @@
 # Taylis site gate (docs/SITE_GATE.md): every request goes to the gate, which serves the files.
 RewriteEngine On
+# The sites are static: anything but GET and HEAD is refused before PHP reads a request body.
+RewriteCond %{REQUEST_METHOD} !^(GET|HEAD)$
+RewriteRule ^ - [F]
 RewriteRule ^__taylis/gate\.php$ - [L]
 RewriteRule ^ __taylis/gate.php [L]

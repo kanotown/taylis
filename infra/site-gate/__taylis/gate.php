@@ -65,6 +65,12 @@ function tg_config(): array
 
 function tg_main(array $cfg): void
 {
+    // The sites are static (the .htaccess refuses other methods before PHP; this is the second line).
+    $method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
+    if ($method !== 'GET' && $method !== 'HEAD') {
+        header('Allow: GET, HEAD');
+        tg_page(405, 'Method not allowed', 'このサイトは読むことだけができます。');
+    }
     $uri = (string) ($_SERVER['REQUEST_URI'] ?? '/');
     $rawPath = explode('?', $uri, 2)[0];
     if ($cfg['base_path'] !== '') {
