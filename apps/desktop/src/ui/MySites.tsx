@@ -5,6 +5,7 @@
  *
  * M256 (§11): under each site, its share links: one per person it is sent to, who then reads that site without an account
  * until the link expires or I stop it. A new link is copied at once; an older server (no links) shows an empty list.
+ * M257: administration → 「外部サイト」 shows the same panel under every site (an administrator may make and stop any site's links).
  */
 import { ChevronDown, ChevronRight, Copy, ExternalLink, Globe, Link2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -94,7 +95,7 @@ function linkExpiry(link: SiteLinkOut, now: number): { text: string; expired: bo
   return { text: t("sites.linkUntil", { date: dateLabel(link.expires_at) }), expired: false };
 }
 
-function SiteLinks({ controller, site }: { controller: AppController; site: SiteOut }) {
+export function SiteLinks({ controller, site, className = "pl-8" }: { controller: AppController; site: SiteOut; className?: string }) {
   const api = controller.api;
   const [open, setOpen] = useState(false);
   const [links, setLinks] = useState<SiteLinkOut[] | null>(null);
@@ -149,7 +150,7 @@ function SiteLinks({ controller, site }: { controller: AppController; site: Site
 
   const now = Date.now();
   return (
-    <div className="pl-8" data-site-links={site.folder}>
+    <div className={className} data-site-links={site.folder}>
       <button
         type="button"
         className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink"

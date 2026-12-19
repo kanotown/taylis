@@ -204,6 +204,29 @@ describe("administration → 外部サイト", () => {
     fireEvent.click(within(document.querySelector("[data-admin-site='tanaka']") as HTMLElement).getByRole("button", { name: "削除" }));
     await waitFor(() => expect(adminDeleteSite).toHaveBeenCalledWith("s1"));
   });
+
+  it("lets an administrator make and stop any site's share links (M257)", async () => {
+    const createSiteLink = vi.fn(async () => link({ id: "l9", label: "審査員" }));
+    const deleteSiteLink = vi.fn(async () => undefined);
+    const controller = controllerWith({
+      adminSiteGate: vi.fn(async () => settings({ base_url: "https://sites.example.org", has_key: true, enabled: true })),
+      adminSites: vi.fn(async () => [site()]),
+      siteLinks: vi.fn(async () => [link()]),
+      createSiteLink,
+      deleteSiteLink,
+    });
+    render(<SitesAdminTab controller={controller} />);
+    const row = await element("[data-admin-site='tanaka']");
+    const panel = within(row).getByRole("button", { name: /共有リンク/ });
+    fireEvent.click(panel);
+    await element("[data-admin-site='tanaka'] [data-site-link='山田先生']");
+    fireEvent.change(within(row).getByLabelText("誰に送るか"), { target: { value: "審査員" } });
+    fireEvent.click(within(row).getByRole("button", { name: "リンクを作る" }));
+    await waitFor(() => expect(createSiteLink).toHaveBeenCalledWith("s1", { label: "審査員", expires_in_days: 90 }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(within(document.querySelector("[data-site-link='山田先生']") as HTMLElement).getByRole("button", { name: "止める" }));
+    await waitFor(() => expect(deleteSiteLink).toHaveBeenCalledWith("s1", "l1"));
+  });
 });
 
 describe("settings → 自分のサイト", () => {

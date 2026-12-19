@@ -3,7 +3,7 @@
  * lab's own pages, each person's site in a folder): only people with a Taylis account may read it, unless the owner of a
  * site opens it to everyone. Here: the gate's address, its key (made here, shown once, pasted into the gate's config.php
  * with this server's address), whether guests may read, how long a sign-in lasts, the switch, and the sites (folder,
- * owner, open or not). Administrators only (integrations.manage).
+ * owner, open or not), each with its share links (M257, the panel of 「自分のサイト」). Administrators only (integrations.manage).
  */
 import { Copy, ExternalLink, Globe, KeyRound, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -12,6 +12,7 @@ import type { SiteGateKeyOut, SiteGateSettingsOut, SiteOut } from "../api/types"
 import type { AppController } from "../state/app";
 import { fullTimestamp } from "./format";
 import { Badge, Button, Field, Input } from "./primitives";
+import { SiteLinks } from "./MySites";
 import { gateConfigSnippet, sessionLabel } from "./siteGate";
 import { t } from "../i18n";
 
@@ -169,37 +170,40 @@ export function SitesAdminTab({ controller }: { controller: AppController }) {
         ) : (
           <ul className="divide-y divide-line rounded-xl border border-line">
             {sites.map((site) => (
-              <li key={site.id} data-admin-site={site.folder} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-                <Globe size={14} className="shrink-0 text-muted" />
-                <span className="font-mono">{site.folder}/</span>
-                <span className="min-w-0 flex-1 truncate text-muted">{ownerName(site.owner_id)}</span>
-                {site.public ? <Badge tone="accent">{t("sites.public")}</Badge> : <Badge>{t("sites.membersOnly")}</Badge>}
-                <label className="flex items-center gap-1 text-xs">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-[var(--accent)]"
-                    checked={site.public}
+              <li key={site.id} data-admin-site={site.folder} className="space-y-1 px-3 py-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Globe size={14} className="shrink-0 text-muted" />
+                  <span className="font-mono">{site.folder}/</span>
+                  <span className="min-w-0 flex-1 truncate text-muted">{ownerName(site.owner_id)}</span>
+                  {site.public ? <Badge tone="accent">{t("sites.public")}</Badge> : <Badge>{t("sites.membersOnly")}</Badge>}
+                  <label className="flex items-center gap-1 text-xs">
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[var(--accent)]"
+                      checked={site.public}
+                      disabled={busy}
+                      onChange={(e) => void run(() => api.updateSite(site.id, { public: e.target.checked }))}
+                    />
+                    {t("sites.openToEveryone")}
+                  </label>
+                  {site.url && (
+                    <a href={site.url} target="_blank" rel="noreferrer" className="text-muted hover:text-ink" title={site.url} aria-label={site.url}>
+                      <ExternalLink size={14} />
+                    </a>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={t("common.delete")}
                     disabled={busy}
-                    onChange={(e) => void run(() => api.updateSite(site.id, { public: e.target.checked }))}
-                  />
-                  {t("sites.openToEveryone")}
-                </label>
-                {site.url && (
-                  <a href={site.url} target="_blank" rel="noreferrer" className="text-muted hover:text-ink" title={site.url} aria-label={site.url}>
-                    <ExternalLink size={14} />
-                  </a>
-                )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-label={t("common.delete")}
-                  disabled={busy}
-                  onClick={() => {
-                    if (window.confirm(t("sitesAdmin.deleteConfirm", { folder: site.folder }))) void run(() => api.adminDeleteSite(site.id));
-                  }}
-                >
-                  <Trash2 size={14} />
-                </Button>
+                    onClick={() => {
+                      if (window.confirm(t("sitesAdmin.deleteConfirm", { folder: site.folder }))) void run(() => api.adminDeleteSite(site.id));
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </Button>
+                </div>
+                <SiteLinks controller={controller} site={site} className="pl-6" />
               </li>
             ))}
           </ul>
