@@ -241,7 +241,7 @@ Channel roles:
 - owner
 - member
 
-Do not implement complex RBAC initially.
+Do not implement complex RBAC.
 
 The model should allow additional roles to be added later if necessary.
 
