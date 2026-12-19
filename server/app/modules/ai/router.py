@@ -187,6 +187,15 @@ async def list_channel_tasks(channel_id: UUID, user: CurrentUser, db: Db) -> lis
     return await tasks.list_channel_tasks(db, user, channel_id)
 
 
+@router.get("/ai-tasks", response_model=list[AiTaskOut])
+async def list_visible_tasks(user: CurrentUser, db: Db) -> list[AiTaskOut]:
+    """M253 (docs/AI.md §15.17): the paper digests of every channel the reader can read (members,
+    and everyone but guests in a public channel while previews are allowed), oldest first, with
+    can_manage and database_title (null: a database the reader cannot read) for the reader. The
+    desktop's 「関連研究」 lists the databases they fill and the tasks beside them."""
+    return await tasks.list_visible_tasks(db, user)
+
+
 @router.post("/channels/{channel_id}/ai-tasks", response_model=AiTaskOut, status_code=201)
 async def create_channel_task(
     channel_id: UUID, user: CurrentUser, body: AiMemberTaskCreate, db: Db

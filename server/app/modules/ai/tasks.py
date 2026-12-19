@@ -605,6 +605,24 @@ async def list_channel_tasks(
     return await _outs(db, rows, actor)
 
 
+async def list_visible_tasks(db: AsyncSession, actor: User) -> list[AiTaskOut]:
+    """M253 (docs/AI.md §15.17): GET /ai-tasks, the desktop's 「関連研究」: the paper digests of
+    every channel the reader can read (as GET /channels/{id}/ai-tasks would show them, can_manage
+    and the database's title for them), oldest first."""
+    readable: dict[uuid.UUID, bool] = {}
+    rows = []
+    for task in await task_repo.list_paper_tasks(db):
+        if task.channel_id not in readable:
+            try:
+                await channels.require_readable(db, actor, task.channel_id)
+                readable[task.channel_id] = True
+            except AppError:
+                readable[task.channel_id] = False
+        if readable[task.channel_id] and await repo.get_agent(db, task.agent_id) is not None:
+            rows.append(task)
+    return await _outs(db, rows, actor)
+
+
 async def create_member_task(
     db: AsyncSession, actor: User, channel_id: uuid.UUID, data: AiMemberTaskCreate
 ) -> AiTaskOut:

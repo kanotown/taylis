@@ -60,6 +60,18 @@ async def list_channel_tasks(
     return list((await db.execute(stmt)).scalars().all())
 
 
+async def list_paper_tasks(db: AsyncSession) -> list[AiTask]:
+    """M253 (docs/AI.md §15.17): every paper digest, oldest first (the reader's channels are
+    picked by the caller)."""
+    stmt = (
+        select(AiTask)
+        .where(AiTask.kind == PAPER_DIGEST)
+        .order_by(AiTask.created_at, AiTask.id)
+        .execution_options(populate_existing=True)
+    )
+    return list((await db.execute(stmt)).scalars().all())
+
+
 async def count_owner_tasks(db: AsyncSession, owner_id: uuid.UUID) -> int:
     """M241: the paper digests a member made (at most 3 each)."""
     stmt = (

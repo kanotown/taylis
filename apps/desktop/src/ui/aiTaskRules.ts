@@ -271,6 +271,38 @@ export function databaseChoices(
   return out;
 }
 
+/** M253 (docs/AI.md §15.17): a database 「関連研究」 shows: filled by `tasks` of the paper tasks I see, `mine` when one is mine. */
+export interface RelatedDatabase {
+  id: string;
+  title: string;
+  tasks: number;
+  mine: boolean;
+}
+
+/**
+ * M253: the databases the paper tasks I can see fill and I can read (`database_title` set), each once: those my own tasks
+ * fill first, then the most tasks, then by title.
+ */
+export function relatedDatabases(tasks: readonly Pick<AiTaskOut, "database_id" | "database_title" | "owner_id">[], meId: string | null): RelatedDatabase[] {
+  const byId = new Map<string, RelatedDatabase>();
+  for (const task of tasks) {
+    if (!task.database_id || task.database_title == null) continue;
+    const entry = byId.get(task.database_id) ?? { id: task.database_id, title: task.database_title, tasks: 0, mine: false };
+    entry.tasks += 1;
+    if (meId !== null && task.owner_id === meId) entry.mine = true;
+    byId.set(task.database_id, entry);
+  }
+  return [...byId.values()].sort((a, b) => Number(b.mine) - Number(a.mine) || b.tasks - a.tasks || a.title.localeCompare(b.title));
+}
+
+/**
+ * M253: a task 「関連研究」 starts for the database on screen: adding only to it (§15.16; J-STAGE is off by default) when I
+ * may edit it (it is among the form's choices), else as any new task.
+ */
+export function relatedTaskStart(databaseId: string, editable: boolean): Partial<TaskDraft> | null {
+  return editable ? { databaseId, postToChannel: false } : null;
+}
+
 /** The result of a finished run in a sentence (posted / nothing new / failed with why). */
 export function runOutcome(run: AiTaskRunOut): string {
   if (run.status === "failed") return t("aiTasks.outcome.failed", { error: run.error ?? "" });

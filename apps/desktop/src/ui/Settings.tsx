@@ -22,7 +22,7 @@ import { deviceLocale, getLocalePreference, tIn, type UiLocale, t } from "../i18
 import { EmojiPicker, useRecentEmoji } from "./EmojiPicker";
 import { MAX_QUICK_REACTIONS, QuickReactionGlyph, quickReactions } from "./MessageActionsSheet";
 import { pressable } from "./actions";
-import { AI_JOBS_PLACE_KEY, chosenSpot, DM_PLACE_KEY, type PlaceSpot, placesChosen, railShown, TIMES_PLACE_KEYS, withDefaultPlaces, withRail, withSpot } from "./desktopPlaces";
+import { AI_JOBS_PLACE_KEY, chosenSpot, DM_PLACE_KEY, type PlaceSpot, placesChosen, railShown, RELATED_PLACE_KEY, TIMES_PLACE_KEYS, withDefaultPlaces, withRail, withSpot } from "./desktopPlaces";
 import { desktopNavKeys, fullNavItems, moveNavItem, navLabel, reorderNavItems, resetNavOrder, shownNavItems } from "./navItems";
 import { PLACE_SPOTS } from "./PlacesRail";
 import { customPauseAt, dayLabels, DND_OPTIONS, deviceTimeZone, dndUntilAt, inQuietHours, localInputValue, pausedUntil, pauseValue, type QuietHours, quietHoursLabel, quietHoursValue } from "./dnd";
@@ -972,7 +972,13 @@ export function NavItemsSettings({ controller }: { controller: AppController }) 
             {spotSelect(key, timesLabel(key))}
           </li>
         ))}
-        {/* M252 (docs/AI.md §18.5): 「AI のしごと」 after them, while AI is on here (not for guests). */}
+        {/* M253 (docs/AI.md §15.17): 「関連研究」, then M252's 「AI のしごと」 (§18.5), while AI is on here (not for guests). */}
+        {placesSettable && aiJobs && (
+          <li data-nav-item={RELATED_PLACE_KEY} className="flex min-h-[40px] items-center gap-2 py-1 pl-[31px] pr-[68px] text-sm">
+            <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, RELATED_PLACE_KEY) === "hidden" && "text-muted")}>{t("nav.related")}</span>
+            {spotSelect(RELATED_PLACE_KEY, t("nav.related"))}
+          </li>
+        )}
         {placesSettable && aiJobs && (
           <li data-nav-item={AI_JOBS_PLACE_KEY} className="flex min-h-[40px] items-center gap-2 py-1 pl-[31px] pr-[68px] text-sm">
             <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, AI_JOBS_PLACE_KEY) === "hidden" && "text-muted")}>{t("nav.aiJobs")}</span>

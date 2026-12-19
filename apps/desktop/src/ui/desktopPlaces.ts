@@ -26,8 +26,14 @@ export const DM_PLACE_KEY = "dms";
 export const AI_JOBS_PLACE_KEY = "ai-jobs";
 
 /**
- * Not chosen (§35.3, 2026-12-19, fewer than before): DM, アクティビティ, Times フィード, カレンダー, ドキュメント, ドライブ
- * and 在室状況 stand in the rail; スレッド and 下書き are sidebar rows (under ⌘K / 未読); everything else is only under
+ * M253 (docs/AI.md §15.17): 「関連研究」, the databases the AI's paper tasks fill, the desktop's own place between the Times
+ * places and 「AI のしごと」. Not chosen: in the rail (asked for there, 2026-12-19); not dragged.
+ */
+export const RELATED_PLACE_KEY = "related";
+
+/**
+ * Not chosen (§35.3, 2026-12-19, fewer than before): DM, アクティビティ, Times フィード, カレンダー, ドキュメント, ドライブ,
+ * 在室状況 and (M253, while AI is on) 関連研究 stand in the rail; スレッド and 下書き are sidebar rows (under ⌘K / 未読); everything else is only under
  * 「その他」 until placed.
  */
 const DEFAULT_SPOTS: Readonly<Record<string, PlaceSpot>> = {
@@ -38,6 +44,7 @@ const DEFAULT_SPOTS: Readonly<Record<string, PlaceSpot>> = {
   docs: "rail",
   drive: "rail",
   attendance: "rail",
+  [RELATED_PLACE_KEY]: "rail",
   threads: "sidebar",
   drafts: "sidebar",
 };
@@ -95,10 +102,10 @@ export function placesChosen(stored: DesktopPlaces | null | undefined): boolean 
 /**
  * Whether a place reorders by dragging its rail icon or sidebar row: the nav items, whose order is nav_items' (shared
  * with the phones, the settings' list); DM stays before them (§35), the Times feed and my own Times after them (§18.5),
- * then 「AI のしごと」 (M252).
+ * then 「関連研究」 (M253) and 「AI のしごと」 (M252).
  */
 export function placeMovable(key: string): boolean {
-  return key !== DM_PLACE_KEY && key !== AI_JOBS_PLACE_KEY && !TIMES_PLACE_KEYS.includes(key);
+  return key !== DM_PLACE_KEY && key !== RELATED_PLACE_KEY && key !== AI_JOBS_PLACE_KEY && !TIMES_PLACE_KEYS.includes(key);
 }
 
 /**

@@ -228,6 +228,37 @@ async def test_someone_who_cannot_read_the_channel_learns_nothing(
     assert seen.status_code == 404 and seen.json()["error"]["code"] == "ai_task_run_not_found"
 
 
+async def test_the_related_place_lists_the_tasks_of_channels_i_can_read(
+    app: FastAPI, client: AsyncClient, db: AsyncSession, as_user: Callable[[User], None]
+) -> None:
+    """M253 (docs/AI.md §15.17): GET /ai-tasks, the desktop's 「関連研究」."""
+    w = await _world(client, db, as_user, allow_private=True)
+    guest = await make_user(db, "gus", role="guest")
+    as_user(w["alice"])
+    public = await _make(client, w["cid"], name="公開のしごと")
+    private = await client.post(f"{API}/channels", json={"name": "secret", "type": "private"})
+    secret = await _make(client, private.json()["id"], name="非公開のしごと")
+
+    async def seen() -> list[tuple[str, bool]]:
+        listed = await client.get(f"{API}/ai-tasks")
+        assert listed.status_code == 200, listed.text
+        return [(t["name"], t["can_manage"]) for t in listed.json()]
+
+    # Its maker: both, oldest first, managed.
+    assert await seen() == [(public["name"], True), (secret["name"], True)]
+    # A member of the public channel and someone outside it (who could read it before joining):
+    # the public one only, read only.
+    for person in (w["bob"], w["carol"]):
+        as_user(person)
+        assert await seen() == [(public["name"], False)]
+    # An administrator outside the private channel does not see it either.
+    as_user(w["root"])
+    assert await seen() == [(public["name"], True)]
+    # A guest reads only the channels they are in.
+    as_user(guest)
+    assert await seen() == []
+
+
 # --- the switch ----------------------------------------------------------------------------------
 
 

@@ -339,6 +339,25 @@ describe("the sidebar with the rail", () => {
     expect(railKeys()).not.toContain("ai-jobs");
   });
 
+  it("M253: 「関連研究」 stands in the rail by default while AI is on, after the Times places and before 「AI のしごと」", () => {
+    const { controller } = controllerWith(null, { rail: true, items: [{ key: "ai-jobs", place: "rail" }] });
+    const onRelated = vi.fn();
+    draw(controller, handlers(), { onRelated, onAiJobs: vi.fn() });
+    expect(railKeys().slice(-2)).toEqual(["related", "ai-jobs"]);
+    const button = within(railOf()).getByRole("button", { name: "関連研究" });
+    fireEvent.click(button);
+    expect(onRelated).toHaveBeenCalledTimes(1);
+    cleanup();
+    // Put under 「その他」 in the settings: not in the rail.
+    const hidden = controllerWith(null, { rail: true, items: [{ key: "related", place: "hidden" }] });
+    draw(hidden.controller, handlers(), { onRelated });
+    expect(railKeys()).not.toContain("related");
+    cleanup();
+    // Without AI here (no handler): nowhere.
+    draw(controller, handlers());
+    expect(railKeys()).not.toContain("related");
+  });
+
   it("pinned 下書き / リマインダー stay in the rail while empty, with a badge once they hold something (red for a fired reminder)", () => {
     const { store, controller } = controllerWith(null, { rail: true, items: [{ key: "drafts", place: "rail" }, { key: "reminders", place: "rail" }] });
     draw(controller, handlers());

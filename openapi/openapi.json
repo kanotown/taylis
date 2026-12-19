@@ -41578,6 +41578,37 @@
         ]
       }
     },
+    "/api/v1/ai-tasks": {
+      "get": {
+        "description": "M253 (docs/AI.md §15.17): the paper digests of every channel the reader can read (members,\nand everyone but guests in a public channel while previews are allowed), oldest first, with\ncan_manage and database_title (null: a database the reader cannot read) for the reader. The\ndesktop's 「関連研究」 lists the databases they fill and the tasks beside them.",
+        "operationId": "list_visible_tasks_api_v1_ai_tasks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiTaskOut"
+                  },
+                  "title": "Response List Visible Tasks Api V1 Ai Tasks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Visible Tasks",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/ai-tasks/{task_id}": {
       "delete": {
         "description": "The task goes (what it posted stays): its maker, the channel's owners, administrators.",

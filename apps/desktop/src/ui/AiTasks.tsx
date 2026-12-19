@@ -487,11 +487,13 @@ export type TaskTarget =
 /** The bot choice that leaves it to the server (its default bot). */
 const DEFAULT_BOT = "";
 
-export function TaskEditor({ controller, routes, target, task, busy, localTz, error, onClose, onSave }: {
+export function TaskEditor({ controller, routes, target, task, initial = null, busy, localTz, error, onClose, onSave }: {
   controller: AppController;
   routes: TaskRoutes;
   target: TaskTarget;
   task: AiTaskOut | null;
+  /** M253 (docs/AI.md §15.17): a new task's first values (「関連研究」: adding only to the database on screen). */
+  initial?: Partial<TaskDraft> | null;
   busy: boolean;
   localTz: string;
   /** Why the last save failed, shown in the form (the channel's list; the admin screen uses the app's error line). */
@@ -517,7 +519,7 @@ export function TaskEditor({ controller, routes, target, task, busy, localTz, er
   );
   const [draft, setDraft] = useState<TaskDraft>(() => {
     if (task) return draftFromTask(task);
-    return emptyTaskDraft(localTz, target.kind === "channel" ? target.channelId : (channels[0]?.id ?? ""));
+    return { ...emptyTaskDraft(localTz, target.kind === "channel" ? target.channelId : (channels[0]?.id ?? "")), ...initial };
   });
   const set = (patch: Partial<TaskDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const problem = taskDraftProblem(draft);

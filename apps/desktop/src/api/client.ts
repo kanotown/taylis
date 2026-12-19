@@ -1964,6 +1964,14 @@ export class ApiClient {
     return this.request("GET", `/api/v1/channels/${channelId}/ai-tasks`);
   }
 
+  /**
+   * M253 (docs/AI.md §15.17): the paper digests of every channel I can read (as channelAiTasks shows them), oldest first:
+   * 「関連研究」 lists the databases they fill. 404 on a server before it.
+   */
+  visibleAiTasks(): Promise<AiTaskOut[]> {
+    return this.request("GET", "/api/v1/ai-tasks");
+  }
+
   /** A member's task in the channel: the bot is `agent_id`, else the server's default bot (which joins the channel). */
   createChannelAiTask(channelId: string, body: AiMemberTaskCreate): Promise<AiTaskOut> {
     return this.request("POST", `/api/v1/channels/${channelId}/ai-tasks`, body);

@@ -1929,6 +1929,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Visible Tasks
+         * @description M253 (docs/AI.md §15.17): the paper digests of every channel the reader can read (members,
+         *     and everyone but guests in a public channel while previews are allowed), oldest first, with
+         *     can_manage and database_title (null: a database the reader cannot read) for the reader. The
+         *     desktop's 「関連研究」 lists the databases they fill and the tasks beside them.
+         */
+        get: operations["list_visible_tasks_api_v1_ai_tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-tasks/{task_id}": {
         parameters: {
             query?: never;
@@ -26227,6 +26250,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_visible_tasks_api_v1_ai_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTaskOut"][];
                 };
             };
         };
