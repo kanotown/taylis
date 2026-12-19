@@ -5,6 +5,7 @@ import type { AppController } from "../state/app";
 import type { ChannelState, NotificationLevel } from "../sync/types";
 import { AiChannelNotice } from "./ai";
 import { channelCalendarLabel } from "./CalendarView";
+import { ChannelAiJobs } from "./AiJobs";
 import { ChannelAiTasks } from "./ChannelAiTasks";
 import { TopicText } from "./TopicText";
 import { canEditLinks } from "./ChannelLinks";
@@ -150,6 +151,7 @@ export function ChannelDetails({ controller, channel, onClose, onDialog, members
         )}
         {/* M241 (docs/AI.md §15.14): the AI bots' scheduled tasks posting here (only when there is one or I may add one). */}
         {isChannel && <ChannelAiTasks key={channel.id} controller={controller} channel={channel} />}
+        {isChannel && <ChannelAiJobs key={`jobs-${channel.id}`} controller={controller} channel={channel} />}
         {isChannel && (
           <section aria-label={t("composer.workflow")} className="space-y-0.5">
             <h3 className={cn(HEADING, "mb-1")}>{t("composer.workflow")}</h3>

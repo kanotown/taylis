@@ -1772,6 +1772,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai-job-runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job Run
+         * @description One run, for those who manage its job (404 ai_task_run_not_found otherwise).
+         */
+        get: operations["get_job_run_api_v1_ai_job_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List My Jobs
+         * @description The AI jobs I made, newest first.
+         */
+        get: operations["list_my_jobs_api_v1_ai_jobs_get"];
+        put?: never;
+        /**
+         * Create Job
+         * @description A job in my own words. Anyone but guests and bots; 403 ai_member_tasks_disabled when the
+         *     administrator's switch is off; 409 too_many_ai_jobs over 10 that may still run; 400
+         *     ai_job_time_past for a once job whose time has passed; web search only with a bot allowed
+         *     to (400 ai_web_search_not_allowed). destination me: my DM with the bot; channel: a channel
+         *     I may post to (403 posting_restricted), the bot joins it (a private one only for a bot
+         *     with allow_private: 400 ai_private_not_allowed).
+         */
+        post: operations["create_job_api_v1_ai_jobs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Job
+         * @description The job goes (what it posted and made stays).
+         */
+        delete: operations["delete_job_api_v1_ai_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Job
+         * @description Its maker, the channel's owners or an administrator (403 ai_task_manage_restricted);
+         *     while the switch is off only pausing ({"enabled": false}). A job for its maker keeps posting
+         *     to their DM (400 ai_job_destination_fixed for a channel_id).
+         */
+        patch: operations["update_job_api_v1_ai_jobs__job_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/ai-jobs/{job_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Job
+         * @description 今すぐ試す: the would-be post and what would be made; nothing is posted or made (the model
+         *     call counts against the budget).
+         */
+        post: operations["preview_job_api_v1_ai_jobs__job_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-jobs/{job_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Job
+         * @description 今すぐ実行: a real run now (at most 10 runs and tries a day for members: 429
+         *     ai_task_run_limit). Follow it with GET /ai-job-runs/{id}.
+         */
+        post: operations["run_job_api_v1_ai_jobs__job_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai-jobs/{job_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Job Runs
+         * @description The job's last 10 runs, newest first, for those who manage it.
+         */
+        get: operations["list_job_runs_api_v1_ai_jobs__job_id__runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai-task-runs/{run_id}": {
         parameters: {
             query?: never;
@@ -3246,6 +3383,26 @@ export interface paths {
         head?: never;
         /** Update Channel */
         patch: operations["update_channel_api_v1_channels__channel_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/ai-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Channel Jobs
+         * @description The jobs posting to the channel, oldest first, for those who can read it.
+         */
+        get: operations["list_channel_jobs_api_v1_channels__channel_id__ai_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/channels/{channel_id}/ai-tasks": {
@@ -10293,6 +10450,222 @@ export interface components {
             updated_at: string;
         };
         /**
+         * AiJobAction
+         * @description Something a run made (a preview: would have made). `when`: the task's due, the event's
+         *     start, the reminder's time, as the tool gave it; `link`: where to open it, if it has one.
+         */
+        AiJobAction: {
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+            /** Error */
+            error?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "task" | "event" | "reminder";
+            /** Link */
+            link?: string | null;
+            /** Title */
+            title: string;
+            /** Tool */
+            tool: string;
+            /** When */
+            when?: string | null;
+        };
+        /**
+         * AiJobCreate
+         * @description POST /ai-jobs. `destination` me: the maker's DM with the bot; channel: `channel_id` (a
+         *     channel the maker may post to). `agent_id`: the bot (default: the default bot).
+         */
+        AiJobCreate: {
+            /** Agent Id */
+            agent_id?: string | null;
+            /**
+             * Can Write
+             * @default false
+             */
+            can_write: boolean;
+            /** Channel Id */
+            channel_id?: string | null;
+            /**
+             * Destination
+             * @default me
+             * @enum {string}
+             */
+            destination: "me" | "channel";
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Name */
+            name: string;
+            /** Prompt */
+            prompt: string;
+            /** Schedule */
+            schedule: components["schemas"]["OnceSchedule"] | components["schemas"]["DailySchedule"] | components["schemas"]["WeeklySchedule"] | components["schemas"]["MonthlySchedule"];
+            /**
+             * Tz
+             * @default Asia/Tokyo
+             */
+            tz: string;
+            /**
+             * Web Search
+             * @default false
+             */
+            web_search: boolean;
+        };
+        /** AiJobOut */
+        AiJobOut: {
+            /**
+             * Agent Id
+             * Format: uuid
+             */
+            agent_id: string;
+            /**
+             * Can Manage
+             * @default true
+             */
+            can_manage: boolean;
+            /** Can Write */
+            can_write: boolean;
+            /**
+             * Channel Id
+             * Format: uuid
+             */
+            channel_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Destination
+             * @enum {string}
+             */
+            destination: "me" | "channel";
+            /**
+             * Done
+             * @default false
+             */
+            done: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Cost Usd */
+            last_cost_usd?: number | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Run At */
+            last_run_at: string | null;
+            /** Last Status */
+            last_status: ("posted" | "empty" | "failed") | null;
+            /** Name */
+            name: string;
+            /** Next Run At */
+            next_run_at: string | null;
+            /** Open Run Id */
+            open_run_id?: string | null;
+            /**
+             * Owner Id
+             * Format: uuid
+             */
+            owner_id: string;
+            /** Prompt */
+            prompt: string;
+            /** Schedule */
+            schedule: components["schemas"]["OnceSchedule"] | components["schemas"]["DailySchedule"] | components["schemas"]["WeeklySchedule"] | components["schemas"]["MonthlySchedule"];
+            /** Tz */
+            tz: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Web Search */
+            web_search: boolean;
+        };
+        /** AiJobRunOut */
+        AiJobRunOut: {
+            /** Actions */
+            actions?: components["schemas"]["AiJobAction"][];
+            /** Body */
+            body: string | null;
+            /** Cost Usd */
+            cost_usd?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Message Id */
+            message_id: string | null;
+            /** Requested By */
+            requested_by: string | null;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "running" | "posted" | "empty" | "preview" | "failed";
+            /**
+             * Tool Calls
+             * @default 0
+             */
+            tool_calls: number;
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "schedule" | "manual" | "preview";
+        };
+        /**
+         * AiJobUpdate
+         * @description PATCH /ai-jobs/{id}: fields left out stay. The bot and the kind of destination stay; a
+         *     channel job's channel may change.
+         */
+        AiJobUpdate: {
+            /** Can Write */
+            can_write?: boolean | null;
+            /** Channel Id */
+            channel_id?: string | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Name */
+            name?: string | null;
+            /** Prompt */
+            prompt?: string | null;
+            /** Schedule */
+            schedule?: (components["schemas"]["OnceSchedule"] | components["schemas"]["DailySchedule"] | components["schemas"]["WeeklySchedule"] | components["schemas"]["MonthlySchedule"]) | null;
+            /** Tz */
+            tz?: string | null;
+            /** Web Search */
+            web_search?: boolean | null;
+        };
+        /**
          * AiMemberTaskCreate
          * @description M241 (docs/AI.md §15.14): POST /channels/{id}/ai-tasks. The channel is the path's (the
          *     body's channel_id must be the same, 400 otherwise); agent_id picks the bot (default: the
@@ -17244,6 +17617,19 @@ export interface components {
             kind: "daily" | "hourly" | "off";
             /** Time */
             time?: string | null;
+        };
+        /**
+         * OnceSchedule
+         * @description Once, at `at` (YYYY-MM-DDTHH:MM in the job's zone).
+         */
+        OnceSchedule: {
+            /** At */
+            at: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "once";
         };
         /**
          * OptionIn
@@ -25573,6 +25959,247 @@ export interface operations {
             };
         };
     };
+    get_job_run_api_v1_ai_job_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiJobRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_my_jobs_api_v1_ai_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiJobOut"][];
+                };
+            };
+        };
+    };
+    create_job_api_v1_ai_jobs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiJobCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_job_api_v1_ai_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_job_api_v1_ai_jobs__job_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiJobUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_job_api_v1_ai_jobs__job_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiJobRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_job_api_v1_ai_jobs__job_id__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiJobRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_job_runs_api_v1_ai_jobs__job_id__runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiJobRunOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_channel_task_run_api_v1_ai_task_runs__run_id__get: {
         parameters: {
             query?: never;
@@ -28264,6 +28891,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_channel_jobs_api_v1_channels__channel_id__ai_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiJobOut"][];
                 };
             };
             /** @description Validation Error */

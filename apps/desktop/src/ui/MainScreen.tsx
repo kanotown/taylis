@@ -1,4 +1,4 @@
-import { AlarmClock, ArrowLeft, ArrowRight, AtSign, Bell, BellOff, BookOpen, Bookmark, CalendarDays, ChevronDown, DoorOpen, FileText, Files, GitMerge, HardDrive, Hash, Keyboard, ListTodo, Lock, Megaphone, MessagesSquare, MoreHorizontal, Newspaper, NotebookText, Package, Pin, Search, Star, Ticket, Timer, Users, Zap } from "lucide-react";
+import { AlarmClock, ArrowLeft, ArrowRight, AtSign, Bell, BellOff, BookOpen, Bookmark, CalendarDays, ChevronDown, DoorOpen, FileText, Files, GitMerge, HardDrive, Hash, Keyboard, ListTodo, Lock, Megaphone, MessagesSquare, MoreHorizontal, Newspaper, NotebookText, Package, Pin, Search, Sparkles, Star, Ticket, Timer, Users, Zap } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { AppController } from "../state/app";
@@ -25,6 +25,7 @@ import { lendingBadgeCount } from "./lendingRules";
 import { AttendanceView } from "./AttendanceView";
 import { pressable } from "./actions";
 import { ActionsView } from "./ActionsView";
+import { AiJobsView } from "./AiJobs";
 import { inRoomCount } from "./attendance";
 import { DocsView } from "./DocsView";
 import { reservationTodoCount } from "./reservationPools";
@@ -113,7 +114,8 @@ import { canManageChannelByRight } from "./roles";
 // "attendance" (M140): 「在室状況」, the workspace's board (docs/PRESENCE.md §7).
 // "lending" (M170): 「備品」, the workspace's equipment lending (docs/LENDING.md §12.2).
 // "drive" (M161): 「ドライブ」, the locations and their folders (docs/DRIVE.md §17).
-const CENTRE_VIEWS = ["channel", "threads", "saved", "activity", "drafts", "files", "reminders", "search", "canvases", "calendar", "tasks", "deadlines", "times", "reservations", "lending", "docs", "attendance", "actions", "drive"] as const;
+// "ai-jobs" (M252): 「AI のしごと」, my requests to the AI in my own words (docs/AI.md §18.5).
+const CENTRE_VIEWS = ["channel", "threads", "saved", "activity", "drafts", "files", "reminders", "search", "canvases", "calendar", "tasks", "deadlines", "times", "reservations", "lending", "docs", "attendance", "actions", "drive", "ai-jobs"] as const;
 type CentreView = (typeof CENTRE_VIEWS)[number];
 // 2026-10-28: no 「予定」 tab any more (one calendar per workspace, CALENDAR.md §7); a saved tab on it opens 「メッセージ」.
 const CONVERSATION_TABS: readonly ConversationTab[] = ["messages", "canvas", "tasks", "drive", "pins", "files"];
@@ -1024,7 +1026,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
   };
 
   /** `toggle`: pressing the open page's item again goes back to the conversation (not for a notification's request). */
-  const openView = (next: "activity" | "drafts" | "reminders" | "canvases" | "calendar" | "tasks" | "deadlines" | "times" | "reservations" | "lending" | "docs" | "attendance" | "actions" | "drive", toggle = true) => {
+  const openView = (next: "activity" | "drafts" | "reminders" | "canvases" | "calendar" | "tasks" | "deadlines" | "times" | "reservations" | "lending" | "docs" | "attendance" | "actions" | "drive" | "ai-jobs", toggle = true) => {
     controller.clearMessageFocus();
     controller.setEditing(null);
     setThreadId(null);
@@ -1558,6 +1560,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
       case "lending": return viewItem(t("nav.lending"), Package);
       case "attendance": return viewItem(t("nav.attendance"), DoorOpen);
       case "actions": return viewItem(t("nav.actions"), Zap);
+      case "ai-jobs": return viewItem(t("nav.aiJobs"), Sparkles);
       case "docs": {
         const page = target.docsPageId ? wiki?.page(target.docsPageId) : undefined;
         return viewItem(target.docsPageId ? pageTitle(page, t("docs.untitled")) : t("nav.docs"), BookOpen);
@@ -1810,6 +1813,8 @@ export function MainScreen({ controller }: { controller: AppController }) {
       attendanceCount={store.attendance ? inRoomCount(store.attendance, store.users.values()) : 0}
       onActions={pressable(store.actions).length ? () => openView("actions") : undefined}
       actionsActive={view === "actions"}
+      onAiJobs={store.aiStatus?.available && !controller.isGuest ? () => openView("ai-jobs") : undefined}
+      aiJobsActive={view === "ai-jobs"}
       onReadAll={() => void controller.markAllRead()}
       onReminders={() => openView("reminders")}
       remindersActive={view === "reminders"}
@@ -1986,6 +1991,8 @@ export function MainScreen({ controller }: { controller: AppController }) {
         <AttendanceView controller={controller} />
       ) : view === "actions" ? (
         <ActionsView controller={controller} />
+      ) : view === "ai-jobs" ? (
+        <AiJobsView controller={controller} />
       ) : view === "drafts" ? (
         <DraftsView controller={controller} onOpen={(channelId, parentId) => { open(channelId); if (parentId) { setThreadChannelId(channelId); setThreadId(parentId); } }} />
       ) : current && (current.isMember || previewing) ? (

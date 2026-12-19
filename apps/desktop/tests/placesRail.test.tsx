@@ -318,6 +318,27 @@ describe("the sidebar with the rail", () => {
     expect(within(list).getByRole("button", { name: "スレッド" })).toBeTruthy();
   });
 
+  it("M252: 「AI のしごと」 is under 「その他」 until placed, opens from there, and can stand in the rail", async () => {
+    const { controller } = controllerWith(null);
+    const onAiJobs = vi.fn();
+    draw(controller, handlers(), { onAiJobs });
+    expect(railKeys()).not.toContain("ai-jobs");
+    fireEvent.keyDown(within(railOf()).getByRole("button", { name: "その他" }), { key: "Enter" });
+    const menu = await screen.findByRole("menu");
+    const item = within(menu).getAllByRole("menuitem").find((entry) => entry.dataset.navItem === "ai-jobs")!;
+    expect(item.textContent).toContain("AI のしごと");
+    fireEvent.click(item);
+    expect(onAiJobs).toHaveBeenCalledTimes(1);
+    cleanup();
+    const placed = controllerWith(null, { rail: true, items: [{ key: "ai-jobs", place: "rail" }] });
+    draw(placed.controller, handlers(), { onAiJobs, aiJobsActive: true });
+    expect(railKeys().at(-1)).toBe("ai-jobs");
+    cleanup();
+    // Without AI here (no handler): nowhere.
+    draw(placed.controller, handlers());
+    expect(railKeys()).not.toContain("ai-jobs");
+  });
+
   it("pinned 下書き / リマインダー stay in the rail while empty, with a badge once they hold something (red for a fired reminder)", () => {
     const { store, controller } = controllerWith(null, { rail: true, items: [{ key: "drafts", place: "rail" }, { key: "reminders", place: "rail" }] });
     draw(controller, handlers());

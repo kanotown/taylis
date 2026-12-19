@@ -37,7 +37,7 @@ from app.modules.calendar.service import zone_for
 from app.modules.mcp import oauth, tokens
 from app.modules.mcp.registry import TOOLS, TOOLS_BY_NAME
 from app.modules.mcp.tokens import McpPrincipal
-from app.modules.mcp.tools import ToolContext, ToolError, run_tool
+from app.modules.mcp.tools import ToolContext, ToolError, audit_details, run_tool
 from app.modules.messages.router import public_base_url
 from app.modules.workspace import service as workspace
 
@@ -515,29 +515,11 @@ async def _audit(
     conversations, messages, tasks, events, reminders, canvases, pages and drive items it touched,
     how many results, the error code. Never text (no message bodies, titles, notes, document or
     file text)."""
-    note = ctx.note if ctx is not None else None
-    details: dict[str, Any] = {"tool": tool, "token_id": str(token_id)}
-    if note is not None:
-        if note.channel_ids:
-            details["channel_ids"] = sorted(str(c) for c in note.channel_ids)[:50]
-        if note.message_ids:
-            details["message_ids"] = sorted(str(m) for m in note.message_ids)[:100]
-        if note.task_ids:
-            details["task_ids"] = sorted(str(t) for t in note.task_ids)[:100]
-        # M199: the events, reminders, canvases, pages and drive items (ids only).
-        for key, ids in (
-            ("event_ids", note.event_ids),
-            ("reminder_ids", note.reminder_ids),
-            ("canvas_ids", note.canvas_ids),
-            ("page_ids", note.page_ids),
-            ("file_ids", note.file_ids),
-        ):
-            if ids:
-                details[key] = sorted(str(i) for i in ids)[:100]
-        if note.result_count is not None and error is None:
-            details["result_count"] = note.result_count
-    if error is not None:
-        details["error"] = error
+    details = {
+        "tool": tool,
+        "token_id": str(token_id),
+        **audit_details(ctx.note if ctx is not None else None, error),
+    }
     await audit.record_in_tx(
         db,
         actor_id=user_id,

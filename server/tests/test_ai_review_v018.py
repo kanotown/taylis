@@ -25,12 +25,14 @@ from app.events.models import OutboxEvent
 from app.modules.ai import repository as ai_repo
 from app.modules.ai import service as ai
 from app.modules.ai.llm import (
+    AgentRequest,
     AiRuntime,
     FakeProvider,
     LlmError,
     LlmRequest,
     LlmResult,
     OpenAIProvider,
+    ToolHandler,
 )
 from app.modules.ai.models import AiAgent, AiMentionInbox, AiRun
 from app.modules.ai.schemas import AiSummaryCreate
@@ -478,6 +480,9 @@ class _HeldProvider:
 
     calls: list[asyncio.Future[str]] = field(default_factory=list)
     requests: list[LlmRequest] = field(default_factory=list)
+
+    async def run_agent(self, request: AgentRequest, handle: ToolHandler) -> LlmResult:
+        raise NotImplementedError
 
     async def complete(self, request: LlmRequest) -> LlmResult:
         self.requests.append(request)

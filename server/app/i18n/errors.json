@@ -97,9 +97,9 @@
    "zh-Hans": "已达到今天的 AI 使用次数上限。请明天再试。"
   },
   "ai_member_tasks_disabled": {
-   "ja": "このサーバでは、管理者がメンバーの AI の定期のしごとを止めています",
-   "en": "An administrator has turned off members' scheduled AI tasks on this server.",
-   "zh-Hans": "管理员已在此服务器上关闭成员的 AI 定期任务。"
+   "ja": "このサーバでは、管理者がメンバーの AI の定期のしごと・AI のしごとを止めています",
+   "en": "An administrator has turned off members' scheduled AI tasks and AI jobs on this server.",
+   "zh-Hans": "管理员已在此服务器上关闭成员的 AI 定期任务和 AI 任务。"
   },
   "ai_no_bot_in_channel": {
    "ja": "この会話には AI のボットがいません。ボットを会話に追加すると使えます",
@@ -2290,6 +2290,46 @@
    "ja": "データベースにだけ足すしごとでは J-STAGE を使えません（J-STAGE の論文はデータベースに保存できません）",
    "en": "J-STAGE can't be used by a task that only adds to a database (J-STAGE papers can't be kept in a database).",
    "zh-Hans": "仅添加到数据库的任务不能使用 J-STAGE（J-STAGE 的论文不能保存在数据库中）。"
+  },
+  "ai_job_time_past": {
+   "ja": "その日時はもう過ぎています。これから先の日時を選んでください",
+   "en": "That time has already passed. Choose a time in the future.",
+   "zh-Hans": "该时间已经过去。请选择将来的时间。"
+  },
+  "too_many_ai_jobs": {
+   "ja": "動かしておける AI のしごとは 1 人 10 件までです。使わないものを止めるか削除してください",
+   "en": "You can keep at most 10 AI jobs running. Pause or delete ones you don't need.",
+   "zh-Hans": "每人最多可以运行 10 个 AI 任务。请暂停或删除不需要的任务。"
+  },
+  "ai_job_not_found": {
+   "ja": "AI のしごとが見つかりません",
+   "en": "AI job not found.",
+   "zh-Hans": "找不到 AI 任务。"
+  },
+  "ai_job_run_not_found": {
+   "ja": "AI のしごとの実行が見つかりません",
+   "en": "AI job run not found.",
+   "zh-Hans": "找不到 AI 任务的运行记录。"
+  },
+  "ai_job_manage_restricted": {
+   "ja": "この AI のしごとを変えられるのは、作った人、届け先のチャンネルのオーナー、管理者だけです",
+   "en": "Only the person who made this AI job, owners of the channel it posts to and admins can change it.",
+   "zh-Hans": "只有创建者、发送频道的所有者和管理员可以更改此 AI 任务。"
+  },
+  "ai_job_busy": {
+   "ja": "この AI のしごとは実行中です。終わってからお試しください",
+   "en": "This AI job is already running. Try again when it has finished.",
+   "zh-Hans": "此 AI 任务正在运行。请在完成后再试。"
+  },
+  "ai_job_run_limit": {
+   "ja": "今すぐ実行・今すぐ試すは、定期のしごとと合わせて 1 日 10 回までです。しばらくしてからお試しください",
+   "en": "You can run or try AI jobs and scheduled tasks now up to 10 times a day in all. Try again later.",
+   "zh-Hans": "“立即运行”和“立即试用”（含定期任务）每天合计最多 10 次。请稍后再试。"
+  },
+  "ai_job_destination_fixed": {
+   "ja": "自分あてのしごとの届け先は変えられません",
+   "en": "A job for yourself always posts to your DM with the bot.",
+   "zh-Hans": "发给自己的任务不能更改发送位置。"
   }
  },
  "status": {

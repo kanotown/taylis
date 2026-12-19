@@ -5,7 +5,8 @@ from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 
 from app.core.db import Db
 from app.core.errors import rate_limited
-from app.modules.ai import service, tasks
+from app.modules.ai import jobs, service, tasks
+from app.modules.ai.job_schemas import AiJobCreate, AiJobOut, AiJobRunOut, AiJobUpdate
 from app.modules.ai.llm import AiRuntime
 from app.modules.ai.schemas import (
     AiAgentCreate,
@@ -237,6 +238,73 @@ async def list_channel_task_runs(task_id: UUID, user: CurrentUser, db: Db) -> li
 async def get_channel_task_run(run_id: UUID, user: CurrentUser, db: Db) -> AiTaskRunOut:
     """One run, for those who manage its task (404 ai_task_run_not_found otherwise)."""
     return await tasks.get_member_run(db, user, run_id)
+
+
+# --- M252 (docs/AI.md §18): AI のしごと ----------------------------------------------------------
+
+
+@router.get("/ai-jobs", response_model=list[AiJobOut])
+async def list_my_jobs(user: CurrentUser, db: Db) -> list[AiJobOut]:
+    """The AI jobs I made, newest first."""
+    return await jobs.list_my_jobs(db, user)
+
+
+@router.post("/ai-jobs", response_model=AiJobOut, status_code=201)
+async def create_job(user: CurrentUser, body: AiJobCreate, db: Db) -> AiJobOut:
+    """A job in my own words. Anyone but guests and bots; 403 ai_member_tasks_disabled when the
+    administrator's switch is off; 409 too_many_ai_jobs over 10 that may still run; 400
+    ai_job_time_past for a once job whose time has passed; web search only with a bot allowed
+    to (400 ai_web_search_not_allowed). destination me: my DM with the bot; channel: a channel
+    I may post to (403 posting_restricted), the bot joins it (a private one only for a bot
+    with allow_private: 400 ai_private_not_allowed)."""
+    return await jobs.create_job(db, user, body)
+
+
+@router.get("/channels/{channel_id}/ai-jobs", response_model=list[AiJobOut])
+async def list_channel_jobs(channel_id: UUID, user: CurrentUser, db: Db) -> list[AiJobOut]:
+    """The jobs posting to the channel, oldest first, for those who can read it."""
+    return await jobs.list_channel_jobs(db, user, channel_id)
+
+
+@router.patch("/ai-jobs/{job_id}", response_model=AiJobOut)
+async def update_job(job_id: UUID, user: CurrentUser, body: AiJobUpdate, db: Db) -> AiJobOut:
+    """Its maker, the channel's owners or an administrator (403 ai_task_manage_restricted);
+    while the switch is off only pausing ({"enabled": false}). A job for its maker keeps posting
+    to their DM (400 ai_job_destination_fixed for a channel_id)."""
+    return await jobs.update_job(db, user, job_id, body)
+
+
+@router.delete("/ai-jobs/{job_id}", status_code=204)
+async def delete_job(job_id: UUID, user: CurrentUser, db: Db) -> Response:
+    """The job goes (what it posted and made stays)."""
+    await jobs.delete_job(db, user, job_id)
+    return Response(status_code=204)
+
+
+@router.post("/ai-jobs/{job_id}/run", response_model=AiJobRunOut, status_code=202)
+async def run_job(job_id: UUID, user: CurrentUser, db: Db) -> AiJobRunOut:
+    """今すぐ実行: a real run now (at most 10 runs and tries a day for members: 429
+    ai_task_run_limit). Follow it with GET /ai-job-runs/{id}."""
+    return await jobs.request_run(db, user, job_id, preview=False)
+
+
+@router.post("/ai-jobs/{job_id}/preview", response_model=AiJobRunOut, status_code=202)
+async def preview_job(job_id: UUID, user: CurrentUser, db: Db) -> AiJobRunOut:
+    """今すぐ試す: the would-be post and what would be made; nothing is posted or made (the model
+    call counts against the budget)."""
+    return await jobs.request_run(db, user, job_id, preview=True)
+
+
+@router.get("/ai-jobs/{job_id}/runs", response_model=list[AiJobRunOut])
+async def list_job_runs(job_id: UUID, user: CurrentUser, db: Db) -> list[AiJobRunOut]:
+    """The job's last 10 runs, newest first, for those who manage it."""
+    return await jobs.list_runs(db, user, job_id)
+
+
+@router.get("/ai-job-runs/{run_id}", response_model=AiJobRunOut)
+async def get_job_run(run_id: UUID, user: CurrentUser, db: Db) -> AiJobRunOut:
+    """One run, for those who manage its job (404 ai_task_run_not_found otherwise)."""
+    return await jobs.get_run(db, user, run_id)
 
 
 @router.get("/ai/venues", response_model=list[AiVenueOut])

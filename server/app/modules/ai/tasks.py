@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import Database
 from app.core.errors import AppError, bad_request, conflict, forbidden, not_found
 from app.core.roles import has_capability
+from app.core.settings import get_settings
 from app.core.time import utcnow
 from app.modules.ai import digest, papers, task_database
 from app.modules.ai import repository as repo
@@ -140,7 +141,12 @@ async def _agent(db: AsyncSession, agent_id: uuid.UUID) -> AiAgent:
 
 async def _task(db: AsyncSession, task_id: uuid.UUID, *, for_update: bool = False) -> AiTask:
     task = await task_repo.get_task(db, task_id, for_update=for_update)
-    if task is None or await repo.get_agent(db, task.agent_id) is None:
+    # M252: a job (docs/AI.md §18) is reached through /ai-jobs only.
+    if (
+        task is None
+        or task.kind != "paper_digest"
+        or await repo.get_agent(db, task.agent_id) is None
+    ):
         raise not_found("ai_task_not_found", "Scheduled task not found")
     return task
 
@@ -398,8 +404,8 @@ async def _close_open_runs(db: AsyncSession, task_ids: list[uuid.UUID], reason: 
 
 
 async def delete_tasks_in_tx(db: AsyncSession, agent_id: uuid.UUID) -> None:
-    """A deleted bot's tasks go with it (called by service.delete_agent)."""
-    ids = [t.id for t in await task_repo.list_tasks(db, agent_id)]
+    """A deleted bot's tasks go with it (called by service.delete_agent), its jobs too."""
+    ids = [t.id for t in await task_repo.list_tasks(db, agent_id, kind=None)]
     await _close_open_runs(db, ids, "ボットが削除されました")
     await task_repo.delete_tasks(db, ids)
 
@@ -687,17 +693,24 @@ async def plan_due(db: AsyncSession, *, now: datetime | None = None, limit: int 
     planned = 0
     members_on: bool | None = None
     for task in await task_repo.due_tasks(db, moment, limit):
+        once = task.schedule.get("kind") == "once"  # M252: a job that runs once
         if task.owner_id is not None:
             if members_on is None:
                 members_on = await workspace.ai_member_tasks_enabled(db)
             if not members_on:
                 # M241: the administrator's switch is off; the slot passes without a run.
-                task.next_run_at = next_slot(task.schedule, task.tz, moment)
+                if once:
+                    task.enabled = False
+                else:
+                    task.next_run_at = next_slot(task.schedule, task.tz, moment)
                 await db.flush()
                 continue
         if await task_repo.insert_slot_run(db, task.id, task.next_run_at, moment) is not None:
             planned += 1
-        task.next_run_at = next_slot(task.schedule, task.tz, moment)
+        if once:
+            task.enabled = False  # done once its run is planned (the list says 済み)
+        else:
+            task.next_run_at = next_slot(task.schedule, task.tz, moment)
         await db.flush()
     await db.commit()
     return planned
@@ -1404,16 +1417,29 @@ async def process_due(
     http: papers.PaperHttp,
     *,
     now: datetime | None = None,
+    env: Any = None,
 ) -> int:
     """The task loop: claims one open run and carries it out. Returns how many it claimed (the
     loop goes again at once while there are some). Model runs left open by a task that went
-    away are closed first."""
+    away are closed first. M252: a job's run goes to jobs.execute (`env`: what its tools need,
+    job_tools.JobEnv; main.py passes the app's)."""
+    # A local import: jobs.py builds on this module.
+    from app.modules.ai import jobs
+    from app.modules.ai.job_tools import JobEnv
+
     moment = now or utcnow()
     async with database.session_factory() as db:
         await task_repo.close_orphan_digest_runs(db, moment - timedelta(hours=2), moment)
         claimed = await task_repo.claim_runs(db, moment, moment + LEASE, 1)
+        kinds = {run_id: await task_repo.run_kind(db, run_id) for run_id, _ in claimed}
         await db.commit()
     for run_id, generation in claimed:
+        if kinds.get(run_id) == "job":
+            job_env = (
+                env if isinstance(env, JobEnv) else JobEnv(settings=get_settings(), limiters={})
+            )
+            await jobs.execute(database, runtime, job_env, run_id, generation)
+            continue
         await _execute(database, runtime, http, run_id, generation)
     # M248: rows a run could not write after its post (the process went down in between).
     await task_database.fill_stale(database)

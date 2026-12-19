@@ -3382,6 +3382,639 @@
         "title": "AiDocSourceOut",
         "type": "object"
       },
+      "AiJobAction": {
+        "description": "Something a run made (a preview: would have made). `when`: the task's due, the event's\nstart, the reminder's time, as the tool gave it; `link`: where to open it, if it has one.",
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "kind": {
+            "enum": [
+              "task",
+              "event",
+              "reminder"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "When"
+          }
+        },
+        "required": [
+          "tool",
+          "kind",
+          "title"
+        ],
+        "title": "AiJobAction",
+        "type": "object"
+      },
+      "AiJobCreate": {
+        "additionalProperties": false,
+        "description": "POST /ai-jobs. `destination` me: the maker's DM with the bot; channel: `channel_id` (a\nchannel the maker may post to). `agent_id`: the bot (default: the default bot).",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "can_write": {
+            "default": false,
+            "title": "Can Write",
+            "type": "boolean"
+          },
+          "channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Id"
+          },
+          "destination": {
+            "default": "me",
+            "enum": [
+              "me",
+              "channel"
+            ],
+            "title": "Destination",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 4200,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "schedule": {
+            "discriminator": {
+              "mapping": {
+                "daily": "#/components/schemas/DailySchedule",
+                "monthly": "#/components/schemas/MonthlySchedule",
+                "once": "#/components/schemas/OnceSchedule",
+                "weekly": "#/components/schemas/WeeklySchedule"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OnceSchedule"
+              },
+              {
+                "$ref": "#/components/schemas/DailySchedule"
+              },
+              {
+                "$ref": "#/components/schemas/WeeklySchedule"
+              },
+              {
+                "$ref": "#/components/schemas/MonthlySchedule"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "tz": {
+            "default": "Asia/Tokyo",
+            "maxLength": 64,
+            "title": "Tz",
+            "type": "string"
+          },
+          "web_search": {
+            "default": false,
+            "title": "Web Search",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "prompt",
+          "schedule"
+        ],
+        "title": "AiJobCreate",
+        "type": "object"
+      },
+      "AiJobOut": {
+        "properties": {
+          "agent_id": {
+            "format": "uuid",
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "can_manage": {
+            "default": true,
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "can_write": {
+            "title": "Can Write",
+            "type": "boolean"
+          },
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "destination": {
+            "enum": [
+              "me",
+              "channel"
+            ],
+            "title": "Destination",
+            "type": "string"
+          },
+          "done": {
+            "default": false,
+            "title": "Done",
+            "type": "boolean"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Cost Usd"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "last_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "posted",
+                  "empty",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Status"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "open_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Run Id"
+          },
+          "owner_id": {
+            "format": "uuid",
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnceSchedule"
+              },
+              {
+                "$ref": "#/components/schemas/DailySchedule"
+              },
+              {
+                "$ref": "#/components/schemas/WeeklySchedule"
+              },
+              {
+                "$ref": "#/components/schemas/MonthlySchedule"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "tz": {
+            "title": "Tz",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "web_search": {
+            "title": "Web Search",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "agent_id",
+          "name",
+          "prompt",
+          "schedule",
+          "tz",
+          "destination",
+          "channel_id",
+          "web_search",
+          "can_write",
+          "enabled",
+          "next_run_at",
+          "last_run_at",
+          "last_status",
+          "last_error",
+          "owner_id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AiJobOut",
+        "type": "object"
+      },
+      "AiJobRunOut": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/AiJobAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "running",
+              "posted",
+              "empty",
+              "preview",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tool_calls": {
+            "default": 0,
+            "title": "Tool Calls",
+            "type": "integer"
+          },
+          "trigger": {
+            "enum": [
+              "schedule",
+              "manual",
+              "preview"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "job_id",
+          "trigger",
+          "status",
+          "requested_by",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "message_id",
+          "body",
+          "error"
+        ],
+        "title": "AiJobRunOut",
+        "type": "object"
+      },
+      "AiJobUpdate": {
+        "additionalProperties": false,
+        "description": "PATCH /ai-jobs/{id}: fields left out stay. The bot and the kind of destination stay; a\nchannel job's channel may change.",
+        "properties": {
+          "can_write": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Can Write"
+          },
+          "channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Id"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "maxLength": 4200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "daily": "#/components/schemas/DailySchedule",
+                    "monthly": "#/components/schemas/MonthlySchedule",
+                    "once": "#/components/schemas/OnceSchedule",
+                    "weekly": "#/components/schemas/WeeklySchedule"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/OnceSchedule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DailySchedule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WeeklySchedule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MonthlySchedule"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "tz": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tz"
+          },
+          "web_search": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Search"
+          }
+        },
+        "title": "AiJobUpdate",
+        "type": "object"
+      },
       "AiMemberTaskCreate": {
         "additionalProperties": false,
         "description": "M241 (docs/AI.md §15.14): POST /channels/{id}/ai-tasks. The channel is the path's (the\nbody's channel_id must be the same, 400 otherwise); agent_id picks the bot (default: the\ndefault bot).",
@@ -21696,6 +22329,27 @@
           "kind"
         ],
         "title": "NotionSyncSchedule",
+        "type": "object"
+      },
+      "OnceSchedule": {
+        "additionalProperties": false,
+        "description": "Once, at `at` (YYYY-MM-DDTHH:MM in the job's zone).",
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "kind": {
+            "const": "once",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at"
+        ],
+        "title": "OnceSchedule",
         "type": "object"
       },
       "OptionIn": {
@@ -40500,6 +41154,381 @@
         ]
       }
     },
+    "/api/v1/ai-job-runs/{run_id}": {
+      "get": {
+        "description": "One run, for those who manage its job (404 ai_task_run_not_found otherwise).",
+        "operationId": "get_job_run_api_v1_ai_job_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiJobRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Job Run",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai-jobs": {
+      "get": {
+        "description": "The AI jobs I made, newest first.",
+        "operationId": "list_my_jobs_api_v1_ai_jobs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiJobOut"
+                  },
+                  "title": "Response List My Jobs Api V1 Ai Jobs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List My Jobs",
+        "tags": [
+          "ai"
+        ]
+      },
+      "post": {
+        "description": "A job in my own words. Anyone but guests and bots; 403 ai_member_tasks_disabled when the\nadministrator's switch is off; 409 too_many_ai_jobs over 10 that may still run; 400\nai_job_time_past for a once job whose time has passed; web search only with a bot allowed\nto (400 ai_web_search_not_allowed). destination me: my DM with the bot; channel: a channel\nI may post to (403 posting_restricted), the bot joins it (a private one only for a bot\nwith allow_private: 400 ai_private_not_allowed).",
+        "operationId": "create_job_api_v1_ai_jobs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiJobCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Job",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai-jobs/{job_id}": {
+      "delete": {
+        "description": "The job goes (what it posted and made stays).",
+        "operationId": "delete_job_api_v1_ai_jobs__job_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Job",
+        "tags": [
+          "ai"
+        ]
+      },
+      "patch": {
+        "description": "Its maker, the channel's owners or an administrator (403 ai_task_manage_restricted);\nwhile the switch is off only pausing ({\"enabled\": false}). A job for its maker keeps posting\nto their DM (400 ai_job_destination_fixed for a channel_id).",
+        "operationId": "update_job_api_v1_ai_jobs__job_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiJobUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Job",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai-jobs/{job_id}/preview": {
+      "post": {
+        "description": "今すぐ試す: the would-be post and what would be made; nothing is posted or made (the model\ncall counts against the budget).",
+        "operationId": "preview_job_api_v1_ai_jobs__job_id__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiJobRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Job",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai-jobs/{job_id}/run": {
+      "post": {
+        "description": "今すぐ実行: a real run now (at most 10 runs and tries a day for members: 429\nai_task_run_limit). Follow it with GET /ai-job-runs/{id}.",
+        "operationId": "run_job_api_v1_ai_jobs__job_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiJobRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Run Job",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/ai-jobs/{job_id}/runs": {
+      "get": {
+        "description": "The job's last 10 runs, newest first, for those who manage it.",
+        "operationId": "list_job_runs_api_v1_ai_jobs__job_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiJobRunOut"
+                  },
+                  "title": "Response List Job Runs Api V1 Ai Jobs  Job Id  Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Job Runs",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/api/v1/ai-task-runs/{run_id}": {
       "get": {
         "description": "One run, for those who manage its task (404 ai_task_run_not_found otherwise).",
@@ -44886,6 +45915,59 @@
         "summary": "Update Channel",
         "tags": [
           "channels"
+        ]
+      }
+    },
+    "/api/v1/channels/{channel_id}/ai-jobs": {
+      "get": {
+        "description": "The jobs posting to the channel, oldest first, for those who can read it.",
+        "operationId": "list_channel_jobs_api_v1_channels__channel_id__ai_jobs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiJobOut"
+                  },
+                  "title": "Response List Channel Jobs Api V1 Channels  Channel Id  Ai Jobs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Channel Jobs",
+        "tags": [
+          "ai"
         ]
       }
     },

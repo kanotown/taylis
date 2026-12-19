@@ -21,26 +21,39 @@ async def get_task(
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
-async def list_tasks(db: AsyncSession, agent_id: uuid.UUID) -> list[AiTask]:
-    stmt = (
-        select(AiTask)
-        .where(AiTask.agent_id == agent_id)
-        .order_by(AiTask.created_at, AiTask.id)
-        .execution_options(populate_existing=True)
-    )
+PAPER_DIGEST = "paper_digest"
+JOB = "job"
+
+
+async def list_tasks(
+    db: AsyncSession, agent_id: uuid.UUID, *, kind: str | None = PAPER_DIGEST
+) -> list[AiTask]:
+    """A bot's tasks of `kind` (M252: None = every kind, jobs too)."""
+    stmt = select(AiTask).where(AiTask.agent_id == agent_id)
+    if kind is not None:
+        stmt = stmt.where(AiTask.kind == kind)
+    stmt = stmt.order_by(AiTask.created_at, AiTask.id).execution_options(populate_existing=True)
     return list((await db.execute(stmt)).scalars().all())
 
 
 async def count_tasks(db: AsyncSession, agent_id: uuid.UUID) -> int:
-    stmt = select(func.count()).select_from(AiTask).where(AiTask.agent_id == agent_id)
+    """A bot's paper digests (at most 20; M252's jobs are counted per person instead)."""
+    stmt = (
+        select(func.count())
+        .select_from(AiTask)
+        .where(AiTask.agent_id == agent_id, AiTask.kind == PAPER_DIGEST)
+    )
     return int((await db.execute(stmt)).scalar_one())
 
 
-async def list_channel_tasks(db: AsyncSession, channel_id: uuid.UUID) -> list[AiTask]:
-    """M241: every task posting to a channel (administrators' and members'), oldest first."""
+async def list_channel_tasks(
+    db: AsyncSession, channel_id: uuid.UUID, *, kind: str = PAPER_DIGEST
+) -> list[AiTask]:
+    """M241: every task of `kind` posting to a channel (administrators' and members'), oldest
+    first."""
     stmt = (
         select(AiTask)
-        .where(AiTask.channel_id == channel_id)
+        .where(AiTask.channel_id == channel_id, AiTask.kind == kind)
         .order_by(AiTask.created_at, AiTask.id)
         .execution_options(populate_existing=True)
     )
@@ -48,9 +61,49 @@ async def list_channel_tasks(db: AsyncSession, channel_id: uuid.UUID) -> list[Ai
 
 
 async def count_owner_tasks(db: AsyncSession, owner_id: uuid.UUID) -> int:
-    """M241: the tasks a member made (at most 3 each)."""
-    stmt = select(func.count()).select_from(AiTask).where(AiTask.owner_id == owner_id)
+    """M241: the paper digests a member made (at most 3 each)."""
+    stmt = (
+        select(func.count())
+        .select_from(AiTask)
+        .where(AiTask.owner_id == owner_id, AiTask.kind == PAPER_DIGEST)
+    )
     return int((await db.execute(stmt)).scalar_one())
+
+
+async def list_owner_jobs(db: AsyncSession, owner_id: uuid.UUID) -> list[AiTask]:
+    """M252 (docs/AI.md §18): the jobs a person made, newest first."""
+    stmt = (
+        select(AiTask)
+        .where(AiTask.owner_id == owner_id, AiTask.kind == JOB)
+        .order_by(AiTask.created_at.desc(), AiTask.id.desc())
+        .execution_options(populate_existing=True)
+    )
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def count_active_jobs(
+    db: AsyncSession, owner_id: uuid.UUID, *, but: uuid.UUID | None = None
+) -> int:
+    """M252: a person's jobs that are on (at most 10 each; a paused one and a once job that is
+    done are not counted)."""
+    stmt = (
+        select(func.count())
+        .select_from(AiTask)
+        .where(AiTask.owner_id == owner_id, AiTask.kind == JOB, AiTask.enabled.is_(True))
+    )
+    if but is not None:
+        stmt = stmt.where(AiTask.id != but)
+    return int((await db.execute(stmt)).scalar_one())
+
+
+async def run_kind(db: AsyncSession, run_id: uuid.UUID) -> str | None:
+    """M252: the kind of the task a run belongs to (a job's run goes to jobs.execute)."""
+    stmt = (
+        select(AiTask.kind)
+        .join(AiTaskRun, AiTaskRun.task_id == AiTask.id)
+        .where(AiTaskRun.id == run_id)
+    )
+    return (await db.execute(stmt)).scalar_one_or_none()
 
 
 async def count_requested_runs(db: AsyncSession, user_id: uuid.UUID, since: datetime) -> int:
@@ -211,7 +264,7 @@ async def close_orphan_digest_runs(db: AsyncSession, before: datetime, now: date
             """
             UPDATE ai_runs SET status = 'failed', reserved_usd = 0, finished_at = :now,
                 locked_until = NULL, error = COALESCE(error, '処理が中断されました')
-            WHERE kind = 'paper_digest' AND status IN ('pending', 'running')
+            WHERE kind IN ('paper_digest', 'job') AND status IN ('pending', 'running')
               AND created_at < :before
               AND NOT EXISTS (
                 SELECT 1 FROM ai_task_runs t
@@ -236,9 +289,11 @@ async def purge_finished(db: AsyncSession, before: datetime) -> int:
             AiTaskRun.body.is_not(None)
             | AiTaskRun.candidates.is_not(None)
             | AiTaskRun.picks.is_not(None)
-            | AiTaskRun.database_rows.is_not(None),
+            | AiTaskRun.database_rows.is_not(None)
+            | AiTaskRun.actions.is_not(None),
         )
-        .values(body=None, candidates=None, picks=None, database_rows=None)
+        # M252: a job's answer and what it made go too (its post and its things stay).
+        .values(body=None, candidates=None, picks=None, database_rows=None, actions=None)
         .execution_options(synchronize_session=False)
     )
     return int(result.rowcount or 0)  # type: ignore[attr-defined]

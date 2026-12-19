@@ -84,6 +84,35 @@ class AuditNote:
     result_count: int | None = None
 
 
+def audit_details(note: AuditNote | None, error: str | None) -> dict[str, Any]:
+    """What a tool call's audit row keeps (docs/MCP.md §6; M252: also a job's tool calls): the
+    conversations, messages, tasks, events, reminders, canvases, pages and drive items it touched
+    (ids only), how many results, the error code. Never text."""
+    details: dict[str, Any] = {}
+    if note is not None:
+        if note.channel_ids:
+            details["channel_ids"] = sorted(str(c) for c in note.channel_ids)[:50]
+        if note.message_ids:
+            details["message_ids"] = sorted(str(m) for m in note.message_ids)[:100]
+        if note.task_ids:
+            details["task_ids"] = sorted(str(t) for t in note.task_ids)[:100]
+        # M199: the events, reminders, canvases, pages and drive items (ids only).
+        for key, ids in (
+            ("event_ids", note.event_ids),
+            ("reminder_ids", note.reminder_ids),
+            ("canvas_ids", note.canvas_ids),
+            ("page_ids", note.page_ids),
+            ("file_ids", note.file_ids),
+        ):
+            if ids:
+                details[key] = sorted(str(i) for i in ids)[:100]
+        if note.result_count is not None and error is None:
+            details["result_count"] = note.result_count
+    if error is not None:
+        details["error"] = error
+    return details
+
+
 @dataclass
 class ToolContext:
     db: AsyncSession

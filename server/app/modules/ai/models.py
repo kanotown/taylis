@@ -160,7 +160,8 @@ class AiRun(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('mention', 'summary', 'ask', 'paper_digest', 'minutes')", name="kind_values"
+            "kind IN ('mention', 'summary', 'ask', 'paper_digest', 'minutes', 'job')",
+            name="kind_values",
         ),
         CheckConstraint("status IN ('pending', 'running', 'done', 'failed')", name="status_values"),
         CheckConstraint(
@@ -227,8 +228,10 @@ MAX_INSTRUCTIONS_LENGTH = 4000
 
 
 class AiTask(Base):
-    """A scheduled task an administrator gives an AI bot (docs/AI.md §15): for now a paper digest
-    (find recent papers, let the bot's model pick the relevant ones, post them to a channel)."""
+    """A scheduled task of an AI bot: a paper digest (docs/AI.md §15: find recent papers, let the
+    bot's model pick the relevant ones, post them to a channel), or (M252, §18) a job: anyone's
+    request in their own words, done with the connector's tools, its result posted to the maker's
+    DM with the bot or to a channel."""
 
     __tablename__ = "ai_tasks"
 
@@ -243,7 +246,9 @@ class AiTask(Base):
     keywords: Mapped[list[str]] = mapped_column(
         JSONB, default=list, server_default=text("'[]'::jsonb")
     )
-    # {"kind": "daily", "time": "HH:MM"} | {"kind": "weekly", "weekdays": [0..6], "time": "HH:MM"}
+    # {"kind": "daily", "time": "HH:MM"} | {"kind": "weekly", "weekdays": [0..6], "time": "HH:MM"};
+    # a job also {"kind": "monthly", "day": 1..31, "time"} or
+    # {"kind": "once", "at": "YYYY-MM-DDTHH:MM"}
     schedule: Mapped[dict[str, Any]] = mapped_column(JSONB)
     tz: Mapped[str] = mapped_column(String(64), default="Asia/Tokyo")
     max_items: Mapped[int] = mapped_column(SmallInteger, default=5, server_default="5")
@@ -289,6 +294,8 @@ class AiTask(Base):
     post_to_channel: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true")
     )
+    # M252 (docs/AI.md §18): a job may make tasks, events and reminders (its maker allowed it).
+    can_write: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )
@@ -297,7 +304,8 @@ class AiTask(Base):
     )
 
     __table_args__ = (
-        CheckConstraint("kind IN ('paper_digest')", name="kind_values"),
+        CheckConstraint("kind IN ('paper_digest', 'job')", name="kind_values"),
+        CheckConstraint("kind <> 'job' OR owner_id IS NOT NULL", name="job_owner"),
         CheckConstraint(
             f"char_length(name) BETWEEN 1 AND {MAX_TASK_NAME_LENGTH}", name="name_length"
         ),
@@ -363,6 +371,10 @@ class AiTaskRun(Base):
     database_added: Mapped[int | None] = mapped_column(Integer)
     database_merged: Mapped[int | None] = mapped_column(Integer)
     database_error: Mapped[str | None] = mapped_column(Text)
+    # M252 (docs/AI.md §18): what a job's run made, or a preview would have made
+    # ([{tool, kind, title, when, link, dry_run, error}]), and how many tools it used.
+    actions: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    tool_calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )

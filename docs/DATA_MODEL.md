@@ -2064,12 +2064,12 @@ CREATE INDEX ai_runs_input_idx     ON ai_runs (created_at) WHERE input IS NOT NU
 CREATE TABLE ai_tasks (
   id uuid PRIMARY KEY,
   agent_id uuid NOT NULL REFERENCES ai_agents(id) ON DELETE CASCADE,
-  kind varchar(16) NOT NULL,                       -- paper_digest（今はこれだけ）
+  kind varchar(16) NOT NULL,                       -- paper_digest / job（M252 (0158)：AI のしごと、AI.md §18。instructions が頼む文）
   name varchar(80) NOT NULL,
   channel_id uuid NOT NULL REFERENCES channels(id) ON DELETE CASCADE,   -- 投稿先
   instructions text NOT NULL DEFAULT '',           -- 研究室の関心（≤ 4000 字）。モデルに送る
   keywords jsonb NOT NULL DEFAULT '[]',            -- 検索の語（10 個まで）
-  schedule jsonb NOT NULL,                         -- {"kind": "daily", "time"} / {"kind": "weekly", "weekdays", "time"}
+  schedule jsonb NOT NULL,                         -- {"kind": "daily", "time"} / {"kind": "weekly", "weekdays", "time"}（job は "once" {"at"} と "monthly" {"day", "time"} も）
   tz varchar(64) NOT NULL,
   max_items smallint NOT NULL DEFAULT 5,           -- 1〜10
   sources jsonb NOT NULL,                          -- {arxiv, openalex, crossref, pubmed, jstage, web_search}
@@ -2086,6 +2086,7 @@ CREATE TABLE ai_tasks (
   owner_id uuid REFERENCES users(id) ON DELETE CASCADE,  -- M241 (0153)：チャンネルの画面から作った人。NULL = 管理画面の管理者のしごと
   database_id uuid REFERENCES wiki_pages(id) ON DELETE SET NULL,  -- M248 (0156)：投稿した論文も足すデータベース（AI.md §15.15）
   post_to_channel boolean NOT NULL DEFAULT true,  -- M250 (0157)：false = 投稿せず、データベースにだけ足す（AI.md §15.16）
+  can_write boolean NOT NULL DEFAULT false,       -- M252 (0158)：job がタスク・予定・リマインダーを作ってよいか（AI.md §18.3）
   created_at, updated_at timestamptz NOT NULL
 );
 CREATE INDEX ai_tasks_due_idx ON ai_tasks (next_run_at) WHERE enabled;
@@ -2110,7 +2111,9 @@ CREATE TABLE ai_task_runs (
   error text, created_at timestamptz NOT NULL, started_at timestamptz, finished_at timestamptz,
   database_state varchar(16),                     -- M248 (0156)：pending / done / failed（データベースに足す行）
   database_rows jsonb,                            -- M248：足す行（書き終えたら NULL、J-STAGE は入れない）
-  database_added int, database_merged int, database_error text  -- M248：作った行・チャンネルを足した既存の行・理由
+  database_added int, database_merged int, database_error text, -- M248：作った行・チャンネルを足した既存の行・理由
+  actions jsonb,                                  -- M252 (0158)：job の回が作ったもの [{tool, kind, title, when, link, dry_run, error}]。1 日で NULL
+  tool_calls int NOT NULL DEFAULT 0               -- M252：job の回が使った道具の数
 );
 CREATE UNIQUE INDEX ai_task_runs_slot_uniq ON ai_task_runs (task_id, slot) WHERE trigger = 'schedule';  -- 1 つの予定に 1 回
 CREATE INDEX ai_task_runs_open_idx ON ai_task_runs (created_at) WHERE status IN ('pending', 'running');
@@ -2130,6 +2133,9 @@ CREATE TABLE ai_task_items (
 CREATE UNIQUE INDEX ai_task_items_key_uniq ON ai_task_items (task_id, key);
 ```
 
+- M252（移行 0158）：`job` の行は `owner_id` が必ずある（CHECK `kind <> 'job' OR owner_id IS NOT NULL`）。`channel_id` は届け先
+  （自分あては作った人とボットの DM）。1 回だけの `job` は run を入れたときに `enabled` を false にする。`ai_runs.kind` に
+  `job`（`requester_id` は作った人）。
 - scheduled ループがタスクの行をロックして予定の run を入れ、同じトランザクションで `next_run_at` を進める（止まっていた間の
   予定は 1 回）。`ai-tasks` ループが run をリース付きで実行し、投稿・`ai_task_items`・run の終わりを 1 つのトランザクションで
   書く。投稿の `client_msg_id` はタスクと予定から作る（UUIDv5）。

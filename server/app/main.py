@@ -28,6 +28,7 @@ from app.modules.admin.router import router as admin_router
 from app.modules.ai import bot_typing as ai_bot_typing
 from app.modules.ai import service as ai_service
 from app.modules.ai import tasks as ai_tasks
+from app.modules.ai.job_tools import JobEnv
 from app.modules.ai.llm import AiRuntime
 from app.modules.ai.papers import PaperHttp
 from app.modules.ai.router import router as ai_router
@@ -523,6 +524,17 @@ async def _ai_loop(app: FastAPI, stop: asyncio.Event) -> None:
             continue
 
 
+def _job_env(app: FastAPI) -> JobEnv:
+    """M252 (docs/AI.md §18.3): what an AI job's tools need (the connector's, as in a request)."""
+    return JobEnv(
+        settings=app.state.settings,
+        limiters=app.state.limiters,
+        search_gate=getattr(app.state, "search_gate", None),
+        blobs=getattr(app.state, "blobs", None),
+        drive=getattr(app.state, "drive", None),
+    )
+
+
 async def _ai_task_loop(app: FastAPI, stop: asyncio.Event) -> None:
     """Scheduled tasks of AI bots (docs/AI.md §15, M196): carries out the runs the scheduled loop
     planned (and the administrators' 今すぐ投稿 / 今すぐ試す), one at a time, again at once while
@@ -532,7 +544,9 @@ async def _ai_task_loop(app: FastAPI, stop: asyncio.Event) -> None:
     while not stop.is_set():
         claimed = 0
         try:
-            claimed = await ai_tasks.process_due(app.state.db, app.state.ai, app.state.paper_http)
+            claimed = await ai_tasks.process_due(
+                app.state.db, app.state.ai, app.state.paper_http, env=_job_env(app)
+            )
         except Exception:
             log.exception("AI task loop failed")
         if claimed:

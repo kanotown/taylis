@@ -22,7 +22,7 @@ import { deviceLocale, getLocalePreference, tIn, type UiLocale, t } from "../i18
 import { EmojiPicker, useRecentEmoji } from "./EmojiPicker";
 import { MAX_QUICK_REACTIONS, QuickReactionGlyph, quickReactions } from "./MessageActionsSheet";
 import { pressable } from "./actions";
-import { chosenSpot, DM_PLACE_KEY, type PlaceSpot, placesChosen, railShown, TIMES_PLACE_KEYS, withDefaultPlaces, withRail, withSpot } from "./desktopPlaces";
+import { AI_JOBS_PLACE_KEY, chosenSpot, DM_PLACE_KEY, type PlaceSpot, placesChosen, railShown, TIMES_PLACE_KEYS, withDefaultPlaces, withRail, withSpot } from "./desktopPlaces";
 import { desktopNavKeys, fullNavItems, moveNavItem, navLabel, reorderNavItems, resetNavOrder, shownNavItems } from "./navItems";
 import { PLACE_SPOTS } from "./PlacesRail";
 import { customPauseAt, dayLabels, DND_OPTIONS, deviceTimeZone, dndUntilAt, inQuietHours, localInputValue, pausedUntil, pauseValue, type QuietHours, quietHoursLabel, quietHoursValue } from "./dnd";
@@ -888,6 +888,7 @@ export function NavItemsSettings({ controller }: { controller: AppController }) 
   const hasMyTimes = [...controller.store.channels.values()].some((c) => c.times_owner_id === me.id);
   const timesKeys = TIMES_PLACE_KEYS.filter((key) => (key === "times-feed" ? hasTimes : hasMyTimes));
   const timesLabel = (key: string) => (key === "times-feed" ? t("sidebar.timesFeed") : t("places.myTimes"));
+  const aiJobs = !!controller.store.aiStatus?.available && !controller.isGuest;
   const reset = () => {
     if (me.nav_items !== null) save(resetNavOrder(full));
     // The Times section's position is the sidebar's order, not a place: it stays (withDefaultPlaces).
@@ -971,6 +972,13 @@ export function NavItemsSettings({ controller }: { controller: AppController }) 
             {spotSelect(key, timesLabel(key))}
           </li>
         ))}
+        {/* M252 (docs/AI.md §18.5): 「AI のしごと」 after them, while AI is on here (not for guests). */}
+        {placesSettable && aiJobs && (
+          <li data-nav-item={AI_JOBS_PLACE_KEY} className="flex min-h-[40px] items-center gap-2 py-1 pl-[31px] pr-[68px] text-sm">
+            <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, AI_JOBS_PLACE_KEY) === "hidden" && "text-muted")}>{t("nav.aiJobs")}</span>
+            {spotSelect(AI_JOBS_PLACE_KEY, t("nav.aiJobs"))}
+          </li>
+        )}
       </ul>
       <p className="text-xs text-muted">{t("settings.navItems.note")}</p>
     </section>

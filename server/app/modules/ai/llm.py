@@ -7,8 +7,9 @@ network. Each bot's model decides its provider (`provider_of`); each provider ha
 secret file, or one an administrator entered: docs/AI.md §16).
 """
 
+import json
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
@@ -118,8 +119,64 @@ class LlmError(Exception):
         self.usage = usage
 
 
+# --- M252 (docs/AI.md §18): a model that uses tools ----------------------------------------------
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """A tool the model may call: its name, what it does, its arguments (JSON Schema)."""
+
+    name: str
+    description: str
+    schema: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolReply:
+    """What a tool gave back (a tool error is still a reply the model reads)."""
+
+    text: str
+    is_error: bool = False
+
+
+ToolHandler = Callable[[ToolCall], Awaitable[ToolReply]]
+
+# Added to the tool results before the last model request a run may make.
+LAST_STEP_NOTE = (
+    "\n\n(This is your last turn: do not call more tools; give your answer with what you have.)"
+)
+
+
+@dataclass(frozen=True)
+class AgentRequest:
+    """A request whose model may call `tools` (handled by the caller) until it answers, in at most
+    `max_steps` model requests. `max_tokens`: the output allowance of each request."""
+
+    model: str
+    effort: str
+    system: str
+    user: str
+    max_tokens: int
+    tools: tuple[ToolSpec, ...]
+    web_search: bool = False
+    max_steps: int = 10
+
+
 class LlmProvider(Protocol):
     async def complete(self, request: LlmRequest) -> LlmResult: ...
+
+    async def run_agent(self, request: AgentRequest, handle: ToolHandler) -> LlmResult:
+        """The answer of the last turn (stop_reason "tool_use" when the steps ran out first: the
+        tools of that last request are not run), with the tokens and searches of every request
+        added up."""
+        ...
 
 
 def _tokens(value: int | None) -> int:
@@ -167,16 +224,85 @@ class AnthropicProvider:
         return _anthropic_result(responses, request.model)
 
     async def _create(self, request: LlmRequest, system: Any, messages: list[Any]) -> Any:
-        client = self._get_client()
-        output_config: Any = {"effort": request.effort}
         max_tokens = request.max_tokens + (WEB_SEARCH_ROOM if request.web_search else 0)
-        extra: dict[str, Any] = {}
+        tools = [anthropic_web_search_tool(request.model)] if request.web_search else []
+        return await self._send(request.model, request.effort, max_tokens, system, messages, tools)
+
+    async def run_agent(self, request: AgentRequest, handle: ToolHandler) -> LlmResult:
+        """M252 (docs/AI.md §18): the tool loop. Each assistant turn goes back unchanged (its
+        thinking blocks too: the conversation only grows), followed by the tool results; a turn
+        paused by a long web search (pause_turn) goes on from where it stopped."""
+        system: Any = [
+            {"type": "text", "text": request.system, "cache_control": {"type": "ephemeral"}}
+        ]
+        tools: list[Any] = [
+            {"name": t.name, "description": t.description, "input_schema": t.schema}
+            for t in request.tools
+        ]
         if request.web_search:
-            extra["tools"] = [anthropic_web_search_tool(request.model)]
+            tools.append(anthropic_web_search_tool(request.model))
+        max_tokens = request.max_tokens + (WEB_SEARCH_ROOM if request.web_search else 0)
+        messages: list[Any] = [{"role": "user", "content": request.user}]
+        responses: list[Any] = []
+        turn_start = 0
+        while len(responses) < request.max_steps:
+            try:
+                response = await self._send(
+                    request.model, request.effort, max_tokens, system, messages, tools
+                )
+            except LlmError as exc:
+                known = _anthropic_result(responses, request.model) if responses else None
+                raise LlmError(exc.reason, retryable=exc.retryable, usage=known) from exc
+            responses.append(response)
+            blocks = [_block_param(b) for b in response.content]
+            if messages[-1]["role"] == "assistant":  # the rest of a paused turn
+                messages[-1] = {"role": "assistant", "content": [*messages[-1]["content"], *blocks]}
+            else:
+                messages.append({"role": "assistant", "content": blocks})
+            if response.stop_reason == "pause_turn":
+                continue
+            if response.stop_reason != "tool_use":
+                return _anthropic_result(responses, request.model, text_from=turn_start)
+            if len(responses) >= request.max_steps:
+                break  # no request left to read the results: the tools are not run
+            last = len(responses) + 1 >= request.max_steps
+            results: list[Any] = []
+            for block in response.content:
+                if getattr(block, "type", None) != "tool_use":
+                    continue
+                arguments = block.input if isinstance(block.input, dict) else {}
+                reply = await handle(ToolCall(id=block.id, name=block.name, arguments=arguments))
+                result: dict[str, Any] = {
+                    "type": "tool_result",
+                    "tool_use_id": block.id,
+                    "content": reply.text + (LAST_STEP_NOTE if last else ""),
+                }
+                if reply.is_error:
+                    result["is_error"] = True
+                results.append(result)
+            messages.append({"role": "user", "content": results})
+            turn_start = len(responses)
+        out = _anthropic_result(responses, request.model, text_from=turn_start)
+        return replace(out, stop_reason="tool_use")
+
+    async def _send(
+        self,
+        model: str,
+        effort: str,
+        max_tokens: int,
+        system: Any,
+        messages: list[Any],
+        tools: list[Any],
+    ) -> Any:
+        client = self._get_client()
+        output_config: Any = {"effort": effort}
+        extra: dict[str, Any] = {}
+        if tools:
+            extra["tools"] = tools
         try:
-            if request.model == HAIKU:
+            if model == HAIKU:
                 return await client.messages.create(
-                    model=request.model,
+                    model=model,
                     max_tokens=max_tokens,
                     system=system,
                     messages=messages,
@@ -185,7 +311,7 @@ class AnthropicProvider:
             # Fable 5.1 / Opus 5.5 / Sonnet 5.5 always think (no `thinking` parameter); effort
             # sets how much.
             return await client.beta.messages.create(
-                model=request.model,
+                model=model,
                 max_tokens=max_tokens,
                 system=system,
                 messages=messages,
@@ -243,18 +369,22 @@ def _add_source(found: dict[str, WebSource], url: Any, title: Any) -> None:
         found[url] = WebSource(url=url, title=title if isinstance(title, str) else "")
 
 
-def _anthropic_result(responses: list[Any], requested_model: str) -> LlmResult:
+def _anthropic_result(
+    responses: list[Any], requested_model: str, *, text_from: int = 0
+) -> LlmResult:
     """The responses of one turn (more than one after pause_turn) as an LlmResult: the text of
-    every text block, the cited pages (web_search_result_location citations), the tokens and the
-    searches added up."""
+    every text block (M252: of the responses from `text_from` on, the last turn of a tool loop),
+    the cited pages (web_search_result_location citations), the tokens and the searches added
+    up."""
     text: list[str] = []
     sources: dict[str, WebSource] = {}
     inp = out = cache_read = cache_write = searches = 0
-    for response in responses:
+    for number, response in enumerate(responses):
         for block in response.content:
             if block.type != "text":
                 continue
-            text.append(block.text)
+            if number >= text_from:
+                text.append(block.text)
             for citation in getattr(block, "citations", None) or []:
                 if getattr(citation, "type", None) == "web_search_result_location":
                     _add_source(sources, citation.url, getattr(citation, "title", None))
@@ -318,9 +448,95 @@ class OpenAIProvider:
         return body
 
     async def complete(self, request: LlmRequest) -> LlmResult:
+        return parse_openai_response(await self._send(self.build_request(request)), request.model)
+
+    def build_agent_request(self, request: AgentRequest) -> dict[str, Any]:
+        """M252: the first request of a tool loop. `store=False`, so the reasoning comes back
+        encrypted (include) and goes back with each turn."""
+        tools: list[Any] = [
+            {
+                "type": "function",
+                "name": t.name,
+                "description": t.description,
+                "parameters": t.schema,
+                "strict": False,
+            }
+            for t in request.tools
+        ]
+        body: dict[str, Any] = {
+            "model": request.model,
+            "instructions": request.system,
+            "input": [{"role": "user", "content": request.user}],
+            "reasoning": {"effort": request.effort},
+            "max_output_tokens": request.max_tokens + OPENAI_REASONING_ROOM,
+            "store": False,
+            "include": ["reasoning.encrypted_content"],
+        }
+        if request.web_search:
+            tools.append({"type": "web_search"})
+            body["max_tool_calls"] = WEB_SEARCH_MAX_USES
+            body["max_output_tokens"] += WEB_SEARCH_ROOM
+        body["tools"] = tools
+        return body
+
+    async def run_agent(self, request: AgentRequest, handle: ToolHandler) -> LlmResult:
+        """M252 (docs/AI.md §18): the tool loop on the Responses API. Every output item of a
+        turn goes back as input (reasoning included), followed by one function_call_output per
+        function call."""
+        body = self.build_agent_request(request)
+        usages: list[LlmResult] = []
+        response: Any = None
+        while len(usages) < request.max_steps:
+            try:
+                response = await self._send(body)
+            except LlmError as exc:
+                known = _sum_usage(usages, request.model) if usages else None
+                raise LlmError(exc.reason, retryable=exc.retryable, usage=known) from exc
+            usages.append(_openai_usage(response, request.model))
+            try:
+                result = parse_openai_response(response, request.model)
+            except LlmError as exc:  # a failed / cancelled response (billed: counted above)
+                usage = _sum_usage(usages, request.model)
+                raise LlmError(exc.reason, retryable=exc.retryable, usage=usage) from exc
+            calls = [
+                o for o in (response.output or []) if getattr(o, "type", None) == "function_call"
+            ]
+            if not calls or result.stop_reason == "refusal":
+                total = _sum_usage(usages, request.model)
+                return replace(
+                    total, text=result.text, stop_reason=result.stop_reason, sources=result.sources
+                )
+            if len(usages) >= request.max_steps:
+                break  # no request left to read the results: the tools are not run
+            last = len(usages) + 1 >= request.max_steps
+            items: list[Any] = [_openai_item(o) for o in response.output or []]
+            for call in calls:
+                try:
+                    arguments = json.loads(call.arguments or "{}")
+                except ValueError:
+                    arguments = None
+                if not isinstance(arguments, dict):
+                    reply = ToolReply("The arguments were not a JSON object.", is_error=True)
+                else:
+                    reply = await handle(
+                        ToolCall(id=call.call_id, name=call.name, arguments=arguments)
+                    )
+                items.append(
+                    {
+                        "type": "function_call_output",
+                        "call_id": call.call_id,
+                        "output": reply.text + (LAST_STEP_NOTE if last else ""),
+                    }
+                )
+            body = {**body, "input": [*body["input"], *items]}
+        total = _sum_usage(usages, request.model)
+        text = parse_openai_response(response, request.model).text if response is not None else ""
+        return replace(total, text=text, stop_reason="tool_use")
+
+    async def _send(self, body: dict[str, Any]) -> Any:
         client = self._get_client()
         try:
-            response = await client.responses.create(**self.build_request(request))
+            return await client.responses.create(**body)
         except (openai.AuthenticationError, openai.PermissionDeniedError) as exc:
             raise LlmError("API キーが使えません", retryable=False) from exc
         except (openai.BadRequestError, openai.UnprocessableEntityError) as exc:
@@ -338,7 +554,26 @@ class OpenAIProvider:
             raise LlmError(f"API のエラー ({exc.status_code})", retryable=False) from exc
         except openai.APIConnectionError as exc:  # includes timeouts
             raise LlmError("API に接続できませんでした", retryable=True) from exc
-        return parse_openai_response(response, request.model)
+
+
+def _openai_item(item: Any) -> Any:
+    """An output item as it goes back as input (M252: the tool loop): unchanged."""
+    to_dict = getattr(item, "to_dict", None)
+    return to_dict() if callable(to_dict) else item
+
+
+def _sum_usage(parts: list[LlmResult], requested_model: str) -> LlmResult:
+    """The token counts and searches of several responses added up."""
+    return LlmResult(
+        text="",
+        stop_reason=None,
+        model=parts[-1].model if parts else requested_model,
+        input_tokens=sum(p.input_tokens for p in parts),
+        output_tokens=sum(p.output_tokens for p in parts),
+        cache_read_tokens=sum(p.cache_read_tokens for p in parts),
+        cache_write_tokens=sum(p.cache_write_tokens for p in parts),
+        web_search_requests=sum(p.web_search_requests for p in parts),
+    )
 
 
 def parse_openai_response(response: Any, requested_model: str) -> LlmResult:
@@ -433,6 +668,47 @@ class FakeProvider:
     # docs/AI.md §14: what a request with web search gets back (ignored without it).
     web_search_requests: int = 0
     sources: tuple[WebSource, ...] = ()
+    # M252: the steps of the next tool loops, taken in order: a list of (tool, arguments) the
+    # model calls, an LlmError it fails with, or its answer (str). None left: the answer `text`.
+    agent_steps: list[Any] = field(default_factory=list)
+    agent_requests: list[AgentRequest] = field(default_factory=list)
+    # What the tools gave back, in order: (tool, arguments, reply).
+    tool_replies: list[tuple[str, dict[str, Any], ToolReply]] = field(default_factory=list)
+
+    async def run_agent(self, request: AgentRequest, handle: ToolHandler) -> LlmResult:
+        self.agent_requests.append(request)
+        inp, out, cache_read, cache_write = self.usage
+        steps = 0
+
+        def used(text: str, stop_reason: str | None) -> LlmResult:
+            return LlmResult(
+                text=text,
+                stop_reason=stop_reason,
+                model=request.model,
+                input_tokens=inp * steps,
+                output_tokens=out * steps,
+                cache_read_tokens=cache_read * steps,
+                cache_write_tokens=cache_write * steps,
+            )
+
+        while steps < request.max_steps:
+            if self.errors:
+                error = self.errors.pop(0)
+                raise LlmError(error.reason, retryable=error.retryable, usage=used("", None))
+            step = self.agent_steps.pop(0) if self.agent_steps else self.text
+            steps += 1
+            if isinstance(step, LlmError):
+                raise LlmError(step.reason, retryable=step.retryable, usage=used("", None))
+            if isinstance(step, str):
+                return used(step, self.stop_reason)
+            if steps >= request.max_steps:
+                break  # like the real providers: the last request's tool calls are not run
+            for number, (name, arguments) in enumerate(step):
+                reply = await handle(
+                    ToolCall(id=f"call_{steps}_{number}", name=name, arguments=arguments)
+                )
+                self.tool_replies.append((name, arguments, reply))
+        return used("", "tool_use")
 
     async def complete(self, request: LlmRequest) -> LlmResult:
         self.requests.append(request)

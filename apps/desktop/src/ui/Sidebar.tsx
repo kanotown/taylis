@@ -1,4 +1,4 @@
-import { AlarmClock, ArrowDown, ArrowUp, AtSign, Bell, BellOff, BookOpen, Bookmark, CalendarDays, CheckCheck, ChevronDown, DoorOpen, Ellipsis, Eye, FileText, Files, FolderPlus, HardDrive, Hash, House, ListTodo, Lock, MessageCircle, MessagesSquare, Newspaper, NotebookPen, NotebookText, Package, Plus, Search, Settings, ShieldCheck, Ticket, Timer, Users, WifiOff, Zap } from "lucide-react";
+import { AlarmClock, ArrowDown, ArrowUp, AtSign, Bell, BellOff, BookOpen, Bookmark, CalendarDays, CheckCheck, ChevronDown, DoorOpen, Ellipsis, Eye, FileText, Files, FolderPlus, HardDrive, Hash, House, ListTodo, Lock, MessageCircle, MessagesSquare, Newspaper, NotebookPen, NotebookText, Package, Plus, Search, Settings, ShieldCheck, Sparkles, Ticket, Timer, Users, WifiOff, Zap } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import type { DefaultSectionKey } from "../api/types";
@@ -10,7 +10,7 @@ import { useOpenSelfNotes } from "./DmListView";
 import { channelTitle, myDisplayName } from "./MainScreen";
 import { activityBadge, dmBadge, homeDot } from "./mobileTabs";
 import { pressable } from "./actions";
-import { DM_PLACE_KEY, navItemsAfterPlaceDrop, placeMovable, type PlaceSpot, railShown, shownSpot, TIMES_PLACE_KEYS, TIMES_SECTION, timesAnchor, timesAnchorAt, timesAnchorMoved, withRail, withSpot, withTimesBefore, withTimesPlaced } from "./desktopPlaces";
+import { AI_JOBS_PLACE_KEY, DM_PLACE_KEY, navItemsAfterPlaceDrop, placeMovable, type PlaceSpot, railShown, shownSpot, TIMES_PLACE_KEYS, TIMES_SECTION, timesAnchor, timesAnchorAt, timesAnchorMoved, withRail, withSpot, withTimesBefore, withTimesPlaced } from "./desktopPlaces";
 import { desktopNavKeys, fullNavItems, shownNavItems } from "./navItems";
 import { neighbourMoves, type Place, PlaceContextMenu, type PlaceMenuActions, PlaceMenuItems, type PlaceMove, PlacesRail, usePlaceDrag } from "./PlacesRail";
 import { Badge, cn, IconButton, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, modKey } from "./primitives";
@@ -95,6 +95,9 @@ interface Props {
   /** M143: 「操作」 (only while the buttons are on and I may press one). */
   onActions?: () => void;
   actionsActive?: boolean;
+  /** M252 (docs/AI.md §18.5): 「AI のしごと」, while AI is on for this server. */
+  onAiJobs?: () => void;
+  aiJobsActive?: boolean;
   /** M12a: every channel read to its end. */
   onReadAll?: () => void;
   /** M12e: reminders; listed while any is open. */
@@ -114,7 +117,7 @@ interface Props {
 }
 
 export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleUnreadOnly, onOpen, onNewDm,
-  onDirectory, onNewChannel, onCreateTimes, onTimesFeed, timesFeedActive = false, onSearch, onSettings, onThreads, threadsActive = false, onSaved, savedActive = false, onAdmin, onBrowse, onActivity, activityActive = false, onDrafts, draftsActive = false, onFiles, filesActive = false, onDrive, driveActive = false, onCanvases, canvasesActive = false, onDocs, docsActive = false, onCalendar, calendarActive = false, onTasks, tasksActive = false, onDeadlines, deadlinesActive = false, onReservations, reservationsActive = false, reservationsCount = 0, onLending, lendingActive = false, lendingCount = 0, onAttendance, attendanceActive = false, attendanceCount = 0, onActions, actionsActive = false, onReadAll, onReminders, remindersActive = false, onArrangePlaces, onChannelAction, onOpenInNewTab, onPlaceInNewTab, railOnly = false, onShowChannels }: Props) {
+  onDirectory, onNewChannel, onCreateTimes, onTimesFeed, timesFeedActive = false, onSearch, onSettings, onThreads, threadsActive = false, onSaved, savedActive = false, onAdmin, onBrowse, onActivity, activityActive = false, onDrafts, draftsActive = false, onFiles, filesActive = false, onDrive, driveActive = false, onCanvases, canvasesActive = false, onDocs, docsActive = false, onCalendar, calendarActive = false, onTasks, tasksActive = false, onDeadlines, deadlinesActive = false, onReservations, reservationsActive = false, reservationsCount = 0, onLending, lendingActive = false, lendingCount = 0, onAttendance, attendanceActive = false, attendanceCount = 0, onActions, actionsActive = false, onAiJobs, aiJobsActive = false, onReadAll, onReminders, remindersActive = false, onArrangePlaces, onChannelAction, onOpenInNewTab, onPlaceInNewTab, railOnly = false, onShowChannels }: Props) {
   const store = controller.store;
   const reminderCount = store.reminders.size;
   const firedCount = store.firedReminderCount();
@@ -189,7 +192,7 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
     if (next) void controller.setNavItems(next);
   } : undefined;
   // My own conversation is highlighted in the rail only while no page covers it.
-  const pageOpen = threadsActive || activityActive || draftsActive || savedActive || filesActive || driveActive || canvasesActive || docsActive || calendarActive || tasksActive || deadlinesActive || reservationsActive || lendingActive || attendanceActive || actionsActive || remindersActive || timesFeedActive;
+  const pageOpen = threadsActive || activityActive || draftsActive || savedActive || filesActive || driveActive || canvasesActive || docsActive || calendarActive || tasksActive || deadlinesActive || reservationsActive || lendingActive || attendanceActive || actionsActive || aiJobsActive || remindersActive || timesFeedActive;
   const icon = (Icon: typeof Bell) => <Icon size={20} strokeWidth={1.9} />;
   const count = (n: number) => (n > 99 ? "99+" : String(n));
   // 2026-12-19 (MOBILE_UI.md §35): 「DM」 switches the sidebar to the recent DMs, 「ホーム」 (or 「←」 there) back to the
@@ -284,11 +287,13 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
           badge: unread ? { text: count(mentions > 0 ? mentions : myTimes.unreadCount), tone: mentions > 0 ? "danger" : "neutral" } : null,
         };
       }
+      case AI_JOBS_PLACE_KEY:
+        return onAiJobs ? { key, label: t("nav.aiJobs"), icon: icon(Sparkles), onSelect: onAiJobs, active: aiJobsActive, hint: t("sidebar.aiJobsTitle") } : null;
       default:
         return null; // a key this client does not draw (yet)
     }
   };
-  const places = [DM_PLACE_KEY, ...navItems.map((item) => item.key), ...TIMES_PLACE_KEYS].map(place).filter((entry): entry is Place => entry !== null);
+  const places = [DM_PLACE_KEY, ...navItems.map((item) => item.key), ...TIMES_PLACE_KEYS, AI_JOBS_PLACE_KEY].map(place).filter((entry): entry is Place => entry !== null);
   // 「ホーム」 tops the rail while 「DM」 stands in it; a dot-like emphasis while a channel is unread and the DMs are listed.
   const homePlace: Place = {
     key: "home", label: t("places.home"), icon: icon(House), onSelect: () => switchTo("home"), active: !dmsMode && !pageOpen, shown: !dmsMode, noNewTab: true,

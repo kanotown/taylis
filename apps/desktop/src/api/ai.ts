@@ -25,6 +25,13 @@ export type AiTaskVenue = components["schemas"]["AiTaskVenue"];
 export type AiTaskFeed = components["schemas"]["AiTaskFeed"];
 export type AiVenueOut = components["schemas"]["AiVenueOut"];
 
+/** M252 (docs/AI.md §18): AI のしごと, anyone's request in their own words, for themselves or a channel. From the OpenAPI. */
+export type AiJobOut = components["schemas"]["AiJobOut"];
+export type AiJobCreate = components["schemas"]["AiJobCreate"];
+export type AiJobUpdate = components["schemas"]["AiJobUpdate"];
+export type AiJobRunOut = components["schemas"]["AiJobRunOut"];
+export type AiJobAction = components["schemas"]["AiJobAction"];
+
 /** docs/AI.md §14 (2026-10-10): claude-fable-5-1 and gpt-6-astra added. */
 export type AiModel = "claude-fable-5-1" | "claude-opus-5-5" | "claude-sonnet-5-5" | "claude-haiku-4-5" | "gpt-6-astra" | "gpt-6.1-sol" | "gpt-6-luna";
 /** docs/AI.md §12: the model decides the provider. */

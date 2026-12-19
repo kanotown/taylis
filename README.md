@@ -81,6 +81,7 @@ Chat and workspace (pictured at the top):
   and posted to the conversation
 - Optional AI bot: answers mentions, private summaries, questions over past messages, meeting minutes from a
   transcript
+- AI jobs: anyone asks a bot in their own words, once or daily / weekly / monthly; the answer arrives in their DM with the bot or in a channel, and a job may also make tasks, events and reminders
 - AI scheduled tasks such as a weekly digest of new papers, which channel members can set up too; the papers can also go into a Docs database (or only there, without posting), classified with its own options
   ([docs/AI.md](docs/AI.md))
 - Backup and restore scripts, automatic deployment from a release tag

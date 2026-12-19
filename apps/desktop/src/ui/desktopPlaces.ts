@@ -20,6 +20,12 @@ export const TIMES_PLACE_KEYS: readonly string[] = ["times-feed", "my-times"];
 export const DM_PLACE_KEY = "dms";
 
 /**
+ * M252 (docs/AI.md §18.5): 「AI のしごと」, the desktop's own place after the Times places (the phones only receive the
+ * answers for now). Not chosen: only under 「その他」; not dragged (it is not one of the shared nav items).
+ */
+export const AI_JOBS_PLACE_KEY = "ai-jobs";
+
+/**
  * Not chosen (§35.3, 2026-12-19, fewer than before): DM, アクティビティ, Times フィード, カレンダー, ドキュメント, ドライブ
  * and 在室状況 stand in the rail; スレッド and 下書き are sidebar rows (under ⌘K / 未読); everything else is only under
  * 「その他」 until placed.
@@ -88,10 +94,11 @@ export function placesChosen(stored: DesktopPlaces | null | undefined): boolean 
 
 /**
  * Whether a place reorders by dragging its rail icon or sidebar row: the nav items, whose order is nav_items' (shared
- * with the phones, the settings' list); DM stays before them (§35), the Times feed and my own Times after them (§18.5).
+ * with the phones, the settings' list); DM stays before them (§35), the Times feed and my own Times after them (§18.5),
+ * then 「AI のしごと」 (M252).
  */
 export function placeMovable(key: string): boolean {
-  return key !== DM_PLACE_KEY && !TIMES_PLACE_KEYS.includes(key);
+  return key !== DM_PLACE_KEY && key !== AI_JOBS_PLACE_KEY && !TIMES_PLACE_KEYS.includes(key);
 }
 
 /**

@@ -18,7 +18,14 @@ from app.events.envelope import Envelope
 from app.events.models import OutboxEvent
 from app.modules.ai import bot_typing
 from app.modules.ai import service as ai
-from app.modules.ai.llm import AiRuntime, FakeProvider, LlmRequest, LlmResult
+from app.modules.ai.llm import (
+    AgentRequest,
+    AiRuntime,
+    FakeProvider,
+    LlmRequest,
+    LlmResult,
+    ToolHandler,
+)
 from app.modules.ai.prompts import MINUTES_CHARS, MINUTES_CUT_NOTE
 from app.modules.channels.models import Channel
 from app.modules.messages.models import Message
@@ -420,6 +427,9 @@ class _DeletesTheRecording:
         self.app = app
         self.message_id: uuid.UUID | None = None
         self.calls = 0
+
+    async def run_agent(self, request: AgentRequest, handle: ToolHandler) -> LlmResult:
+        raise NotImplementedError
 
     async def complete(self, request: LlmRequest) -> LlmResult:
         self.calls += 1
