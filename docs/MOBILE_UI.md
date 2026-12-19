@@ -2942,3 +2942,27 @@ DM の出し方は Slack 型（アイコン列の「DM」でサイドバーが D
 - Tauri のデスクトップ版（macOS・Windows）の実物では見ていない（Web の同じ部品）。
 - スマホ（iOS・Android・スマホ幅の Web）は変わらない（下のタブに DM がある）。
 - DM の一覧の並び替え（手動・名前順）は無い（ホームの「ダイレクトメッセージ」のセクションの ⋯ にある）。
+
+### 35.6 ワークスペースのアイコン列の既定（M258、2026-12-19）
+
+利用者の質問（2026-12-19）：「ワークスペースごとに、デフォルトのアイコン列設定もできる？」。1 つのサーバが 1 つのワークスペースなので、
+サーバに 1 つの既定を持つ。
+
+- **持ち方**：`workspace_settings.default_desktop_places`（jsonb、移行 0162）に `{items: [{key, place}]}`。`place` は
+  `rail` / `sidebar` / `hidden`、`key` は `desktop_places` の項目と同じ（`DesktopPlace` の検査を使う。重複は 422、40 個まで）。
+  レールそのものを隠す `rail` は持たない（各人の好み）。`{items: []}` を送ると消える（NULL、アプリの既定）。
+- **読む順**（`chosenSpot` / `defaultSpot`）：**自分で置いた項目** → **ワークスペースの既定** → **アプリの既定**（§35.3 の `DEFAULT_SPOTS`）。
+  項目ごとに決まるので、自分で置いた項目はそのまま、置いていない項目だけが既定に従う。設定の「元に戻す」はワークスペースの既定に戻る。
+- **配り方**：bootstrap と `workspace.settings_updated` の `workspace_settings.default_desktop_places`（全員）。保存すると開いている
+  アプリのアイコン列がすぐに変わる。サーバに入っている値が読めない形なら（手で書き換えたなど）null として返す。
+- **編集**：管理 →「設定」→「アイコン列の既定」（`ui/WorkspacePlacesSection.tsx`、権限 `workspace.settings`）。DM・§14 の項目
+  （Desktop で出るもの）・Times の 2 つ・AI が使えるときの「関連研究」「AI のしごと」の行に、アイコン列・サイドバー・表示しないの選択。
+  保存するのは**アプリの既定と違う項目だけ**（変えていない項目は、後の版でアプリの既定が変わればそれに従う）。この版が知らない
+  項目の値（新しいクライアントが足したもの）は消さずに残す。「アプリの既定に戻す」で `{items: []}`。M258 より前のサーバ
+  （設定に `default_desktop_places` が無い）では欄を出さない。
+- 各人の設定 → 表示 →「サイドバーの項目」には、既定がワークスペースのものであることを 1 行で書く（`data-workspace-places`）。
+- 監査ログ `workspace.settings_updated` に `default_desktop_places: {from, to}`。
+- スマホ（iOS・Android）はアイコン列が無く、ホームのタイル（`nav_items`）なので対象外。
+- 試験：pytest `tests/test_workspace_default_places.py`（新規：メンバーは 403、形の誤りは 422、保存・bootstrap・イベント・同じ値は
+  何もしない・空で消す・監査）。vitest `tests/workspacePlaces.test.tsx`（新規 3：読む順、管理の欄の保存と戻す、知らない項目を残す・
+  古いサーバで出ない）、`tests/placesRail.test.tsx`（ワークスペースの既定でレールと行が変わり、自分の項目が勝つ）。

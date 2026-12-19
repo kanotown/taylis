@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -12,7 +13,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import Base
@@ -104,6 +105,10 @@ class WorkspaceSettings(Base):
     mcp_allow_private: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # M258 (docs/MOBILE_UI.md §35.6): the workspace's own default placement of the desktop's places
+    # ({"items": [{key, place}]}, like users.desktop_places' items). null: the clients' default.
+    # A person's own placement of a place wins; the places they never placed follow this.
+    default_desktop_places: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.now()
     )

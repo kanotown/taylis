@@ -328,6 +328,7 @@ async def test_admin_settings_api_audit_event_and_bootstrap(
         "channel_files_to_drive": True,  # CF1
         "mcp_enabled": False,  # M195-1
         "mcp_allow_private": False,
+        "default_desktop_places": None,  # M258
     }
 
     as_user(admin)
@@ -373,6 +374,7 @@ async def test_admin_settings_api_audit_event_and_bootstrap(
             "channel_files_to_drive": True,
             "mcp_enabled": False,
             "mcp_allow_private": False,
+            "default_desktop_places": None,
         }
     }
     # Nothing changed: no audit, no event.

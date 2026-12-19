@@ -2696,6 +2696,16 @@
             "title": "Default Channels Set",
             "type": "boolean"
           },
+          "default_desktop_places": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceDesktopPlaces"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "icon_version": {
             "anyOf": [
               {
@@ -36016,6 +36026,22 @@
         "title": "WorkflowUpdate",
         "type": "object"
       },
+      "WorkspaceDesktopPlaces": {
+        "additionalProperties": false,
+        "description": "M258 (docs/MOBILE_UI.md §35.6): the workspace's default spot of each desktop place (the\nplaces rail, a sidebar row, or only under 「その他」). Keys not listed take the clients' own\ndefault; a person's own placement of a key wins over this.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DesktopPlace"
+            },
+            "maxItems": 64,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "title": "WorkspaceDesktopPlaces",
+        "type": "object"
+      },
       "WorkspaceSettingsOut": {
         "description": "M88 (docs/MEMBERSHIP.md §3): the switches every client needs (bootstrap, and the event\nworkspace.settings_updated).",
         "properties": {
@@ -36028,6 +36054,16 @@
             "default": true,
             "title": "Channel Files To Drive",
             "type": "boolean"
+          },
+          "default_desktop_places": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceDesktopPlaces"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "icon_version": {
             "anyOf": [
@@ -36124,6 +36160,16 @@
               }
             ],
             "title": "Default Channel Ids"
+          },
+          "default_desktop_places": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceDesktopPlaces"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "in_app_calls_enabled": {
             "anyOf": [

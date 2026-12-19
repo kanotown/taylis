@@ -185,7 +185,8 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
   const navItems = shownNavItems(fullNavItems(me?.nav_items), "desktop", implementedNav);
   const desktopPlaces = me?.desktop_places;
   const railOn = railShown(desktopPlaces);
-  const spotOf = (key: string) => shownSpot(desktopPlaces, key);
+  // M258: the places I never put anywhere follow the workspace's 「アイコン列の既定」.
+  const spotOf = (key: string) => shownSpot(desktopPlaces, key, store.workspaceSettings?.default_desktop_places);
   const placeAt = me?.desktop_places !== undefined ? (key: string, spot: Parameters<typeof withSpot>[2]) => void controller.setDesktopPlaces(withSpot(desktopPlaces, key, spot)) : undefined;
   const setRail = me?.desktop_places !== undefined ? (on: boolean) => void controller.setDesktopPlaces(withRail(desktopPlaces, on)) : undefined;
   // 2026-10-13: a rail icon or a sidebar row dragged onto another moves there in nav_items' one order (the settings'

@@ -10417,6 +10417,7 @@ export interface components {
              * @default false
              */
             default_channels_set: boolean;
+            default_desktop_places?: components["schemas"]["WorkspaceDesktopPlaces"] | null;
             /** Icon Version */
             icon_version?: string | null;
             /**
@@ -22994,6 +22995,16 @@ export interface components {
             template?: string | null;
         };
         /**
+         * WorkspaceDesktopPlaces
+         * @description M258 (docs/MOBILE_UI.md §35.6): the workspace's default spot of each desktop place (the
+         *     places rail, a sidebar row, or only under 「その他」). Keys not listed take the clients' own
+         *     default; a person's own placement of a key wins over this.
+         */
+        WorkspaceDesktopPlaces: {
+            /** Items */
+            items?: components["schemas"]["DesktopPlace"][];
+        };
+        /**
          * WorkspaceSettingsOut
          * @description M88 (docs/MEMBERSHIP.md §3): the switches every client needs (bootstrap, and the event
          *     workspace.settings_updated).
@@ -23009,6 +23020,7 @@ export interface components {
              * @default true
              */
             channel_files_to_drive: boolean;
+            default_desktop_places?: components["schemas"]["WorkspaceDesktopPlaces"] | null;
             /** Icon Version */
             icon_version?: string | null;
             /**
@@ -23053,6 +23065,7 @@ export interface components {
             channel_files_to_drive?: boolean | null;
             /** Default Channel Ids */
             default_channel_ids?: string[] | null;
+            default_desktop_places?: components["schemas"]["WorkspaceDesktopPlaces"] | null;
             /** In App Calls Enabled */
             in_app_calls_enabled?: boolean | null;
             /** Mcp Allow Private */

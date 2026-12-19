@@ -4,11 +4,16 @@
  * apart from UserMe.nav_items: the phones' tiles no longer follow the desktop's placement (nav_items keeps the shared
  * order and the phones' visibility).
  */
-import type { UserMe } from "../api/types";
+import type { UserMe, WorkspaceSettingsOut } from "../api/types";
 import { fullNavItems, type NavItem, reorderNavItems, shownNavItems } from "./navItems";
 
 export type PlaceSpot = "rail" | "sidebar" | "hidden";
 export type DesktopPlaces = NonNullable<UserMe["desktop_places"]>;
+/**
+ * M258 (docs/MOBILE_UI.md §35.6): the workspace's own default spots, set by an administrator (WorkspaceSettingsOut,
+ * bootstrap and workspace.settings_updated). A place I put somewhere stays mine; the others follow this, then the app's.
+ */
+export type WorkspacePlaces = NonNullable<WorkspaceSettingsOut["default_desktop_places"]>;
 
 /** The desktop's own places after the nav items: the Times feed and my own Times (MOBILE_UI.md §18.5). */
 export const TIMES_PLACE_KEYS: readonly string[] = ["times-feed", "my-times"];
@@ -49,8 +54,14 @@ const DEFAULT_SPOTS: Readonly<Record<string, PlaceSpot>> = {
   drafts: "sidebar",
 };
 
-export function defaultSpot(key: string): PlaceSpot {
+/** The app's own default spot (what the administrator's 「アイコン列の既定」 starts from). */
+export function appDefaultSpot(key: string): PlaceSpot {
   return DEFAULT_SPOTS[key] ?? "hidden";
+}
+
+/** The default spot here: the workspace's (M258) when it names `key`, else the app's. */
+export function defaultSpot(key: string, workspace?: WorkspacePlaces | null): PlaceSpot {
+  return workspace?.items?.find((entry) => entry.key === key)?.place ?? appDefaultSpot(key);
 }
 
 /** Whether the rail shows (null / a server without the setting: yes). */
@@ -58,15 +69,15 @@ export function railShown(stored: DesktopPlaces | null | undefined): boolean {
   return stored?.rail ?? true;
 }
 
-/** Where I put `key` (else its default). */
-export function chosenSpot(stored: DesktopPlaces | null | undefined, key: string): PlaceSpot {
+/** Where I put `key` (else the workspace's default, else the app's). */
+export function chosenSpot(stored: DesktopPlaces | null | undefined, key: string, workspace?: WorkspacePlaces | null): PlaceSpot {
   const item = stored?.items?.find((entry) => entry.key === key);
-  return item ? item.place : defaultSpot(key);
+  return item ? item.place : defaultSpot(key, workspace);
 }
 
 /** Where `key` is drawn now: with the rail hidden, its places are sidebar rows. */
-export function shownSpot(stored: DesktopPlaces | null | undefined, key: string): PlaceSpot {
-  const spot = chosenSpot(stored, key);
+export function shownSpot(stored: DesktopPlaces | null | undefined, key: string, workspace?: WorkspacePlaces | null): PlaceSpot {
+  const spot = chosenSpot(stored, key, workspace);
   return spot === "rail" && !railShown(stored) ? "sidebar" : spot;
 }
 

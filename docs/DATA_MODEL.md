@@ -2989,6 +2989,7 @@ CREATE TABLE workspace_settings (
   in_app_calls_enabled      boolean NOT NULL DEFAULT true,   -- M130 (0097) 「アプリ内通話」。サーバに LiveKit の設定がある時だけ効く (docs/CALLS.md)
   mcp_enabled               boolean NOT NULL DEFAULT false,  -- M195-1 (0134) 「AI とつなぐ（MCP）」。false: /mcp とトークンの作成を断る (docs/MCP.md §2)
   mcp_allow_private         boolean NOT NULL DEFAULT false,  -- M195-1 (0134) 非公開チャンネル・DM・グループ DM も MCP の道具に出す
+  default_desktop_places    jsonb,                           -- M258 (0162) Desktop / Web のアイコン列の既定 {items: [{key, place}]}。NULL = アプリの既定 (docs/MOBILE_UI.md §35.6)
   updated_at                timestamptz NOT NULL DEFAULT now(),
   updated_by                uuid REFERENCES users(id) ON DELETE SET NULL
 );
@@ -3000,6 +3001,8 @@ CREATE TABLE workspace_settings (
 公開・未アーカイブでないものを飛ばす (MEMBERSHIP.md §6)。
 `icon_key` はキーの最後の部分 (アップロードごとの uuid7) を版 `icon_version` として、`GET /server` (認証不要)・bootstrap・
 イベントに出す。画像は `GET /server/icon` (認証不要。WORKSPACES.md §3.4)。
+`default_desktop_places` (M258) は bootstrap・イベントの `workspace_settings` にそのまま出す (全員。読めない形の値は null)。
+各人の `users.desktop_places` で置いていない項目だけがこれに従う (docs/MOBILE_UI.md §35.6)。
 `in_app_calls_enabled` (M130) は bootstrap・イベントの `workspace_settings` に `in_app_calls: {enabled, video, screen_share}`
 として出す (`enabled` = この値 かつ サーバに LiveKit の設定がある)。M117 の `calls_enabled` はいつも false、
 `meeting_base_url` はいつも null で出す (公開済みの M117 のクライアントのため。docs/CALLS.md §11)。

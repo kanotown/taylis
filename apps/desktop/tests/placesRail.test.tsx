@@ -318,6 +318,17 @@ describe("the sidebar with the rail", () => {
     expect(within(list).getByRole("button", { name: "スレッド" })).toBeTruthy();
   });
 
+  it("M258: the workspace's 「アイコン列の既定」 places what I never placed; my own choice still wins", () => {
+    const { controller, store } = controllerWith(null, { rail: true, items: [{ key: "drive", place: "rail" }] });
+    store.workspaceSettings = {
+      ...store.workspaceSettings,
+      default_desktop_places: { items: [{ key: "drive", place: "hidden" }, { key: "calendar", place: "sidebar" }, { key: "tasks", place: "rail" }] },
+    };
+    draw(controller, handlers());
+    expect(railKeys()).toEqual(["dms", "activity", "drive", "docs", "tasks"]);
+    expect(rowKeys()).toEqual(["threads", "drafts", "calendar"]);
+  });
+
   it("M252: 「AI のしごと」 is under 「その他」 until placed, opens from there, and can stand in the rail", async () => {
     const { controller } = controllerWith(null);
     const onAiJobs = vi.fn();

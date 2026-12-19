@@ -2,7 +2,9 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.modules.users.schemas import MAX_NAV_ITEMS, DesktopPlace
 
 
 class ServerInfoOut(BaseModel):
@@ -26,6 +28,23 @@ class InAppCallsOut(BaseModel):
     enabled: bool = False
     video: bool = False
     screen_share: bool = False
+
+
+class WorkspaceDesktopPlaces(BaseModel):
+    """M258 (docs/MOBILE_UI.md §35.6): the workspace's default spot of each desktop place (the
+    places rail, a sidebar row, or only under 「その他」). Keys not listed take the clients' own
+    default; a person's own placement of a key wins over this."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[DesktopPlace] = Field(default_factory=list, max_length=MAX_NAV_ITEMS)
+
+    @field_validator("items")
+    @classmethod
+    def place_keys_are_distinct(cls, value: list[DesktopPlace]) -> list[DesktopPlace]:
+        if len({item.key for item in value}) != len(value):
+            raise ValueError("Place keys must be distinct")
+        return value
 
 
 class WorkspaceSettingsOut(BaseModel):
@@ -54,6 +73,9 @@ class WorkspaceSettingsOut(BaseModel):
     # and /mcp answers), and whether private channels, DMs and group DMs reach it too.
     mcp_enabled: bool = False
     mcp_allow_private: bool = False
+    # M258 (docs/MOBILE_UI.md §35.6): the administrator's default placement of the desktop's
+    # places, null while none was set (the clients' own default).
+    default_desktop_places: WorkspaceDesktopPlaces | None = None
 
 
 # M90: at most this many default channels (a long list would bury a newcomer's sidebar).
@@ -110,6 +132,9 @@ class WorkspaceSettingsUpdate(BaseModel):
     mcp_allow_private: bool | None = None
     # M241 (docs/AI.md §15.14): off stops members' scheduled AI tasks (none is removed).
     ai_member_tasks_enabled: bool | None = None
+    # M258 (docs/MOBILE_UI.md §35.6): 「アイコン列の既定」, the whole list; `{"items": []}` goes
+    # back to the clients' own default.
+    default_desktop_places: WorkspaceDesktopPlaces | None = None
     # M117's meeting service, retired (docs/CALLS.md §11): sending it at all (an M117 desktop's
     # admin screen) is refused with 409 meeting_links_retired rather than silently dropped.
     meeting_base_url: str | None = None

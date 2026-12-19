@@ -882,6 +882,8 @@ export function NavItemsSettings({ controller }: { controller: AppController }) 
   // 2026-10-12 (MOBILE_UI.md §18.2): where each place stands, apart from the phones' visibility (users.desktop_places).
   const placesSettable = me.desktop_places !== undefined;
   const places = me.desktop_places ?? null;
+  // M258: the places I never put anywhere follow the workspace's 「アイコン列の既定」 (「元に戻す」 goes back to it).
+  const workspacePlaces = controller.store.workspaceSettings?.default_desktop_places ?? null;
   const railOn = railShown(places);
   const placeAt = (key: string, spot: PlaceSpot) => void controller.setDesktopPlaces(withSpot(places, key, spot));
   // The Times feed and my own times are the desktop's own places after the items (no order of their own).
@@ -900,7 +902,7 @@ export function NavItemsSettings({ controller }: { controller: AppController }) 
       <select
         aria-label={t("places.where", { item: label })}
         data-spot-select={key}
-        value={chosenSpot(places, key)}
+        value={chosenSpot(places, key, workspacePlaces)}
         onChange={(e) => placeAt(key, e.target.value as PlaceSpot)}
         className="h-7 shrink-0 rounded-md border border-line bg-canvas px-1.5 text-xs"
       >
@@ -941,7 +943,7 @@ export function NavItemsSettings({ controller }: { controller: AppController }) 
         {/* 2026-12-19 (MOBILE_UI.md §35): 「DM」 before the items, a spot of its own and no order. */}
         {placesSettable && (
           <li data-nav-item={DM_PLACE_KEY} className="flex min-h-[40px] items-center gap-2 py-1 pl-[31px] pr-[68px] text-sm">
-            <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, DM_PLACE_KEY) === "hidden" && "text-muted")}>{t("places.dms")}</span>
+            <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, DM_PLACE_KEY, workspacePlaces) === "hidden" && "text-muted")}>{t("places.dms")}</span>
             {spotSelect(DM_PLACE_KEY, t("places.dms"))}
           </li>
         )}
@@ -957,7 +959,7 @@ export function NavItemsSettings({ controller }: { controller: AppController }) 
             className={cn("flex min-h-[40px] items-center gap-2 px-2 py-1 text-sm", dragging === item.key && "opacity-50")}
           >
             <GripVertical size={15} className="shrink-0 cursor-grab text-muted" aria-hidden />
-            <span className={cn("min-w-0 flex-1 truncate", placesSettable && chosenSpot(places, item.key) === "hidden" && "text-muted")}>{navLabel(item.key)}</span>
+            <span className={cn("min-w-0 flex-1 truncate", placesSettable && chosenSpot(places, item.key, workspacePlaces) === "hidden" && "text-muted")}>{navLabel(item.key)}</span>
             {spotSelect(item.key, navLabel(item.key))}
             <button type="button" aria-label={t("settings.navItems.up", { item: navLabel(item.key) })} disabled={index === 0} onClick={() => save(moveNavItem(full, item.key, -1, "desktop", implemented))} className="rounded p-1 text-muted hover:bg-panel hover:text-ink disabled:opacity-30">
               <ChevronUp size={14} />
@@ -969,25 +971,26 @@ export function NavItemsSettings({ controller }: { controller: AppController }) 
         ))}
         {placesSettable && timesKeys.map((key) => (
           <li key={key} data-nav-item={key} className="flex min-h-[40px] items-center gap-2 py-1 pl-[31px] pr-[68px] text-sm">
-            <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, key) === "hidden" && "text-muted")}>{timesLabel(key)}</span>
+            <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, key, workspacePlaces) === "hidden" && "text-muted")}>{timesLabel(key)}</span>
             {spotSelect(key, timesLabel(key))}
           </li>
         ))}
         {/* M253 (docs/AI.md §15.17): 「関連研究」, then M252's 「AI のしごと」 (§18.5), while AI is on here (not for guests). */}
         {placesSettable && aiJobs && (
           <li data-nav-item={RELATED_PLACE_KEY} className="flex min-h-[40px] items-center gap-2 py-1 pl-[31px] pr-[68px] text-sm">
-            <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, RELATED_PLACE_KEY) === "hidden" && "text-muted")}>{t("nav.related")}</span>
+            <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, RELATED_PLACE_KEY, workspacePlaces) === "hidden" && "text-muted")}>{t("nav.related")}</span>
             {spotSelect(RELATED_PLACE_KEY, t("nav.related"))}
           </li>
         )}
         {placesSettable && aiJobs && (
           <li data-nav-item={AI_JOBS_PLACE_KEY} className="flex min-h-[40px] items-center gap-2 py-1 pl-[31px] pr-[68px] text-sm">
-            <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, AI_JOBS_PLACE_KEY) === "hidden" && "text-muted")}>{t("nav.aiJobs")}</span>
+            <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, AI_JOBS_PLACE_KEY, workspacePlaces) === "hidden" && "text-muted")}>{t("nav.aiJobs")}</span>
             {spotSelect(AI_JOBS_PLACE_KEY, t("nav.aiJobs"))}
           </li>
         )}
       </ul>
       <p className="text-xs text-muted">{t("settings.navItems.note")}</p>
+      {placesSettable && workspacePlaces && <p className="text-xs text-muted" data-workspace-places="">{t("settings.navItems.workspaceDefault")}</p>}
     </section>
   );
 }

@@ -1,0 +1,102 @@
+// @vitest-environment jsdom
+/**
+ * M258 (docs/MOBILE_UI.md §35.6): 「アイコン列の既定」 — the workspace's default spot of each desktop place (a person's own
+ * choice wins, then the workspace's, then the app's), and its editor in Administration → 設定.
+ */
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { AdminWorkspaceSettingsOut, WorkspaceSettingsUpdate } from "../src/api/types";
+import type { AppController } from "../src/state/app";
+import { Store } from "../src/sync/store";
+import { appDefaultSpot, chosenSpot, defaultSpot, type DesktopPlaces, shownSpot, type WorkspacePlaces } from "../src/ui/desktopPlaces";
+import { WorkspaceSettingsTab } from "../src/ui/WorkspaceSettingsTab";
+
+afterEach(cleanup);
+
+const WORKSPACE: WorkspacePlaces = { items: [{ key: "calendar", place: "hidden" }, { key: "lending", place: "rail" }, { key: "dms", place: "sidebar" }] };
+
+describe("the default spot of a place", () => {
+  it("is mine, else the workspace's, else the app's", () => {
+    expect(defaultSpot("calendar", WORKSPACE)).toBe("hidden");
+    expect(defaultSpot("lending", WORKSPACE)).toBe("rail");
+    expect(defaultSpot("docs", WORKSPACE)).toBe("rail"); // not named: the app's
+    expect(defaultSpot("calendar", null)).toBe(appDefaultSpot("calendar"));
+    const mine: DesktopPlaces = { rail: true, items: [{ key: "calendar", place: "sidebar" }] };
+    expect(chosenSpot(mine, "calendar", WORKSPACE)).toBe("sidebar");
+    expect(chosenSpot(mine, "lending", WORKSPACE)).toBe("rail");
+    expect(chosenSpot(null, "dms", WORKSPACE)).toBe("sidebar");
+    // With the rail hidden, a workspace's rail place is a sidebar row like any other.
+    expect(shownSpot({ rail: false, items: [] }, "lending", WORKSPACE)).toBe("sidebar");
+  });
+});
+
+const BASE: AdminWorkspaceSettingsOut = {
+  show_membership_messages: true,
+  preview_before_join: true,
+  updated_at: null,
+  updated_by: null,
+  default_channel_ids: [],
+  default_channels: [],
+  default_channels_set: false,
+  legacy_sso_default_channels: [],
+  default_desktop_places: null,
+};
+
+function setup(row: AdminWorkspaceSettingsOut) {
+  let current = row;
+  const adminUpdateWorkspaceSettings = vi.fn(async (patch: WorkspaceSettingsUpdate) => {
+    const items = patch.default_desktop_places?.items ?? [];
+    current = { ...current, default_desktop_places: items.length ? { items } : null };
+    return current;
+  });
+  const api = { adminWorkspaceSettings: vi.fn(async () => current), adminUpdateWorkspaceSettings, channels: vi.fn(async () => []) };
+  const controller = { api, store: new Store(), setError: vi.fn(), can: (what: string) => what === "workspace.settings" } as unknown as AppController;
+  render(<WorkspaceSettingsTab controller={controller} />);
+  return { api };
+}
+
+describe("Administration → 設定 → アイコン列の既定", () => {
+  it("saves only the spots that differ from the app's, and goes back to the app's default", async () => {
+    const { api } = setup(BASE);
+    const section = await screen.findByRole("region", { name: "アイコン列の既定" });
+    const calendar = within(section.querySelector("[data-default-place='calendar']") as HTMLElement).getByRole("combobox") as HTMLSelectElement;
+    expect(calendar.value).toBe("rail");
+    const save = within(section).getByRole("button", { name: "保存" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.change(calendar, { target: { value: "hidden" } });
+    const tasks = within(section.querySelector("[data-default-place='tasks']") as HTMLElement).getByRole("combobox");
+    fireEvent.change(tasks, { target: { value: "rail" } });
+    const docs = within(section.querySelector("[data-default-place='docs']") as HTMLElement).getByRole("combobox");
+    fireEvent.change(docs, { target: { value: "sidebar" } });
+    fireEvent.change(docs, { target: { value: "rail" } }); // back to the app's: not saved
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(api.adminUpdateWorkspaceSettings).toHaveBeenCalledWith({
+        default_desktop_places: { items: [{ key: "calendar", place: "hidden" }, { key: "tasks", place: "rail" }] },
+      }),
+    );
+    await waitFor(() => expect(save.disabled).toBe(true));
+    fireEvent.click(within(section).getByRole("button", { name: "アプリの既定に戻す" }));
+    await waitFor(() => expect(api.adminUpdateWorkspaceSettings).toHaveBeenLastCalledWith({ default_desktop_places: { items: [] } }));
+    await waitFor(() => expect(calendar.value).toBe("rail"));
+  });
+
+  it("keeps the spots of places this app does not list, and is absent on an older server", async () => {
+    const { api } = setup({ ...BASE, default_desktop_places: { items: [{ key: "future-place", place: "rail" }] } });
+    const section = await screen.findByRole("region", { name: "アイコン列の既定" });
+    fireEvent.change(within(section.querySelector("[data-default-place='calendar']") as HTMLElement).getByRole("combobox"), { target: { value: "sidebar" } });
+    fireEvent.click(within(section).getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(api.adminUpdateWorkspaceSettings).toHaveBeenCalledWith({
+        default_desktop_places: { items: [{ key: "calendar", place: "sidebar" }, { key: "future-place", place: "rail" }] },
+      }),
+    );
+    cleanup();
+    const older = { ...BASE } as Partial<AdminWorkspaceSettingsOut>;
+    delete older.default_desktop_places;
+    setup(older as AdminWorkspaceSettingsOut);
+    expect((await screen.findAllByText(/参加・退出/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("region", { name: "アイコン列の既定" })).toBeNull();
+  });
+});

@@ -7,6 +7,7 @@ import type { AppController } from "../state/app";
 import { fullTimestamp } from "./format";
 import { Button, cn, Input } from "./primitives";
 import { WorkspaceIcon } from "./workspaceIcons";
+import { WorkspacePlacesSection } from "./WorkspacePlacesSection";
 import { t } from "../i18n";
 
 const CARD = "flex items-center gap-3 rounded-xl border border-line px-3 py-2";
@@ -98,6 +99,7 @@ export function WorkspaceSettingsTab({ controller }: { controller: AppController
           onChange={(e) => void save({ preview_before_join: e.target.checked })}
         />
       </label>
+      <WorkspacePlacesSection controller={controller} settings={settings} onSaved={setSettings} />
       </>
       )}
       {controller.can("channels.manage") && <DefaultChannelsSection controller={controller} settings={settings} onSaved={setSettings} />}

@@ -29,6 +29,7 @@ from app.modules.workspace.schemas import (
     AdminWorkspaceSettingsOut,
     DefaultChannelOut,
     InAppCallsOut,
+    WorkspaceDesktopPlaces,
     WorkspaceSettingsOut,
     WorkspaceSettingsUpdate,
 )
@@ -88,6 +89,16 @@ def in_app_calls_of(row: WorkspaceSettings | None) -> InAppCallsOut:
     return InAppCallsOut(enabled=on, video=on, screen_share=on)
 
 
+def default_places_of(row: WorkspaceSettings | None) -> WorkspaceDesktopPlaces | None:
+    """M258: the stored default placement; a row that does not validate reads as unset."""
+    if row is None or row.default_desktop_places is None:
+        return None
+    try:
+        return WorkspaceDesktopPlaces.model_validate(row.default_desktop_places)
+    except ValueError:
+        return None
+
+
 async def settings(db: AsyncSession) -> WorkspaceSettingsOut:
     """The settings every client sees (bootstrap); the defaults when the row is missing."""
     row = await _row(db)
@@ -101,6 +112,7 @@ async def settings(db: AsyncSession) -> WorkspaceSettingsOut:
         channel_files_to_drive=row.channel_files_to_drive,
         mcp_enabled=row.mcp_enabled,
         mcp_allow_private=row.mcp_allow_private,
+        default_desktop_places=default_places_of(row),
     )
 
 
@@ -195,6 +207,7 @@ async def admin_settings(
         mcp_enabled=row.mcp_enabled,
         mcp_allow_private=row.mcp_allow_private,
         ai_member_tasks_enabled=row.ai_member_tasks_enabled,
+        default_desktop_places=default_places_of(row),
         updated_at=row.updated_at,
         updated_by=row.updated_by,
         default_channel_ids=[c.id for c in usable],
@@ -287,6 +300,15 @@ async def update_settings(
             "to": _ids_json(wanted_defaults),
         }
         row.default_channel_ids = wanted_defaults
+    if data.default_desktop_places is not None:
+        places = data.default_desktop_places
+        wanted_places = places.model_dump(mode="json") if places.items else None
+        if wanted_places != row.default_desktop_places:
+            changes["default_desktop_places"] = {
+                "from": row.default_desktop_places,
+                "to": wanted_places,
+            }
+            row.default_desktop_places = wanted_places
     if changes:
         row.updated_at = utcnow()
         row.updated_by = actor_id
