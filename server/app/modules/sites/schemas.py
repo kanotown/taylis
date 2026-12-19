@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 from app.modules.sites.gate import NONCE_PATTERN, RETURN_URL_MAX, normalize_base_url
-from app.modules.sites.models import MAX_SESSION_HOURS
+from app.modules.sites.models import LINK_DAYS_MAX, LINK_LABEL_MAX, MAX_SESSION_HOURS
 
 # The first part of the address under the gate: letters, digits, ".", "_", "-", starting with a
 # letter or digit (so the gate's own "__taylis" and hidden names are never a site).
@@ -85,9 +85,38 @@ class SiteTicketOut(BaseModel):
     redirect_url: str
 
 
+class SiteLinkCreate(BaseModel):
+    """A share link for one person: who it is for, and for how many days (none: until stopped)."""
+
+    label: str = Field(min_length=1, max_length=LINK_LABEL_MAX)
+    expires_in_days: int | None = Field(default=None, ge=1, le=LINK_DAYS_MAX)
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, value: str) -> str:
+        text = " ".join(value.split())
+        if not text:
+            raise ValueError("Say who the link is for")
+        return text
+
+
+class SiteLinkOut(BaseModel):
+    id: UUID
+    site_id: UUID
+    label: str
+    # null: until its owner stops it.
+    expires_at: datetime | None
+    created_at: datetime
+    # The link to send, null while the gate has no address or key.
+    url: str | None
+
+
 class SiteGateConfigOut(BaseModel):
-    """What the gate asks for (with its key): the folders open to everyone."""
+    """What the gate asks for (with its key): the folders open to everyone, and each folder's
+    share links that work now (id in hex → when it expires, unix seconds, or null), none while the
+    gate is off."""
 
     enabled: bool
     public_folders: list[str]
     session_hours: int
+    links: dict[str, dict[str, int | None]] = Field(default_factory=dict)

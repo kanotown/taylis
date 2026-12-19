@@ -7592,6 +7592,52 @@ export interface paths {
         patch: operations["update_site_api_v1_sites__site_id__patch"];
         trace?: never;
     };
+    "/api/v1/sites/{site_id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Links
+         * @description The site's share links (its owner or an administrator), newest first, with the link to
+         *     send. 404 site_not_found for someone else's site.
+         */
+        get: operations["list_links_api_v1_sites__site_id__links_get"];
+        put?: never;
+        /**
+         * Create Link
+         * @description A share link: whoever opens it reads this site without an account, until it expires or is
+         *     stopped. 409 site_link_limit (50 per site), 404 site_not_found.
+         */
+        post: operations["create_link_api_v1_sites__site_id__links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sites/{site_id}/links/{link_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Link
+         * @description Stops a share link; the gate stops taking it within a minute. 404 site_link_not_found.
+         */
+        delete: operations["delete_link_api_v1_sites__site_id__links__link_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sync/bootstrap": {
         parameters: {
             query?: never;
@@ -21149,11 +21195,19 @@ export interface components {
         };
         /**
          * SiteGateConfigOut
-         * @description What the gate asks for (with its key): the folders open to everyone.
+         * @description What the gate asks for (with its key): the folders open to everyone, and each folder's
+         *     share links that work now (id in hex → when it expires, unix seconds, or null), none while the
+         *     gate is off.
          */
         SiteGateConfigOut: {
             /** Enabled */
             enabled: boolean;
+            /** Links */
+            links?: {
+                [key: string]: {
+                    [key: string]: number | null;
+                };
+            };
             /** Public Folders */
             public_folders: string[];
             /** Session Hours */
@@ -21197,6 +21251,40 @@ export interface components {
             enabled?: boolean | null;
             /** Session Hours */
             session_hours?: number | null;
+        };
+        /**
+         * SiteLinkCreate
+         * @description A share link for one person: who it is for, and for how many days (none: until stopped).
+         */
+        SiteLinkCreate: {
+            /** Expires In Days */
+            expires_in_days?: number | null;
+            /** Label */
+            label: string;
+        };
+        /** SiteLinkOut */
+        SiteLinkOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Expires At */
+            expires_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /** Url */
+            url: string | null;
         };
         /** SiteOut */
         SiteOut: {
@@ -37246,6 +37334,102 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SiteOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_links_api_v1_sites__site_id__links_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteLinkOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_link_api_v1_sites__site_id__links_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteLinkCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteLinkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_link_api_v1_sites__site_id__links__link_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

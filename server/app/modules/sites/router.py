@@ -18,6 +18,8 @@ from app.modules.sites.schemas import (
     SiteGateKeyOut,
     SiteGateSettingsOut,
     SiteGateSettingsUpdate,
+    SiteLinkCreate,
+    SiteLinkOut,
     SiteOut,
     SiteTicketCreate,
     SiteTicketOut,
@@ -105,6 +107,31 @@ async def update_site(body: SiteUpdate, site_id: UUID, user: CurrentUser, db: Db
     change its folder and owner. 404 site_not_found for someone else's site, 403
     site_owner_only_visibility when an owner sends `folder` or `owner_id`."""
     return await service.update_site(db, user, site_id, body)
+
+
+@router.get("/sites/{site_id}/links", response_model=list[SiteLinkOut])
+async def list_links(
+    site_id: UUID, user: CurrentUser, db: Db, request: Request
+) -> list[SiteLinkOut]:
+    """The site's share links (its owner or an administrator), newest first, with the link to
+    send. 404 site_not_found for someone else's site."""
+    return await service.list_links(db, user, site_id, request.app.state.settings.secret_key)
+
+
+@router.post("/sites/{site_id}/links", response_model=SiteLinkOut, status_code=201)
+async def create_link(
+    body: SiteLinkCreate, site_id: UUID, user: CurrentUser, db: Db, request: Request
+) -> SiteLinkOut:
+    """A share link: whoever opens it reads this site without an account, until it expires or is
+    stopped. 409 site_link_limit (50 per site), 404 site_not_found."""
+    return await service.create_link(db, user, site_id, body, request.app.state.settings.secret_key)
+
+
+@router.delete("/sites/{site_id}/links/{link_id}", status_code=204)
+async def delete_link(site_id: UUID, link_id: UUID, user: CurrentUser, db: Db) -> Response:
+    """Stops a share link; the gate stops taking it within a minute. 404 site_link_not_found."""
+    await service.delete_link(db, user, site_id, link_id)
+    return Response(status_code=204)
 
 
 # --- the gate --------------------------------------------------------------------------------

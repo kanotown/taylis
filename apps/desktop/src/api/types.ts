@@ -369,6 +369,9 @@ export type SiteCreate = components["schemas"]["SiteCreate"];
 export type SiteUpdate = components["schemas"]["SiteUpdate"];
 export type MySitesOut = components["schemas"]["MySitesOut"];
 export type SiteTicketOut = components["schemas"]["SiteTicketOut"];
+// M256 (docs/SITE_GATE.md §11): share links.
+export type SiteLinkOut = components["schemas"]["SiteLinkOut"];
+export type SiteLinkCreate = components["schemas"]["SiteLinkCreate"];
 
 /** Workspace roles (M13e adds guest). */
 export type Role = components["schemas"]["AdminUserCreate"]["role"];

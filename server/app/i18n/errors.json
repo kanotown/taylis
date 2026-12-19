@@ -2365,6 +2365,16 @@
    "ja": "フォルダと持ち主を変えられるのは管理者だけです",
    "en": "Only an admin can change the folder or the owner.",
    "zh-Hans": "只有管理员可以更改文件夹或所有者。"
+  },
+  "site_link_limit": {
+   "ja": "共有リンクは 1 つのサイトに 50 本までです。使わないリンクを止めてください",
+   "en": "A site can have up to 50 share links. Stop the ones you no longer need.",
+   "zh-Hans": "每个网站最多 50 个共享链接。请停用不再需要的链接。"
+  },
+  "site_link_not_found": {
+   "ja": "共有リンクが見つかりません（すでに止められています）",
+   "en": "Share link not found (it was already stopped).",
+   "zh-Hans": "找不到该共享链接（已被停用）。"
   }
  },
  "status": {

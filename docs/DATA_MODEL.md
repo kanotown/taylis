@@ -3122,13 +3122,15 @@ manager / member）・`allowed_group_ids`・`allowed_user_ids`（配列。どれ
 - 匿名化（`admin.anonymize`）でその人を全ボタンの `allowed_user_ids` から外す（`actions.forget_in_tx`）。押した記録は残る。
 - 移行 0107：`actions.provides_status`（boolean、既定 false）。組（`group_label`、無ければボタン自身）の状態をこのボタンの中継に尋ねる。組に 1 つまでをサーバが確かめる（`409 action_status_source_taken`）。状態の答えは DB に残さない（プロセスの中で 30 秒覚えるだけ。ACTIONS.md §12）。
 
-### site_gate_settings / sites（外部サイトの門番、M255、docs/SITE_GATE.md §4、移行 0159）
+### site_gate_settings / sites / site_links（外部サイトの門番、M255・M256、docs/SITE_GATE.md §4、移行 0159・0161）
 
 `site_gate_settings`（1 行。無ければ既定：オフ）：`enabled`、`base_url`（門番のアドレス。https、末尾の `/` なし）、`key_id`・
 `key_created_at`（門番の鍵を `SECRET_KEY` から導く id。**鍵そのものは保存しない**）、`allow_guests`（既定 true）、`session_hours`
 （1〜336 時間＝14 日、既定 24）、`updated_at`・`updated_by`（ON DELETE SET NULL）。`sites`：`folder`（門番の下の最初の階層。一意で、サービスが
 大文字小文字を無視しても重ならないことを確かめる）、`owner_id`（ON DELETE CASCADE）、`public`（既定 false）、`created_at`・`updated_at`・
-`updated_by`。登録の無いフォルダは非公開（Taylis のアカウントがある人だけ）。
+`updated_by`。登録の無いフォルダは非公開（Taylis のアカウントがある人だけ）。`site_links`（共有リンク、M256、移行 0161）：`site_id`
+（ON DELETE CASCADE）、`label`（誰あてか、60 文字まで）、`expires_at`（null で期限なし）、`created_at`・`created_by`（ON DELETE SET NULL）。
+リンクそのもの（行の id への門番の鍵の署名）は保存しない。止めると行を消す。1 サイト 50 本まで（サービスが確かめる）。
 
 ### lending_*（備品の台帳と貸し出し、M167〜M169、docs/LENDING.md §4、移行 0123〜0125）
 

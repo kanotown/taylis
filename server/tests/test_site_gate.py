@@ -1,9 +1,11 @@
 """外部サイトの門番 (site gate, M255, docs/SITE_GATE.md): the settings and the key (never stored,
-shown once), the sites and who may open them, the tickets, the gate's configuration, and the
-feed fetcher's header."""
+shown once), the sites and who may open them, the tickets, the share links (M256), the gate's
+configuration, and the feed fetcher's header."""
 
 import time
+import uuid
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -13,10 +15,11 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.time import utcnow
 from app.modules.audit.models import AuditLog
 from app.modules.link_previews.fetcher import build_feed_fetcher
 from app.modules.sites import gate
-from app.modules.sites.models import SiteGateSettings
+from app.modules.sites.models import SiteGateSettings, SiteLink
 from app.modules.users.models import User
 from tests.helpers import make_user
 
@@ -279,6 +282,7 @@ async def test_the_gate_fetches_its_configuration_with_its_key(
         "enabled": True,
         "public_folders": ["alice", "bob"],
         "session_hours": 24,
+        "links": {},
     }
     wrong = await client.get(
         "/api/v1/site-gate/config", headers={"Authorization": f"Bearer {secret[:-1]}x"}
@@ -293,6 +297,152 @@ async def test_the_gate_fetches_its_configuration_with_its_key(
     # A new key: the old one no longer works.
     await client.post("/api/v1/admin/site-gate/key")
     assert (await client.get("/api/v1/site-gate/config", headers=headers)).status_code == 401
+
+
+async def test_the_owner_makes_share_links_and_stops_them(
+    client: AsyncClient, db: AsyncSession, as_user: Callable[[User], None]
+) -> None:
+    root = await make_user(db, "root", role="admin")
+    alice = await make_user(db, "alice")
+    bob = await make_user(db, "bob")
+    as_user(root)
+    site = (
+        await client.post(
+            "/api/v1/admin/sites", json={"folder": "alice", "owner_id": str(alice.id)}
+        )
+    ).json()
+    links = f"/api/v1/sites/{site['id']}/links"
+
+    # Before the gate has an address and a key the link cannot be written out yet.
+    as_user(alice)
+    early = await client.post(links, json={"label": "early"})
+    assert early.status_code == 201 and early.json()["url"] is None
+    as_user(root)
+    secret = await _setup(client)
+
+    as_user(alice)
+    before = utcnow()
+    made = await client.post(links, json={"label": "  山田   先生 ", "expires_in_days": 30})
+    assert made.status_code == 201, made.text
+    link = made.json()
+    assert link["label"] == "山田 先生" and link["site_id"] == site["id"]
+    expires = link["expires_at"]
+    assert expires is not None
+    link_id = uuid.UUID(link["id"])
+    assert link["url"] == f"{BASE}/alice/?taylis_link={gate.link_token(secret, 'alice', link_id)}"
+    token = link["url"].split("taylis_link=", 1)[1]
+    assert token.startswith(f"{link_id.hex}.") and len(token) == 32 + 1 + 43
+    forever = (await client.post(links, json={"label": "共同研究"})).json()
+    assert forever["expires_at"] is None
+    listed = (await client.get(links)).json()
+    assert [row["label"] for row in listed] == ["共同研究", "山田 先生", "early"]
+    assert listed[2]["url"] is not None  # written out now that there is a key
+    row = await db.get(SiteLink, link_id)
+    assert row is not None and row.expires_at is not None
+    assert timedelta(days=30) - timedelta(seconds=5) <= row.expires_at - before
+    assert row.expires_at - before <= timedelta(days=30, seconds=5)
+
+    for bad in ({"label": ""}, {"label": "   "}, {"label": "x" * 61}, {}):
+        assert (await client.post(links, json=bad)).status_code == 422, bad
+    for days in (0, 367, -1):
+        response = await client.post(links, json={"label": "a", "expires_in_days": days})
+        assert response.status_code == 422, days
+
+    # Someone else's site: as if it were not there.
+    as_user(bob)
+    for response in (
+        await client.get(links),
+        await client.post(links, json={"label": "mine now"}),
+        await client.delete(f"{links}/{link_id}"),
+    ):
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "site_not_found"
+
+    # An administrator sees and stops them too; a new folder or a new key makes new links.
+    as_user(root)
+    assert len((await client.get(links)).json()) == 3
+    await client.patch(f"/api/v1/sites/{site['id']}", json={"folder": "alice-lab"})
+    moved = next(r for r in (await client.get(links)).json() if r["id"] == link["id"])
+    assert moved["url"].startswith(f"{BASE}/alice-lab/?taylis_link={link_id.hex}.")
+    assert moved["url"] != link["url"].replace("/alice/", "/alice-lab/")
+    new_secret = (await client.post("/api/v1/admin/site-gate/key")).json()["secret"]
+    rekeyed = next(r for r in (await client.get(links)).json() if r["id"] == link["id"])
+    assert rekeyed["url"].endswith(gate.link_token(new_secret, "alice-lab", link_id))
+
+    as_user(alice)
+    assert (await client.delete(f"{links}/{link_id}")).status_code == 204
+    gone = await client.delete(f"{links}/{link_id}")
+    assert gone.status_code == 404 and gone.json()["error"]["code"] == "site_link_not_found"
+    assert [row["label"] for row in (await client.get(links)).json()] == ["共同研究", "early"]
+    logs = (await db.execute(select(AuditLog).where(AuditLog.action.like("site.link_%")))).scalars()
+    actions = sorted(log.action for log in logs)
+    assert actions == ["site.link_created"] * 3 + ["site.link_deleted"]
+    assert secret not in repr([log.details for log in logs])
+
+
+async def test_a_site_has_at_most_fifty_share_links(
+    client: AsyncClient, db: AsyncSession, as_user: Callable[[User], None]
+) -> None:
+    root = await make_user(db, "root", role="admin")
+    alice = await make_user(db, "alice")
+    as_user(root)
+    site = (
+        await client.post(
+            "/api/v1/admin/sites", json={"folder": "alice", "owner_id": str(alice.id)}
+        )
+    ).json()
+    for n in range(49):
+        db.add(SiteLink(site_id=uuid.UUID(site["id"]), label=f"link {n}"))
+    await db.commit()
+    as_user(alice)
+    links = f"/api/v1/sites/{site['id']}/links"
+    assert (await client.post(links, json={"label": "fiftieth"})).status_code == 201
+    full = await client.post(links, json={"label": "one more"})
+    assert full.status_code == 409 and full.json()["error"]["code"] == "site_link_limit"
+
+
+async def test_the_gate_learns_each_folders_working_links(
+    client: AsyncClient, db: AsyncSession, as_user: Callable[[User], None]
+) -> None:
+    root = await make_user(db, "root", role="admin")
+    alice = await make_user(db, "alice")
+    bob = await make_user(db, "bob")
+    as_user(root)
+    secret = await _setup(client)
+    headers = {"Authorization": f"Bearer {secret}"}
+    sites = {}
+    for folder, owner in (("alice", alice), ("bob", bob)):
+        created = await client.post(
+            "/api/v1/admin/sites", json={"folder": folder, "owner_id": str(owner.id)}
+        )
+        sites[folder] = created.json()["id"]
+    as_user(alice)
+    week = (
+        await client.post(
+            f"/api/v1/sites/{sites['alice']}/links", json={"label": "a", "expires_in_days": 7}
+        )
+    ).json()
+    always = (
+        await client.post(f"/api/v1/sites/{sites['alice']}/links", json={"label": "b"})
+    ).json()
+    old = SiteLink(
+        site_id=uuid.UUID(sites["bob"]), label="old", expires_at=utcnow() - timedelta(minutes=1)
+    )
+    db.add(old)
+    await db.commit()
+
+    config = (await client.get("/api/v1/site-gate/config", headers=headers)).json()
+    alice_links = config["links"]["alice"]
+    assert set(alice_links) == {uuid.UUID(week["id"]).hex, uuid.UUID(always["id"]).hex}
+    assert alice_links[uuid.UUID(always["id"]).hex] is None
+    expiry = alice_links[uuid.UUID(week["id"]).hex]
+    assert isinstance(expiry, int) and abs(expiry - (time.time() + 7 * 86400)) < 10
+    assert "bob" not in config["links"]  # its only link has expired
+
+    # Off: nobody new gets in, links included.
+    as_user(root)
+    await client.patch("/api/v1/admin/site-gate", json={"enabled": False})
+    assert (await client.get("/api/v1/site-gate/config", headers=headers)).json()["links"] == {}
 
 
 async def test_feeds_on_the_gate_are_fetched_with_its_header_and_nowhere_else(

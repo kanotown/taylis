@@ -2,13 +2,13 @@
 /**
  * M255 (docs/SITE_GATE.md): 外部サイトの門番 — the way back to a gated site (`/site-gate?return=…&nonce=…`, its memory across
  * a Google sign-in, the ticket and the reasons it may be refused), the administrator's tab (address, key shown once with
- * config.php, guests, sign-in length, the switch, the sites) and the owner's 「自分のサイト」.
+ * config.php, guests, sign-in length, the switch, the sites) and the owner's 「自分のサイト」 with its share links (M256).
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "../src/api/errors";
-import type { MySitesOut, SiteGateSettingsOut, SiteOut } from "../src/api/types";
+import type { MySitesOut, SiteGateSettingsOut, SiteLinkOut, SiteOut } from "../src/api/types";
 import { setLocale } from "../src/i18n";
 import type { AppController } from "../src/state/app";
 import { MySitesSection } from "../src/ui/MySites";
@@ -24,6 +24,18 @@ const BOT = { id: "u-bot", username: "helper", display_name: "Helper", role: "bo
 
 function site(over: Partial<SiteOut> = {}): SiteOut {
   return { id: "s1", folder: "tanaka", owner_id: ALICE.id, public: false, url: "https://sites.example.org/tanaka/", updated_at: "2026-12-19T00:00:00Z", ...over };
+}
+
+function link(over: Partial<SiteLinkOut> = {}): SiteLinkOut {
+  return {
+    id: "l1",
+    site_id: "s1",
+    label: "山田先生",
+    expires_at: new Date(Date.now() + 30 * 86400_000).toISOString(),
+    created_at: "2026-12-19T00:00:00Z",
+    url: "https://sites.example.org/tanaka/?taylis_link=abc.def",
+    ...over,
+  };
 }
 
 function controllerWith(api: Record<string, unknown>) {
@@ -212,6 +224,67 @@ describe("settings → 自分のサイト", () => {
     fireEvent.click(within(row).getByRole("switch"));
     await waitFor(() => expect(updateSite).toHaveBeenCalledWith("s1", { public: true }));
     await waitFor(() => expect(row.textContent).toContain("誰でも読めます"));
+  });
+
+  it("makes a share link per person, copies it at once, and stops it", async () => {
+    const siteLinks = vi.fn(async () => [
+      link(),
+      link({ id: "l2", label: "昔の共同研究", expires_at: "2026-01-01T00:00:00Z" }),
+      link({ id: "l3", label: "門番の前", expires_at: null, url: null }),
+    ]);
+    const made = link({ id: "l4", label: "鈴木さん", expires_at: null, url: "https://sites.example.org/tanaka/?taylis_link=new.sig" });
+    const createSiteLink = vi.fn(async () => made);
+    const deleteSiteLink = vi.fn(async () => undefined);
+    const controller = controllerWith({ mySites: vi.fn(async () => ({ enabled: true, sites: [site()] })), siteLinks, createSiteLink, deleteSiteLink });
+    render(<MySitesSection controller={controller} headingClass="" cardClass="" />);
+    const panel = await element("[data-site-links='tanaka']");
+    expect(siteLinks).not.toHaveBeenCalled(); // only once opened
+    fireEvent.click(within(panel).getByRole("button", { name: /共有リンク/ }));
+    await waitFor(() => expect(siteLinks).toHaveBeenCalledWith("s1"));
+    const yamada = await element("[data-site-link='山田先生']");
+    expect(yamada.textContent).toContain("まで");
+    const old = document.querySelector("[data-site-link='昔の共同研究']") as HTMLElement;
+    expect(old.textContent).toContain("期限切れ");
+    expect(within(old).queryByRole("button", { name: /コピー/ })).toBeNull();
+    expect((document.querySelector("[data-site-link='門番の前']") as HTMLElement).textContent).toContain("門番の設定が済むと");
+
+    fireEvent.click(within(yamada).getByRole("button", { name: /コピー/ }));
+    expect(controller.copyToClipboard).toHaveBeenCalledWith("https://sites.example.org/tanaka/?taylis_link=abc.def", expect.any(String));
+
+    const create = within(panel).getByRole("button", { name: "リンクを作る" }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    fireEvent.change(within(panel).getByLabelText("誰に送るか"), { target: { value: " 鈴木さん " } });
+    fireEvent.change(within(panel).getByLabelText("期限"), { target: { value: "0" } });
+    fireEvent.click(create);
+    await waitFor(() => expect(createSiteLink).toHaveBeenCalledWith("s1", { label: "鈴木さん", expires_in_days: null }));
+    await waitFor(() => expect(controller.copyToClipboard).toHaveBeenCalledWith(made.url, "リンクを作ってコピーしました"));
+    expect((await element("[data-site-link='鈴木さん']")).textContent).toContain("期限なし");
+
+    fireEvent.change(within(panel).getByLabelText("誰に送るか"), { target: { value: "一週間だけ" } });
+    fireEvent.change(within(panel).getByLabelText("期限"), { target: { value: "7" } });
+    fireEvent.click(create);
+    await waitFor(() => expect(createSiteLink).toHaveBeenLastCalledWith("s1", { label: "一週間だけ", expires_in_days: 7 }));
+
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(within(yamada).getByRole("button", { name: "止める" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("山田先生"));
+    await waitFor(() => expect(deleteSiteLink).toHaveBeenCalledWith("s1", "l1"));
+    await waitFor(() => expect(document.querySelector("[data-site-link='山田先生']")).toBeNull());
+  });
+
+  it("says a public site needs no link, and survives a server without links", async () => {
+    const controller = controllerWith({
+      mySites: vi.fn(async () => ({ enabled: true, sites: [site({ public: true })] })),
+      siteLinks: vi.fn(async () => {
+        throw new ApiError(404, "not_found", "Not found");
+      }),
+    });
+    render(<MySitesSection controller={controller} headingClass="" cardClass="" />);
+    const panel = await element("[data-site-links='tanaka']");
+    fireEvent.click(within(panel).getByRole("button", { name: /共有リンク/ }));
+    expect(await within(panel).findByText(/リンクがなくても誰でも読めます/)).toBeTruthy();
+    expect(await within(panel).findByText("まだ共有リンクはありません。")).toBeTruthy();
+    expect(controller.setError).toHaveBeenCalled();
   });
 
   it("speaks English", async () => {

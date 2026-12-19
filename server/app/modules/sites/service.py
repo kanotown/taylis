@@ -1,11 +1,13 @@
 """外部サイトの門番 (M255, docs/SITE_GATE.md): the settings, the guarded sites, the tickets the
-gate lets a signed-in person in with, and the configuration the gate fetches."""
+gate lets a signed-in person in with, the share links (M256), and the configuration the gate
+fetches."""
 
 import hmac
 import uuid
+from datetime import timedelta
 from typing import Final
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,7 +16,13 @@ from app.core.roles import Capability, has_capability
 from app.core.time import utcnow
 from app.modules.audit import service as audit
 from app.modules.sites import gate
-from app.modules.sites.models import DEFAULT_SESSION_HOURS, Site, SiteGateSettings
+from app.modules.sites.models import (
+    DEFAULT_SESSION_HOURS,
+    MAX_LINKS_PER_SITE,
+    Site,
+    SiteGateSettings,
+    SiteLink,
+)
 from app.modules.sites.schemas import (
     MySitesOut,
     SiteCreate,
@@ -22,6 +30,8 @@ from app.modules.sites.schemas import (
     SiteGateKeyOut,
     SiteGateSettingsOut,
     SiteGateSettingsUpdate,
+    SiteLinkCreate,
+    SiteLinkOut,
     SiteOut,
     SiteTicketCreate,
     SiteTicketOut,
@@ -195,15 +205,23 @@ async def _site(db: AsyncSession, site_id: uuid.UUID, *, for_update: bool = Fals
     return site
 
 
+async def _site_of(
+    db: AsyncSession, actor: User, site_id: uuid.UUID, *, for_update: bool = False
+) -> Site:
+    """The site for its owner or an administrator; 404 site_not_found for anyone else."""
+    site = await _site(db, site_id, for_update=for_update)
+    if not has_capability(actor, MANAGE) and site.owner_id != actor.id:
+        raise not_found("site_not_found", "Site not found")
+    return site
+
+
 async def update_site(
     db: AsyncSession, actor: User, site_id: uuid.UUID, data: SiteUpdate
 ) -> SiteOut:
     """The owner may open or close their site; an administrator may also change its folder and
     owner. Anyone else: 404 (the site is not theirs to see here)."""
-    site = await _site(db, site_id, for_update=True)
+    site = await _site_of(db, actor, site_id, for_update=True)
     manager = has_capability(actor, MANAGE)
-    if not manager and site.owner_id != actor.id:
-        raise not_found("site_not_found", "Site not found")
     if not manager and (data.folder is not None or data.owner_id is not None):
         raise forbidden(
             "site_owner_only_visibility", "Only an admin can change the folder or owner"
@@ -268,6 +286,105 @@ async def my_sites(db: AsyncSession, user: User) -> MySitesOut:
     )
 
 
+async def _link_secret(db: AsyncSession, secret_key: str) -> tuple[str, str] | None:
+    """The gate's address and key, when both are set (the links can be written out)."""
+    row = await _settings_row(db)
+    if row is None or row.base_url is None or row.key_id is None:
+        return None
+    return row.base_url, gate.secret_for(secret_key, row.key_id)
+
+
+def _link_out(link: SiteLink, site: Site, signing: tuple[str, str] | None) -> SiteLinkOut:
+    return SiteLinkOut(
+        id=link.id,
+        site_id=link.site_id,
+        label=link.label,
+        expires_at=link.expires_at,
+        created_at=link.created_at,
+        url=gate.link_url(signing[0], signing[1], site.folder, link.id) if signing else None,
+    )
+
+
+async def list_links(
+    db: AsyncSession, actor: User, site_id: uuid.UUID, secret_key: str
+) -> list[SiteLinkOut]:
+    """A site's share links, newest first, expired ones too (until stopped)."""
+    site = await _site_of(db, actor, site_id)
+    rows = (
+        (
+            await db.execute(
+                select(SiteLink)
+                .where(SiteLink.site_id == site.id)
+                .order_by(SiteLink.created_at.desc(), SiteLink.id.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    signing = await _link_secret(db, secret_key)
+    return [_link_out(link, site, signing) for link in rows]
+
+
+async def create_link(
+    db: AsyncSession, actor: User, site_id: uuid.UUID, data: SiteLinkCreate, secret_key: str
+) -> SiteLinkOut:
+    """A new share link: 409 site_link_limit past MAX_LINKS_PER_SITE (expired ones count until
+    they are stopped)."""
+    site = await _site_of(db, actor, site_id, for_update=True)
+    count = (await db.execute(select(func.count()).where(SiteLink.site_id == site.id))).scalar_one()
+    if count >= MAX_LINKS_PER_SITE:
+        raise conflict("site_link_limit", "This site has as many share links as it can")
+    now = utcnow()
+    link = SiteLink(
+        site_id=site.id,
+        label=data.label,
+        expires_at=now + timedelta(days=data.expires_in_days) if data.expires_in_days else None,
+        created_at=now,
+        created_by=actor.id,
+    )
+    db.add(link)
+    await db.flush()
+    await audit.record_in_tx(
+        db,
+        actor_id=actor.id,
+        action="site.link_created",
+        target_type="site",
+        target_id=site.id,
+        details={
+            "folder": site.folder,
+            "link_id": str(link.id),
+            "label": link.label,
+            "expires_at": link.expires_at.isoformat() if link.expires_at else None,
+        },
+    )
+    await db.commit()
+    return _link_out(link, site, await _link_secret(db, secret_key))
+
+
+async def delete_link(
+    db: AsyncSession, actor: User, site_id: uuid.UUID, link_id: uuid.UUID
+) -> None:
+    """Stops a share link (the gate learns within its configuration's minute)."""
+    site = await _site_of(db, actor, site_id, for_update=True)
+    link = (
+        await db.execute(
+            select(SiteLink).where(SiteLink.id == link_id, SiteLink.site_id == site.id)
+        )
+    ).scalar_one_or_none()
+    if link is None:
+        raise not_found("site_link_not_found", "Share link not found")
+    await audit.record_in_tx(
+        db,
+        actor_id=actor.id,
+        action="site.link_deleted",
+        target_type="site",
+        target_id=site.id,
+        details={"folder": site.folder, "link_id": str(link.id), "label": link.label},
+    )
+    await db.delete(link)
+    await db.commit()
+
+
 async def issue_ticket(
     db: AsyncSession, user: User, data: SiteTicketCreate, secret_key: str
 ) -> SiteTicketOut:
@@ -306,6 +423,22 @@ async def gate_config(
         .scalars()
         .all()
     )
+    links: dict[str, dict[str, int | None]] = {}
+    if row.enabled:  # off, nobody new gets in: the links wait too
+        now = utcnow()
+        rows = await db.execute(
+            select(Site.folder, SiteLink.id, SiteLink.expires_at)
+            .join(Site, Site.id == SiteLink.site_id)
+            .where(or_(SiteLink.expires_at.is_(None), SiteLink.expires_at > now))
+            .order_by(Site.folder, SiteLink.id)
+        )
+        for folder, link_id, expires_at in rows:
+            links.setdefault(folder, {})[link_id.hex] = (
+                int(expires_at.timestamp()) if expires_at is not None else None
+            )
     return SiteGateConfigOut(
-        enabled=row.enabled, public_folders=list(folders), session_hours=row.session_hours
+        enabled=row.enabled,
+        public_folders=list(folders),
+        session_hours=row.session_hours,
+        links=links,
     )

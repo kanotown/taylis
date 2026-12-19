@@ -11,6 +11,10 @@ as the HMAC-SHA256 key. Every signature is over a prefix naming its use ("ticket
 - Gate cookie (set by the gate itself, same form over "cookie.").
 - Feed header (this server's feed fetcher → the gate): ``X-Taylis-Gate: <unix>.<sig>`` with
   sig = base64url(HMAC(key, "feed.<unix>.<host>")); the gate takes it for a few minutes.
+- Share link (M256, the owner sends it to someone): ``<site>/<folder>/?taylis_link=<id>.<sig>``
+  with id = the link row's id in hex and sig = base64url(HMAC(key, "link.<folder>.<id>")). The gate
+  takes it while the id is among the folder's links in its configuration, and remembers the visit
+  in a cookie of its own for that folder (same form over "visit.").
 """
 
 import base64
@@ -37,6 +41,7 @@ KDF_INFO = b"taylis/site-gate/hmac-sha256/v1/"
 TICKET_SECONDS = 60
 FEED_HEADER = "X-Taylis-Gate"
 CALLBACK_PATH = "/__taylis/callback"
+LINK_PARAM = "taylis_link"
 NONCE_PATTERN = r"^[A-Za-z0-9_-]{16,128}$"
 RETURN_URL_MAX = 2000
 _CONTROL = re.compile(r"[\x00-\x20\x7f\\]")
@@ -110,6 +115,15 @@ def ticket(
 def feed_header(secret: str, host: str, now: float | None = None) -> str:
     stamp = int(time.time() if now is None else now)
     return f"{stamp}.{_sig(secret, f'feed.{stamp}.{host.lower()}')}"
+
+
+def link_token(secret: str, folder: str, link_id: uuid.UUID) -> str:
+    """A share link's proof: its id and the gate's signature over the folder and the id."""
+    return f"{link_id.hex}.{_sig(secret, f'link.{folder}.{link_id.hex}')}"
+
+
+def link_url(base_url: str, secret: str, folder: str, link_id: uuid.UUID) -> str:
+    return f"{base_url}/{folder}/?{LINK_PARAM}={link_token(secret, folder, link_id)}"
 
 
 def normalize_base_url(value: str) -> str:

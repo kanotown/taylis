@@ -4,7 +4,8 @@
  *
  * Every request to the site is sent here by the .htaccess next to this folder. The gate serves the
  * site's files itself: a site open to everyone (its owner said so in Taylis) to anyone, any other
- * file only to a browser that signed in with Taylis (the gate's cookie) or to Taylis' own feed
+ * file only to a browser that signed in with Taylis (the gate's cookie), to a browser that came
+ * with one of the site's share links (M256; a cookie for that folder), or to Taylis' own feed
  * fetcher (its signed header). Nothing here talks to a database; the gate's key in config.php is
  * the one an administrator made in Taylis (管理 → 外部サイトの門番).
  *
@@ -15,10 +16,13 @@ declare(strict_types=1);
 
 const TG_COOKIE = 'taylis_gate';
 const TG_NONCE_COOKIE = 'taylis_gate_nonce';
+const TG_LINK_COOKIE = 'taylis_link';
+const TG_LINK_PARAM = 'taylis_link';
 const TG_FEED_SKEW = 300;
 const TG_TICKET_SKEW = 30;
 const TG_SESSION_MAX = 14 * 86400; // the longest sign-in Taylis offers (336 hours)
 const TG_RETRY_SECONDS = 15;
+const TG_FORCE_SECONDS = 5; // a share link made a moment ago: ask Taylis again, at most this often
 const TG_BLOCKED = '/\.(php[0-9]?|phtml|phar|inc|htaccess|htpasswd|ini|log)$/i';
 const TG_TYPES = [
     'html' => 'text/html; charset=utf-8', 'htm' => 'text/html; charset=utf-8',
@@ -97,8 +101,15 @@ function tg_main(array $cfg): void
 
     $requested = tg_area($cfg, $segments);
     $site = tg_site_config($cfg);
+    [$link, $kept] = tg_split_query($uri);
+    if ($link !== null) {
+        // One leading slash: "//host/…" would be another site's address.
+        $clean = $cfg['base_path'] . '/' . ltrim($rawPath, '/') . ($kept !== '' ? '?' . $kept : '');
+        tg_follow_link($cfg, $site, $requested, $link, $clean);
+        return;
+    }
     $signedIn = tg_cookie_user($cfg) !== null || tg_feed_signed($cfg);
-    if (!$signedIn && !tg_open($cfg, $site, $requested)) {
+    if (!$signedIn && !tg_open($cfg, $site, $requested) && !tg_link_visit($cfg, $site, $requested)) {
         tg_sign_in($cfg, $uri);
         return;
     }
@@ -114,7 +125,7 @@ function tg_main(array $cfg): void
         tg_not_found($cfg, $segments);
     }
     $area = tg_area($cfg, $real);
-    if (!$signedIn && $area !== $requested && !tg_open($cfg, $site, $area)) {
+    if (!$signedIn && $area !== $requested && !tg_open($cfg, $site, $area) && !tg_link_visit($cfg, $site, $area)) {
         tg_sign_in($cfg, $uri);
         return;
     }
@@ -222,6 +233,95 @@ function tg_sign_in(array $cfg, string $uri): void
     header('Location: ' . $cfg['taylis_url'] . '/site-gate?return=' . rawurlencode($return) . '&nonce=' . $nonce, true, 302);
 }
 
+/**
+ * The share link in the address (the last `taylis_link=`, read here rather than from $_GET so that
+ * no other spelling PHP folds into the same name can bring a browser back here), and the rest of
+ * the query as it came.
+ */
+function tg_split_query(string $uri): array
+{
+    $at = strpos($uri, '?');
+    if ($at === false) {
+        return [null, ''];
+    }
+    $link = null;
+    $kept = [];
+    foreach (explode('&', substr($uri, $at + 1)) as $pair) {
+        $parts = explode('=', $pair, 2);
+        if (rawurldecode($parts[0]) === TG_LINK_PARAM) {
+            $link = rawurldecode($parts[1] ?? '');
+        } elseif ($pair !== '') {
+            $kept[] = $pair;
+        }
+    }
+    return [$link, implode('&', $kept)];
+}
+
+/**
+ * A share link (M256): signed by Taylis for this folder, and still among the folder's links in
+ * Taylis' answer. The visit is kept in a cookie for that folder only (until the sign-in length or
+ * the link's end, whichever comes first), and the browser goes on to the address without the link.
+ */
+function tg_follow_link(array $cfg, array $site, string $area, string $token, string $clean): void
+{
+    $id = tg_link_id($cfg, $area, $token);
+    if ($id !== null && !tg_link_live($site, $area, $id)) {
+        $site = tg_site_config($cfg, true); // perhaps made a moment ago
+    }
+    if ($id === null || !tg_link_live($site, $area, $id)) {
+        tg_page(
+            403,
+            'Link not valid',
+            'この共有リンクは使えません。期限が切れたか、持ち主が止めました。Taylis のアカウントがあれば、サインインして読めます。',
+            $clean,
+            'Taylis でサインインして開く'
+        );
+    }
+    $now = time();
+    $expires = $now + $site['session_hours'] * 3600;
+    $until = $site['links'][$area][$id];
+    if (is_int($until) && $until < $expires) {
+        $expires = $until;
+    }
+    tg_set_cookie($cfg, TG_LINK_COOKIE, tg_sign($cfg['key'], 'visit', ['f' => $area, 'i' => $id, 'exp' => $expires]), $expires, $cfg['base_path'] . '/' . $area);
+    header('Cache-Control: no-store');
+    header('Referrer-Policy: no-referrer');
+    header('Location: ' . $clean, true, 302);
+}
+
+/** The link's id when Taylis signed it for this folder, else null. */
+function tg_link_id(array $cfg, string $area, string $token): ?string
+{
+    $parts = explode('.', $token, 2);
+    if ($area === '' || count($parts) !== 2 || !preg_match('/^[0-9a-f]{32}$/', $parts[0])) {
+        return null;
+    }
+    return hash_equals(tg_mac($cfg['key'], 'link.' . $area . '.' . $parts[0]), $parts[1]) ? $parts[0] : null;
+}
+
+function tg_link_live(array $site, string $area, string $id): bool
+{
+    if (!isset($site['links'][$area]) || !array_key_exists($id, $site['links'][$area])) {
+        return false;
+    }
+    $until = $site['links'][$area][$id];
+    return $until === null || $until > time();
+}
+
+/** A browser that came with one of this folder's links, which still works. */
+function tg_link_visit(array $cfg, array $site, string $area): bool
+{
+    if ($area === '') {
+        return false;
+    }
+    $payload = tg_verify($cfg['key'], 'visit', (string) ($_COOKIE[TG_LINK_COOKIE] ?? ''));
+    return is_array($payload)
+        && ($payload['f'] ?? null) === $area
+        && is_string($payload['i'] ?? null)
+        && is_int($payload['exp'] ?? null) && $payload['exp'] >= time()
+        && tg_link_live($site, $area, $payload['i']);
+}
+
 function tg_under(array $cfg, string $url): bool
 {
     if (preg_match('/[\x00-\x20\x7f\\\\]/', $url)) {
@@ -296,11 +396,12 @@ function tg_set_cookie(array $cfg, string $name, string $value, int $expires, st
 }
 
 /**
- * The folders open to everyone, from Taylis (GET /api/v1/site-gate/config with the key), kept in
- * the cache folder for config_ttl seconds. When Taylis does not answer, the last answer stands;
- * with none, every folder is closed.
+ * The folders open to everyone and the share links, from Taylis (GET /api/v1/site-gate/config with
+ * the key), kept in the cache folder for config_ttl seconds ($force: asks again unless it asked in
+ * the last few seconds). When Taylis does not answer, the last answer stands; with none, every
+ * folder is closed.
  */
-function tg_site_config(array $cfg): array
+function tg_site_config(array $cfg, bool $force = false): array
 {
     $closed = ['enabled' => false, 'public_folders' => []];
     $file = $cfg['cache_dir'] . '/config.json';
@@ -308,7 +409,9 @@ function tg_site_config(array $cfg): array
     $cache = is_array($cache) ? $cache : [];
     $data = isset($cache['data']) && is_array($cache['data']) ? $cache['data'] + $closed : $closed;
     $now = time();
-    if ($now - (int) ($cache['fetched_at'] ?? 0) < $cfg['config_ttl'] || $now - (int) ($cache['tried_at'] ?? 0) < TG_RETRY_SECONDS) {
+    $tried = $now - (int) ($cache['tried_at'] ?? 0);
+    $recent = $now - (int) ($cache['fetched_at'] ?? 0) < $cfg['config_ttl'];
+    if ($force ? $tried < TG_FORCE_SECONDS : ($recent || $tried < TG_RETRY_SECONDS)) {
         return tg_clean_config($data);
     }
     $fresh = tg_fetch_config($cfg)['data'];
@@ -336,7 +439,22 @@ function tg_clean_config(array $data): array
             $folders[] = $folder;
         }
     }
-    return ['enabled' => ($data['enabled'] ?? false) === true, 'public_folders' => $folders];
+    $links = [];
+    // (PHP turns a folder named like a number into an integer key; it is still that folder.)
+    foreach ((array) ($data['links'] ?? []) as $folder => $ids) {
+        foreach ((array) $ids as $id => $until) {
+            if (preg_match('/^[0-9a-f]{32}$/', (string) $id) && ($until === null || is_int($until))) {
+                $links[(string) $folder][(string) $id] = $until;
+            }
+        }
+    }
+    $hours = $data['session_hours'] ?? 24;
+    return [
+        'enabled' => ($data['enabled'] ?? false) === true,
+        'public_folders' => $folders,
+        'links' => $links,
+        'session_hours' => is_int($hours) && $hours >= 1 && $hours <= TG_SESSION_MAX / 3600 ? $hours : 24,
+    ];
 }
 
 /** For setting up: whether Taylis answers with this key (asks now; names no folder). */
@@ -345,9 +463,11 @@ function tg_status(array $cfg): void
     $answer = tg_fetch_config($cfg);
     $status = $answer['status'];
     if ($answer['data'] !== null) {
-        $count = count(tg_clean_config($answer['data'])['public_folders']);
-        $on = ($answer['data']['enabled'] ?? false) === true ? 'オン' : 'オフ';
-        tg_page(200, 'The gate works', "Taylis とつながっています。門番は Taylis で{$on}、外部に公開しているサイトは {$count} 件です。");
+        $clean = tg_clean_config($answer['data']);
+        $count = count($clean['public_folders']);
+        $links = array_sum(array_map('count', $clean['links']));
+        $on = $clean['enabled'] ? 'オン' : 'オフ';
+        tg_page(200, 'The gate works', "Taylis とつながっています。門番は Taylis で{$on}、外部に公開しているサイトは {$count} 件、使える共有リンクは {$links} 本です。");
     }
     $why = $status === 401 ? '鍵が違います（Taylis で作った鍵を config.php に貼り直してください）'
         : ($status === 0 ? 'Taylis に接続できません（taylis_url を確かめてください）' : "Taylis が HTTP {$status} を返しました");
