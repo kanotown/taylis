@@ -1,4 +1,4 @@
-import { AlarmClock, ArrowDown, ArrowUp, AtSign, Bell, BellOff, BookOpen, Bookmark, CalendarDays, CheckCheck, ChevronDown, DoorOpen, Ellipsis, Eye, FileText, Files, FolderPlus, HardDrive, Hash, ListTodo, Lock, MessagesSquare, Newspaper, NotebookPen, NotebookText, Package, Plus, Search, Settings, ShieldCheck, Ticket, Timer, Users, WifiOff, Zap } from "lucide-react";
+import { AlarmClock, ArrowDown, ArrowUp, AtSign, Bell, BellOff, BookOpen, Bookmark, CalendarDays, CheckCheck, ChevronDown, DoorOpen, Ellipsis, Eye, FileText, Files, FolderPlus, HardDrive, Hash, House, ListTodo, Lock, MessageCircle, MessagesSquare, Newspaper, NotebookPen, NotebookText, Package, Plus, Search, Settings, ShieldCheck, Ticket, Timer, Users, WifiOff, Zap } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import type { DefaultSectionKey } from "../api/types";
@@ -8,13 +8,14 @@ import { Avatar, HEADER_AVATAR_SIZE, HEADER_DOT_SIZE, presenceDotOf, presenceLab
 import { badgeCount, defaultSort, hasUnread, isDmChannel, isMutedChannel, isQuietChannel, sectionChannels, showsSelfNotesInDmSection } from "./channels";
 import { useOpenSelfNotes } from "./DmListView";
 import { channelTitle, myDisplayName } from "./MainScreen";
-import { activityBadge } from "./mobileTabs";
+import { activityBadge, dmBadge, homeDot } from "./mobileTabs";
 import { pressable } from "./actions";
-import { navItemsAfterPlaceDrop, placeMovable, type PlaceSpot, railShown, shownSpot, TIMES_PLACE_KEYS, TIMES_SECTION, timesAnchor, timesAnchorAt, timesAnchorMoved, withRail, withSpot, withTimesBefore, withTimesPlaced } from "./desktopPlaces";
+import { DM_PLACE_KEY, navItemsAfterPlaceDrop, placeMovable, type PlaceSpot, railShown, shownSpot, TIMES_PLACE_KEYS, TIMES_SECTION, timesAnchor, timesAnchorAt, timesAnchorMoved, withRail, withSpot, withTimesBefore, withTimesPlaced } from "./desktopPlaces";
 import { desktopNavKeys, fullNavItems, shownNavItems } from "./navItems";
 import { neighbourMoves, type Place, PlaceContextMenu, type PlaceMenuActions, PlaceMenuItems, type PlaceMove, PlacesRail, usePlaceDrag } from "./PlacesRail";
 import { Badge, cn, IconButton, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, modKey } from "./primitives";
 import { SectionIcon } from "./SectionDialog";
+import { SidebarDms } from "./SidebarDms";
 import { AddChannelMenu, ChannelContextMenu, type ChannelRowAction, DefaultSectionMenu, NewSectionDialog, PinMark, SectionHeaderMenu, SectionMenu, SectionMenuItem, SectionMenuSeparator, SidebarContextMenu } from "./SidebarMenus";
 import { hasUnreadFeed } from "../sync/timesFeed";
 import { clickOrNewTab, middleClickProps } from "./DesktopTabBar";
@@ -191,8 +192,23 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
   const pageOpen = threadsActive || activityActive || draftsActive || savedActive || filesActive || driveActive || canvasesActive || docsActive || calendarActive || tasksActive || deadlinesActive || reservationsActive || lendingActive || attendanceActive || actionsActive || remindersActive || timesFeedActive;
   const icon = (Icon: typeof Bell) => <Icon size={20} strokeWidth={1.9} />;
   const count = (n: number) => (n > 99 ? "99+" : String(n));
+  // 2026-12-19 (MOBILE_UI.md §35): 「DM」 switches the sidebar to the recent DMs, 「ホーム」 (or 「←」 there) back to the
+  // channels; remembered on this device. With the channel list folded (Docs), either also brings the list back.
+  const [mode, setMode] = useSidebarMode();
+  const dmsMode = mode === "dms" && !!onThreads;
+  const switchTo = (next: SidebarMode) => {
+    setMode(next);
+    if (railOnly) onShowChannels?.();
+  };
+  const dmCount = dmBadge(channels, me?.id ?? null);
   const place = (key: string): Place | null => {
     switch (key) {
+      case DM_PLACE_KEY:
+        return {
+          key, label: t("places.dms"), icon: icon(MessageCircle), onSelect: () => switchTo("dms"), active: dmsMode && !pageOpen, shown: dmsMode, noNewTab: true,
+          hint: t("places.dmsTitle"), ariaLabel: dmCount > 0 ? t("places.dmsUnread", { count: dmCount }) : undefined,
+          emphasis: dmCount > 0, badge: dmCount > 0 ? { text: count(dmCount), tone: "danger" } : null,
+        };
       case "threads":
         return onThreads ? {
           key, label: t("nav.threads"), icon: icon(MessagesSquare), onSelect: onThreads, active: threadsActive,
@@ -272,7 +288,12 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
         return null; // a key this client does not draw (yet)
     }
   };
-  const places = [...navItems.map((item) => item.key), ...TIMES_PLACE_KEYS].map(place).filter((entry): entry is Place => entry !== null);
+  const places = [DM_PLACE_KEY, ...navItems.map((item) => item.key), ...TIMES_PLACE_KEYS].map(place).filter((entry): entry is Place => entry !== null);
+  // 「ホーム」 tops the rail while 「DM」 stands in it; a dot-like emphasis while a channel is unread and the DMs are listed.
+  const homePlace: Place = {
+    key: "home", label: t("places.home"), icon: icon(House), onSelect: () => switchTo("home"), active: !dmsMode && !pageOpen, shown: !dmsMode, noNewTab: true,
+    hint: t("places.homeTitle"), emphasis: dmsMode && homeDot(channels, me?.id ?? null),
+  };
   const sidebarPlaces = places.filter((entry) => spotOf(entry.key) === "sidebar");
   // With the rail hidden, 「その他」 is a sidebar row (the hidden places, showing the rail again, the settings).
   const hiddenPlaces = places.filter((entry) => spotOf(entry.key) === "hidden");
@@ -290,6 +311,7 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
     });
   });
   const sidebarOrder = sidebarPlaces.filter((entry) => placeMovable(entry.key)).map((entry) => entry.key);
+  const homeInRail = !!onThreads && railOn && spotOf(DM_PLACE_KEY) === "rail";
 
   const item = (channel: ChannelState, folded = false, order?: Reorder) => {
     const muted = isMutedChannel(channel);
@@ -556,7 +578,7 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
     const railSpot = (key: string): PlaceSpot => (spotOf(key) === "sidebar" ? "rail" : spotOf(key));
     return (
       <div data-sidebar-column="" data-rail-only="" className="flex h-full min-h-0 bg-sidebar text-sidebar-fg">
-        <PlacesRail places={places} spotOf={railSpot} onPlace={placeAt} onPlaceFromMenu={placeFromMenu} onArrange={onArrangePlaces} onNewTab={onPlaceInNewTab} onMove={movePlace} movable={placeMovable} onShowChannels={onShowChannels} />
+        <PlacesRail places={places} spotOf={railSpot} onPlace={placeAt} onPlaceFromMenu={placeFromMenu} onArrange={onArrangePlaces} onNewTab={onPlaceInNewTab} onMove={movePlace} movable={placeMovable} onShowChannels={onShowChannels} home={railSpot(DM_PLACE_KEY) === "rail" ? homePlace : undefined} />
       </div>
     );
   }
@@ -565,7 +587,7 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
     <div data-sidebar-column="" className="flex h-full min-h-0 border-r border-sidebar-edge bg-sidebar text-sidebar-fg">
       {/* 2026-10-12 (MOBILE_UI.md §18): the menu items are a rail of icons, so the list below starts with the channels. */}
       {onThreads && railOn && (
-        <PlacesRail places={places} spotOf={spotOf} onPlace={placeAt} onPlaceFromMenu={placeFromMenu} onHideRail={setRail && (() => setRail(false))} onArrange={onArrangePlaces} onNewTab={onPlaceInNewTab} onMove={movePlace} movable={placeMovable} />
+        <PlacesRail places={places} spotOf={spotOf} onPlace={placeAt} onPlaceFromMenu={placeFromMenu} onHideRail={setRail && (() => setRail(false))} onArrange={onArrangePlaces} onNewTab={onPlaceInNewTab} onMove={movePlace} movable={placeMovable} home={homeInRail ? homePlace : undefined} />
       )}
     {/* MOBILE_UI.md §18.6: right-click on the sidebar's empty space (a row's own menu wins). */}
     <SidebarContextMenu
@@ -615,6 +637,22 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
         )}
       </div>
 
+      {dmsMode ? (
+        <SidebarDms
+          controller={controller}
+          channels={channels}
+          currentId={currentId}
+          pageOpen={pageOpen}
+          unreadOnly={unreadOnly}
+          onToggleUnreadOnly={onToggleUnreadOnly}
+          onOpen={onOpen}
+          onNewDm={onNewDm}
+          onBack={homeInRail ? undefined : () => switchTo("home")}
+          onChannelAction={onChannelAction}
+          onOpenInNewTab={onOpenInNewTab}
+        />
+      ) : (
+      <>
       <div className="flex gap-1.5 px-1 py-2.5">
         <button
           type="button"
@@ -675,6 +713,8 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
       )}
 
       {shownSections.map((key) => blocks[key])}
+      </>
+      )}
       {newSection && <NewSectionDialog controller={controller} onClose={() => setNewSection(false)} />}
     </nav>
     </SidebarContextMenu>
@@ -693,7 +733,7 @@ const PLACE_ROW = "flex w-full items-center gap-2 rounded-lg px-2.5 py-[6px] tex
 
 function SidebarPlaceRow({ place, onNewTab, onMove, menu }: { place: Place; onNewTab?: (key: string, foreground: boolean) => void; onMove?: PlaceMove; menu: Omit<PlaceMenuActions, "onNewTab"> }) {
   // MOBILE_UI.md §19: in a new tab (its menu, a middle click, ⌘-click).
-  const newTab = onNewTab && ((foreground: boolean) => onNewTab(place.key, foreground));
+  const newTab = onNewTab && !place.noNewTab ? (foreground: boolean) => onNewTab(place.key, foreground) : undefined;
   // 2026-10-13: dragged onto another place row it lands before or after it.
   const drag = usePlaceDrag("sidebar", place.key, onMove);
   return (
@@ -705,7 +745,7 @@ function SidebarPlaceRow({ place, onNewTab, onMove, menu }: { place: Place; onNe
       {...drag.props}
       onClick={(event) => { if (!clickOrNewTab(event, newTab)) place.onSelect(); }}
       aria-label={place.ariaLabel}
-      aria-current={place.active ? "page" : undefined}
+      aria-current={place.active ? "page" : place.shown ? "true" : undefined}
       title={place.hint}
       className={cn(
         PLACE_ROW,
@@ -729,6 +769,30 @@ function SidebarPlaceRow({ place, onNewTab, onMove, menu }: { place: Place; onNe
 }
 
 const FOLDED_KEY = "chikuwa.sidebar.folded";
+const MODE_KEY = "chikuwa.sidebar.mode";
+
+/** 2026-12-19 (MOBILE_UI.md §35): what the sidebar lists, the channels (home) or the recent DMs. */
+export type SidebarMode = "home" | "dms";
+
+/** The sidebar's mode on this device (home until 「DM」 is chosen); kept across starts. */
+export function useSidebarMode(): [SidebarMode, (mode: SidebarMode) => void] {
+  const [mode, setModeState] = useState<SidebarMode>(() => {
+    try {
+      return localStorage.getItem(MODE_KEY) === "dms" ? "dms" : "home";
+    } catch {
+      return "home";
+    }
+  });
+  const setMode = (next: SidebarMode) => {
+    setModeState(next);
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {
+      /* the mode still holds for this session */
+    }
+  };
+  return [mode, setMode];
+}
 
 /** Which default sections are folded on this device (favorites, channels, times, dms); a per-viewer convenience. */
 export function useFoldedDefaults(): [ReadonlySet<string>, (key: string) => void] {

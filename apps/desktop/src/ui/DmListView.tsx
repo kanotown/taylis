@@ -113,7 +113,11 @@ function SelfNotesPlaceholderRow({ controller, meId, busy, onOpen }: { controlle
   );
 }
 
-function DmRow({ controller, channel, meId, now, onOpen }: { controller: AppController; channel: ChannelState; meId: string | null; now: Date; onOpen: () => void }) {
+/**
+ * What a DM row shows (the phone's DM tab and, 2026-12-19, the desktop sidebar's DM list, MOBILE_UI.md §35): who (the
+ * other person, else me; several: a group), the title and the time, the second line, unread, its count, muted.
+ */
+export function dmRowFacts(controller: AppController, channel: ChannelState, meId: string | null, now: Date) {
   const store = controller.store;
   const others = (channel.dm_user_ids ?? []).filter((id) => id !== meId);
   const self = isSelfNotes(channel, meId);
@@ -121,14 +125,26 @@ function DmRow({ controller, channel, meId, now, onOpen }: { controller: AppCont
   const single = others.length === 1 ? others[0]! : null;
   const presence = single ? store.presenceOf(single) : undefined;
   const status = single ? activeStatus(store.users.get(single)) : self && meId ? activeStatus(store.users.get(meId)) : null;
-  const unread = hasUnread(channel, meId);
-  const badge = badgeCount(channel);
-  const muted = isMutedChannel(channel);
-  const title = channelTitle(channel, controller);
-  const time = dmTimeLabel(channel.last_message_at, now);
   // M49: the last message (「あなた: …」 / 「佐藤: …」, dmPreview.ts); without one, the status, presence or size as before.
   const preview = previewLine(channel, channel.last_message, meId, store.users);
-  const second = preview || (status ? `${status.emoji ?? ""} ${status.text ?? ""}`.trim() : single ? presenceLabel(presence ?? "offline") : others.length > 1 ? t("common.people", { count: others.length + 1 }) : "");
+  return {
+    others,
+    other,
+    single,
+    status,
+    unread: hasUnread(channel, meId),
+    badge: badgeCount(channel),
+    muted: isMutedChannel(channel),
+    title: channelTitle(channel, controller),
+    time: dmTimeLabel(channel.last_message_at, now),
+    preview,
+    second: preview || (status ? `${status.emoji ?? ""} ${status.text ?? ""}`.trim() : single ? presenceLabel(presence ?? "offline") : others.length > 1 ? t("common.people", { count: others.length + 1 }) : ""),
+  };
+}
+
+function DmRow({ controller, channel, meId, now, onOpen }: { controller: AppController; channel: ChannelState; meId: string | null; now: Date; onOpen: () => void }) {
+  const store = controller.store;
+  const { others, other, single, status, unread, badge, muted, title, time, preview, second } = dmRowFacts(controller, channel, meId, now);
   // M118: right-click (a long press on a touch screen) offers 「上に固定」/「固定を外す」 as in the sidebar.
   return (
     <li>

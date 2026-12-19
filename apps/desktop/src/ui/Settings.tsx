@@ -22,7 +22,7 @@ import { deviceLocale, getLocalePreference, tIn, type UiLocale, t } from "../i18
 import { EmojiPicker, useRecentEmoji } from "./EmojiPicker";
 import { MAX_QUICK_REACTIONS, QuickReactionGlyph, quickReactions } from "./MessageActionsSheet";
 import { pressable } from "./actions";
-import { chosenSpot, type PlaceSpot, placesChosen, railShown, TIMES_PLACE_KEYS, withDefaultPlaces, withRail, withSpot } from "./desktopPlaces";
+import { chosenSpot, DM_PLACE_KEY, type PlaceSpot, placesChosen, railShown, TIMES_PLACE_KEYS, withDefaultPlaces, withRail, withSpot } from "./desktopPlaces";
 import { desktopNavKeys, fullNavItems, moveNavItem, navLabel, reorderNavItems, resetNavOrder, shownNavItems } from "./navItems";
 import { PLACE_SPOTS } from "./PlacesRail";
 import { customPauseAt, dayLabels, DND_OPTIONS, deviceTimeZone, dndUntilAt, inQuietHours, localInputValue, pausedUntil, pauseValue, type QuietHours, quietHoursLabel, quietHoursValue } from "./dnd";
@@ -936,6 +936,13 @@ export function NavItemsSettings({ controller }: { controller: AppController }) 
         </label>
       )}
       <ul className="divide-y divide-line rounded-xl border border-line">
+        {/* 2026-12-19 (MOBILE_UI.md §35): 「DM」 before the items, a spot of its own and no order. */}
+        {placesSettable && (
+          <li data-nav-item={DM_PLACE_KEY} className="flex min-h-[40px] items-center gap-2 py-1 pl-[31px] pr-[68px] text-sm">
+            <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, DM_PLACE_KEY) === "hidden" && "text-muted")}>{t("places.dms")}</span>
+            {spotSelect(DM_PLACE_KEY, t("places.dms"))}
+          </li>
+        )}
         {shown.map((item, index) => (
           <li
             key={item.key}

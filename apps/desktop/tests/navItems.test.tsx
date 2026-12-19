@@ -82,10 +82,10 @@ function rowKeys(): string[] {
 describe("the sidebar", () => {
   const handlers = { onThreads: noop, onActivity: noop, onFiles: noop, onCanvases: noop, onCalendar: noop, onTasks: noop, onDeadlines: noop, onSaved: noop };
 
-  it("not customised: スレッド a sidebar row, the others in the rail, in the default order", () => {
+  it("not customised (2026-12-19, fewer in the rail): DM, アクティビティ and カレンダー in the rail, スレッド a sidebar row, the rest under 「その他」", () => {
     const { controller } = controllerWith(null);
     render(<Sidebar controller={controller} channels={[]} currentId={null} unreadOnly={false} onToggleUnreadOnly={noop} onOpen={noop} onNewDm={noop} onNewChannel={noop} {...handlers} />);
-    expect(menuLabels()).toEqual(["メンション", "ファイル", "キャンバス", "カレンダー", "タスク", "締切", "保存済み"]);
+    expect(menuLabels()).toEqual(["DM", "メンション", "カレンダー"]);
     expect(rowKeys()).toEqual(["threads"]);
   });
 
@@ -96,10 +96,10 @@ describe("the sidebar", () => {
       { key: "files", visible: false },
       { key: "canvases", visible: false },
       { key: "threads", visible: true },
-    ], { rail: true, items: [{ key: "threads", place: "rail" }, { key: "canvases", place: "hidden" }] });
+    ], { rail: true, items: [{ key: "threads", place: "rail" }, { key: "canvases", place: "hidden" }, { key: "saved", place: "rail" }, { key: "files", place: "rail" }] });
     store.setThreadSummary({ unread_count: 3, mention_count: 0 });
     render(<Sidebar controller={controller} channels={[]} currentId={null} unreadOnly={false} onToggleUnreadOnly={noop} onOpen={noop} onNewDm={noop} onNewChannel={noop} {...handlers} />);
-    expect(menuLabels()).toEqual(["保存済み", "ファイル", "スレッド", "メンション", "カレンダー", "タスク", "締切"]);
+    expect(menuLabels()).toEqual(["DM", "保存済み", "ファイル", "スレッド", "メンション", "カレンダー"]);
     // A moved item keeps its badge.
     expect(screen.getByRole("button", { name: "スレッド" }).textContent).toContain("3");
   });
@@ -118,8 +118,12 @@ describe("the settings", () => {
   it("lists this client's items in my order with where each goes (not the phones' visibility)", () => {
     const { controller } = controllerWith([{ key: "calendar", visible: false }], { rail: true, items: [{ key: "files", place: "hidden" }] });
     render(<NavItemsSettings controller={controller} />);
-    expect(rows()).toEqual(["calendar", "threads", "activity", "drafts", "reminders", "files", "drive", "canvases", "docs", "tasks", "deadlines", "reservations", "saved"]);
+    // 2026-12-19 (MOBILE_UI.md §35): 「DM」 first, a spot of its own and no order.
+    expect(rows()).toEqual(["dms", "calendar", "threads", "activity", "drafts", "reminders", "files", "drive", "canvases", "docs", "tasks", "deadlines", "reservations", "saved"]);
+    expect(where("DM").value).toBe("rail");
+    expect(screen.queryByRole("button", { name: "DM を上へ" })).toBeNull();
     expect(where("カレンダー").value).toBe("rail");
+    expect(where("タスク").value).toBe("hidden");
     expect(where("スレッド").value).toBe("sidebar");
     expect(where("下書き").value).toBe("sidebar");
     expect(where("ファイル").value).toBe("hidden");
@@ -149,8 +153,9 @@ describe("the settings", () => {
     const items = screen.getAllByRole("listitem");
     const dataTransfer = { effectAllowed: "" };
     fireEvent.dragStart(items.find((li) => li.getAttribute("data-nav-item") === "tasks")!, { dataTransfer });
-    fireEvent.dragOver(items[0]!, { dataTransfer });
-    fireEvent.drop(items[0]!, { dataTransfer });
+    const threads = items.find((li) => li.getAttribute("data-nav-item") === "threads")!;
+    fireEvent.dragOver(threads, { dataTransfer });
+    fireEvent.drop(threads, { dataTransfer });
     saved = setNavItems.mock.calls.at(-1)![0]!;
     expect(shownNavItems(saved).map((item) => item.key).slice(0, 2)).toEqual(["tasks", "threads"]);
     fireEvent.click(screen.getByRole("button", { name: "元に戻す" }));

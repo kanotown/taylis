@@ -258,7 +258,9 @@ it("「キャンバス」 in the sidebar lists the canvases of all my conversati
   const weekly = server.createCanvas(alice.id, seminarId!, { client_save_id: crypto.randomUUID(), share_to_channel: false, as_tab: false, body: "今週は実験の準備をした", title: "週報 第40週" });
   server.createCanvas(alice.id, channelId, { client_save_id: crypto.randomUUID(), share_to_channel: false, as_tab: true, body: "ルール", title: "研究室のしおり" });
 
-  fireEvent.click(screen.getByRole("button", { name: "キャンバス" }));
+  // 2026-12-19 (MOBILE_UI.md §35.3): 「キャンバス」 is under the rail's 「その他」 until placed.
+  fireEvent.keyDown(within(screen.getByRole("navigation", { name: "場所" })).getByRole("button", { name: "その他" }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "キャンバス" }));
   await settle(20);
   const list = screen.getByRole("list", { name: "キャンバス" });
   expect(within(list).getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringContaining("研究室のしおり"), expect.stringContaining("週報 第40週")]);
@@ -280,7 +282,8 @@ it("「キャンバス」 in the sidebar lists the canvases of all my conversati
   expect(screen.getByRole("button", { name: "キャンバスの一覧" }).textContent).toContain("研究室のしおり");
 
   // The body searched from the list: the search's 「キャンバス」 tab, a hit with its excerpt, 「検索結果に戻る」.
-  fireEvent.click(screen.getByRole("button", { name: "キャンバス" }));
+  fireEvent.keyDown(within(screen.getByRole("navigation", { name: "場所" })).getByRole("button", { name: "その他" }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "キャンバス" }));
   await settle(20);
   const filter = screen.getByRole("textbox", { name: "題名で絞り込む" });
   fireEvent.change(filter, { target: { value: "実験" } });

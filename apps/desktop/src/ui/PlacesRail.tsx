@@ -7,6 +7,9 @@
  * them and hides the rail; the order (nav_items', shared with the phones) is set by dragging an icon onto another
  * (2026-10-13) or in 設定 → 表示 → 「サイドバーの項目」. One tab stop; ↑ / ↓ / Home / End move between the icons. An icon's
  * right-click menu (2026-10-24, also Shift+F10) moves it to the sidebar or hides it, and up or down.
+ *
+ * 2026-12-19 (MOBILE_UI.md §35): each icon carries its name under it (at most two lines, never three), the rail 76 px
+ * wide; 「ホーム」 tops the rail while 「DM」 stands in it, the two switching what the sidebar lists.
  */
 import { Ellipsis, EyeOff, PanelLeftOpen, SlidersHorizontal } from "lucide-react";
 import { ContextMenu, Tooltip } from "radix-ui";
@@ -18,12 +21,14 @@ import { openContextMenuByKey } from "./SidebarMenus";
 import { cn, Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger, modKey } from "./primitives";
 import { type MessageKey, t } from "../i18n";
 
-/** The rail's width (px); MainScreen adds it to the sidebar's column. */
-export const PLACES_RAIL_WIDTH = 52;
-/** One icon's height plus the gap under it (px): h-10 and gap-1. */
-export const RAIL_ITEM_PITCH = 44;
+/** The rail's width (px); MainScreen adds it to the sidebar's column. 52 until 2026-12-19 (icons without names). */
+export const PLACES_RAIL_WIDTH = 76;
+/** One place's height plus the gap under it (px): h-14 (the icon and two lines of its name) and gap-0.5. */
+export const RAIL_ITEM_PITCH = 58;
+/** The customise button's height plus its gap (px): h-10 (a small icon and one line). */
+export const RAIL_CUSTOMIZE_PITCH = 42;
 /** The rail's padding, top and bottom together (py-2). */
-const RAIL_PADDING = 16;
+export const RAIL_PADDING = 16;
 
 export interface PlaceBadge {
   /** What the badge shows ("99+" past 99). */
@@ -47,6 +52,13 @@ export interface Place {
   count?: number;
   /** Something unread here: the icon is drawn stronger. */
   emphasis?: boolean;
+  /**
+   * 2026-12-19 (§35): 「ホーム」 / 「DM」, whose list the sidebar shows now: highlighted more quietly than an open page
+   * (`active` while no page is open).
+   */
+  shown?: boolean;
+  /** No 「新しいタブで開く」 (「ホーム」 / 「DM」 switch the sidebar, they open no page). */
+  noNewTab?: boolean;
 }
 
 /** The three places a place can stand, in the menus' order. */
@@ -61,12 +73,20 @@ export function spotLabel(spot: PlaceSpot): string {
 }
 
 /**
- * How many of `count` rail places fit a rail `height` px tall, with 「その他」 and the customise button under them (and
- * each icon's gap). 0 or less (not laid out yet, a test's DOM) counts as tall enough for all.
+ * What the rail's fixed buttons take (px, each with its gap): 「その他」, the customise button (with the setting), and
+ * at the top 「チャンネル一覧を表示」 with its line (Docs) and 「ホーム」 (with 「DM」 in the rail).
  */
-export function railFit(count: number, height: number, controls = 2): number {
+export function railReserved({ customize = true, showChannels = false, home = false }: { customize?: boolean; showChannels?: boolean; home?: boolean } = {}): number {
+  return RAIL_ITEM_PITCH + (customize ? RAIL_CUSTOMIZE_PITCH : 0) + (showChannels ? RAIL_ITEM_PITCH + 3 : 0) + (home ? RAIL_ITEM_PITCH : 0);
+}
+
+/**
+ * How many of `count` rail places fit a rail `height` px tall, with the fixed buttons (`reserved` px, railReserved) around
+ * them. 0 or less (not laid out yet, a test's DOM) counts as tall enough for all.
+ */
+export function railFit(count: number, height: number, reserved = railReserved()): number {
   if (!(height > 0)) return count;
-  const room = height - RAIL_PADDING - controls * RAIL_ITEM_PITCH;
+  const room = height - RAIL_PADDING - reserved;
   return Math.max(0, Math.min(count, Math.floor(room / RAIL_ITEM_PITCH)));
 }
 
@@ -86,13 +106,39 @@ export function strongestBadge(places: readonly Place[]): PlaceBadge["tone"] | n
   return places.some((place) => place.badge) ? "neutral" : null;
 }
 
-const ITEM = "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/70";
-const IDLE = "text-sidebar-fg hover:bg-sidebar-hover hover:text-sidebar-strong";
+/**
+ * One place: the icon in its box (which takes the highlight and the badge) and the name under it, at most two lines
+ * (`line-clamp-2`: a longer name ends in …, never a third line). The button is the hit area and the focus ring.
+ */
+const ITEM = "group relative flex h-14 w-[70px] shrink-0 flex-col items-center gap-0.5 rounded-lg pt-0.5 text-sidebar-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
+const BOX = "relative flex h-7 w-10 shrink-0 items-center justify-center rounded-lg transition-colors [&>svg]:h-[18px] [&>svg]:w-[18px]";
+// Lines break at spaces first (「Times フィード」 → Times / フィード, not inside the katakana); a word longer than the line
+// breaks where it must.
+const LABEL = "line-clamp-2 w-full px-0.5 text-center text-[10px] font-medium leading-[12px] [overflow-wrap:anywhere] [word-break:keep-all]";
+const IDLE = "group-hover:bg-sidebar-hover group-hover:text-sidebar-strong";
 const ACTIVE = "bg-sidebar-active text-sidebar-active-fg";
+/** 「ホーム」 / 「DM」 while a page is open: their list is in the sidebar, the page has the fill (a thin outline here). */
+const SHOWN = "text-sidebar-strong ring-1 ring-inset ring-sidebar-strong/35";
 
-export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRail, onArrange, onNewTab, onMove, movable, onShowChannels }: {
+/** The icon box and the name of a rail button. */
+function RailFace({ icon, label, active, shown, emphasis, badge, dot }: { icon: ReactNode; label: string; active?: boolean; shown?: boolean; emphasis?: boolean; badge?: ReactNode; dot?: ReactNode }) {
+  return (
+    <>
+      <span data-rail-box="" className={cn(BOX, active ? ACTIVE : shown ? SHOWN : IDLE, emphasis && !active && "text-sidebar-strong")}>
+        {icon}
+        {badge}
+        {dot}
+      </span>
+      <span data-rail-label="" className={cn(LABEL, active || shown || emphasis ? "text-sidebar-strong" : "group-hover:text-sidebar-strong", active && "font-semibold")}>{label}</span>
+    </>
+  );
+}
+
+export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRail, onArrange, onNewTab, onMove, movable, onShowChannels, home }: {
   /** Every place I can open here, in my order. */
   places: readonly Place[];
+  /** 2026-12-19 (§35): 「ホーム」 at the top (while 「DM」 stands in the rail): back to the channels in the sidebar. */
+  home?: Place;
   /** Where each place stands (rail / sidebar / hidden). */
   spotOf: (key: string) => PlaceSpot;
   /** Moves a place (undefined: a server without the setting; no customise menu then). */
@@ -124,13 +170,13 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const controls = (onPlace ? 2 : 1) + (onShowChannels ? 1 : 0);
+  const reserved = railReserved({ customize: !!onPlace, showChannels: !!onShowChannels, home: !!home });
   const railCount = places.filter((place) => spotOf(place.key) === "rail").length;
-  const { rail, more } = railLayout(places, spotOf, railFit(railCount, height, controls));
+  const { rail, more } = railLayout(places, spotOf, railFit(railCount, height, reserved));
   const moreActive = more.some((place) => place.active);
   const moreBadge = strongestBadge(more);
   // One tab stop: the open place's icon, else the first one.
-  const tabStop = rail.find((place) => place.active)?.key ?? rail[0]?.key ?? "more";
+  const tabStop = [home, ...rail].find((place) => place?.active)?.key ?? home?.key ?? rail[0]?.key ?? "more";
   const canMove = (key: string) => !!onMove && (!movable || movable(key));
   // 上へ / 下へ in an icon's menu: among the rail's places that move (those past its height too, as dragging would).
   const railOrder = places.filter((place) => spotOf(place.key) === "rail" && canMove(place.key)).map((place) => place.key);
@@ -158,20 +204,21 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
       aria-orientation="vertical"
       data-places-rail=""
       onKeyDownCapture={onKeyDownCapture}
-      className="flex h-full min-h-0 shrink-0 flex-col items-center gap-1 overflow-hidden border-r border-sidebar-line py-2"
+      className="flex h-full min-h-0 shrink-0 flex-col items-center gap-0.5 overflow-hidden border-r border-sidebar-line py-2"
       style={{ width: PLACES_RAIL_WIDTH }}
     >
       <Tooltip.Provider delayDuration={250} disableHoverableContent>
         {onShowChannels && (
           <>
             <RailTip label={t("docs.layout.showChannels", { key: `${modKey()}+Shift+\\` })}>
-              <button type="button" data-rail-item="" data-show-channels="" tabIndex={-1} aria-label={t("docs.layout.showChannels", { key: `${modKey()}+Shift+\\` })} className={cn(ITEM, IDLE)} onClick={onShowChannels}>
-                <PanelLeftOpen size={20} strokeWidth={1.9} />
+              <button type="button" data-rail-item="" data-show-channels="" tabIndex={-1} aria-label={t("docs.layout.showChannels", { key: `${modKey()}+Shift+\\` })} className={ITEM} onClick={onShowChannels}>
+                <RailFace icon={<PanelLeftOpen strokeWidth={1.9} />} label={t("rail.channels")} />
               </button>
             </RailTip>
-            <div aria-hidden="true" className="h-px w-6 shrink-0 bg-sidebar-line" />
+            <div aria-hidden="true" className="h-px w-8 shrink-0 bg-sidebar-line" />
           </>
         )}
+        {home && <RailPlace place={home} home tabStop={home.key === tabStop} menu={{}} />}
         {rail.map((place) => (
           <RailPlace
             key={place.key}
@@ -196,10 +243,14 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
                 data-rail-more=""
                 tabIndex={tabStop === "more" ? 0 : -1}
                 aria-label={t("rail.more")}
-                className={cn(ITEM, moreActive ? ACTIVE : IDLE)}
+                className={ITEM}
               >
-                <Ellipsis size={20} />
-                {moreBadge && <span data-more-badge={moreBadge} className={cn("absolute right-1 top-1 h-2.5 w-2.5 rounded-full ring-2 ring-sidebar", moreBadge === "danger" ? "bg-rose-500" : "bg-sidebar-strong")} />}
+                <RailFace
+                  icon={<Ellipsis />}
+                  label={t("rail.more")}
+                  active={moreActive}
+                  dot={moreBadge && <span data-more-badge={moreBadge} className={cn("absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-sidebar", moreBadge === "danger" ? "bg-rose-500" : "bg-sidebar-strong")} />}
+                />
               </button>
             </MenuTrigger>
           </RailTip>
@@ -219,8 +270,18 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
           <Menu>
             <RailTip label={t("rail.customize")}>
               <MenuTrigger asChild>
-                <button type="button" data-rail-item="" data-rail-customize="" tabIndex={-1} aria-label={t("rail.customize")} className={cn(ITEM, IDLE, "h-8 opacity-70 hover:opacity-100")}>
-                  <SlidersHorizontal size={16} />
+                <button
+                  type="button"
+                  data-rail-item=""
+                  data-rail-customize=""
+                  tabIndex={-1}
+                  aria-label={t("rail.customize")}
+                  className="group flex h-10 w-[70px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg text-sidebar-fg opacity-75 outline-none transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/70"
+                >
+                  <span className="flex h-5 w-8 items-center justify-center rounded-md group-hover:bg-sidebar-hover group-hover:text-sidebar-strong">
+                    <SlidersHorizontal size={14} />
+                  </span>
+                  <span data-rail-label="" className="line-clamp-1 w-full px-0.5 text-center text-[10px] leading-[12px] group-hover:text-sidebar-strong">{t("rail.customize")}</span>
                 </button>
               </MenuTrigger>
             </RailTip>
@@ -245,8 +306,8 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
 }
 
 /** One icon of the rail: its tooltip, 「新しいタブで開く」 and, with `onMove`, dragging onto another icon (2026-10-13). */
-function RailPlace({ place, tabStop, onNewTab, onMove, menu }: { place: Place; tabStop: boolean; onNewTab?: (key: string, foreground: boolean) => void; onMove?: PlaceMove; menu: Omit<PlaceMenuActions, "onNewTab"> }) {
-  const newTab = onNewTab && ((foreground: boolean) => onNewTab(place.key, foreground));
+function RailPlace({ place, home = false, tabStop, onNewTab, onMove, menu }: { place: Place; home?: boolean; tabStop: boolean; onNewTab?: (key: string, foreground: boolean) => void; onMove?: PlaceMove; menu: Omit<PlaceMenuActions, "onNewTab"> }) {
+  const newTab = onNewTab && !place.noNewTab ? (foreground: boolean) => onNewTab(place.key, foreground) : undefined;
   const drag = usePlaceDrag("rail", place.key, onMove);
   return (
     // The menu outside the tooltip: the tooltip's trigger passes its hover / focus handlers to its child, and a menu
@@ -256,19 +317,20 @@ function RailPlace({ place, tabStop, onNewTab, onMove, menu }: { place: Place; t
         <button
           type="button"
           data-rail-item=""
-          data-nav-item={place.key}
+          // 「ホーム」 is no place of nav_items / desktop_places (it has no spot of its own).
+          data-nav-item={home ? undefined : place.key}
+          data-rail-home={home ? "" : undefined}
           tabIndex={tabStop ? 0 : -1}
           aria-label={place.ariaLabel ?? place.label}
-          aria-current={place.active ? "page" : undefined}
+          aria-current={place.active ? "page" : place.shown ? "true" : undefined}
           {...middleClickProps(newTab)}
           {...drag.props}
           onClick={(event) => { if (!clickOrNewTab(event, newTab)) place.onSelect(); }}
-          className={cn(ITEM, place.active ? ACTIVE : IDLE, place.emphasis && !place.active && "text-sidebar-strong", drag.dragging && "opacity-50")}
+          className={cn(ITEM, drag.dragging && "opacity-50")}
         >
-          {place.icon}
-          {place.badge && <RailBadge badge={place.badge} />}
-          {/* The drop line, in the 4 px gap above or below the icon. */}
-          {drag.edge && <span aria-hidden className={cn("pointer-events-none absolute inset-x-1 h-0.5 rounded-full bg-accent-solid", drag.edge === "before" ? "-top-[3px]" : "-bottom-[3px]")} />}
+          <RailFace icon={place.icon} label={place.label} active={place.active} shown={place.shown} emphasis={place.emphasis} badge={place.badge && <RailBadge badge={place.badge} />} />
+          {/* The drop line, in the gap above or below the place. */}
+          {drag.edge && <span aria-hidden className={cn("pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-accent-solid", drag.edge === "before" ? "-top-[2px]" : "-bottom-[2px]")} />}
         </button>
       </RailTip>
     </PlaceContextMenu>
@@ -451,7 +513,7 @@ function RailBadge({ badge }: { badge: PlaceBadge }) {
     <span
       data-badge={badge.tone}
       className={cn(
-        "badge-text pointer-events-none absolute -right-1 -top-1 h-4 min-w-4 rounded-full px-1 text-[10px] font-bold ring-2 ring-sidebar",
+        "badge-text pointer-events-none absolute -right-1.5 -top-1.5 h-4 min-w-4 rounded-full px-1 text-[10px] font-bold ring-2 ring-sidebar",
         badge.tone === "danger" ? "bg-rose-500 text-white" : "bg-sidebar-strong text-sidebar",
       )}
     >

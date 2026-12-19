@@ -50,7 +50,7 @@ For research labs:
 
 Chat and workspace (pictured at the top):
 
-- Public and private channels, direct messages and group DMs
+- Public and private channels, direct messages and group DMs (on the desktop and the web, a list of recent DMs with search beside the icon rail)
 - A one-line notice in the channel when someone joins or is added; new accounts join the default channels, so
   everyone sees who arrived
 - Administrators can merge channels into one: their members, guests too, move over, and the merged channels are

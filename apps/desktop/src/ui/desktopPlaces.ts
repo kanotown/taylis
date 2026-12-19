@@ -13,11 +13,31 @@ export type DesktopPlaces = NonNullable<UserMe["desktop_places"]>;
 /** The desktop's own places after the nav items: the Times feed and my own Times (MOBILE_UI.md §18.5). */
 export const TIMES_PLACE_KEYS: readonly string[] = ["times-feed", "my-times"];
 
-/** Not chosen: スレッド and 下書き are sidebar rows (under ⌘K / 未読), everything else stands in the rail. */
-const DEFAULT_SPOTS: Readonly<Record<string, PlaceSpot>> = { threads: "sidebar", drafts: "sidebar" };
+/**
+ * 2026-12-19 (MOBILE_UI.md §35): 「DM」, the desktop's own place before the nav items. It switches the sidebar to the
+ * recent DMs (search, last line, unread) and back; it has a spot like the others but keeps its place at the top.
+ */
+export const DM_PLACE_KEY = "dms";
+
+/**
+ * Not chosen (§35.3, 2026-12-19, fewer than before): DM, アクティビティ, Times フィード, カレンダー, ドキュメント, ドライブ
+ * and 在室状況 stand in the rail; スレッド and 下書き are sidebar rows (under ⌘K / 未読); everything else is only under
+ * 「その他」 until placed.
+ */
+const DEFAULT_SPOTS: Readonly<Record<string, PlaceSpot>> = {
+  [DM_PLACE_KEY]: "rail",
+  activity: "rail",
+  "times-feed": "rail",
+  calendar: "rail",
+  docs: "rail",
+  drive: "rail",
+  attendance: "rail",
+  threads: "sidebar",
+  drafts: "sidebar",
+};
 
 export function defaultSpot(key: string): PlaceSpot {
-  return DEFAULT_SPOTS[key] ?? "rail";
+  return DEFAULT_SPOTS[key] ?? "hidden";
 }
 
 /** Whether the rail shows (null / a server without the setting: yes). */
@@ -68,10 +88,10 @@ export function placesChosen(stored: DesktopPlaces | null | undefined): boolean 
 
 /**
  * Whether a place reorders by dragging its rail icon or sidebar row: the nav items, whose order is nav_items' (shared
- * with the phones, the settings' list); the Times feed and my own Times stay after them (§18.5).
+ * with the phones, the settings' list); DM stays before them (§35), the Times feed and my own Times after them (§18.5).
  */
 export function placeMovable(key: string): boolean {
-  return !TIMES_PLACE_KEYS.includes(key);
+  return key !== DM_PLACE_KEY && !TIMES_PLACE_KEYS.includes(key);
 }
 
 /**

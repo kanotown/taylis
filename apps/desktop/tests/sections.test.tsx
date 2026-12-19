@@ -155,8 +155,9 @@ describe("a section's 並べ替え (DATA_MODEL.md sidebar_sections)", () => {
 
 describe("the Times section folded", () => {
   /** alice, with (or without) her own times beside bob's; general is open. */
-  function timesWorld(mine: boolean, extra: Record<string, unknown> = {}) {
+  function timesWorld(mine: boolean, extra: Record<string, unknown> = {}, places?: UserMe["desktop_places"]) {
     const w = world();
+    if (places) w.store.setMe({ ...w.store.me!, desktop_places: places } as UserMe);
     const server = new FakeServer();
     const bob = server.addUser("bob");
     const add = (name: string, ownerId: string) => {
@@ -195,7 +196,8 @@ describe("the Times section folded", () => {
 
   it("the rail: 「自分の Times」 right after the feed's icon, with its unread, and it opens my times", () => {
     foldTimes();
-    const w = timesWorld(true, { onThreads: () => {} });
+    // 2026-12-19 (MOBILE_UI.md §35.3): 「自分の Times」 is under 「その他」 until placed.
+    const w = timesWorld(true, { onThreads: () => {} }, { rail: true, items: [{ key: "my-times", place: "rail" }] });
     const rail = screen.getByRole("navigation", { name: "場所" });
     const keys = [...rail.querySelectorAll<HTMLElement>("button[data-nav-item]")].map((b) => b.dataset.navItem);
     expect(keys.slice(-2)).toEqual(["times-feed", "my-times"]);
