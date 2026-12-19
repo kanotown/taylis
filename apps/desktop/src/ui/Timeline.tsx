@@ -25,7 +25,7 @@ import { EDIT_MIN, editBoxHeight, editCap, editMax, type EditRoom, handleKeyHeig
 import { EditAddFilesButton, EditDropOverlay, EditFileTiles, useEditFileDrop, useEditFiles } from "./EditFiles";
 import { planEditSave } from "./editFileList";
 import { bannerText, buildTimeline, compactNames, dateLabel, fullTimestamp, lastReplyLabel, rowKey, timeLabel } from "./format";
-import { decodeMentions, encodeMentions, mentionsToNames } from "./mentions";
+import { decodeMentions, encodeMentions, mentionNames, mentionsToNames } from "./mentions";
 import { attachmentText, plainText } from "./markdown";
 import { AiBadge } from "./ai";
 import { MessageBody } from "./MessageBody";
@@ -1728,6 +1728,7 @@ function MessageEditor({ controller, message }: { controller: AppController; mes
               onCompositionEnd={() => {
                 composedAt.current = Date.now();
               }}
+              mentions={mentionNames(store.users.values(), store.groups.values())}
             />
           </Suspense>
         ) : (

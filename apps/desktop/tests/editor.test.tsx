@@ -85,6 +85,8 @@ describe("the inline editor in rich mode", () => {
     expect(dom.getAttribute("aria-label")).toBe("メッセージを編集");
     expect(dom.querySelector("strong")?.textContent).toBe("太字");
     expect(dom.querySelector("li")?.textContent).toBe("a");
+    // M254: the mention shows as in the message (the person's name), still sent as its token.
+    expect(dom.querySelector("[data-composer-mention]")?.textContent).toBe(`@${bob.display_name}`);
     const editor = (dom as unknown as { editor: Editor }).editor;
     act(() => void editor.chain().focus("end").insertContent("b").run());
     await act(async () => { fireEvent.keyDown(dom, { key: "Enter" }); });

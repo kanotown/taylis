@@ -210,6 +210,9 @@ docs/MOBILE_UI.md §14。
   逃がす）、ファイルは添付、選んだ文字に URL を貼るとリンク。送信キーの設定、Shift+Enter の改行（リストでは
   次の項目、空の項目・引用の空行で抜ける）、IME の変換中と確定の Enter（送らない・書式にしない）、メンション /
   絵文字 / スラッシュコマンドの候補、下書き、テンプレートは Markdown のモードと同じ。メッセージの編集欄もリッチ。
+  M254：メンションは表示名のチップ（`mentions` に `mentionNames`、Markdown には `@ユーザー名` で書き戻す。@ の候補から
+  選んだものと、読み込んだ下書き・本文の中で encodeMentions がメンションにする所だけ。英数字が続いて名前でなくなった
+  チップは文字に戻す。`richMarkdown.ts` の `chipMentions`・`strayChips`、判定は `mentionScan.ts` の `findMentions`）。
   TipTap は `React.lazy` の別チャンク（365 kB、gzip 116 kB）で、リッチのときだけ読み、読むまではテキスト
   エリアが代わりに出る。
 - **Markdown**：今までのテキストエリア（記号を打つ、プレビューあり）。

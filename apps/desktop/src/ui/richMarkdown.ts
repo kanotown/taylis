@@ -21,6 +21,7 @@
  *   highlight's `color` is `=={red}…==`. A message has no colours.
  */
 import { bareUrl, bareUrlsIn, COLOR_SIGN, emphasisPieces, parseBlocks, straightQuotes, TEXT_COLORS, type TextColor, tokenizeInline, type Block, type Token } from "./markdown";
+import { findMentions } from "./mentionScan";
 
 /** A ProseMirror node as TipTap's JSON (`editor.getJSON()` / `setContent`). */
 export interface RichNode {
@@ -755,3 +756,93 @@ function writeInline(pieces: readonly Piece[], canvas: boolean): { text: string;
 export function plainTextToNodes(text: string): RichNode[] {
   return text.replace(/\r\n?/g, "\n").split("\n").map((line) => paragraph(line ? [{ type: "text", text: line }] : []));
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// M254: mention chips in the rich composer
+
+/**
+ * The rich composer's mention chip (RichEditor.tsx): an atom that keeps the composer's `@username` (`attrs.md`, written
+ * back as it is: the draft, the Markdown mode and encodeMentions on send stay as they were) and shows the person's name.
+ */
+export const MENTION_CHIP = "mention";
+
+/** Stands for a change of marks, a line break or another atom in mentionLine: no part of a name, not a letter. */
+const NO_NAME = "\u0000";
+/** Where a mention never becomes a chip (as in a message, where code and links show their text). */
+const CHIPLESS_MARKS = new Set(["code", "link", "math"]);
+
+const marksKey = (node: RichNode) => JSON.stringify(node.marks ?? []);
+
+/**
+ * One block's inline nodes as the line encodeMentions reads, near enough: text as typed, a chip as its `@name`, and
+ * NO_NAME between nodes marked differently (the Markdown has `**`, `_` or `~~` there) and for anything else. With where
+ * each node starts in it.
+ */
+function mentionLine(nodes: readonly RichNode[]): { line: string; starts: number[] } {
+  let line = "";
+  const starts: number[] = [];
+  nodes.forEach((node, index) => {
+    if (index > 0 && marksKey(nodes[index - 1]!) !== marksKey(node)) line += NO_NAME;
+    starts.push(line.length);
+    line += node.type === "text" ? node.text ?? "" : node.type === MENTION_CHIP ? String(node.attrs?.md ?? "") : NO_NAME;
+  });
+  return { line, starts };
+}
+
+/**
+ * The indexes of the chips among one block's inline nodes that no longer stand for a mention: an ASCII letter typed
+ * right after one (「@kanox」) or before it (「a@kano」), a name no longer known. The editor turns them back into their
+ * text, so that a chip is shown exactly where the message will have a mention.
+ */
+export function strayChips(nodes: readonly RichNode[], known: (lower: string) => boolean): number[] {
+  if (!nodes.some((node) => node.type === MENTION_CHIP)) return [];
+  const { line, starts } = mentionLine(nodes);
+  const found = findMentions(line, known);
+  const stray: number[] = [];
+  nodes.forEach((node, index) => {
+    if (node.type !== MENTION_CHIP) return;
+    const start = starts[index]!;
+    const end = start + String(node.attrs?.md ?? "").length;
+    if (!found.some((range) => range.start === start && range.end === end)) stray.push(index);
+  });
+  return stray;
+}
+
+/** One block's inline nodes with the `@name`s of someone as chips (not in code, links or math); the marks kept. */
+export function chipInline(nodes: readonly RichNode[], known: (lower: string) => boolean): RichNode[] {
+  const { line, starts } = mentionLine(nodes);
+  const found = findMentions(line, known);
+  if (found.length === 0) return [...nodes];
+  const out: RichNode[] = [];
+  nodes.forEach((node, index) => {
+    if (node.type !== "text" || (node.marks ?? []).some((mark) => CHIPLESS_MARKS.has(mark.type))) {
+      out.push(node);
+      return;
+    }
+    const text = node.text ?? "";
+    const start = starts[index]!;
+    let at = 0;
+    for (const range of found) {
+      const from = range.start - start;
+      const to = range.end - start;
+      if (from < at || to > text.length) continue;
+      if (from > at) out.push({ ...node, text: text.slice(at, from) });
+      out.push({ type: MENTION_CHIP, attrs: { md: text.slice(from, to) }, ...(node.marks ? { marks: node.marks } : {}) });
+      at = to;
+    }
+    if (at === 0) out.push(node);
+    else if (at < text.length) out.push({ ...node, text: text.slice(at) });
+  });
+  return out;
+}
+
+/** A document (markdownToDoc's) with its mentions as chips: paragraphs and headings anywhere, never code blocks or raw Markdown. */
+export function chipMentions(doc: RichNode, known: (lower: string) => boolean): RichNode {
+  const walk = (node: RichNode): RichNode => {
+    if (node.type === "codeBlock" || node.type === "rawMarkdown" || !node.content) return node;
+    if (node.type === "paragraph" || node.type === "heading") return { ...node, content: chipInline(node.content, known) };
+    return { ...node, content: node.content.map(walk) };
+  };
+  return walk(doc);
+}
+

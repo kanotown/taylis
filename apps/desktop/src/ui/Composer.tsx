@@ -16,7 +16,7 @@ import { withoutDriveLink } from "../drive/conversation";
 import { holdUntilFrame, keepLineInView, settle, textAreaCaretLine } from "./composerScroll";
 import { continueStructure, indentListLine, insertMentionMark, insideFence, linkFromPaste, markdownShortcut, mentionMark, textAreaEdits } from "./composerEdit";
 import { commandCandidates, parseSlashCommand, type SlashCommand } from "./commands";
-import { encodeMentions, type MentionCandidate } from "./mentions";
+import { encodeMentions, type MentionCandidate, mentionNames } from "./mentions";
 import { AddEmojiDialog } from "./customEmoji";
 import { completeAt, emojiInsert, mentionInsert } from "./completion";
 import { CompletionList, useCompletions } from "./CompletionList";
@@ -910,6 +910,7 @@ export function Composer({
                 onContext={setRichContext}
                 onFormat={setRichFormat}
                 onFiles={(files) => void pickFiles(files)}
+                mentions={mentionNames(store.users.values(), store.groups.values())}
                 onNotice={(notice) => controller.setNotice(notice)}
                 onCompositionEnd={() => {
                   composedAt.current = Date.now();

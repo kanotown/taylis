@@ -12,6 +12,11 @@
  * is a raw Markdown table (tablePaste.ts); pasted files go to the
  * attachments. The owner decides what Enter does (send or newline) through `onKeyDown`, which ProseMirror never calls
  * during an IME composition.
+ *
+ * M254: with `mentions`, a mention shows as it will in the message (a chip with the person's name) while the Markdown
+ * keeps `@username` (richMarkdown.ts `MENTION_CHIP`): the draft's mentions on loading it, and a pick from the @ list
+ * (replaceBeforeCaret's `@name `). A chip that no longer makes a mention (a letter typed against it) turns back into
+ * its text; `@name` typed by hand stays text (it is still sent as a mention).
  */
 import { Editor, Mark, markInputRule, Node, type JSONContent } from "@tiptap/core";
 import { Blockquote } from "@tiptap/extension-blockquote";
@@ -31,11 +36,13 @@ import { Strike } from "@tiptap/extension-strike";
 import { Text } from "@tiptap/extension-text";
 import { Placeholder } from "@tiptap/extensions/placeholder";
 import { UndoRedo } from "@tiptap/extensions/undo-redo";
-import { Fragment, Slice } from "@tiptap/pm/model";
+import { Fragment, type Node as PmNode, Slice } from "@tiptap/pm/model";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { contentLine, holdThroughEdit, keepLineInView, lineHeightOf, settle } from "./composerScroll";
-import { docToMarkdown, markdownToDoc, plainTextToNodes, type RichNode } from "./richMarkdown";
+import type { MentionNames } from "./mentions";
+import { chipInline, chipMentions, docToMarkdown, markdownToDoc, MENTION_CHIP, plainTextToNodes, type RichNode, strayChips } from "./richMarkdown";
 import type { RichEditorApi, RichFormat, RichFormatState } from "./richEditorApi";
 import { decidePaste, MAX_BODY, plainPasteRequested } from "./tablePaste";
 import { t } from "../i18n";
@@ -130,8 +137,64 @@ const RawMarkdown = Node.create({
   renderHTML: () => ["pre", { "data-raw-markdown": "", class: "rich-raw" }, 0],
 });
 
+/** M254: what the chips read (the owner's latest `mentions`; null: no chips, and any chip turns back into text). */
+type MentionsOf = () => MentionNames | null;
+
+/** M254: a mention as a chip: `@username` in the Markdown, `@display name` on screen (as MessageBody draws it). */
+const MentionChip = Node.create<{ mentions: MentionsOf }>({
+  name: MENTION_CHIP,
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  addOptions: () => ({ mentions: () => null }),
+  addAttributes: () => ({ md: { default: "" } }),
+  parseHTML: () => [{ tag: "span[data-composer-mention]", getAttrs: (el) => ({ md: el.getAttribute("data-composer-mention") ?? "" }) }],
+  renderHTML: ({ node }) => ["span", { "data-composer-mention": node.attrs.md, class: "mention" }, node.attrs.md],
+  // Copied as text (another composer, the Markdown mode): `@username`, which is sent as the mention.
+  renderText: ({ node }) => String(node.attrs.md),
+  addNodeView() {
+    const mentions = this.options.mentions;
+    return ({ node }) => {
+      const md = String(node.attrs.md);
+      const dom = document.createElement("span");
+      dom.className = "mention";
+      dom.contentEditable = "false";
+      dom.setAttribute("data-composer-mention", md);
+      dom.title = md;
+      dom.textContent = `@${mentions()?.label(md.slice(1)) ?? md.slice(1)}`;
+      return { dom, ignoreMutation: () => true };
+    };
+  },
+  addProseMirrorPlugins() {
+    const mentions = this.options.mentions;
+    return [
+      new Plugin({
+        appendTransaction: (transactions, _before, state) => {
+          if (!transactions.some((tr) => tr.docChanged)) return null;
+          const known = mentions()?.known ?? (() => false);
+          const stray: Array<{ pos: number; node: PmNode }> = [];
+          state.doc.descendants((block, pos) => {
+            if (!block.isTextblock) return true;
+            let chips = false;
+            block.forEach((child) => { if (child.type.name === MENTION_CHIP) chips = true; });
+            if (!chips || block.type.spec.code) return false;
+            const indexes = strayChips((block.toJSON() as RichNode).content ?? [], known);
+            block.forEach((child, offset, index) => { if (indexes.includes(index)) stray.push({ pos: pos + 1 + offset, node: child }); });
+            return false;
+          });
+          if (stray.length === 0) return null;
+          const tr = state.tr;
+          for (const { pos, node } of stray.reverse()) tr.replaceWith(pos, pos + node.nodeSize, state.schema.text(String(node.attrs.md), node.marks));
+          return tr;
+        },
+      }),
+    ];
+  },
+});
+
 /** Markdown links typed as `[label](https://…)` become links (the Link extension's rule, http / https only). */
-export const extensions = (placeholder: string | (() => string)) => [
+export const extensions = (placeholder: string | (() => string), mentions: MentionsOf = () => null) => [
   Document,
   Paragraph,
   Text,
@@ -157,6 +220,7 @@ export const extensions = (placeholder: string | (() => string)) => [
   }),
   Break,
   RawMarkdown,
+  MentionChip.configure({ mentions }),
   UndoRedo,
   Placeholder.configure({ placeholder: typeof placeholder === "function" ? () => placeholder() : placeholder }),
 ];
@@ -197,9 +261,11 @@ export interface RichEditorProps {
   onNotice?: (text: string) => void;
   onCompositionEnd?: () => void;
   onFocus?: () => void;
+  /** M254: the names mention chips show (none: mentions stay `@username` text). */
+  mentions?: MentionNames | null;
 }
 
-export default function RichEditor({ value, onChange, placeholder = "", ariaLabel, autoFocus = false, className, maxHeight, height, holdHeight, apiRef, onKeyDown, onContext, onFormat, onFiles, onNotice, onCompositionEnd, onFocus }: RichEditorProps) {
+export default function RichEditor({ value, onChange, placeholder = "", ariaLabel, autoFocus = false, className, maxHeight, height, holdHeight, apiRef, onKeyDown, onContext, onFormat, onFiles, onNotice, onCompositionEnd, onFocus, mentions = null }: RichEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Editor | null>(null);
   const emitted = useRef(value);
@@ -207,8 +273,14 @@ export default function RichEditor({ value, onChange, placeholder = "", ariaLabe
   // Part of the first render, so it is there before anything lays the page out (another composer building its editor).
   const [held] = useState(() => holdHeight?.() ?? 0);
   // The latest callbacks, read by the editor's handlers (created once).
-  const props = useRef({ onChange, onKeyDown, onContext, onFormat, onFiles, onNotice, onCompositionEnd, onFocus, placeholder });
-  props.current = { onChange, onKeyDown, onContext, onFormat, onFiles, onNotice, onCompositionEnd, onFocus, placeholder };
+  const props = useRef({ onChange, onKeyDown, onContext, onFormat, onFiles, onNotice, onCompositionEnd, onFocus, placeholder, mentions });
+  props.current = { onChange, onKeyDown, onContext, onFormat, onFiles, onNotice, onCompositionEnd, onFocus, placeholder, mentions };
+  /** The Markdown as the editor's document (M254: its mentions as chips). */
+  const docOf = useRef((markdown: string): JSONContent => {
+    const doc = markdownToDoc(markdown);
+    const names = props.current.mentions;
+    return (names ? chipMentions(doc, names.known) : doc) as JSONContent;
+  }).current;
   const capped = maxHeight !== undefined;
   const cappedRef = useRef(capped);
   cappedRef.current = capped;
@@ -220,8 +292,8 @@ export default function RichEditor({ value, onChange, placeholder = "", ariaLabe
     if (held > 0) element.style.minHeight = `${held}px`;
     const editor = new Editor({
       element,
-      extensions: extensions(() => props.current.placeholder),
-      content: markdownToDoc(value) as JSONContent,
+      extensions: extensions(() => props.current.placeholder, () => props.current.mentions),
+      content: docOf(value),
       autofocus: autoFocus ? "end" : false,
       enablePasteRules: ["link"],
       editorProps: {
@@ -295,7 +367,7 @@ export default function RichEditor({ value, onChange, placeholder = "", ariaLabe
     element.addEventListener("beforeinput", holdForEdit, true);
     element.addEventListener("compositionend", holdForEdit, true);
     editorRef.current = editor;
-    apiRef.current = apiFor(editor, (markdown) => (emitted.current = markdown));
+    apiRef.current = apiFor(editor, (markdown) => (emitted.current = markdown), docOf, () => props.current.mentions);
     report(editor);
     return () => {
       element.removeEventListener("beforeinput", holdForEdit, true);
@@ -313,7 +385,7 @@ export default function RichEditor({ value, onChange, placeholder = "", ariaLabe
     const editor = editorRef.current;
     if (!editor || value === emitted.current) return;
     emitted.current = value;
-    editor.commands.setContent(markdownToDoc(value) as JSONContent, { emitUpdate: false });
+    editor.commands.setContent(docOf(value), { emitUpdate: false });
     if (editor.isFocused) editor.commands.focus("end");
   }, [value]);
 
@@ -386,7 +458,7 @@ function formatState(editor: Editor): RichFormatState {
   };
 }
 
-function apiFor(editor: Editor, remember: (markdown: string) => void): RichEditorApi {
+function apiFor(editor: Editor, remember: (markdown: string) => void, docOf: (markdown: string) => JSONContent, mentions: MentionsOf): RichEditorApi {
   const run = (format: RichFormat) => {
     const chain = editor.chain().focus();
     switch (format) {
@@ -416,13 +488,25 @@ function apiFor(editor: Editor, remember: (markdown: string) => void): RichEdito
     },
     setMarkdown: (markdown) => {
       remember(markdown);
-      editor.chain().setContent(markdownToDoc(markdown) as JSONContent, { emitUpdate: false }).focus("end").run();
+      editor.chain().setContent(docOf(markdown), { emitUpdate: false }).focus("end").run();
       return markdown;
     },
     replaceBeforeCaret: (length, text, after = 0) => {
       const { from } = editor.state.selection;
-      editor.chain().focus().command(({ tr }) => {
-        tr.insertText(text, Math.max(from - length, 0), Math.min(from + after, tr.doc.content.size));
+      editor.chain().focus().command(({ tr, state }) => {
+        const start = Math.max(from - length, 0);
+        const end = Math.min(from + after, tr.doc.content.size);
+        // M254: a pick from the @ list (`@name `) goes in as its chip, in the marks typed there.
+        const names = mentions();
+        const pieces = names && text.startsWith("@") ? chipInline([{ type: "text", text }], names.known) : [];
+        if (!pieces.some((piece) => piece.type === MENTION_CHIP)) {
+          tr.insertText(text, start, end);
+          return true;
+        }
+        const marks = state.storedMarks ?? tr.doc.resolve(start).marks();
+        const nodes = pieces.map((piece) => state.schema.nodeFromJSON(piece).mark(marks));
+        tr.replaceWith(start, end, nodes);
+        tr.setSelection(TextSelection.create(tr.doc, start + nodes.reduce((size, node) => size + node.nodeSize, 0)));
         return true;
       }).run();
     },

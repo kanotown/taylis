@@ -5,6 +5,9 @@
 import type { AiStatusOut } from "../api/ai";
 import type { GroupOut, UserPublic } from "../api/types";
 import { t } from "../i18n";
+import { findMentions } from "./mentionScan";
+
+export { findMentions, type MentionRange } from "./mentionScan";
 
 export interface MentionCandidate {
   username: string;
@@ -15,33 +18,47 @@ export interface MentionCandidate {
   ai?: boolean;
 }
 
-// After anything but an ASCII handle character, @ or <: 「まとめます。@kano」 is a mention, a@b.jp and <@uuid> are not.
-// M189: also after the `_` that opens italic (「_@kano 確認_」; not after a letter or digit, as italic: 「確認_@kano」 is not).
-const HANDLE = /(^|[^A-Za-z0-9._@<-])(_*)@([A-Za-z0-9._-]+)/g;
-const WORD = /^[\p{L}\p{N}]$/u;
 const USER_TOKEN = /<@([0-9a-f-]{36})>/g;
 const ALL_TOKEN = /<!(channel|here)>/g;
 const GROUP_TOKEN = /<@group:([0-9a-f-]{36})>/g;
 const QUERY = /(^|[^A-Za-z0-9._@<-])@([\p{L}\p{M}\p{N}._-]*)$/u;
 
-/**
- * `@name` as the stored token (apps/shared/mention-encode.json). M189: the longest known name wins, so a `.`, `_` or `-`
- * that ends the handle but is no one's (「@kano.」 ending a sentence, 「_確認 @kano_」 closing italic) stays after the token.
- */
+/** `@name` as the stored token (apps/shared/mention-encode.json; findMentions decides which). */
 export function encodeMentions(text: string, users: Iterable<UserPublic>, groups: Iterable<GroupOut> = []): string {
   const byName = new Map<string, string>();
   for (const user of users) byName.set(user.username.toLowerCase(), `<@${user.id}>`);
   for (const group of groups) byName.set(group.name.toLowerCase(), `<@group:${group.id}>`); // names never collide (server)
   const token = (lower: string) => (lower === "channel" || lower === "here" ? `<!${lower}>` : byName.get(lower));
-  return text.replace(HANDLE, (whole: string, lead: string, opens: string, name: string) => {
-    if (opens && WORD.test(lead)) return whole;
-    for (let end = name.length; end > 0; end--) {
-      const found = token(name.slice(0, end).toLowerCase());
-      if (found) return `${lead}${opens}${found}${name.slice(end)}`;
-      if (!"._-".includes(name[end - 1]!)) break;
-    }
-    return whole;
-  });
+  let out = "";
+  let at = 0;
+  for (const range of findMentions(text, (lower) => token(lower) !== undefined)) {
+    out += text.slice(at, range.start) + token(range.name.toLowerCase())!;
+    at = range.end;
+  }
+  return out + text.slice(at);
+}
+
+/**
+ * M254: what the rich composer shows a mention chip as (the composer keeps `@username`, DATA_MODEL.md 「本文の形式」):
+ * a person by their display name, a group and @channel / @here by their own name. `known` is encodeMentions' names.
+ */
+export interface MentionNames {
+  known(lower: string): boolean;
+  label(name: string): string;
+}
+
+export function mentionNames(users: Iterable<UserPublic>, groups: Iterable<GroupOut> = []): MentionNames {
+  const people = new Map<string, string>();
+  for (const user of users) people.set(user.username.toLowerCase(), user.display_name || user.username);
+  const teams = new Map<string, string>();
+  for (const group of groups) teams.set(group.name.toLowerCase(), group.name);
+  return {
+    known: (lower) => lower === "channel" || lower === "here" || people.has(lower) || teams.has(lower),
+    label: (name) => {
+      const lower = name.toLowerCase();
+      return people.get(lower) ?? teams.get(lower) ?? (lower === "channel" || lower === "here" ? lower : name);
+    },
+  };
 }
 
 export function decodeMentions(text: string, users: Map<string, UserPublic>, groups: ReadonlyMap<string, GroupOut> = new Map()): string {
