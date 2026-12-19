@@ -1222,6 +1222,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/site-gate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Settings
+         * @description The gate's settings (never its key: `has_key` says whether one was made).
+         */
+        get: operations["get_settings_api_v1_admin_site_gate_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Settings
+         * @description Changes the address, whether guests may read, how long a sign-in lasts, and the switch.
+         *     `base_url: ""` clears the address (and turns the gate off). 409 site_gate_not_ready to turn
+         *     it on without an address or a key.
+         */
+        patch: operations["update_settings_api_v1_admin_site_gate_patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/site-gate/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make Key
+         * @description A new key for the gate's config.php, shown this once. The previous key stops working at
+         *     once (the gate cannot fetch its configuration or let anyone in until it has the new one).
+         */
+        post: operations["make_key_api_v1_admin_site_gate_key_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sites
+         * @description Every guarded site, by folder.
+         */
+        get: operations["list_sites_api_v1_admin_sites_get"];
+        put?: never;
+        /**
+         * Create Site
+         * @description Registers a folder and its owner. 409 site_folder_taken (case is ignored), 404
+         *     user_not_found for a missing person or a bot.
+         */
+        post: operations["create_site_api_v1_admin_sites_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/sites/{site_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Site
+         * @description Forgets the site: its folder is closed again (the files on the site stay).
+         */
+        delete: operations["delete_site_api_v1_admin_sites__site_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -7413,6 +7505,91 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/site-gate/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gate Config
+         * @description For the gate (its key as the bearer token, no account): the folders open to everyone.
+         *     401 for a wrong key or while no key was made.
+         */
+        get: operations["gate_config_api_v1_site_gate_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/site-gate/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue Ticket
+         * @description The web page `/site-gate` asks for this when the gate sent a browser to sign in: the
+         *     gate's callback address with a ticket of about a minute. 409 site_gate_off, 403
+         *     site_gate_guests_not_allowed, 400 site_gate_return_invalid.
+         */
+        post: operations["issue_ticket_api_v1_site_gate_tickets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sites/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Sites
+         * @description The sites I own (an administrator registers them) and whether the gate is on.
+         */
+        get: operations["my_sites_api_v1_sites_mine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sites/{site_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Site
+         * @description The owner opens their site to everyone or closes it (`public`); an administrator may also
+         *     change its folder and owner. 404 site_not_found for someone else's site, 403
+         *     site_owner_only_visibility when an owner sends `folder` or `owner_id`.
+         */
+        patch: operations["update_site_api_v1_sites__site_id__patch"];
         trace?: never;
     };
     "/api/v1/sync/bootstrap": {
@@ -17423,6 +17600,13 @@ export interface components {
             /** Research Topic */
             research_topic?: string | null;
         };
+        /** MySitesOut */
+        MySitesOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Sites */
+            sites: components["schemas"]["SiteOut"][];
+        };
         /**
          * NavItem
          * @description M111: one sidebar item / home tile (apps/shared/nav-items.json) and whether it shows.
@@ -20947,6 +21131,123 @@ export interface components {
             sent: number;
             /** Skipped */
             skipped: number;
+        };
+        /** SiteCreate */
+        SiteCreate: {
+            /** Folder */
+            folder: string;
+            /**
+             * Owner Id
+             * Format: uuid
+             */
+            owner_id: string;
+            /**
+             * Public
+             * @default false
+             */
+            public: boolean;
+        };
+        /**
+         * SiteGateConfigOut
+         * @description What the gate asks for (with its key): the folders open to everyone.
+         */
+        SiteGateConfigOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Public Folders */
+            public_folders: string[];
+            /** Session Hours */
+            session_hours: number;
+        };
+        /**
+         * SiteGateKeyOut
+         * @description The new key, shown this once: it goes into the gate's config.php.
+         */
+        SiteGateKeyOut: {
+            /**
+             * Key Created At
+             * Format: date-time
+             */
+            key_created_at: string;
+            /** Secret */
+            secret: string;
+        };
+        /** SiteGateSettingsOut */
+        SiteGateSettingsOut: {
+            /** Allow Guests */
+            allow_guests: boolean;
+            /** Base Url */
+            base_url: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Has Key */
+            has_key: boolean;
+            /** Key Created At */
+            key_created_at: string | null;
+            /** Session Hours */
+            session_hours: number;
+        };
+        /** SiteGateSettingsUpdate */
+        SiteGateSettingsUpdate: {
+            /** Allow Guests */
+            allow_guests?: boolean | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Session Hours */
+            session_hours?: number | null;
+        };
+        /** SiteOut */
+        SiteOut: {
+            /** Folder */
+            folder: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Owner Id
+             * Format: uuid
+             */
+            owner_id: string;
+            /** Public */
+            public: boolean;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Url */
+            url: string | null;
+        };
+        /** SiteTicketCreate */
+        SiteTicketCreate: {
+            /** Nonce */
+            nonce: string;
+            /** Return Url */
+            return_url: string;
+        };
+        /**
+         * SiteTicketOut
+         * @description Where the browser goes next: the gate's callback with the ticket.
+         */
+        SiteTicketOut: {
+            /** Redirect Url */
+            redirect_url: string;
+        };
+        /**
+         * SiteUpdate
+         * @description An administrator may change all three; the owner only `public`.
+         */
+        SiteUpdate: {
+            /** Folder */
+            folder?: string | null;
+            /** Owner Id */
+            owner_id?: string | null;
+            /** Public */
+            public?: boolean | null;
         };
         /**
          * SlotAnswersOut
@@ -25022,6 +25323,161 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AdminReportOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_api_v1_admin_site_gate_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteGateSettingsOut"];
+                };
+            };
+        };
+    };
+    update_settings_api_v1_admin_site_gate_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteGateSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteGateSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_key_api_v1_admin_site_gate_key_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteGateKeyOut"];
+                };
+            };
+        };
+    };
+    list_sites_api_v1_admin_sites_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteOut"][];
+                };
+            };
+        };
+    };
+    create_site_api_v1_admin_sites_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_site_api_v1_admin_sites__site_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -36681,6 +37137,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SidebarSectionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    gate_config_api_v1_site_gate_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteGateConfigOut"];
+                };
+            };
+        };
+    };
+    issue_ticket_api_v1_site_gate_tickets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteTicketCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteTicketOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_sites_api_v1_sites_mine_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MySitesOut"];
+                };
+            };
+        };
+    };
+    update_site_api_v1_sites__site_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SiteUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteOut"];
                 };
             };
             /** @description Validation Error */

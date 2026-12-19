@@ -159,6 +159,7 @@ nav:
       - ドキュメントの管理: admin/docs.md
       - ドライブの管理: admin/drive.md
       - AI: admin/ai.md
+      - 外部サイトの門番: admin/site-gate.md
       - ワークスペースの設定: admin/workspace.md
   - セルフホスト:
       - self-hosting/index.md

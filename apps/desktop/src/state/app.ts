@@ -21,6 +21,7 @@ import { findDmWith } from "../ui/mobileTabs";
 import { parseEntryPath } from "../ui/routes";
 import { addressLocation, parseDriveAddress } from "../drive/address";
 import { forgetConsent, recalledConsent, rememberConsent } from "../ui/mcpConsent";
+import { forgetSiteGate, parseSiteGate, recalledSiteGate, rememberSiteGate, type SiteGateRequest } from "../ui/siteGate";
 import { COMMANDS, type ParsedCommand, parseDuration, SHRUG, splitStatus } from "../ui/commands";
 import { scheduleLabel } from "../ui/schedule";
 import { orderTemplates, readSchedule, scheduleUsage } from "../ui/templates";
@@ -349,10 +350,31 @@ export class AppController {
     this.emit();
   }
 
+  /**
+   * M255 (docs/SITE_GATE.md §5.2): 外部サイトの門番 sent this browser to sign in (`/site-gate?return=…&nonce=…`, the browser
+   * only). Signed in, the way-back page replaces the main screen; kept across a Google sign-in's trip.
+   */
+  siteGateRequest: SiteGateRequest | null = null;
+
+  /** The way-back page is done (the browser is leaving, or I set it aside). */
+  finishSiteGate(): void {
+    this.siteGateRequest = null;
+    forgetSiteGate();
+    this.emit();
+  }
+
   private takeEntryPath(): void {
+    const gate = parseSiteGate(location.pathname, location.search);
+    if (gate) {
+      this.siteGateRequest = gate;
+      rememberSiteGate(gate);
+      history.replaceState(null, "", "/");
+      return;
+    }
     const entry = parseEntryPath(location.pathname);
     if (!entry) {
       this.consentRequest = recalledConsent();
+      this.siteGateRequest = this.consentRequest ? null : recalledSiteGate();
       return;
     }
     if (entry.kind === "connect") {

@@ -8,6 +8,7 @@ import { isServerInfo, normalizeServerUrl } from "../state/workspaces";
 import { GoogleButton, GoogleMark } from "./GoogleButton";
 import { useInsecureServerCheck } from "./InsecureServerDialog";
 import { Button, Field, Input } from "./primitives";
+import { siteGateHost } from "./siteGate";
 import { type GoogleButtonText, googleButtonText } from "./sso";
 import { WorkspaceIcon } from "./workspaceIcons";
 import { t } from "../i18n";
@@ -115,6 +116,12 @@ export function LoginScreen({ controller, onDone, onInvite }: { controller: AppC
             <p className="text-xs text-muted">{adding ? t("login.addingNote") : entry?.signedOut ? t("login.again") : t("login.subtitle")}</p>
           </div>
         </div>
+        {/* M255: 外部サイトの門番 sent this browser here; after signing in it goes back to that site. */}
+        {controller.siteGateRequest && siteGateHost(controller.siteGateRequest) && (
+          <p className="rounded-lg bg-panel-2 px-3 py-2 text-xs" data-site-gate-note="">
+            {t("siteGate.loginNote", { host: siteGateHost(controller.siteGateRequest) })}
+          </p>
+        )}
         {isWeb() ? (
           <p className="text-xs text-muted">{t("login.server", { server })}</p>
         ) : (

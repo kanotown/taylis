@@ -9,6 +9,7 @@ import { InviteScreen } from "./InviteScreen";
 import { LoginScreen } from "./LoginScreen";
 import { MainScreen } from "./MainScreen";
 import { McpConsentScreen } from "./McpConsentScreen";
+import { SiteGateScreen } from "./SiteGateScreen";
 import { UpdateBanner } from "./UpdateBanner";
 import { ScreenTitleRow, ScreenTitleStrip } from "./WindowControls";
 import { overlayTitleBar } from "../platform/env";
@@ -47,6 +48,8 @@ export function App({ controller }: { controller: AppController }) {
       case "main":
         // M195-2: an AI app's sign-in waiting for my answer (the browser opened /connect/<id>) comes first.
         if (controller.consentRequest) return <McpConsentScreen key={controller.consentRequest} controller={controller} requestId={controller.consentRequest} />;
+        // M255: 外部サイトの門番 sent the browser here to sign in; it goes back with a ticket.
+        if (controller.siteGateRequest) return <SiteGateScreen key={controller.siteGateRequest.nonce} controller={controller} request={controller.siteGateRequest} />;
         // A workspace switch mounts its own screen (open conversation, panes) from its engine.
         return <MainScreen key={`${controller.activeServer}|${controller.store.version === 0 ? "fresh" : "loaded"}`} controller={controller} />;
     }

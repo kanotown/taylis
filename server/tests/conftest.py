@@ -64,6 +64,9 @@ TABLES = [
     "lending_items",
     "lending_categories",
     "lending_settings",
+    # M255: the gate's settings row (its updated_by is SET NULL) and the sites.
+    "sites",
+    "site_gate_settings",
     # M120: no foreign key to users, so not emptied by the CASCADE below.
     "wiki_tombstones",
     "wiki_feed_state",

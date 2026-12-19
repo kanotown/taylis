@@ -3122,6 +3122,14 @@ manager / member）・`allowed_group_ids`・`allowed_user_ids`（配列。どれ
 - 匿名化（`admin.anonymize`）でその人を全ボタンの `allowed_user_ids` から外す（`actions.forget_in_tx`）。押した記録は残る。
 - 移行 0107：`actions.provides_status`（boolean、既定 false）。組（`group_label`、無ければボタン自身）の状態をこのボタンの中継に尋ねる。組に 1 つまでをサーバが確かめる（`409 action_status_source_taken`）。状態の答えは DB に残さない（プロセスの中で 30 秒覚えるだけ。ACTIONS.md §12）。
 
+### site_gate_settings / sites（外部サイトの門番、M255、docs/SITE_GATE.md §4、移行 0159）
+
+`site_gate_settings`（1 行。無ければ既定：オフ）：`enabled`、`base_url`（門番のアドレス。https、末尾の `/` なし）、`key_id`・
+`key_created_at`（門番の鍵を `SECRET_KEY` から導く id。**鍵そのものは保存しない**）、`allow_guests`（既定 true）、`session_hours`
+（1〜168、既定 24）、`updated_at`・`updated_by`（ON DELETE SET NULL）。`sites`：`folder`（門番の下の最初の階層。一意で、サービスが
+大文字小文字を無視しても重ならないことを確かめる）、`owner_id`（ON DELETE CASCADE）、`public`（既定 false）、`created_at`・`updated_at`・
+`updated_by`。登録の無いフォルダは非公開（Taylis のアカウントがある人だけ）。
+
 ### lending_*（備品の台帳と貸し出し、M167〜M169、docs/LENDING.md §4、移行 0123〜0125）
 
 移行 0123（L1）と 0124（L2、貸し出し `lending_loans`）と 0125（L3、知らせ `lending_notices` と見守り `lending_watches`）。列と制約は LENDING.md §4.1 のとおり。

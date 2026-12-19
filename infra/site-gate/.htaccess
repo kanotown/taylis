@@ -1,0 +1,4 @@
+# Taylis site gate (docs/SITE_GATE.md): every request goes to the gate, which serves the files.
+RewriteEngine On
+RewriteRule ^__taylis/gate\.php$ - [L]
+RewriteRule ^ __taylis/gate.php [L]

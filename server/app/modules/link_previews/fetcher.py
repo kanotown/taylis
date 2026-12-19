@@ -170,11 +170,13 @@ def build_feed_fetcher(
     user_agent: str,
     deadline_seconds: float | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    hop_headers: Callable[[str], Awaitable[dict[str, str]]] | None = None,
 ) -> FeedFetcher:
     """RSS / Atom fetches (docs/FEEDS.md §4) with the same guard as the previews: every hop is
     checked by validate_public_url, at most MAX_REDIRECTS, bounded time (each I/O, and the whole
     fetch by the deadline: PreviewError("timeout")); a body larger than max_bytes raises
-    `too_large` (a cut XML document would not parse anyway)."""
+    `too_large` (a cut XML document would not parse anyway). `hop_headers` (M255) adds headers to
+    one hop by its address (the site gate's header to the gate's host only)."""
     deadline = _deadline(timeout_seconds, deadline_seconds)
 
     async def fetch(url: str, etag: str | None, last_modified: str | None) -> FeedResponse:
@@ -204,7 +206,8 @@ def build_feed_fetcher(
             transport=transport,  # tests only
         ) as client:
             for _ in range(MAX_REDIRECTS + 1):
-                async with client.stream("GET", current) as response:
+                extra = await hop_headers(current) if hop_headers is not None else None
+                async with client.stream("GET", current, headers=extra) as response:
                     if response.status_code in _REDIRECTS and response.headers.get("location"):
                         current = await validate_public_url(
                             urljoin(current, response.headers["location"])

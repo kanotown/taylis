@@ -21679,6 +21679,27 @@
         "title": "MyLabProfileUpdate",
         "type": "object"
       },
+      "MySitesOut": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/SiteOut"
+            },
+            "title": "Sites",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "sites"
+        ],
+        "title": "MySitesOut",
+        "type": "object"
+      },
       "NavItem": {
         "additionalProperties": false,
         "description": "M111: one sidebar item / home tile (apps/shared/nav-items.json) and whether it shows.",
@@ -30874,6 +30895,309 @@
         "title": "SignInReminderOut",
         "type": "object"
       },
+      "SiteCreate": {
+        "properties": {
+          "folder": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+            "title": "Folder",
+            "type": "string"
+          },
+          "owner_id": {
+            "format": "uuid",
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "public": {
+            "default": false,
+            "title": "Public",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folder",
+          "owner_id"
+        ],
+        "title": "SiteCreate",
+        "type": "object"
+      },
+      "SiteGateConfigOut": {
+        "description": "What the gate asks for (with its key): the folders open to everyone.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "public_folders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Public Folders",
+            "type": "array"
+          },
+          "session_hours": {
+            "title": "Session Hours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "public_folders",
+          "session_hours"
+        ],
+        "title": "SiteGateConfigOut",
+        "type": "object"
+      },
+      "SiteGateKeyOut": {
+        "description": "The new key, shown this once: it goes into the gate's config.php.",
+        "properties": {
+          "key_created_at": {
+            "format": "date-time",
+            "title": "Key Created At",
+            "type": "string"
+          },
+          "secret": {
+            "title": "Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "key_created_at"
+        ],
+        "title": "SiteGateKeyOut",
+        "type": "object"
+      },
+      "SiteGateSettingsOut": {
+        "properties": {
+          "allow_guests": {
+            "title": "Allow Guests",
+            "type": "boolean"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "key_created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Created At"
+          },
+          "session_hours": {
+            "title": "Session Hours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "base_url",
+          "has_key",
+          "key_created_at",
+          "allow_guests",
+          "session_hours"
+        ],
+        "title": "SiteGateSettingsOut",
+        "type": "object"
+      },
+      "SiteGateSettingsUpdate": {
+        "properties": {
+          "allow_guests": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Guests"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "session_hours": {
+            "anyOf": [
+              {
+                "maximum": 168.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Hours"
+          }
+        },
+        "title": "SiteGateSettingsUpdate",
+        "type": "object"
+      },
+      "SiteOut": {
+        "properties": {
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "owner_id": {
+            "format": "uuid",
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "public": {
+            "title": "Public",
+            "type": "boolean"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "id",
+          "folder",
+          "owner_id",
+          "public",
+          "url",
+          "updated_at"
+        ],
+        "title": "SiteOut",
+        "type": "object"
+      },
+      "SiteTicketCreate": {
+        "properties": {
+          "nonce": {
+            "pattern": "^[A-Za-z0-9_-]{16,128}$",
+            "title": "Nonce",
+            "type": "string"
+          },
+          "return_url": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Return Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "return_url",
+          "nonce"
+        ],
+        "title": "SiteTicketCreate",
+        "type": "object"
+      },
+      "SiteTicketOut": {
+        "description": "Where the browser goes next: the gate's callback with the ticket.",
+        "properties": {
+          "redirect_url": {
+            "title": "Redirect Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_url"
+        ],
+        "title": "SiteTicketOut",
+        "type": "object"
+      },
+      "SiteUpdate": {
+        "description": "An administrator may change all three; the owner only `public`.",
+        "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "owner_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Id"
+          },
+          "public": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public"
+          }
+        },
+        "title": "SiteUpdate",
+        "type": "object"
+      },
       "SlotAnswersOut": {
         "description": "Who answered yes / maybe / no for one slot, in order of answering (empty in an anonymous\npoll), and how many.",
         "properties": {
@@ -39701,6 +40025,223 @@
         "summary": "Resolve Report",
         "tags": [
           "moderation"
+        ]
+      }
+    },
+    "/api/v1/admin/site-gate": {
+      "get": {
+        "description": "The gate's settings (never its key: `has_key` says whether one was made).",
+        "operationId": "get_settings_api_v1_admin_site_gate_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteGateSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Settings",
+        "tags": [
+          "sites"
+        ]
+      },
+      "patch": {
+        "description": "Changes the address, whether guests may read, how long a sign-in lasts, and the switch.\n`base_url: \"\"` clears the address (and turns the gate off). 409 site_gate_not_ready to turn\nit on without an address or a key.",
+        "operationId": "update_settings_api_v1_admin_site_gate_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteGateSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteGateSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Settings",
+        "tags": [
+          "sites"
+        ]
+      }
+    },
+    "/api/v1/admin/site-gate/key": {
+      "post": {
+        "description": "A new key for the gate's config.php, shown this once. The previous key stops working at\nonce (the gate cannot fetch its configuration or let anyone in until it has the new one).",
+        "operationId": "make_key_api_v1_admin_site_gate_key_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteGateKeyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Make Key",
+        "tags": [
+          "sites"
+        ]
+      }
+    },
+    "/api/v1/admin/sites": {
+      "get": {
+        "description": "Every guarded site, by folder.",
+        "operationId": "list_sites_api_v1_admin_sites_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SiteOut"
+                  },
+                  "title": "Response List Sites Api V1 Admin Sites Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Sites",
+        "tags": [
+          "sites"
+        ]
+      },
+      "post": {
+        "description": "Registers a folder and its owner. 409 site_folder_taken (case is ignored), 404\nuser_not_found for a missing person or a bot.",
+        "operationId": "create_site_api_v1_admin_sites_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Site",
+        "tags": [
+          "sites"
+        ]
+      }
+    },
+    "/api/v1/admin/sites/{site_id}": {
+      "delete": {
+        "description": "Forgets the site: its folder is closed again (the files on the site stay).",
+        "operationId": "delete_site_api_v1_admin_sites__site_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Site",
+        "tags": [
+          "sites"
         ]
       }
     },
@@ -59246,6 +59787,166 @@
         "summary": "Place Channel",
         "tags": [
           "sidebar"
+        ]
+      }
+    },
+    "/api/v1/site-gate/config": {
+      "get": {
+        "description": "For the gate (its key as the bearer token, no account): the folders open to everyone.\n401 for a wrong key or while no key was made.",
+        "operationId": "gate_config_api_v1_site_gate_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteGateConfigOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Gate Config",
+        "tags": [
+          "sites"
+        ]
+      }
+    },
+    "/api/v1/site-gate/tickets": {
+      "post": {
+        "description": "The web page `/site-gate` asks for this when the gate sent a browser to sign in: the\ngate's callback address with a ticket of about a minute. 409 site_gate_off, 403\nsite_gate_guests_not_allowed, 400 site_gate_return_invalid.",
+        "operationId": "issue_ticket_api_v1_site_gate_tickets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteTicketCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteTicketOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Issue Ticket",
+        "tags": [
+          "sites"
+        ]
+      }
+    },
+    "/api/v1/sites/mine": {
+      "get": {
+        "description": "The sites I own (an administrator registers them) and whether the gate is on.",
+        "operationId": "my_sites_api_v1_sites_mine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MySitesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "My Sites",
+        "tags": [
+          "sites"
+        ]
+      }
+    },
+    "/api/v1/sites/{site_id}": {
+      "patch": {
+        "description": "The owner opens their site to everyone or closes it (`public`); an administrator may also\nchange its folder and owner. 404 site_not_found for someone else's site, 403\nsite_owner_only_visibility when an owner sends `folder` or `owner_id`.",
+        "operationId": "update_site_api_v1_sites__site_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Site",
+        "tags": [
+          "sites"
         ]
       }
     },

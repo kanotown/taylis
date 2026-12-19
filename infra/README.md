@@ -8,7 +8,7 @@
 | `docker-compose.prod.yml` | 本番用の上書き (ホストへのポート公開を打ち消す) |
 | `Dockerfile` | server のイメージ (`server/Dockerfile`、uv ベース、Debian 13 trixie。2026-10-29 に bookworm から上げた：下の「server のイメージの土台」) |
 | `web.Dockerfile` | Caddy + ブラウザクライアント (apps/desktop を `vite build` して `/srv/web` に置く。M12j) |
-| `Caddyfile` | TLS 終端、`/api/*` と `/mcp`（AI とつなぐ MCP の入口、M195-1、docs/MCP.md）・`/oauth/*` と `/.well-known/oauth-*`（その OAuth、M195-2）を app へ、本文サイズ制限（パスごと。下の「既存の nginx の後ろで動かす」）、`/s/*`（ドライブの外部共有リンクの公開ページ、M163）は share.html、それ以外は SPA (index.html。OAuth の同意の画面 `/connect/<id>` も) |
+| `Caddyfile` | TLS 終端、`/api/*` と `/mcp`（AI とつなぐ MCP の入口、M195-1、docs/MCP.md）・`/oauth/*` と `/.well-known/oauth-*`（その OAuth、M195-2）を app へ、本文サイズ制限（パスごと。下の「既存の nginx の後ろで動かす」）、`/s/*`（ドライブの外部共有リンクの公開ページ、M163）は share.html、それ以外は SPA (index.html。OAuth の同意の画面 `/connect/<id>`、外部サイトの門番からのサインイン `/site-gate`（M255）も) |
 | `.env.example` | 必要な環境変数の一覧 (SECRET_KEY、DATABASE_URL、S3_*、PUSH_*)。秘密の実値は置かない |
 | `docker-compose.livekit.yml` | 本番のアプリ内通話 (M130): LiveKit を app の隣に足す上書き (`deploy.conf` の `EXTRA_COMPOSE_FILES`)。docs/CALLS.md §8 |
 | `livekit.yaml` | 本番の LiveKit の設定 (秘密もサーバごとの値も入れない。鍵は `secrets/livekit.env`、ほかは `.env` から) |
@@ -16,6 +16,7 @@
 | `nginx-livekit.conf.example` | 共用の VPS の nginx で `livekit.<domain>` のシグナリングを 127.0.0.1:7880 へ渡すサイトの例 (`/twirp/` は断る) |
 | `backup.sh` / `restore.sh` / `restore-rehearsal.sh` | 毎日のバックアップ (変わらないオブジェクトはハードリンクで SHA-256 も引き継ぐ、M164)・復元・同じサーバの中での復元のリハーサル (下の「デプロイ手順」) |
 | `offsite-backup.sh` / `offsite.conf.example` | サーバの外へのバックアップ (restic、M164)。送り先は `offsite.conf` (git に入れない) に書く (下の「サーバの外へのバックアップ」) |
+| `site-gate/` | 外部サイトの門番（M255）：Taylis の外の静的なサイトの前に置く PHP 1 ファイルと `.htaccess`。置き方は `site-gate/README.md`、設計は docs/SITE_GATE.md |
 | `offsite-rehearsal.sh` | 別の機械で、サーバの外のリポジトリから使い捨ての compose に戻して件数を比べるリハーサル (M164) |
 
 ## 使い方

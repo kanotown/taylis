@@ -84,6 +84,7 @@ Chat and workspace (pictured at the top):
 - AI jobs: anyone asks a bot in their own words, once or daily / weekly / monthly; the answer arrives in their DM with the bot or in a channel, and a job may also make tasks, events and reminders
 - AI scheduled tasks such as a weekly digest of new papers, which channel members can set up too; the papers can also go into a Docs database (or only there, without posting), classified with its own options, and on desktop and web the rail's "Related work" gathers those databases and their tasks
   ([docs/AI.md](docs/AI.md))
+- A gate for members' own websites on another server (such as Hugo weekly reports): only people with a Taylis account can read them, and each owner opens their site to everyone with one switch ([docs/SITE_GATE.md](docs/SITE_GATE.md))
 - Backup and restore scripts, automatic deployment from a release tag
 
 Every feature is described on the documentation site: [Features](https://kanotown.github.io/taylis/features/)

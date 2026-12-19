@@ -32,6 +32,7 @@ from app.modules.recurring import models as _recurring_models
 from app.modules.reservations import models as _reservation_models
 from app.modules.semantic import models as _semantic_models
 from app.modules.sidebar import models as _sidebar_models
+from app.modules.sites import models as _site_models
 from app.modules.sso import models as _sso_models
 from app.modules.tasks import models as _task_models
 from app.modules.totp import models as _totp_models
@@ -74,6 +75,7 @@ __all__ = [
     "_reservation_models",
     "_semantic_models",
     "_sidebar_models",
+    "_site_models",
     "_sso_models",
     "_task_models",
     "_totp_models",

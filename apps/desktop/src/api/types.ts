@@ -360,6 +360,15 @@ export type ActionStatusOut = components["schemas"]["ActionStatusOut"];
 export type ActionStatusListOut = components["schemas"]["ActionStatusListOut"];
 export type ActionStatusValue = components["schemas"]["ActionStatusValue"];
 export type ActionStatusTone = ActionStatusValue["tone"];
+// M255 (docs/SITE_GATE.md §6): 外部サイトの門番.
+export type SiteGateSettingsOut = components["schemas"]["SiteGateSettingsOut"];
+export type SiteGateSettingsUpdate = components["schemas"]["SiteGateSettingsUpdate"];
+export type SiteGateKeyOut = components["schemas"]["SiteGateKeyOut"];
+export type SiteOut = components["schemas"]["SiteOut"];
+export type SiteCreate = components["schemas"]["SiteCreate"];
+export type SiteUpdate = components["schemas"]["SiteUpdate"];
+export type MySitesOut = components["schemas"]["MySitesOut"];
+export type SiteTicketOut = components["schemas"]["SiteTicketOut"];
 
 /** Workspace roles (M13e adds guest). */
 export type Role = components["schemas"]["AdminUserCreate"]["role"];

@@ -2330,6 +2330,41 @@
       "ja": "自分あてのしごとの届け先は変えられません",
       "en": "A job for yourself always posts to your DM with the bot.",
       "zh-Hans": "发给自己的任务不能更改发送位置。"
+    },
+    "site_gate_not_ready": {
+      "ja": "門番のアドレスを設定し、鍵を作ってからオンにしてください",
+      "en": "Set the gate's address and make its key before turning it on.",
+      "zh-Hans": "请先设置门卫的地址并生成密钥，然后再开启。"
+    },
+    "site_gate_off": {
+      "ja": "外部サイトの門番はいまオフです",
+      "en": "The site gate is off.",
+      "zh-Hans": "外部网站门卫目前已关闭。"
+    },
+    "site_gate_guests_not_allowed": {
+      "ja": "ゲストはこのサイトを閲覧できません",
+      "en": "Guests can't open these sites.",
+      "zh-Hans": "访客无法浏览这些网站。"
+    },
+    "site_gate_return_invalid": {
+      "ja": "門番のサイトではないアドレスです",
+      "en": "This address is not on the gated site.",
+      "zh-Hans": "此地址不在受门卫保护的网站上。"
+    },
+    "site_folder_taken": {
+      "ja": "このフォルダはほかのサイトが使っています",
+      "en": "Another site already uses this folder.",
+      "zh-Hans": "此文件夹已被其他网站使用。"
+    },
+    "site_not_found": {
+      "ja": "サイトが見つかりません",
+      "en": "Site not found.",
+      "zh-Hans": "找不到该网站。"
+    },
+    "site_owner_only_visibility": {
+      "ja": "フォルダと持ち主を変えられるのは管理者だけです",
+      "en": "Only an admin can change the folder or the owner.",
+      "zh-Hans": "只有管理员可以更改文件夹或所有者。"
     }
   },
   "status": {

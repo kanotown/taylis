@@ -54,7 +54,7 @@ export function hasCapability(me: Me, capability: Capability): boolean {
   return capabilitiesOf(me).has(capability);
 }
 
-export type AdminTab = "users" | "analytics" | "reports" | "roster" | "groups" | "invites" | "webhooks" | "workflows" | "ai" | "workspace" | "channels" | "emoji" | "canvas-templates" | "docs" | "drive" | "attendance" | "actions" | "lending";
+export type AdminTab = "users" | "analytics" | "reports" | "roster" | "groups" | "invites" | "webhooks" | "workflows" | "ai" | "workspace" | "channels" | "emoji" | "canvas-templates" | "docs" | "drive" | "attendance" | "actions" | "lending" | "sites";
 
 /** Which capability opens each tab of 「管理」 (docs/ROLES.md §7); the workspace tab also for the default channels. */
 const TAB_NEEDS: Record<AdminTab, Capability[]> = {
@@ -79,6 +79,8 @@ const TAB_NEEDS: Record<AdminTab, Capability[]> = {
   lending: ["lending.manage"],
   // M162 (docs/DRIVE.md §11.2): the drive's usage and quotas.
   drive: ["drive.admin"],
+  // M255 (docs/SITE_GATE.md §6): 外部サイトの門番, its key and the sites behind it.
+  sites: ["integrations.manage"],
 };
 
 export const ADMIN_TABS = Object.keys(TAB_NEEDS) as AdminTab[];

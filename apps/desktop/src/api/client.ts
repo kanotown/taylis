@@ -6,6 +6,7 @@ import type { AttendanceAdminSettingsOut, AttendanceBoardOut, AttendanceDelivery
 import type { AccountMergePreviewOut, ActivityFilter, ActivityListOut, ActivitySummaryOut, AckPendingOut, AckRemindOut, AdminUserCreate, AdminUserCreated, AdminUserOut, AdminUserUpdate, AttachmentOut, AuthMethodsOut, BookmarkListOut, BookmarkStateOut, BootstrapOut, LegacyCallOut, CalendarEventCreate, CalendarEventOut, CalendarEventUpdate, CalendarFeedCreated, CalendarFeedOut, CalendarFeedScope, CalendarOccurrenceUpdate, CanvasCreate, CanvasMeta, CanvasOut, CanvasPage, CanvasRevisionMeta, CanvasRevisionOut, CanvasRevisionPage, CanvasSaveIn, CanvasSaveOut, CanvasSearchOut, CanvasTemplateCreate, CanvasTemplateOut, CanvasTemplateUpdate, CanvasUpdate, ChannelLinkOut, ChannelMergeOut, ChannelOut, ChannelReadStateOut, ChannelUpdate, CustomEmojiOut, CustomEmojiUpdate, DeltaOut, DmCloseStateOut, DmPinStateOut, EmojiPackImportOut, EmojiPackOut, TextEmojiCreate, DraftOut, FavoriteStateOut, FeedBotOut, FeedBotUpdate, FeedCreate, FeedOut, FeedUpdate, FileListOut, GroupCreate, GroupOut, GroupUpdate, HistoryOut, InviteAccept, InviteCreate, InviteCreated, InviteOut, InvitePreviewOut, InviteRecover, ReauthOut, ReauthRequest, SignInMethodsOut, SignInReminderOut, SsoClaim, TicketInfoOut, LabProfileOut, LabProfilePut, LinkPreviewOut, MemberOut, MemberRole, MentionListOut, MessageOut, MessagePreviewsOut, MessageRevisionOut, MyLabProfileUpdate, NotificationLevel, NotificationPreferenceOut, OccurrenceScope, PollAnswersIn, PollCreate, PoolCreate, PoolOut, PoolUpdate, ReadAllScope, ReadStateOut, RecurringPostCreate, RecurringPostOut, RecurringPostUpdate, RecurringRunOut, ReminderCreate, ReminderOut, PageReminderCreate, RolloverApply, RolloverOut, RolloverPreviewOut, ScheduledCreate, ScheduledOut, SearchOut, ServerInfoOut, SessionOut, DefaultSectionKey, SidebarDefaultOut, SidebarSort, SidebarSectionOut, TemplateCreate, TemplateOut, SubtaskUpdate, TaskColumnCreate, TaskColumnOut, TaskColumnUpdate, TaskCreate, TaskMove, TaskOut, TaskUpdate, TemplateUpdate, TemporaryPasswordOut, ThreadFilter, ThreadListOut, ThreadState, ThreadsReadAllOut, TimesFeedOut, TokenResponse, TotpEnabledOut, TotpSetupOut, TotpStatusOut, UnreadSummaryOut, UserMe, UserPublic, UserUpdate, WebhookCreate, WebhookCreated, WebhookOut, WebhookUpdate, AdminWorkspaceSettingsOut, WorkspaceSettingsUpdate, DefaultChannelsApplyOut, WorkflowCreate, WorkflowOut, WorkflowSubmit, WorkflowTemplateOut, WorkflowUpdate, AdminPageOut, PageCreate, PageItem, PageMeta, PageMove, PageOut, PageRef, PageRevisionMeta, PageRevisionOut, PageRevisionPage, PageSaveIn, PageSaveOut, PageSearchOut, PageUpdate, WikiAccessOut, WikiAccessUpdate, WikiChangesOut, WikiMoveOut, WikiTreeOut, DatabaseOut, DbSchemaChange, DbViewIn, DbRowQuery, DbCsvExport, DbRowQueryOut, DbRowCreate, DbRowWithRefs, DbRowMove, DbRowDetail, DbRowRef, WikiTemplatesOut, PageDuplicate, PageDuplicateOut, PageTemplateApply } from "./types";
 import type { AiAgentCreate, AiAgentOut, AiAgentUpdate, AiAskCreate, AiAskTargetOut, AiJobCreate, AiJobOut, AiJobRunOut, AiJobUpdate, AiMemberTaskCreate, AiProviderOut, AiRunOut, AiStatusOut, AiSummaryCreate, AiSummaryTargetOut, AiTaskCreate, AiTaskOut, AiTaskRunOut, AiTaskUpdate, AiUsageOut, AiVenueOut, KeyProvider, ProviderKeyOut, ProviderKeysOut } from "./ai";
 import type { NotionSyncIn, NotionSyncItemOut, NotionSyncOut, NotionSyncRunOut } from "./types";
+import type { MySitesOut, SiteCreate, SiteGateKeyOut, SiteGateSettingsOut, SiteGateSettingsUpdate, SiteOut, SiteTicketOut, SiteUpdate } from "./types";
 import type { PageActivityPage, PageInfoOut, WikiCommentCreate, WikiCommentsOut, WikiCommentThread, WikiFavoritesOut, WikiFollowOut, WikiRecentOut } from "./types";
 import type { McpOAuthRedirectOut, McpOAuthRequestOut, McpScope, McpStatusOut, McpTokenCreate, McpTokenCreated, McpTokenOut } from "./types";
 import type { SendOptions } from "../sync/types";
@@ -1970,6 +1971,47 @@ export class ApiClient {
    */
   visibleAiTasks(): Promise<AiTaskOut[]> {
     return this.request("GET", "/api/v1/ai-tasks");
+  }
+
+  // --- M255 (docs/SITE_GATE.md §6): 外部サイトの門番 -------------------------------------------
+
+  adminSiteGate(): Promise<SiteGateSettingsOut> {
+    return this.request("GET", "/api/v1/admin/site-gate");
+  }
+
+  adminUpdateSiteGate(patch: SiteGateSettingsUpdate): Promise<SiteGateSettingsOut> {
+    return this.request("PATCH", "/api/v1/admin/site-gate", patch);
+  }
+
+  /** A new key for the gate's config.php, shown this once (the old one stops working). */
+  adminMakeSiteGateKey(): Promise<SiteGateKeyOut> {
+    return this.request("POST", "/api/v1/admin/site-gate/key");
+  }
+
+  adminSites(): Promise<SiteOut[]> {
+    return this.request("GET", "/api/v1/admin/sites");
+  }
+
+  adminCreateSite(body: SiteCreate): Promise<SiteOut> {
+    return this.request("POST", "/api/v1/admin/sites", body);
+  }
+
+  adminDeleteSite(siteId: string): Promise<void> {
+    return this.request("DELETE", `/api/v1/admin/sites/${siteId}`);
+  }
+
+  /** The owner: `public` only; an administrator: also the folder and the owner. */
+  updateSite(siteId: string, patch: SiteUpdate): Promise<SiteOut> {
+    return this.request("PATCH", `/api/v1/sites/${siteId}`, patch);
+  }
+
+  mySites(): Promise<MySitesOut> {
+    return this.request("GET", "/api/v1/sites/mine");
+  }
+
+  /** The gate sent this browser to sign in: where to go back (the gate's callback with a ticket). */
+  siteGateTicket(returnUrl: string, nonce: string): Promise<SiteTicketOut> {
+    return this.request("POST", "/api/v1/site-gate/tickets", { return_url: returnUrl, nonce });
   }
 
   /** A member's task in the channel: the bot is `agent_id`, else the server's default bot (which joins the channel). */

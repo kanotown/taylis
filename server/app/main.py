@@ -118,6 +118,8 @@ from app.modules.search.router import router as search_router
 from app.modules.semantic.router import router as semantic_router
 from app.modules.semantic.runtime import SemanticRuntime
 from app.modules.sidebar.router import router as sidebar_router
+from app.modules.sites.gate import FeedSigner as SiteFeedSigner
+from app.modules.sites.router import router as sites_router
 from app.modules.sso import service as sso_service
 from app.modules.sso.apple import AppleIdTokens
 from app.modules.sso.apple_revoke import AppleRevoker
@@ -789,6 +791,7 @@ def build_api_router() -> APIRouter:
     api.include_router(lab_router)
     api.include_router(attendance_router)
     api.include_router(actions_router)
+    api.include_router(sites_router)
     api.include_router(webhooks_router)
     api.include_router(link_previews_router)
     api.include_router(attachments_router)
@@ -953,6 +956,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             60 / max(settings.action_invoke_min_interval_seconds, 0.001), burst=1
         ),
         "action_test": RateLimiter(6),
+        # M255 (docs/SITE_GATE.md §6): tickets per person, the gate's fetches per address.
+        "site_ticket": RateLimiter(30),
+        "site_gate_config": RateLimiter(60),
         # §12: a refresh of the buttons' state that skips the cache, per person.
         "action_status_refresh": RateLimiter(
             60 / max(settings.action_status_refresh_min_interval_seconds, 0.001), burst=1
@@ -1006,11 +1012,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.cimd_fetcher = build_cimd_fetcher(
         timeout_seconds=settings.mcp_oauth_cimd_timeout_seconds
     )
+    # M255 (docs/SITE_GATE.md §7): the feeds of sites behind the gate are fetched with its header.
+    app.state.site_feed_signer = SiteFeedSigner(app.state.db.session_factory, settings.secret_key)
     app.state.feed_fetcher = build_feed_fetcher(
         timeout_seconds=settings.feed_timeout_seconds,
         deadline_seconds=settings.feed_deadline_seconds,
         max_bytes=settings.feed_max_bytes,
         user_agent=settings.feed_user_agent,
+        hop_headers=app.state.site_feed_signer,
     )
     # M196 (docs/AI.md §15.4): the paper sources of the AI bots' scheduled tasks (fixed public
     # services, spaced per host); the journal feeds an administrator lists go through the feed

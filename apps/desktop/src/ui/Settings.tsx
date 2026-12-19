@@ -11,6 +11,7 @@ import type { AppController } from "../state/app";
 import { hostLabel, signInName, type WorkspaceEntry } from "../state/workspaces";
 import { WorkspaceIcon } from "./workspaceIcons";
 import { AdminBody } from "./AdminDialog";
+import { MySitesSection } from "./MySites";
 import { McpSection } from "./McpSettings";
 import { mcpOn } from "./mcp";
 import { AvatarCropDialog } from "./AvatarCropDialog";
@@ -1254,6 +1255,8 @@ function ProfileSection({ controller }: { controller: AppController }) {
           />
         </label>
       </section>
+      {/* M255: my sites behind 外部サイトの門番 (only when an administrator registered one as mine). */}
+      <MySitesSection controller={controller} headingClass={HEADING} cardClass={CARD} />
     </div>
   );
 }
