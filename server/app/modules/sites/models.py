@@ -22,6 +22,7 @@ from app.core.ids import uuid7
 from app.core.time import utcnow
 
 DEFAULT_SESSION_HOURS = 24
+MAX_SESSION_HOURS = 336  # 14 days
 
 
 class SiteGateSettings(Base):
@@ -40,7 +41,7 @@ class SiteGateSettings(Base):
     key_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Guests may read the guarded sites too (on by default: anyone with an account).
     allow_guests: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
-    # How long a browser stays let in after signing in (1-168 hours).
+    # How long a browser stays let in after signing in (1-336 hours, 14 days).
     session_hours: Mapped[int] = mapped_column(
         Integer, default=DEFAULT_SESSION_HOURS, server_default=text(str(DEFAULT_SESSION_HOURS))
     )
@@ -53,7 +54,9 @@ class SiteGateSettings(Base):
 
     __table_args__ = (
         CheckConstraint("singleton", name="site_gate_settings_singleton"),
-        CheckConstraint("session_hours BETWEEN 1 AND 168", name="session_hours_range"),
+        CheckConstraint(
+            f"session_hours BETWEEN 1 AND {MAX_SESSION_HOURS}", name="session_hours_range"
+        ),
     )
 
 

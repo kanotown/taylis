@@ -3126,7 +3126,7 @@ manager / member）・`allowed_group_ids`・`allowed_user_ids`（配列。どれ
 
 `site_gate_settings`（1 行。無ければ既定：オフ）：`enabled`、`base_url`（門番のアドレス。https、末尾の `/` なし）、`key_id`・
 `key_created_at`（門番の鍵を `SECRET_KEY` から導く id。**鍵そのものは保存しない**）、`allow_guests`（既定 true）、`session_hours`
-（1〜168、既定 24）、`updated_at`・`updated_by`（ON DELETE SET NULL）。`sites`：`folder`（門番の下の最初の階層。一意で、サービスが
+（1〜336 時間＝14 日、既定 24）、`updated_at`・`updated_by`（ON DELETE SET NULL）。`sites`：`folder`（門番の下の最初の階層。一意で、サービスが
 大文字小文字を無視しても重ならないことを確かめる）、`owner_id`（ON DELETE CASCADE）、`public`（既定 false）、`created_at`・`updated_at`・
 `updated_by`。登録の無いフォルダは非公開（Taylis のアカウントがある人だけ）。
 

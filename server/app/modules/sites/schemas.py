@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 from app.modules.sites.gate import NONCE_PATTERN, RETURN_URL_MAX, normalize_base_url
+from app.modules.sites.models import MAX_SESSION_HOURS
 
 # The first part of the address under the gate: letters, digits, ".", "_", "-", starting with a
 # letter or digit (so the gate's own "__taylis" and hidden names are never a site).
@@ -26,7 +27,7 @@ class SiteGateSettingsUpdate(BaseModel):
     # "" clears it (and turns the gate off).
     base_url: str | None = Field(default=None, max_length=200)
     allow_guests: bool | None = None
-    session_hours: int | None = Field(default=None, ge=1, le=168)
+    session_hours: int | None = Field(default=None, ge=1, le=MAX_SESSION_HOURS)
 
     @field_validator("base_url")
     @classmethod

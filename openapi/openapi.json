@@ -31059,7 +31059,7 @@
           "session_hours": {
             "anyOf": [
               {
-                "maximum": 168.0,
+                "maximum": 336.0,
                 "minimum": 1.0,
                 "type": "integer"
               },

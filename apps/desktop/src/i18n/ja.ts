@@ -2111,6 +2111,7 @@ export const ja = {
   "common.creating": "作成中…",
   "duration.minutes": "{minutes} 分",
   "duration.hours": "{hours} 時間",
+  "duration.days": "{days} 日",
   "duration.hoursHalf": "{hours} 時間半",
   "duration.hoursMinutes": "{hours} 時間 {minutes} 分",
   "schedule.nextDay": "翌{time}",

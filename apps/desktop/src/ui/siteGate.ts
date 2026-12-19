@@ -5,6 +5,8 @@
  * is kept in sessionStorage (this tab only; not a secret: a ticket needs my session) until it is used, set aside, or old.
  */
 
+import { t } from "../i18n";
+
 export interface SiteGateRequest {
   returnUrl: string;
   nonce: string;
@@ -81,4 +83,9 @@ export function gateConfigSnippet(taylisUrl: string, baseUrl: string, key: strin
     "];",
     "",
   ].join("\n");
+}
+
+/** A sign-in's length as the admin tab lists it: 「24 時間」, whole days from two up as days (「3 日」「14 日」). */
+export function sessionLabel(hours: number): string {
+  return hours >= 48 && hours % 24 === 0 ? t("duration.days", { days: hours / 24 }) : t("duration.hours", { hours });
 }

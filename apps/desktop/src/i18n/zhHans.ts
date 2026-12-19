@@ -2112,6 +2112,7 @@ export const zhHans: Readonly<Record<MessageKey, string>> = {
   "common.creating": "正在创建…",
   "duration.minutes": "{minutes} 分钟",
   "duration.hours": "{hours} 小时",
+  "duration.days": "{days} 天",
   "duration.hoursHalf": "{hours} 个半小时",
   "duration.hoursMinutes": "{hours} 小时 {minutes} 分钟",
   "schedule.nextDay": "次日{time}",

@@ -2112,6 +2112,7 @@ export const en: Readonly<Record<MessageKey, string>> = {
   "common.creating": "Creating…",
   "duration.minutes": "{minutes} min",
   "duration.hours": "{hours, plural, one {# hour} other {# hours}}",
+  "duration.days": "{days, plural, one {# day} other {# days}}",
   "duration.hoursHalf": "{hours}.5 hours",
   "duration.hoursMinutes": "{hours} h {minutes} min",
   "schedule.nextDay": "{time} (+1 day)",

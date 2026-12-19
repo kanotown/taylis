@@ -58,7 +58,7 @@ Taylis の **外** にある Web サイト（研究室の Web サーバーに置
 
 - `site_gate_settings`（1 行。無ければ既定：オフ・鍵なし）：`enabled`、`base_url`（門番のアドレス。https、末尾の `/` なし。
   `localhost` だけ http 可）、`key_id`・`key_created_at`（鍵を導く id。**鍵そのものは保存しない**、§5）、`allow_guests`（既定 true）、
-  `session_hours`（1〜168、既定 24）、`updated_at`・`updated_by`。
+  `session_hours`（1〜336 時間＝14 日、既定 24。移行 0160 で 168 から広げた）、`updated_at`・`updated_by`。
 - `sites`：`folder`（門番の下の最初の階層。英数字と `.` `_` `-`、英数字で始まる 64 文字まで。**大文字小文字を無視して重複不可**）、
   `owner_id`（人。ボットは不可。ON DELETE CASCADE）、`public`（既定 false）、時刻・`updated_by`。
 - 登録していないフォルダは「Taylis のアカウントがある人だけ」。門番のサイトの一番上のファイル（どのフォルダにも入っていないもの）も
@@ -160,7 +160,7 @@ Desktop / Web：設定 → プロフィール → 「自分のサイト」（`ui
 - 門番の PHP：WebAssembly の PHP（`@php-wasm/node`、7.4・8.1・8.3・8.4）で gate.php を実行し、サーバーの Python が作った
   チケット・ヘッダーで、公開・非公開・転送・nonce・クッキー・チケットの改ざん・期限切れ・別のサイトへの戻り先・フィードの
   ヘッダー・`.php` などの拒否・`..`・シンボリックリンク・304・HEAD・サインアウト・Taylis に届かないとき・設定の取得（curl と
-  ストリームの両方）・GET と HEAD 以外の拒否を確かめた（56 項目）。`.htaccess` の書き換えは Apache が要るので、設置したサーバーで §8 の 3・4 を確かめる。
+  ストリームの両方）・GET と HEAD 以外の拒否・14 日のサインインまでの受け付けを確かめた（58 項目）。`.htaccess` の書き換えは Apache が要るので、設置したサーバーで §8 の 3・4 を確かめる。
 
 ## 11. 残り
 

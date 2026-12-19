@@ -80,6 +80,12 @@ async def test_the_administrator_sets_up_the_gate_and_sees_the_key_once(
     assert (
         await client.patch("/api/v1/admin/site-gate", json={"session_hours": 0})
     ).status_code == 422
+    # Up to 14 days, no longer.
+    longest = (await client.patch("/api/v1/admin/site-gate", json={"session_hours": 336})).json()
+    assert longest["session_hours"] == 336
+    assert (
+        await client.patch("/api/v1/admin/site-gate", json={"session_hours": 337})
+    ).status_code == 422
 
     # A new key replaces the old one; clearing the address turns the gate off.
     again = (await client.post("/api/v1/admin/site-gate/key")).json()

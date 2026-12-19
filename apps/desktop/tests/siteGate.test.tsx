@@ -14,7 +14,7 @@ import type { AppController } from "../src/state/app";
 import { MySitesSection } from "../src/ui/MySites";
 import { SiteGateScreen } from "../src/ui/SiteGateScreen";
 import { SitesAdminTab } from "../src/ui/SitesAdminTab";
-import { forgetSiteGate, gateConfigSnippet, parseSiteGate, recalledSiteGate, rememberSiteGate, siteGateHost } from "../src/ui/siteGate";
+import { forgetSiteGate, gateConfigSnippet, parseSiteGate, recalledSiteGate, rememberSiteGate, sessionLabel, siteGateHost } from "../src/ui/siteGate";
 
 const NONCE = "AbCdEfGhIjKlMnOpQrStUvWx";
 const PAGE = "https://sites.example.org/tanaka/posts/week-1/";
@@ -68,6 +68,11 @@ describe("the way back's address and memory", () => {
     expect(recalledSiteGate(1_000 + 60_000)).toEqual(REQUEST);
     expect(recalledSiteGate(1_000 + 16 * 60_000)).toBeNull(); // too old: dropped
     expect(recalledSiteGate(1_000)).toBeNull();
+  });
+
+  it("names sign-in lengths in hours, and whole days from two up in days (up to 14 days)", () => {
+    expect([1, 8, 24, 72, 168, 336].map(sessionLabel)).toEqual(["1 時間", "8 時間", "24 時間", "3 日", "7 日", "14 日"]);
+    expect(sessionLabel(36)).toBe("36 時間");
   });
 
   it("writes the gate's config.php with this server, the address and the key", () => {

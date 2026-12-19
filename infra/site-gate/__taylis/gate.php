@@ -17,6 +17,7 @@ const TG_COOKIE = 'taylis_gate';
 const TG_NONCE_COOKIE = 'taylis_gate_nonce';
 const TG_FEED_SKEW = 300;
 const TG_TICKET_SKEW = 30;
+const TG_SESSION_MAX = 14 * 86400; // the longest sign-in Taylis offers (336 hours)
 const TG_RETRY_SECONDS = 15;
 const TG_BLOCKED = '/\.(php[0-9]?|phtml|phar|inc|htaccess|htpasswd|ini|log)$/i';
 const TG_TYPES = [
@@ -182,7 +183,7 @@ function tg_callback(array $cfg): void
         && $payload['exp'] - $now <= 600
         && is_string($payload['u'] ?? null) && $payload['u'] !== ''
         && is_string($payload['n'] ?? null) && $nonce !== '' && hash_equals($nonce, $payload['n'])
-        && is_int($payload['s'] ?? null) && $payload['s'] >= 3600 && $payload['s'] <= 168 * 3600
+        && is_int($payload['s'] ?? null) && $payload['s'] >= 3600 && $payload['s'] <= TG_SESSION_MAX
         && $returnOk;
     if (!$ok) {
         tg_page(

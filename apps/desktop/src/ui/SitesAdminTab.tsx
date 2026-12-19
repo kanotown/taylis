@@ -12,11 +12,11 @@ import type { SiteGateKeyOut, SiteGateSettingsOut, SiteOut } from "../api/types"
 import type { AppController } from "../state/app";
 import { fullTimestamp } from "./format";
 import { Badge, Button, Field, Input } from "./primitives";
-import { gateConfigSnippet } from "./siteGate";
+import { gateConfigSnippet, sessionLabel } from "./siteGate";
 import { t } from "../i18n";
 
 const SELECT = "h-9 rounded-lg border border-line bg-canvas px-3 text-sm";
-const SESSION_HOURS = [1, 8, 24, 72, 168] as const;
+const SESSION_HOURS = [1, 8, 24, 72, 168, 336] as const;
 const FOLDER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 export function SitesAdminTab({ controller }: { controller: AppController }) {
@@ -142,7 +142,7 @@ export function SitesAdminTab({ controller }: { controller: AppController }) {
             onChange={(e) => void run(() => api.adminUpdateSiteGate({ session_hours: Number(e.target.value) }))}
           >
             {[...new Set([...SESSION_HOURS, settings.session_hours])].sort((a, b) => a - b).map((hours) => (
-              <option key={hours} value={hours}>{t("duration.hours", { hours })}</option>
+              <option key={hours} value={hours}>{sessionLabel(hours)}</option>
             ))}
           </select>
         </label>
