@@ -3,6 +3,7 @@ desktop place: saved whole, cleared with an empty list, audited, announced to ev
 sent in bootstrap."""
 
 from collections.abc import Callable
+from typing import Any
 
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -144,7 +145,7 @@ async def test_the_administrator_puts_everyones_placements_back_to_the_default(
 
     as_user(admin)
     assert (await client.post(RESET, json={})).json() == {"count": 0}  # idempotent
-    audits = (
+    audits: list[dict[str, Any]] = list(
         (
             await db.execute(
                 select(AuditLog.details)
