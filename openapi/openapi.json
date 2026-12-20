@@ -12666,6 +12666,32 @@
         "title": "DesktopPlaces",
         "type": "object"
       },
+      "DesktopPlacesReset": {
+        "additionalProperties": false,
+        "description": "POST /admin/desktop-places/reset (2026-12-20, docs/MOBILE_UI.md §35.7).",
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "title": "DesktopPlacesReset",
+        "type": "object"
+      },
+      "DesktopPlacesResetOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "DesktopPlacesResetOut",
+        "type": "object"
+      },
       "DeviceCreate": {
         "additionalProperties": false,
         "properties": {
@@ -39379,6 +39405,53 @@
         "summary": "Admin Update Canvas Template",
         "tags": [
           "canvases"
+        ]
+      }
+    },
+    "/api/v1/admin/desktop-places/reset": {
+      "post": {
+        "description": "2026-12-20 (docs/MOBILE_UI.md §35.7) 「全員の配置を既定に戻す」: every account's own\nplacements of the desktop's places go (the rail's visibility, the order and the phones' tiles\nstay). `dry_run` only counts (the confirmation).",
+        "operationId": "reset_desktop_places_api_v1_admin_desktop_places_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopPlacesReset"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopPlacesResetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reset Desktop Places",
+        "tags": [
+          "admin"
         ]
       }
     },

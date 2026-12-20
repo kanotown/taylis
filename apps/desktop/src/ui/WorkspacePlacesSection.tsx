@@ -80,6 +80,26 @@ export function WorkspacePlacesSection({ controller, settings, onSaved }: {
       setBusy(false);
     }
   };
+  // 2026-12-20 (§35.7) 「全員の配置を既定に戻す」: how many placed something themselves, confirmed, then everyone's go.
+  const resetEveryone = async () => {
+    const api = controller.api;
+    if (!api) return;
+    setBusy(true);
+    try {
+      const { count } = await api.adminResetDesktopPlaces(true);
+      if (count === 0) {
+        controller.setNotice(t("workspace.placesResetNone"));
+        return;
+      }
+      if (!window.confirm(t("workspace.placesResetConfirm", { count }))) return;
+      const done = await api.adminResetDesktopPlaces(false);
+      controller.setNotice(t("workspace.placesResetDone", { count: done.count }));
+    } catch (error) {
+      controller.setError(error);
+    } finally {
+      setBusy(false);
+    }
+  };
   const items = [
     ...rows.flatMap((row) => {
       const place = draft[row.key];
@@ -116,6 +136,9 @@ export function WorkspacePlacesSection({ controller, settings, onSaved }: {
         ))}
       </ul>
       <div className="flex flex-wrap justify-end gap-2">
+        <Button size="sm" variant="secondary" className="mr-auto" disabled={busy || changed} title={changed ? t("workspace.placesResetSaveFirst") : undefined} onClick={() => void resetEveryone()}>
+          {t("workspace.placesReset")}
+        </Button>
         <Button size="sm" variant="secondary" disabled={busy || (!stored && !changed)} onClick={() => void save([])}>
           {t("workspace.placesAppDefault")}
         </Button>

@@ -950,6 +950,28 @@ export interface paths {
         patch: operations["admin_update_canvas_template_api_v1_admin_canvas_templates__template_id__patch"];
         trace?: never;
     };
+    "/api/v1/admin/desktop-places/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Desktop Places
+         * @description 2026-12-20 (docs/MOBILE_UI.md §35.7) 「全員の配置を既定に戻す」: every account's own
+         *     placements of the desktop's places go (the rail's visibility, the order and the phones' tiles
+         *     stay). `dry_run` only counts (the confirmation).
+         */
+        post: operations["reset_desktop_places_api_v1_admin_desktop_places_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/drive/links": {
         parameters: {
             query?: never;
@@ -14055,6 +14077,22 @@ export interface components {
             /** Times Before */
             times_before?: string | null;
         };
+        /**
+         * DesktopPlacesReset
+         * @description POST /admin/desktop-places/reset (2026-12-20, docs/MOBILE_UI.md §35.7).
+         */
+        DesktopPlacesReset: {
+            /**
+             * Dry Run
+             * @default false
+             */
+            dry_run: boolean;
+        };
+        /** DesktopPlacesResetOut */
+        DesktopPlacesResetOut: {
+            /** Count */
+            count: number;
+        };
         /** DeviceCreate */
         DeviceCreate: {
             /** App Version */
@@ -24914,6 +24952,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CanvasTemplateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_desktop_places_api_v1_admin_desktop_places_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DesktopPlacesReset"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesktopPlacesResetOut"];
                 };
             };
             /** @description Validation Error */

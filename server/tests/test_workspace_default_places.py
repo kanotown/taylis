@@ -79,3 +79,80 @@ async def test_the_administrator_sets_the_rails_default_for_everyone(
     )
     changes = [log.details["default_desktop_places"] for log in audits]
     assert changes == [{"from": None, "to": places}, {"from": places, "to": None}]
+
+
+RESET = f"{API}/admin/desktop-places/reset"
+
+
+async def test_the_administrator_puts_everyones_placements_back_to_the_default(
+    client: AsyncClient, db: AsyncSession, as_user: Callable[[User], None]
+) -> None:
+    """2026-12-20 (§35.7) 「全員の配置を既定に戻す」: each account's own placements go; the rail's
+    visibility and the Times section's position stay; one user.updated per account changed."""
+    admin = await make_user(db, "boss", role="admin")
+    manager = await make_user(db, "mgr", role="manager")
+    placed = await make_user(db, "alice")
+    hidden_rail = await make_user(db, "bob")
+    untouched = await make_user(db, "carol")
+    placed.desktop_places = {
+        "rail": True,
+        "items": [{"key": "calendar", "place": "hidden"}, {"key": "dms", "place": "sidebar"}],
+        "times_before": "dms",
+    }
+    hidden_rail.desktop_places = {"rail": False, "items": [{"key": "docs", "place": "sidebar"}]}
+    untouched.desktop_places = {"rail": True, "items": []}
+    await db.commit()
+
+    for who in (placed, manager):  # a member, and a manager without workspace.settings
+        as_user(who)
+        assert (await client.post(RESET, json={})).status_code == 403
+
+    as_user(admin)
+    counted = await client.post(RESET, json={"dry_run": True})
+    assert counted.status_code == 200, counted.text
+    assert counted.json() == {"count": 2}
+    await db.refresh(placed)
+    assert placed.desktop_places["items"] != []  # a dry run changes nothing
+    before = set(
+        (await db.execute(select(OutboxEvent.id).where(OutboxEvent.event_type == "user.updated")))
+        .scalars()
+        .all()
+    )
+
+    done = await client.post(RESET, json={})
+    assert done.json() == {"count": 2}
+    for user in (placed, hidden_rail, untouched):
+        await db.refresh(user)
+    assert placed.desktop_places == {"rail": True, "items": [], "times_before": "dms"}
+    assert hidden_rail.desktop_places == {"rail": False, "items": []}
+    assert untouched.desktop_places == {"rail": True, "items": []}
+    events = (
+        (
+            await db.execute(
+                select(OutboxEvent).where(
+                    OutboxEvent.event_type == "user.updated", OutboxEvent.id.not_in(before)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert sorted(e.payload["user"]["username"] for e in events) == ["alice", "bob"]
+    as_user(placed)
+    me = (await client.get(f"{API}/users/me")).json()
+    assert me["desktop_places"]["items"] == []
+
+    as_user(admin)
+    assert (await client.post(RESET, json={})).json() == {"count": 0}  # idempotent
+    audits = (
+        (
+            await db.execute(
+                select(AuditLog.details)
+                .where(AuditLog.action == "users.desktop_places_reset")
+                .order_by(AuditLog.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert audits == [{"count": 2}, {"count": 0}]

@@ -1893,6 +1893,11 @@ export class ApiClient {
   }
 
   /** M90 (docs/MEMBERSHIP.md §6): everyone (not guests or bots) into the default channels; `dryRun` only counts. */
+  /** 2026-12-20 (MOBILE_UI.md §35.7): everyone's own placements of the desktop's places go (`dryRun`: only count). */
+  adminResetDesktopPlaces(dryRun: boolean): Promise<{ count: number }> {
+    return this.request("POST", "/api/v1/admin/desktop-places/reset", { dry_run: dryRun });
+  }
+
   adminApplyDefaultChannels(dryRun: boolean): Promise<DefaultChannelsApplyOut> {
     return this.request("POST", "/api/v1/admin/workspace-settings/apply-default-channels", { dry_run: dryRun });
   }

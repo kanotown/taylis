@@ -2981,3 +2981,21 @@ DM の出し方は Slack 型（アイコン列の「DM」でサイドバーが D
 - 試験：pytest `tests/test_workspace_default_places.py`（新規：メンバーは 403、形の誤りは 422、保存・bootstrap・イベント・同じ値は
   何もしない・空で消す・監査）。vitest `tests/workspacePlaces.test.tsx`（新規 3：読む順、管理の欄の保存と戻す、知らない項目を残す・
   古いサーバで出ない）、`tests/placesRail.test.tsx`（ワークスペースの既定でレールと行が変わり、自分の項目が勝つ）。
+
+### 35.7 全員の配置を既定に戻す（2026-12-20）
+
+利用者の要望（2026-12-20）：「管理者権限で、全員のアイコン列を一旦規定にできるようにしたい」。§35.6 の既定は**自分で置いていない
+項目**にしか効かないので、既定を決め直しても、前に自分で置いた人には届かない。そこで、各人が置いた項目をまとめて消す操作を足す。
+
+- **API**：`POST /admin/desktop-places/reset`（権限 `workspace.settings`、本文 `{dry_run}`）→ `{count}`。`desktop_places.items`
+  が空でないアカウントの `items` を `[]` にする。`rail`（アイコン列を隠すか）と Times の位置（`times_before`）、並び順
+  （`nav_items`、スマホと共通）は各人の好みなので残す。`dry_run: true` は数えるだけで何も変えない（確認の文に人数を出すため）。
+- **配り方**：変えたアカウントごとに `user.updated`（`updated_at` を進める）。その人の開いているアプリは /users/me を読み直し、
+  アイコン列がすぐワークスペースの既定（無ければアプリの既定）になる。
+- **監査**：`users.desktop_places_reset`（対象 workspace、`details.count`）。もう一度押すと 0 人で、監査は残る。
+- **画面**：管理 →「設定」→「アイコン列の既定」の左下に「全員の配置を既定に戻す」。押すとまず数え、0 人なら「自分で項目を置いた人は
+  いません」と出すだけ。1 人以上なら人数入りの確認のあと戻し、「N 人の配置を既定に戻しました」。既定に保存していない変更がある間は
+  押せない（先に既定を保存してもらう。戻した直後に古い既定が見えないように）。
+- 各人はあとからいつでも自分で置き直せる（§35.6 の読む順は変わらない）。
+- 試験：pytest `tests/test_workspace_default_places.py`（メンバー・運営は 403、数えるだけ、戻す、`rail` と `times_before` が残る、
+  変えた人だけに `user.updated`、2 回目は 0、監査）。vitest `tests/workspacePlaces.test.tsx`（数える → 確認 → 戻す → 知らせ）。

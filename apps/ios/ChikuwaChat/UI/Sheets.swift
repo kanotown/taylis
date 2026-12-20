@@ -294,13 +294,15 @@ struct ChannelInfoView: View {
                 // where side by side they left the name little room (the row has two lines anyway).
                 let labels = typeSize >= .xxxLarge ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 2)) : AnyLayout(HStackLayout(spacing: 10))
                 labels {
-                    if presence != "offline" { Text(presenceLabel(presence)).font(.caption).foregroundStyle(.secondary).fixedSize() }
                     if let line = store.roster[member.userId] { RosterBadge(profile: line) }
                     if member.role == "owner" { Text("オーナー").font(.caption).foregroundStyle(.secondary).fixedSize() }
                 }
             }
         }
         .buttonStyle(.plain)
+        // The picture's dot says who is here; the word only for VoiceOver, so the rows don't jump about as people come
+        // and go (2026-12-20, as on the desktop and Android).
+        .accessibilityValue(presence == "offline" ? "" : presenceLabel(presence))
         .swipeActions(edge: .trailing) {
             if removable { Button("外す", role: .destructive) { removing = member } }
         }

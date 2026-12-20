@@ -406,8 +406,8 @@ export function MemberList({ controller, channel, members, onChange, className }
                   </UserPopover>
                   <StatusEmoji controller={controller} userId={member.user_id} className="shrink-0" />
                   <AttendanceChip controller={controller} userId={member.user_id} />
-                  {/* The picture's dot says it too; the word only where there is room. */}
-                  {presence !== "offline" && <span className="hidden shrink-0 text-xs text-muted sm:inline">{presenceLabel(presence)}</span>}
+                  {/* The picture's dot says it (its tooltip names it); the word stays for screen readers only, so the rows don't jump about as people come and go (2026-12-20). */}
+                  {presence !== "offline" && <span className="sr-only">{presenceLabel(presence)}</span>}
                   {roster.get(member.user_id) && <Badge className={MEMBER_BADGE}>{rosterLabel(roster.get(member.user_id)!)}</Badge>}
                   {member.role === "owner" && <Badge tone="accent" className={MEMBER_BADGE}>{t("dialogs.owner")}</Badge>}
                   {controller.store.users.get(member.user_id)?.role === "guest" && <Badge className={MEMBER_BADGE}>{t("dialogs.guest")}</Badge>}

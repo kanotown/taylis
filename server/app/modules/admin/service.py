@@ -400,3 +400,44 @@ async def anonymize_user(
     await db.commit()
     await delete_avatar_after_commit(blobs, avatar_key)
     return user
+
+
+async def reset_desktop_places(db: AsyncSession, actor: User, *, dry_run: bool) -> int:
+    """2026-12-20 (docs/MOBILE_UI.md §35.7): everyone's own placements of Desktop / Web's places
+    (`desktop_places.items`) go, so every place stands where the workspace's default (M258) or
+    the app's puts it. Whether the rail shows (`rail`) and the Times section's position stay,
+    and so does the order (nav_items, shared with the phones). Each account changed gets
+    `user.updated` (its devices read /users/me again). Audited; idempotent."""
+    rows = (
+        (
+            await db.execute(
+                select(User)
+                .where(User.desktop_places.is_not(None))
+                .order_by(User.id)
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    placed = [user for user in rows if (user.desktop_places or {}).get("items")]
+    if dry_run:
+        await db.rollback()
+        return len(placed)
+    now = utcnow()
+    for user in placed:
+        user.desktop_places = {**(user.desktop_places or {}), "items": []}
+        user.updated_at = users.next_updated_at(user, now)
+    await db.flush()
+    for user in placed:
+        await emit_user_event(db, USER_UPDATED, user)
+    await audit.record_in_tx(
+        db,
+        actor_id=actor.id,
+        action="users.desktop_places_reset",
+        target_type="workspace",
+        target_id=None,
+        details={"count": len(placed)},
+    )
+    await db.commit()
+    return len(placed)

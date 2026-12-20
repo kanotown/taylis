@@ -39,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -324,12 +326,15 @@ fun ChannelDetailsPane(controller: AppController, channel: ChannelState, version
             null -> Text(L10n.str(R.string.common_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> list.forEach { member ->
                 val user = store.users[member.userId]
-                // The whole row opens the profile (48 dp high).
+                val presence = store.presenceDotOf(member.userId)
+                // The whole row opens the profile (48 dp high). The picture's dot says who is here; the word only for
+                // TalkBack, so the rows don't jump about as people come and go (2026-12-20, as on the desktop and iOS).
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = TouchTarget.MIN).clickable(onClickLabel = L10n.str(R.string.common_open_profile)) { profileUserId = member.userId }.padding(vertical = 4.dp),
+                    Modifier.fillMaxWidth().heightIn(min = TouchTarget.MIN)
+                        .semantics { if (presence != null && presence != "offline") stateDescription = presenceLabel(presence) }
+                        .clickable(onClickLabel = L10n.str(R.string.common_open_profile)) { profileUserId = member.userId }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val presence = store.presenceDotOf(member.userId)
                     Avatar(member.userId, user?.displayName ?: "?", size = 28.dp, presence = presence)
                     // 2026-11-09 (PRESENCE.md §9.2, as on iOS): the name keeps its width; the 在室状況 chip (M140) gives way,
                     // beside the name only whole, else after the @username (cut there). The labels on the right stay on one line.
@@ -350,7 +355,6 @@ fun ChannelDetailsPane(controller: AppController, channel: ChannelState, version
                         },
                         modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp),
                     )
-                    if (presence != null && presence != "offline") Text(presenceLabel(presence), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 8.dp))
                     if (member.role == "owner") Text(L10n.str(R.string.dialogs_owner), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                     // M31: 「オーナーにする」 / 「オーナーから外す」 behind a 48 dp menu button (a text button leaves no room for
                     // the name at 360 dp).

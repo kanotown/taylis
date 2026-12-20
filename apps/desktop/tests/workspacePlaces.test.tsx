@@ -51,10 +51,17 @@ function setup(row: AdminWorkspaceSettingsOut) {
     if (places) current = { ...current, default_desktop_places: places.items?.length ? { items: places.items } : null };
     return current;
   });
-  const api = { adminWorkspaceSettings: vi.fn(async () => current), adminUpdateWorkspaceSettings, channels: vi.fn(async () => []) };
-  const controller = { api, store: new Store(), setError: vi.fn(), can: (what: string) => what === "workspace.settings" } as unknown as AppController;
+  let placed = 3;
+  const adminResetDesktopPlaces = vi.fn(async (dryRun: boolean) => {
+    const count = placed;
+    if (!dryRun) placed = 0;
+    return { count };
+  });
+  const api = { adminWorkspaceSettings: vi.fn(async () => current), adminUpdateWorkspaceSettings, adminResetDesktopPlaces, channels: vi.fn(async () => []) };
+  const setNotice = vi.fn();
+  const controller = { api, store: new Store(), setError: vi.fn(), setNotice, can: (what: string) => what === "workspace.settings" } as unknown as AppController;
   render(<WorkspaceSettingsTab controller={controller} />);
-  return { api };
+  return { api, setNotice };
 }
 
 describe("Administration → 設定 → アイコン列の既定", () => {
@@ -112,5 +119,28 @@ describe("Administration → 設定 → アイコン列の既定", () => {
     expect(calendar.value).toBe("hidden");
     fireEvent.click(within(section).getByRole("button", { name: "保存" }));
     await waitFor(() => expect(api.adminUpdateWorkspaceSettings).toHaveBeenLastCalledWith({ default_desktop_places: { items: [{ key: "calendar", place: "hidden" }] } }));
+  });
+
+  it("「全員の配置を既定に戻す」 (2026-12-20): counts first, asks, then resets; nobody to reset says so; not with the default unsaved", async () => {
+    const { api, setNotice } = setup(BASE);
+    const section = await screen.findByRole("region", { name: "アイコン列の既定" });
+    const reset = within(section).getByRole("button", { name: "全員の配置を既定に戻す" }) as HTMLButtonElement;
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    fireEvent.click(reset);
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("3 人")));
+    expect(api.adminResetDesktopPlaces.mock.calls).toEqual([[true]]);
+    await waitFor(() => expect(reset.disabled).toBe(false));
+    confirm.mockReturnValueOnce(true);
+    fireEvent.click(reset);
+    await waitFor(() => expect(setNotice).toHaveBeenCalledWith("3 人の配置を既定に戻しました"));
+    expect(api.adminResetDesktopPlaces.mock.calls).toEqual([[true], [true], [false]]);
+    await waitFor(() => expect(reset.disabled).toBe(false));
+    fireEvent.click(reset);
+    await waitFor(() => expect(setNotice).toHaveBeenLastCalledWith("自分で項目を置いた人はいません。全員がこの既定のとおりです"));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    // A default changed but not saved: save it first (the reset puts people on the saved one).
+    fireEvent.change(within(section.querySelector("[data-default-place='calendar']") as HTMLElement).getByRole("combobox"), { target: { value: "hidden" } });
+    expect(reset.disabled).toBe(true);
+    confirm.mockRestore();
   });
 });

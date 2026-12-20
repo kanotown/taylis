@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.users.models import User
 from app.modules.users.schemas import USERNAME_PATTERN as USERNAME_PATTERN
@@ -125,3 +125,17 @@ def to_admin_out(user: User, *, totp_enabled: bool = False, private: bool = True
         last_login_at=user.last_login_at if private else None,
         last_active_at=user.last_active_at if private else None,
     )
+
+
+class DesktopPlacesReset(BaseModel):
+    """POST /admin/desktop-places/reset (2026-12-20, docs/MOBILE_UI.md §35.7)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # True: only count whose placements would go back (the confirmation), change nothing.
+    dry_run: bool = False
+
+
+class DesktopPlacesResetOut(BaseModel):
+    # The accounts that had placed something themselves (and, unless a dry run, no longer have).
+    count: int

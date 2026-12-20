@@ -12,12 +12,14 @@ from app.modules.admin.schemas import (
     AdminUserCreated,
     AdminUserOut,
     AdminUserUpdate,
+    DesktopPlacesReset,
+    DesktopPlacesResetOut,
     MergeChannelOut,
     TemporaryPasswordOut,
     to_admin_out,
 )
 from app.modules.admin.views import admin_rows
-from app.modules.auth.deps import ProfileEditor, UsersManager, UsersViewer
+from app.modules.auth.deps import ProfileEditor, UsersManager, UsersViewer, WorkspaceAdmin
 from app.modules.channels.models import Channel
 from app.modules.sso import config as sign_in
 from app.modules.sso import methods as sign_in_methods
@@ -112,3 +114,14 @@ async def merge_users(
     target = await merge.merge(db, actor, source_id, body.target_id, request.app.state.blobs)
     (row,) = await admin_rows(db, actor, [target], sign_in.from_state(request.app.state))
     return row
+
+
+@router.post("/desktop-places/reset", response_model=DesktopPlacesResetOut)
+async def reset_desktop_places(
+    actor: WorkspaceAdmin, body: DesktopPlacesReset, db: Db
+) -> DesktopPlacesResetOut:
+    """2026-12-20 (docs/MOBILE_UI.md §35.7) 「全員の配置を既定に戻す」: every account's own
+    placements of the desktop's places go (the rail's visibility, the order and the phones' tiles
+    stay). `dry_run` only counts (the confirmation)."""
+    count = await service.reset_desktop_places(db, actor, dry_run=body.dry_run)
+    return DesktopPlacesResetOut(count=count)
