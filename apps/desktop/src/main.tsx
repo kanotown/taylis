@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import { markStarted } from "./i18n";
 import { App } from "./ui/App";
+import { installCleanCopy } from "./ui/copyClean";
 import { AppController } from "./state/app";
 import { setUpShellLabels } from "./platform/background";
 import { guardFileDrops } from "./platform/fileDrops";
@@ -43,6 +44,8 @@ void controller.boot().finally(() => {
 });
 followVisualViewport();
 guardFileDrops();
+// A copy across messages leaves out their controls (the hover bar, the reaction chips; ui/copyClean.ts).
+installCleanCopy();
 // The tray menu, the macOS Window menu item and the Windows tray hint in the app's language (src-tauri/src/background.rs).
 setUpShellLabels();
 

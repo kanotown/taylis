@@ -53,6 +53,7 @@ import { intlLocale, t } from "../i18n";
 import { EmojiPicker, rememberEmoji, useRecentEmoji } from "./EmojiPicker";
 import { LinkCards } from "./MessageLinkCard";
 import { LONG_PRESS_MS, MessageActionsSheet, QuickReactionGlyph, quickReactions } from "./MessageActionsSheet";
+import { noCopy } from "./copyClean";
 import { AddEmojiDialog, CustomEmojiImage, customEmojiName } from "./customEmoji";
 import { reminderPresets, scheduleLabel, toLocalInput } from "./schedule";
 import { BOTTOM_SLACK_PX, jumpToLatestShown, ListAnchor, stillAtBottom, unseenBelow as countUnseen } from "./scrollAnchor";
@@ -1188,7 +1189,8 @@ const MessageRowView = memo(function MessageRowView({ controller, message, compa
         {(message.tasks?.length ?? 0) > 0 && !message.deleted && <MessageTaskChips controller={controller} tasks={message.tasks!} readOnly={readOnly} />}
         {(message.reply_count ?? 0) > 0 && onOpenThread && <ThreadSummaryLine message={message} store={store} onOpen={() => onOpenThread(message.id)} />}
         {reactions.length > 0 && (
-          <div className="mt-1.5 flex flex-wrap gap-1">
+          // Controls, not the message: left out of a selection and of a copy (copyClean.ts).
+          <div {...noCopy} className="mt-1.5 flex select-none flex-wrap gap-1">
             {reactions.map((reaction) => {
               const reacted = !!me && reaction.user_ids.includes(me.id);
               const names = reaction.user_ids.map((id) => store.users.get(id)?.display_name ?? "?").join("、");
@@ -1239,8 +1241,9 @@ const MessageRowView = memo(function MessageRowView({ controller, message, compa
       {!message.pending && !readOnly && (
         // Slack's bar: quick reactions, 「リアクションを追加」, the thread, 「あとで見る」, my edit, and 「その他」 (⋯) with the
         // rest (messageActions.ts, the same list as the long-press sheet). It stays shown while its menu or a popover
-        // opened from it is open (they sit in portals, outside the row's hover).
-        <div className={cn("row-actions pointer-events-none absolute -top-3.5 right-2 flex max-w-[calc(100%-1rem)] items-center gap-0.5 rounded-lg border border-line bg-canvas p-0.5 opacity-0 shadow-md transition-opacity", (pickerOpen || confirmDelete || remindOpen || menuOpen) && "pointer-events-auto opacity-100")}>
+        // opened from it is open (they sit in portals, outside the row's hover). In the page even while hidden: never
+        // selected or copied with the messages (copyClean.ts, 2026-12-20).
+        <div {...noCopy} className={cn("row-actions pointer-events-none absolute select-none -top-3.5 right-2 flex max-w-[calc(100%-1rem)] items-center gap-0.5 rounded-lg border border-line bg-canvas p-0.5 opacity-0 shadow-md transition-opacity", (pickerOpen || confirmDelete || remindOpen || menuOpen) && "pointer-events-auto opacity-100")}>
           {/* The first three I chose (M50), else the three I used last (then the defaults), as the phone sheet's six (M25).
               Left out on a narrow row (the thread pane): 「リアクションを追加」 still has them. */}
           {wideRow && quickReactions(recentEmoji, 3, chosenReactions, (name) => store.customEmoji.has(name)).map((emoji) => (
