@@ -6,7 +6,7 @@
  * `default_desktop_places` in the settings: the section is not shown.
  */
 import { LayoutGrid } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { AdminWorkspaceSettingsOut } from "../api/types";
 import type { AppController } from "../state/app";
@@ -43,7 +43,15 @@ export function WorkspacePlacesSection({ controller, settings, onSaved }: {
   const [draft, setDraft] = useState<Record<string, PlaceSpot>>(() => spotsOf(settings));
   const [busy, setBusy] = useState(false);
   const stored = settings.default_desktop_places;
-  useEffect(() => setDraft(spotsOf(settings)), [settings]);
+  // The draft starts again only when the saved spots change (saved here, put back, another administrator's save), not
+  // whenever the settings object does: a choice not saved yet stays (2026-12-20: CI caught the first one lost).
+  const storedKey = JSON.stringify(stored ?? null);
+  const seen = useRef(storedKey);
+  useEffect(() => {
+    if (seen.current === storedKey) return;
+    seen.current = storedKey;
+    setDraft(spotsOf(settings));
+  }, [storedKey, settings]);
 
   if (stored === undefined) return null; // a server before M258
   const rows = placeRows(controller);

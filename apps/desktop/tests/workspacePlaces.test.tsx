@@ -46,8 +46,9 @@ const BASE: AdminWorkspaceSettingsOut = {
 function setup(row: AdminWorkspaceSettingsOut) {
   let current = row;
   const adminUpdateWorkspaceSettings = vi.fn(async (patch: WorkspaceSettingsUpdate) => {
-    const items = patch.default_desktop_places?.items ?? [];
-    current = { ...current, default_desktop_places: items.length ? { items } : null };
+    const { default_desktop_places: places, ...rest } = patch;
+    current = { ...current, ...rest } as AdminWorkspaceSettingsOut;
+    if (places) current = { ...current, default_desktop_places: places.items?.length ? { items: places.items } : null };
     return current;
   });
   const api = { adminWorkspaceSettings: vi.fn(async () => current), adminUpdateWorkspaceSettings, channels: vi.fn(async () => []) };
@@ -98,5 +99,18 @@ describe("Administration → 設定 → アイコン列の既定", () => {
     setup(older as AdminWorkspaceSettingsOut);
     expect((await screen.findAllByText(/参加・退出/)).length).toBeGreaterThan(0);
     expect(screen.queryByRole("region", { name: "アイコン列の既定" })).toBeNull();
+  });
+
+  it("a choice not saved yet stays while another setting is saved (2026-12-20)", async () => {
+    const { api } = setup(BASE);
+    const section = await screen.findByRole("region", { name: "アイコン列の既定" });
+    const calendar = within(section.querySelector("[data-default-place='calendar']") as HTMLElement).getByRole("combobox") as HTMLSelectElement;
+    fireEvent.change(calendar, { target: { value: "hidden" } });
+    fireEvent.click(screen.getByRole("switch", { name: "参加・退出の表示" }));
+    await waitFor(() => expect(api.adminUpdateWorkspaceSettings).toHaveBeenCalledWith({ show_membership_messages: false }));
+    await waitFor(() => expect((screen.getByRole("switch", { name: "参加・退出の表示" }) as HTMLInputElement).disabled).toBe(false));
+    expect(calendar.value).toBe("hidden");
+    fireEvent.click(within(section).getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(api.adminUpdateWorkspaceSettings).toHaveBeenLastCalledWith({ default_desktop_places: { items: [{ key: "calendar", place: "hidden" }] } }));
   });
 });
