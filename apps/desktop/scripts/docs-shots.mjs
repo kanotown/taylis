@@ -140,7 +140,7 @@ async function click(label, { nth = 0, within = "body", wait = 900, button = "le
   await sleep(wait);
 }
 
-/** Opens a place (アクティビティ, カレンダー…): its icon in the rail, its sidebar row, or 「その他」 in the rail. */
+/** Opens a place (通知, カレンダー…): its icon in the rail, its sidebar row, or 「その他」 in the rail. */
 async function place(label, wait = 1800) {
   await settle();
   const where = await run(`(() => {
@@ -333,7 +333,7 @@ def("web-login", async () => {
 // Activity and threads first, before the shots below open (and so read) the conversations.
 def("web-activity", async () => {
   await viewport(NORMAL);
-  await place("アクティビティ");
+  await place("通知");
   await shot("web-activity", await rectOf("main"));
 });
 

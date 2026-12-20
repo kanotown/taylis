@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * M39 (Web): the activity, stage B, on the real MainScreen with a real SyncEngine and the fake server — the phone's
- * アクティビティ tab and the wide layout's 「アクティビティ」: filters, rows, dots, nothing read by looking, opening a row reads it, 「すべて既読にする」,
+ * 通知 tab and the wide layout's 「通知」: filters, rows, dots, nothing read by looking, opening a row reads it, 「すべて既読にする」,
  * paging, opening a row, the badges, and 「リアクションのバナー」 in the settings.
  */
 import { useSyncExternalStore } from "react";
@@ -106,7 +106,7 @@ const dots = (scope?: HTMLElement) => rows(scope).filter((row) => row.dataset["u
 it("the phone's activity tab: [すべて | メンション | スレッド | リアクション], rows newest first with their dots; looking reads nothing (2026-10-07): the dots and the badge stay", async () => {
   const { w, controller } = await setup();
   const readAt = w.server.activityReadAt.get(w.bob.id);
-  expect(tabButton("activity").getAttribute("aria-label")).toBe("アクティビティ（未読 3）");
+  expect(tabButton("activity").getAttribute("aria-label")).toBe("通知（未読 3）");
   expect(tabButton("activity").querySelector("[data-badge]")?.getAttribute("data-badge")).toBe("danger");
   await tap("activity");
   const activity = root("activity");
@@ -133,7 +133,7 @@ it("the phone's activity tab: [すべて | メンション | スレッド | リ�
   expect(dots(activity)).toBe(3);
   // Left and back: still unread.
   await tap("home");
-  expect(tabButton("activity").getAttribute("aria-label")).toBe("アクティビティ（未読 3）");
+  expect(tabButton("activity").getAttribute("aria-label")).toBe("通知（未読 3）");
   await tap("activity");
   await settle(w);
   expect(dots(root("activity"))).toBe(3);
@@ -286,19 +286,19 @@ it("a row opens its message: a mention in its conversation, a reply in its threa
   w.engine.stop();
 });
 
-it("the wide layout: 「アクティビティ」 in the sidebar with the same badge opens the same view; a row reveals its message in its conversation", async () => {
+it("the wide layout: 「通知」 in the sidebar with the same badge opens the same view; a row reveals its message in its conversation", async () => {
   compact = false;
   const { w } = await setup();
-  const entry = screen.getByRole("button", { name: "アクティビティ（未読 3）" });
+  const entry = screen.getByRole("button", { name: "通知（未読 3）" });
   expect(entry.querySelector("[data-badge]")?.getAttribute("data-badge")).toBe("danger");
   fireEvent.click(entry);
   await settle(w);
-  const view = screen.getByRole("region", { name: "アクティビティ" });
+  const view = screen.getByRole("region", { name: "通知" });
   expect(within(view).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["すべて", "メンション", "スレッド", "リアクション"]);
   expect(labels(view)).toHaveLength(3);
   fireEvent.click(rows(view)[1]!);
   await settle(w);
-  expect(screen.queryByRole("region", { name: "アクティビティ" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "通知" })).toBeNull();
   expect(document.querySelector(".timeline")).toBeTruthy();
   expect(w.engine.currentChannelId).toBe(w.channelId);
   w.engine.stop();
@@ -309,11 +309,11 @@ it("a server before M39: the wide sidebar keeps 「メンション」 (the menti
   const { w } = await setup({ activity: false });
   expect(w.store.activity).toBeNull();
   expect(screen.getByRole("button", { name: "メンション" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /^アクティビティ/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^通知(（|$)/ })).toBeNull();
   w.engine.stop();
 });
 
-it("「自分」: 「リアクションのバナー」 (off at first, 「オフでもアクティビティに表示されます」) is saved with PATCH /users/me", async () => {
+it("「自分」: 「リアクションのバナー」 (off at first, 「オフでも「通知」の一覧に表示されます」) is saved with PATCH /users/me", async () => {
   const { w, updates } = await setup();
   await tap("you");
   // M40: 「自分」 → 「通知」.
@@ -321,7 +321,7 @@ it("「自分」: 「リアクションのバナー」 (off at first, 「オフ�
   await flush();
   const you = root("you");
   const toggle = within(you).getByRole("switch", { name: /リアクションのバナー/ }) as HTMLInputElement;
-  expect(within(you).getByText("オフでもアクティビティに表示されます")).toBeTruthy();
+  expect(within(you).getByText("オフでも「通知」の一覧に表示されます")).toBeTruthy();
   expect(toggle.checked).toBe(false);
   fireEvent.click(toggle);
   await settle(w);
@@ -341,9 +341,9 @@ it("M76: a canvas that mentions me is a row (📝, 「Alice が「議事録」�
   await settle(w);
   // canvas.mentioned brings the badge from the server: four unread, a mention among them.
   expect(w.store.activity).toMatchObject({ unread_count: 4, mention_unread: true });
-  fireEvent.click(screen.getByRole("button", { name: "アクティビティ（未読 4）" }));
+  fireEvent.click(screen.getByRole("button", { name: "通知（未読 4）" }));
   await settle(w);
-  const view = screen.getByRole("region", { name: "アクティビティ" });
+  const view = screen.getByRole("region", { name: "通知" });
   expect(labels(view)[0]).toBe("未読 Alice が「議事録」であなたをメンションしました · #c");
   const row = rows(view)[0]!;
   expect(row.dataset["activity"]).toBe("canvas_mention");
@@ -382,7 +382,7 @@ it("M76: a canvas that mentions me is a row (📝, 「Alice が「議事録」�
   // The row opens the canvas: its conversation's 「キャンバス」 tab.
   fireEvent.click(rows(view)[0]!);
   await settle(w);
-  expect(screen.queryByRole("region", { name: "アクティビティ" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "通知" })).toBeNull();
   expect(w.engine.currentChannelId).toBe(w.channelId);
   expect(screen.getByRole("tab", { name: "キャンバス" }).getAttribute("aria-selected")).toBe("true");
   expect(controller.error).toBeNull();
@@ -414,7 +414,7 @@ it("2026-10-06 (§6.4): reading the mention's conversation and the reply's threa
   });
   await settle(w);
   expect(w.store.activity).toMatchObject({ unread_count: 2, mention_unread: false });
-  expect(tabButton("activity").getAttribute("aria-label")).toBe("アクティビティ（未読 2）");
+  expect(tabButton("activity").getAttribute("aria-label")).toBe("通知（未読 2）");
   expect(tabButton("activity").querySelector("[data-badge]")?.getAttribute("data-badge")).toBe("neutral");
   expect(labels(activity)).toEqual(["未読 Alice ほか 1 人が 🎉👍 · #c", "Alice がメンション · #c", "未読 Alice がスレッドに返信 · #c"]);
   // … and back to unread from before the mention (「ここから未読にする」 there): the list loads again, the dot is back.
@@ -439,21 +439,21 @@ it("2026-10-06 (§6.4): reading the mention's conversation and the reply's threa
     await w.engine.flushActivity();
   });
   expect(w.store.activity?.unread_count).toBe(2);
-  expect(tabButton("activity").getAttribute("aria-label")).toBe("アクティビティ（未読 2）");
+  expect(tabButton("activity").getAttribute("aria-label")).toBe("通知（未読 2）");
   w.engine.stop();
 });
 
 it("2026-10-06: the wide sidebar's badge follows reads in the conversation; a server without `read` keeps the old dots", async () => {
   compact = false;
   const { w, m1 } = await setup();
-  expect(screen.getByRole("button", { name: "アクティビティ（未読 3）" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "通知（未読 3）" })).toBeTruthy();
   const reply = w.server.channels.get(w.channelId)!.messages.find((m) => m.parent_id === m1.id && m.sender_id === w.alice.id)!;
   await act(async () => {
     w.server.markThreadRead(w.bob.id, m1.id, reply.seq);
     w.server.markRead(w.bob.id, w.channelId, w.server.channels.get(w.channelId)!.channel.last_seq);
   });
   await settle(w);
-  const entry = screen.getByRole("button", { name: "アクティビティ（未読 1）" });
+  const entry = screen.getByRole("button", { name: "通知（未読 1）" });
   expect(entry.querySelector("[data-badge]")?.getAttribute("data-badge")).toBe("neutral");
   w.engine.stop();
   cleanup();
@@ -465,8 +465,8 @@ it("2026-10-06: the wide sidebar's badge follows reads in the conversation; a se
     old.w.server.markRead(old.w.bob.id, old.w.channelId, old.w.server.channels.get(old.w.channelId)!.channel.last_seq);
   });
   await settle(old.w);
-  fireEvent.click(screen.getByRole("button", { name: "アクティビティ（未読 3）" }));
+  fireEvent.click(screen.getByRole("button", { name: "通知（未読 3）" }));
   await settle(old.w);
-  expect(dots(screen.getByRole("region", { name: "アクティビティ" }))).toBe(3);
+  expect(dots(screen.getByRole("region", { name: "通知" }))).toBe(3);
   old.w.engine.stop();
 });

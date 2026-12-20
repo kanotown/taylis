@@ -76,7 +76,7 @@ struct ThreadsListView: View {
             }
         }
         .listStyle(.plain)
-        .navigationTitle(embedded ? "アクティビティ" : "スレッド")
+        .navigationTitle(embedded ? ActivityRules.title : tr("スレッド"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

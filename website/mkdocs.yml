@@ -128,7 +128,7 @@ nav:
       - メッセージの書き方: guide/formatting.md
       - 絵文字とリアクション: guide/emoji.md
       - 検索: guide/search.md
-      - アクティビティと未読: guide/activity.md
+      - 通知と未読: guide/activity.md
       - ドキュメント: guide/docs.md
       - ドライブ: guide/drive.md
       - 写真のアルバム: guide/albums.md

@@ -33,7 +33,7 @@ struct MentionsView: View {
             }
         }
         .listStyle(.plain)
-        .navigationTitle(embedded ? "アクティビティ" : "メンション")
+        .navigationTitle(embedded ? ActivityRules.title : tr("メンション"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: controller.engine?.status.rawValue ?? "") { if items == nil { items = initial }; await load(more: false) } // a reconnect re-reads
         .refreshable { await load(more: false) }

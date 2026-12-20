@@ -398,7 +398,7 @@ struct NotificationSettingsView: View {
                         Task { _ = await controller.updateProfile(notifyReactions: on) }
                     }))
                 } footer: {
-                    Text("オフでもアクティビティに表示されます")
+                    Text("オフでも「通知」の一覧に表示されます")
                 }
             }
             // M56 (TASKS.md §5): task assignments and due dates; a server before M55 has no tasks.

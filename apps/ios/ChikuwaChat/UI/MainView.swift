@@ -449,7 +449,7 @@ struct MainView: View {
                 .badge(TabBadges.dms(Array(store.channels.values), meId: store.me?.id))
                 .tag(MainTab.dms)
             activityTab
-                .tabItem { Label("アクティビティ", systemImage: "bell") }
+                .tabItem { Label(ActivityRules.title, systemImage: "bell") }
                 .badge(activityBadge.count)
                 .tag(MainTab.activity)
             // 2026-10-27 (MOBILE_UI.md §6.2): the message search as a tab, on a stack of its own. Not `Tab(role:

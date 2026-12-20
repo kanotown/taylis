@@ -6,7 +6,7 @@
     <string name="activity_screen_done">対応済み</string>
     <string name="activity_screen_mentioned_you">%1$sがメンション</string>
     <string name="activity_screen_mentions_reactions_to_your_posts_and">メンション、自分の投稿へのリアクション、フォロー中のスレッドへの返信がここに集まります。</string>
-    <string name="activity_screen_no_activity_yet">まだアクティビティはありません</string>
+    <string name="activity_screen_no_activity_yet">まだ通知はありません</string>
     <string name="activity_screen_no_reactions_yet">まだリアクションはありません</string>
     <string name="activity_screen_no_thread_replies">スレッドへの返信はありません</string>
     <string name="activity_screen_operator_task">" · 担当者の作業"</string>
@@ -19,7 +19,7 @@
     <string name="activity_screen_no_unread">未読はありません</string>
     <string name="activity_screen_mark_all_read">すべて既読にする</string>
     <string name="activity_screen_unread_only">未読のみ</string>
-    <string name="activity_screen_no_unread_activity">未読のアクティビティはありません</string>
+    <string name="activity_screen_no_unread_activity">未読の通知はありません</string>
     <string name="activity_screen_when_someone_reacts_to_your_post">自分の投稿にほかの人がリアクションすると、ここに出ます。</string>
     <string name="activity_screen_when_someone_replies_in_a_thread">フォロー中のスレッドにほかの人が返信すると、ここに出ます。</string>
     <string name="ai_ai_is_not_available_right_now">AI は今使えません。管理者に確認してください</string>
@@ -511,7 +511,7 @@
     <string name="common_1_hour">1 時間</string>
     <string name="common_2_hours">2 時間</string>
     <string name="common_30_minutes">30 分</string>
-    <string name="common_activity">アクティビティ</string>
+    <string name="common_activity">通知</string>
     <string name="common_add">追加</string>
     <string name="common_add_deadline">締切を追加</string>
     <string name="common_add_event">予定を追加</string>
@@ -1724,7 +1724,7 @@
     <string name="you_screens_reset">元に戻す</string>
     <string name="you_screens_save_keywords">キーワードを保存</string>
     <string name="you_screens_showing_your_recently_used_emoji_for">いまは最近使った絵文字から並んでいます。</string>
-    <string name="you_screens_shown_in_activity_even_when_off">オフでもアクティビティに表示されます</string>
+    <string name="you_screens_shown_in_activity_even_when_off">オフでも「通知」の一覧に表示されます</string>
     <string name="you_screens_sign_in_asks_for_a_code">ログイン時に認証アプリのコードが必要です · 回復コード残り %1$s</string>
     <string name="you_screens_sign_in_with_this_name_from">。次からはこの名前でログインします</string>
     <string name="you_screens_sign_out">%1$s をログアウトしますか？</string>
@@ -1741,7 +1741,7 @@
     <string name="you_screens_that_device_will_have_to_sign">その端末では、もう一度ログインが必要になります。</string>
     <string name="you_screens_the_emoji_in_the_long_press">長押しのメニューに並ぶ絵文字です。すべての端末で同じになります。</string>
     <string name="you_screens_the_new_passwords_dont_match">新しいパスワードが一致しません</string>
-    <string name="you_screens_the_tiles_at_the_top_of">ホームの上に並ぶタイルです。すべての端末で同じになり、パソコンのサイドバーにも同じ順と表示が使われます。アクティビティは下のタブにいつもあります。</string>
+    <string name="you_screens_the_tiles_at_the_top_of">ホームの上に並ぶタイルです。すべての端末で同じになり、パソコンのサイドバーにも同じ順と表示が使われます。「通知」は下のタブにいつもあります。</string>
     <string name="you_screens_theme">テーマ</string>
     <string name="you_screens_this_account_signs_in_with_google">Google でログインするアカウントです（パスワードはありません）</string>
     <string name="you_screens_this_device">この端末</string>

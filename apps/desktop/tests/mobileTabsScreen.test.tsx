@@ -204,7 +204,7 @@ it("the bar shows on the tabs' roots and pushed lists, not in a conversation; th
   act(() => controller.setEditing(null));
   expect(bar()).toBeNull();
   expect(document.querySelector("[data-tab-root]")).toBeNull();
-  expect(screen.getByRole("button", { name: /^アクティビティ/ })).toBeTruthy(); // the wide sidebar's entry (M39)
+  expect(screen.getByRole("button", { name: /^通知(（|$)/ })).toBeTruthy(); // the wide sidebar's entry (M39)
   w.engine.stop();
 });
 
@@ -215,7 +215,7 @@ it.each([true, false])("badges (activity from the server: %s): DM counts unread 
   expect(w.store.activity === null).toBe(!activity);
   expect(tabButton("dm").getAttribute("aria-label")).toBe("DM（未読 1）");
   expect(tabButton("dm").querySelector("[data-badge]")?.textContent).toBe("1");
-  expect(tabButton("activity").getAttribute("aria-label")).toBe("アクティビティ（未読 1）");
+  expect(tabButton("activity").getAttribute("aria-label")).toBe("通知（未読 1）");
   expect(tabButton("activity").querySelector("[data-badge]")?.getAttribute("data-badge")).toBe("neutral");
   expect(tabButton("home").querySelector("[data-badge=dot]")).toBeNull();
 
@@ -226,7 +226,7 @@ it.each([true, false])("badges (activity from the server: %s): DM counts unread 
   });
   expect(w.store.getChannel(w.channelId)!.mentionCount).toBe(1);
   expect(tabButton("home").querySelector("[data-badge=dot]")).toBeTruthy();
-  expect(tabButton("activity").getAttribute("aria-label")).toBe("アクティビティ（未読 2）");
+  expect(tabButton("activity").getAttribute("aria-label")).toBe("通知（未読 2）");
   expect(tabButton("activity").querySelector("[data-badge]")?.getAttribute("data-badge")).toBe("danger");
   // A new DM message: the DM badge stays one conversation.
   await act(async () => {

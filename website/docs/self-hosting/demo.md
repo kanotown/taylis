@@ -48,7 +48,7 @@ docker compose -p taylis-demo -f docker-compose.yml -f docker-compose.prod.yml -
 ## 3. ログイン
 
 ブラウザで <http://localhost:18080/> を開き、`review` と表示されたパスワードでログインします。未読のチャンネルや
-アクティビティのメンション、左の「予約」「タスク」「カレンダー」などを見てみてください。管理画面は `tanaka` で
+「通知」のメンション、左の「予約」「タスク」「カレンダー」などを見てみてください。管理画面は `tanaka` で
 ログインすると開けます。
 
 ## やり直す・片付ける

@@ -65,7 +65,7 @@ Android は [Google Play](https://play.google.com/store/apps/details?id=jp.chiku
 ![Android の会話。メンション、タスク、ワークフローからの案内（デモのデータ）](../assets/screens/android-conversation.jpg){ .phone }
 </div>
 
-- 画面の下に「ホーム」「DM」「アクティビティ」「検索」「自分」の 5 つのタブがあります。設定は「自分」の中です。
+- 画面の下に「ホーム」「DM」「通知」「検索」「自分」の 5 つのタブがあります。設定は「自分」の中です。
 - iPad と Android のタブレットでは、一覧・会話・スレッドを横に並べた広い画面になります。
 - 初めてログインしたときに通知の許可を求められたら、「許可」を選んでください。
 

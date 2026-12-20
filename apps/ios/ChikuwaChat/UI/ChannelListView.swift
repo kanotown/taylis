@@ -10,7 +10,7 @@ struct ChannelListView: View {
     var onAllDms: () -> Void = {}
     /// The iPad's sidebar (MOBILE_UI.md §13): the row of what the detail column shows, highlighted.
     var current: String? = nil
-    /// The iPad's sidebar: 「アクティビティ」 as a row (the phone has its tab).
+    /// The iPad's sidebar: 「通知」 (the activity) as a row (the phone has its tab).
     var activity: SidebarActivity? = nil
     struct SidebarActivity {
         let count: Int
@@ -530,12 +530,12 @@ struct ChannelListView: View {
         RoundedRectangle(cornerRadius: 8, style: .continuous).fill(themeColors.soft).padding(.horizontal, 8)
     }
 
-    /// The sidebar's 「アクティビティ」 (the phone's tab), with its badge: red with a mention among its items.
+    /// The sidebar's 「通知」 (the activity, the phone's tab), with its badge: red with a mention among its items.
     private func activityRow(_ activity: SidebarActivity) -> some View {
         Button(action: activity.open) {
             HStack(spacing: 10) {
                 Image(systemName: "bell").font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary).frame(width: 22)
-                Text("アクティビティ").fontWeight(activity.count > 0 ? .semibold : .regular)
+                Text(ActivityRules.title).fontWeight(activity.count > 0 ? .semibold : .regular)
                 Spacer(minLength: 4)
                 if activity.count > 0 {
                     Text(activity.count > 99 ? "99+" : "\(activity.count)")
@@ -549,7 +549,7 @@ struct ChannelListView: View {
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
-        .accessibilityLabel("アクティビティ")
+        .accessibilityLabel(ActivityRules.title)
         .accessibilityValue(activity.count > 0 ? "未読 \(activity.count) 件" : "")
         .accessibilityAddTraits(activity.selected ? .isSelected : [])
         .listRowInsets(Self.rowInsets)

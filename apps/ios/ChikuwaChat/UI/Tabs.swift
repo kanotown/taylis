@@ -328,7 +328,7 @@ struct ActivityView: View {
                 ThreadsListView(controller: controller, embedded: true, onOpenConversation: onOpenThreadConversation)
             }
         }
-        .navigationTitle("アクティビティ")
+        .navigationTitle(ActivityRules.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 }

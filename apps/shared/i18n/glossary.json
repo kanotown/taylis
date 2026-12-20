@@ -20,7 +20,7 @@
     { "ja": "未読", "en": "Unread", "zh-Hans": "未读" },
     { "ja": "既読にする", "en": "Mark as read", "zh-Hans": "标为已读" },
     { "ja": "未読にする", "en": "Mark as unread", "zh-Hans": "标为未读" },
-    { "ja": "アクティビティ", "en": "Activity", "zh-Hans": "动态" },
+    { "ja": "通知（画面・タブ）", "en": "Activity", "zh-Hans": "动态", "note": "the screen of mentions, replies and reactions (the bell); ja 「アクティビティ」 until 2026-12-20 (users: hard to read for Japanese speakers; not 「お知らせ」, the announcements channel's name). Where it could be read as notifications in general, ja writes 「通知」の一覧" },
     { "ja": "ホーム", "en": "Home", "zh-Hans": "首页" },
     { "ja": "下書き", "en": "Drafts", "zh-Hans": "草稿" },
     { "ja": "保存済み / 保存", "en": "Saved / Save", "zh-Hans": "已保存 / 保存", "note": "the saved-items list (save for later)" },

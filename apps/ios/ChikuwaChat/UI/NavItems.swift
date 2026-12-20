@@ -15,7 +15,7 @@ enum NavItems {
 
     static var catalogue: [Entry] { [
         Entry(key: "threads", label: tr("スレッド"), visible: true, platforms: [.desktop, .mobile]),
-        Entry(key: "activity", label: tr("アクティビティ"), visible: true, platforms: [.desktop]),
+        Entry(key: "activity", label: ActivityRules.title, visible: true, platforms: [.desktop]),
         Entry(key: "times-feed", label: "Times", visible: true, platforms: [.mobile]),
         Entry(key: "drafts", label: tr("下書き"), visible: true, platforms: [.desktop, .mobile]),
         Entry(key: "saved", label: tr("保存済み"), mobileLabel: tr("保存"), visible: true, platforms: [.desktop, .mobile]),
@@ -140,7 +140,7 @@ struct HomeTilesSettingsView: View {
                     save(NavItems.reorder(full, order: keys, implemented: implemented))
                 }
             } footer: {
-                Text("ホームの上に並ぶタイルです。「編集」でドラッグして並べ替えます。すべての端末で同じになり、パソコンのサイドバーにも同じ順と表示が使われます。アクティビティは下のタブにいつもあります。")
+                Text("ホームの上に並ぶタイルです。「編集」でドラッグして並べ替えます。すべての端末で同じになり、パソコンのサイドバーにも同じ順と表示が使われます。「通知」は下のタブにいつもあります。")
             }
             Section {
                 Button("元に戻す") { Task { _ = await controller.setNavItems(nil) } }

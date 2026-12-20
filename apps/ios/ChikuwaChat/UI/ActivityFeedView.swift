@@ -63,7 +63,7 @@ struct ActivityFeedView: View {
                         }
                         .listRowSeparator(.hidden)
                     } else {
-                        ContentUnavailableView(unreadOnly ? tr("未読のアクティビティはありません") : ActivityRules.emptyText(filter), systemImage: "bell")
+                        ContentUnavailableView(unreadOnly ? tr("未読の通知はありません") : ActivityRules.emptyText(filter), systemImage: "bell")
                             .listRowSeparator(.hidden)
                     }
                 } else {
@@ -93,7 +93,7 @@ struct ActivityFeedView: View {
             .listStyle(.plain)
             .refreshable { await load(filter) }
         }
-        .navigationTitle("アクティビティ")
+        .navigationTitle(ActivityRules.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

@@ -52,7 +52,7 @@ describe("the rules", () => {
     expect(railReserved({ home: true, showChannels: true })).toBe(3 * one + RAIL_CUSTOMIZE_PITCH + 3);
   });
 
-  it("railLabel (2026-12-20): a long katakana name breaks at its set point (アクティ／ビティ), the rail 64 px", () => {
+  it("railLabel (2026-12-20): a long katakana name breaks at its set point (ドキュ／メント), the rail 64 px", () => {
     expect(PLACES_RAIL_WIDTH).toBe(64);
     const drawn = (label: string) => {
       const { container, unmount } = render(<span>{railLabel(label)}</span>);
@@ -60,14 +60,15 @@ describe("the rules", () => {
       unmount();
       return html;
     };
-    expect(drawn("アクティビティ")).toBe("<span>アクティ<wbr>ビティ</span>");
     expect(drawn("ドキュメント")).toBe("<span>ドキュ<wbr>メント</span>");
+    expect(drawn("リマインダー")).toBe("<span>リマイン<wbr>ダー</span>");
     // A word inside a longer name too; names without such a word, and other languages, as they are.
     expect(drawn("チャンネル一覧")).toBe("<span>チャン<wbr>ネル一覧</span>");
     expect(drawn("Times フィード")).toBe("<span>Times フィード</span>");
+    expect(drawn("通知")).toBe("<span>通知</span>");
     expect(drawn("Activity")).toBe("<span>Activity</span>");
     // The pattern is global: a second call still finds the word.
-    expect(drawn("アクティビティ")).toBe("<span>アクティ<wbr>ビティ</span>");
+    expect(drawn("ドキュメント")).toBe("<span>ドキュ<wbr>メント</span>");
   });
 
   it("railLayout: the rail's places in my order, the first `fit`; the hidden and the overflow under 「その他」; sidebar rows in neither", () => {
@@ -111,7 +112,7 @@ describe("the rules", () => {
 
   it("dragging a place (2026-10-13): it moves next to the target in nav_items' one order, the other slots kept; Times stays put", () => {
     const keys = (list: NavItem[] | null) => list?.map((item) => item.key);
-    // Before 「アクティビティ」: the phones' times-feed and the items this client does not draw keep their slots.
+    // Before 「通知」: the phones' times-feed and the items this client does not draw keep their slots.
     const moved = navItemsAfterPlaceDrop(null, DESKTOP_NAV_KEYS, "saved", "activity", false);
     expect(keys(moved)).toEqual(["threads", "saved", "activity", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks", "deadlines", "lending", "reservations", "times-feed", "attendance", "actions"]); // M170: 「備品」 (not drawn here) keeps its slot
     expect(moved!.every((item) => item.visible)).toBe(true);
@@ -145,7 +146,7 @@ describe("the rail", () => {
     const files = place("files", { label: "ファイル" });
     const places = [
       place("threads", { label: "スレッド", badge: { text: "3", tone: "neutral" }, active: true }),
-      place("activity", { label: "アクティビティ", icon: <Bell size={20} />, ariaLabel: "アクティビティ（未読 2）", badge: { text: "2", tone: "danger" } }),
+      place("activity", { label: "通知", icon: <Bell size={20} />, ariaLabel: "通知（未読 2）", badge: { text: "2", tone: "danger" } }),
       files,
       place("saved", { label: "保存済み", count: 4 }),
       place("drafts", { label: "下書き" }),
@@ -156,13 +157,13 @@ describe("the rail", () => {
     expect(threads.getAttribute("aria-current")).toBe("page");
     expect(threads.querySelector("[data-rail-box]")!.className).toContain("bg-sidebar-active");
     // 2026-12-19: each icon carries its name under it, two lines at most.
-    expect([...rail().querySelectorAll("button[data-nav-item] [data-rail-label]")].map((label) => label.textContent)).toEqual(["スレッド", "アクティビティ", "保存済み"]);
+    expect([...rail().querySelectorAll("button[data-nav-item] [data-rail-label]")].map((label) => label.textContent)).toEqual(["スレッド", "通知", "保存済み"]);
     expect(threads.querySelector("[data-rail-label]")!.className).toContain("line-clamp-2");
     expect(within(rail()).getByRole("button", { name: "その他" }).textContent).toBe("その他");
     expect(within(rail()).getByRole("button", { name: "項目の配置" }).textContent).toBe("項目の配置");
     expect(threads.querySelector("[data-badge]")!.textContent).toBe("3");
     expect(threads.querySelector("[data-badge]")!.getAttribute("data-badge")).toBe("neutral");
-    const activity = within(rail()).getByRole("button", { name: "アクティビティ（未読 2）" });
+    const activity = within(rail()).getByRole("button", { name: "通知（未読 2）" });
     expect(activity.getAttribute("aria-current")).toBeNull();
     expect(activity.querySelector('[data-badge="danger"]')!.textContent).toBe("2");
     // 「その他」 holds the hidden one (not the sidebar row) and opens it.
@@ -595,7 +596,7 @@ describe("the sidebar with the rail", () => {
     expect(setNavItems).toHaveBeenCalledTimes(1);
     cleanup();
     draw(controller, handlers());
-    // 「DM」 keeps the top: 「アクティビティ」 is the first that moves.
+    // 「DM」 keeps the top: 「通知」 is the first that moves.
     expect(railKeys().slice(0, 3)).toEqual(["dms", "drive", "activity"]);
     const last = await openMenuOn(railOf().querySelector<HTMLElement>('[data-nav-item="calendar"]')!);
     expect(within(last).getByRole("menuitem", { name: "下へ" }).hasAttribute("data-disabled")).toBe(true);

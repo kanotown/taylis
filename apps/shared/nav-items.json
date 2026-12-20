@@ -12,7 +12,7 @@
     },
     {
       "key": "activity",
-      "label": "アクティビティ",
+      "label": "通知",
       "visible": true,
       "platforms": [
         "desktop"

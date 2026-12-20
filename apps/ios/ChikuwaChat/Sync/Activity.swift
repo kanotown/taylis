@@ -14,6 +14,9 @@ protocol ActivityApi: AnyObject {
 /// M39, the activity (MOBILE_UI.md §6.4 stage B, §7.2): the pure rules of the list, its badge and its read position
 /// (the same rules as the web's ui/activity.ts).
 enum ActivityRules {
+    /// The screen's name: 「通知」 in Japanese (「アクティビティ」 until 2026-12-20, MOBILE_UI.md §35.8), "Activity" in English.
+    /// Keyed: the catalogue's 「通知」 is the settings' "Notifications".
+    static var title: String { tr(LocalizedStringResource("activity.title", defaultValue: "通知")) }  // i18n-ignore: keyed (activity.title)
     /// The filters in the order the tab shows them (the GET /activity `filter` values).
     static let filters = ["all", "mentions", "threads", "reactions"]
     static let kinds: Set<String> = ["mention", "reaction", "thread_reply", "canvas_mention", "reservation", "page_mention", "page_shared",
@@ -34,7 +37,7 @@ enum ActivityRules {
         case "mentions": tr("まだメンションはありません")
         case "threads": tr("フォロー中のスレッドへの返信はまだありません")
         case "reactions": tr("自分の投稿へのリアクションはまだありません")
-        default: tr("まだアクティビティはありません")
+        default: tr("まだ通知はありません")
         }
     }
 

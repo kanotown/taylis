@@ -1,5 +1,5 @@
 /**
- * The places rail (2026-10-12, docs/MOBILE_UI.md §18): the sidebar's menu items (スレッド, アクティビティ, ファイル,
+ * The places rail (2026-10-12, docs/MOBILE_UI.md §18): the sidebar's menu items (スレッド, 通知, ファイル,
  * キャンバス, ドキュメント, カレンダー…) as a narrow column of icons left of the conversation list, so the list starts with the
  * channels (Slack). Each icon names itself in a tooltip on hover and keyboard focus, carries its unread badge and is
  * highlighted while its page is open. Each place stands where I put it (UserMe.desktop_places, §18.2): in the rail (as
@@ -58,7 +58,7 @@ export interface Place {
   active: boolean;
   /** The tooltip's second line (what the page holds). */
   hint?: string;
-  /** The accessible name when it says more than the label (アクティビティ（未読 3）). */
+  /** The accessible name when it says more than the label (通知（未読 3）). */
   ariaLabel?: string;
   badge?: PlaceBadge | null;
   /** A quiet number for the tooltip and the menu (saved, who is in the room). */
@@ -151,7 +151,6 @@ const LABEL_STYLE = { width: LABEL_WIDTH } as const;
  * Without a point it broke where the line ended (「アクティビテ／ィ」, a small 「ィ」 alone). A name that fits stays one line.
  */
 const RAIL_BREAKS: ReadonlyArray<readonly [string, string]> = [
-  ["アクティビティ", "アクティ|ビティ"],
   ["ドキュメント", "ドキュ|メント"],
   ["リマインダー", "リマイン|ダー"],
   ["カレンダー", "カレン|ダー"],

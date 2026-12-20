@@ -20,7 +20,7 @@ interface CatalogueItem {
 
 export const NAV_CATALOGUE: readonly CatalogueItem[] = [
   { key: "threads", label: "スレッド", visible: true, platforms: ["desktop", "mobile"] },
-  { key: "activity", label: "アクティビティ", visible: true, platforms: ["desktop"] },
+  { key: "activity", label: "通知", visible: true, platforms: ["desktop"] },
   { key: "times-feed", label: "Times", visible: true, platforms: ["mobile"] },
   { key: "drafts", label: "下書き", visible: true, platforms: ["desktop", "mobile"] },
   { key: "saved", label: "保存済み", visible: true, platforms: ["desktop", "mobile"] },
