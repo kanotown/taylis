@@ -15,7 +15,7 @@ import type { AppController } from "../src/state/app";
 import { Store } from "../src/sync/store";
 import { chosenSpot, defaultSpot, type DesktopPlaces, navItemsAfterPlaceDrop, placeMovable, type PlaceSpot, railShown, shownSpot, withRail, withSpot } from "../src/ui/desktopPlaces";
 import { DESKTOP_NAV_KEYS, fullNavItems, type NavItem, NAV_ORDER } from "../src/ui/navItems";
-import { type Place, PlacesRail, RAIL_CUSTOMIZE_PITCH, RAIL_ITEM_PITCH, railFit, railLayout, railReserved, strongestBadge } from "../src/ui/PlacesRail";
+import { type Place, PlacesRail, RAIL_CUSTOMIZE_PITCH, railFit, railLayout, railPitch, railReserved, strongestBadge } from "../src/ui/PlacesRail";
 import { Sidebar } from "../src/ui/Sidebar";
 import { FakeServer } from "./fakeServer";
 
@@ -31,18 +31,25 @@ const spots = (map: Record<string, PlaceSpot>, fallback: PlaceSpot = "rail") => 
 
 describe("the rules", () => {
   it("railFit: all while not laid out; else as many as fit above 「その他」 and the customise button", () => {
-    expect(railFit(12, 0)).toBe(12);
-    // 2026-12-19: a place is 58 px with its name (two lines at most), 「その他」 too, the customise button 42 px. 16 px of
-    // padding: 600 px hold (600 - 16 - 58 - 42) / 58 = 8 places.
-    expect(railReserved()).toBe(RAIL_ITEM_PITCH + RAIL_CUSTOMIZE_PITCH);
-    expect(railFit(12, 600)).toBe(8);
-    expect(railFit(5, 600)).toBe(5);
-    expect(railFit(12, 16 + railReserved() + 3 * RAIL_ITEM_PITCH)).toBe(3);
-    expect(railFit(12, 50)).toBe(0);
+    const one = railPitch(1);
+    const two = railPitch(2);
+    // 2026-12-20: a place is as tall as its name, the name and the next icon 8 px apart: 50 px with a one-line name, 62 with
+    // two (never more: railPitch(3) is two's). 「その他」 50 px, the customise button 42 px, 16 px of padding.
+    expect([one, two, railPitch(3)]).toEqual([50, 62, 62]);
+    expect(railFit(Array(12).fill(one), 0)).toBe(12);
+    expect(railReserved()).toBe(one + RAIL_CUSTOMIZE_PITCH);
+    // 600 px: (600 - 16 - 50 - 42) = 492 px hold 9 one-line places, 7 two-line ones.
+    expect(railFit(Array(12).fill(one), 600)).toBe(9);
+    expect(railFit(Array(12).fill(two), 600)).toBe(7);
+    expect(railFit(Array(5).fill(one), 600)).toBe(5);
+    // In order: a two-line name that does not fit stops the rail there, a shorter one after it is not pulled up.
+    expect(railFit([one, two, one], 16 + railReserved() + one + two)).toBe(2);
+    expect(railFit([one, two, one], 16 + railReserved() + one + two - 1)).toBe(1);
+    expect(railFit(Array(12).fill(one), 50)).toBe(0);
     // Without the customise button (a server without the setting) its room goes to the places.
-    expect(railFit(12, 16 + RAIL_ITEM_PITCH + 3 * RAIL_ITEM_PITCH, railReserved({ customize: false }))).toBe(3);
+    expect(railFit(Array(12).fill(one), 16 + one + 3 * one, railReserved({ customize: false }))).toBe(3);
     // 「ホーム」 (with 「DM」 in the rail) and Docs' 「チャンネル一覧を表示」 with its line take room at the top.
-    expect(railReserved({ home: true, showChannels: true })).toBe(3 * RAIL_ITEM_PITCH + RAIL_CUSTOMIZE_PITCH + 3);
+    expect(railReserved({ home: true, showChannels: true })).toBe(3 * one + RAIL_CUSTOMIZE_PITCH + 3);
   });
 
   it("railLayout: the rail's places in my order, the first `fit`; the hidden and the overflow under 「その他」; sidebar rows in neither", () => {
@@ -191,8 +198,25 @@ describe("the rail", () => {
     expect(rail().querySelector("[draggable]")).toBeNull();
   });
 
+  it("2026-12-20: a place is as tall as its name; what fits follows the names measured off screen (two lines take 12 px more)", () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(16 + railReserved() + 3 * railPitch(1));
+    const places = [place("a"), place("b", { label: "Related research" }), place("c")];
+    const view = render(<PlacesRail places={places} spotOf={spots({})} onPlace={vi.fn()} />);
+    expect(railKeys()).toEqual(["a", "b", "c"]); // jsdom lays nothing out: every name measures one line
+    // The measuring copies are out of the accessibility tree and out of the rail's buttons.
+    const copies = rail().querySelector<HTMLElement>("[data-rail-measure]")!.parentElement!;
+    expect(copies.getAttribute("aria-hidden")).toBe("true");
+    expect(copies.className).toContain("invisible");
+    view.unmount();
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.railMeasure === "b" ? 24 : 12;
+    });
+    render(<PlacesRail places={places} spotOf={spots({})} onPlace={vi.fn()} />);
+    expect(railKeys()).toEqual(["a", "b"]);
+  });
+
   it("a short window: the icons that do not fit go under 「その他」, which then carries their badge and highlight", async () => {
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(16 + railReserved() + 2 * RAIL_ITEM_PITCH);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(16 + railReserved() + 2 * railPitch(1));
     const places = [place("a"), place("b"), place("c", { badge: { text: "1", tone: "danger" } }), place("d", { active: true })];
     render(<PlacesRail places={places} spotOf={spots({})} onPlace={vi.fn()} />);
     expect(railKeys()).toEqual(["a", "b"]);

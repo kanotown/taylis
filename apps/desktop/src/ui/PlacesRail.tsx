@@ -23,8 +23,14 @@ import { type MessageKey, t } from "../i18n";
 
 /** The rail's width (px); MainScreen adds it to the sidebar's column. 52 until 2026-12-19 (icons without names). */
 export const PLACES_RAIL_WIDTH = 76;
-/** One place's height plus the gap under it (px): h-14 (the icon and two lines of its name) and gap-0.5. */
-export const RAIL_ITEM_PITCH = 58;
+/** One line of a place's name (px, leading-[12px]). */
+export const RAIL_LINE = 12;
+/**
+ * A place without its name, with the gap under it (px): pt-0.5, the 28 px box, gap-0.5, pb-1 and the rail's gap-0.5.
+ * 2026-12-20: a place is as tall as its name (one line or two), so the name and the next icon are always 8 px apart (Slack);
+ * until then every place was 56 px and a one-line name left 12 px more under it than a two-line one.
+ */
+export const RAIL_ITEM_BASE = 38;
 /** The customise button's height plus its gap (px): h-10 (a small icon and one line). */
 export const RAIL_CUSTOMIZE_PITCH = 42;
 /** The rail's padding, top and bottom together (py-2). */
@@ -77,17 +83,31 @@ export function spotLabel(spot: PlaceSpot): string {
  * at the top 「チャンネル一覧を表示」 with its line (Docs) and 「ホーム」 (with 「DM」 in the rail).
  */
 export function railReserved({ customize = true, showChannels = false, home = false }: { customize?: boolean; showChannels?: boolean; home?: boolean } = {}): number {
-  return RAIL_ITEM_PITCH + (customize ? RAIL_CUSTOMIZE_PITCH : 0) + (showChannels ? RAIL_ITEM_PITCH + 3 : 0) + (home ? RAIL_ITEM_PITCH : 0);
+  // Their names are one line in every language (その他 / ホーム / チャンネル).
+  const one = railPitch(1);
+  return one + (customize ? RAIL_CUSTOMIZE_PITCH : 0) + (showChannels ? one + 3 : 0) + (home ? one : 0);
+}
+
+/** What a place takes in the rail (px, with its gap) with a name of `lines` lines (one or two). */
+export function railPitch(lines: number): number {
+  return RAIL_ITEM_BASE + Math.min(2, Math.max(1, lines)) * RAIL_LINE;
 }
 
 /**
- * How many of `count` rail places fit a rail `height` px tall, with the fixed buttons (`reserved` px, railReserved) around
- * them. 0 or less (not laid out yet, a test's DOM) counts as tall enough for all.
+ * How many of the rail's places (each taking its `pitches` px, railPitch, in order) fit a rail `height` px tall, with the
+ * fixed buttons (`reserved` px, railReserved) around them. 0 or less (not laid out yet, a test's DOM) counts as tall enough
+ * for all.
  */
-export function railFit(count: number, height: number, reserved = railReserved()): number {
-  if (!(height > 0)) return count;
-  const room = height - RAIL_PADDING - reserved;
-  return Math.max(0, Math.min(count, Math.floor(room / RAIL_ITEM_PITCH)));
+export function railFit(pitches: readonly number[], height: number, reserved = railReserved()): number {
+  if (!(height > 0)) return pitches.length;
+  let room = height - RAIL_PADDING - reserved;
+  let fit = 0;
+  for (const pitch of pitches) {
+    if (pitch > room) break;
+    room -= pitch;
+    fit += 1;
+  }
+  return fit;
 }
 
 /**
@@ -108,13 +128,15 @@ export function strongestBadge(places: readonly Place[]): PlaceBadge["tone"] | n
 
 /**
  * One place: the icon in its box (which takes the highlight and the badge) and the name under it, at most two lines
- * (`line-clamp-2`: a longer name ends in …, never a third line). The button is the hit area and the focus ring.
+ * (`line-clamp-2`: a longer name ends in …, never a third line). The button is the hit area and the focus ring; it is as
+ * tall as its name (RAIL_ITEM_BASE).
  */
-const ITEM = "group relative flex h-14 w-[70px] shrink-0 flex-col items-center gap-0.5 rounded-lg pt-0.5 text-sidebar-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
+const ITEM = "group relative flex w-[70px] shrink-0 flex-col items-center gap-0.5 rounded-lg pb-1 pt-0.5 text-sidebar-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
 const BOX = "relative flex h-7 w-10 shrink-0 items-center justify-center rounded-lg transition-colors [&>svg]:h-[18px] [&>svg]:w-[18px]";
-// Lines break at spaces first (「Times フィード」 → Times / フィード, not inside the katakana); a word longer than the line
-// breaks where it must.
-const LABEL = "line-clamp-2 w-full px-0.5 text-center text-[10px] font-medium leading-[12px] [overflow-wrap:anywhere] [word-break:keep-all]";
+// Lines break at spaces first (not inside the katakana of 「Times フィード」); a word longer than the line breaks where it
+// must. 2026-12-20: the name may use 74 px of the rail's 76 (2 px past the button on each side), so a seven-letter name
+// (「アクティビティ」, 70 px at 10 px) stays on one line; at 66 px its 「ィ」 went to a second line alone.
+const LABEL = "-mx-0.5 line-clamp-2 w-[74px] text-center text-[10px] font-medium leading-[12px] [overflow-wrap:anywhere] [word-break:keep-all]";
 const IDLE = "group-hover:bg-sidebar-hover group-hover:text-sidebar-strong";
 const ACTIVE = "bg-sidebar-active text-sidebar-active-fg";
 /** 「ホーム」 / 「DM」 while a page is open: their list is in the sidebar, the page has the fill (a thin outline here). */
@@ -171,8 +193,31 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
     return () => observer.disconnect();
   }, []);
   const reserved = railReserved({ customize: !!onPlace, showChannels: !!onShowChannels, home: !!home });
-  const railCount = places.filter((place) => spotOf(place.key) === "rail").length;
-  const { rail, more } = railLayout(places, spotOf, railFit(railCount, height, reserved));
+  // How many lines each rail place's name takes, measured off screen (in the open place's bolder weight); one not measured
+  // yet counts as two.
+  const railPlaces = places.filter((place) => spotOf(place.key) === "rail");
+  const measurer = useRef<HTMLDivElement>(null);
+  const [lines, setLines] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const labels = railPlaces.map((place) => `${place.key}\u0000${place.label}`).join("\u0001");
+  useLayoutEffect(() => {
+    const box = measurer.current;
+    if (!box) return;
+    let live = true;
+    const measure = () => {
+      if (!live) return;
+      const next = new Map<string, number>();
+      for (const span of box.querySelectorAll<HTMLElement>("[data-rail-measure]")) next.set(span.dataset.railMeasure!, span.offsetHeight > RAIL_LINE ? 2 : 1);
+      setLines((current) => (current.size === next.size && [...next].every(([key, count]) => current.get(key) === count) ? current : next));
+    };
+    measure();
+    // A web font arriving later can change the widths.
+    void document.fonts?.ready.then(measure);
+    return () => {
+      live = false;
+    };
+  }, [labels]);
+  const pitches = railPlaces.map((place) => railPitch(lines.get(place.key) ?? 2));
+  const { rail, more } = railLayout(places, spotOf, railFit(pitches, height, reserved));
   const moreActive = more.some((place) => place.active);
   const moreBadge = strongestBadge(more);
   // One tab stop: the open place's icon, else the first one.
@@ -204,9 +249,16 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
       aria-orientation="vertical"
       data-places-rail=""
       onKeyDownCapture={onKeyDownCapture}
-      className="flex h-full min-h-0 shrink-0 flex-col items-center gap-0.5 overflow-hidden border-r border-sidebar-line py-2"
+      className="relative flex h-full min-h-0 shrink-0 flex-col items-center gap-0.5 overflow-hidden border-r border-sidebar-line py-2"
       style={{ width: PLACES_RAIL_WIDTH }}
     >
+      <div ref={measurer} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0">
+        {railPlaces.map((place) => (
+          <span key={place.key} data-rail-measure={place.key} className={cn(LABEL, "mx-0 font-semibold")}>
+            {place.label}
+          </span>
+        ))}
+      </div>
       <Tooltip.Provider delayDuration={250} disableHoverableContent>
         {onShowChannels && (
           <>
