@@ -38,6 +38,7 @@ import {
 } from "../src/ui/docsLayout";
 import { DocsSidePane, separatorStep } from "../src/ui/DocsPanes";
 import { MainScreen } from "../src/ui/MainScreen";
+import { PLACES_RAIL_WIDTH } from "../src/ui/PlacesRail";
 import { paneLayout } from "../src/ui/paneLayout";
 import { clearScrollMemories } from "../src/ui/scrollMemory";
 import { world, type World } from "./unreadWorld";
@@ -289,13 +290,13 @@ describe("the channel list in Docs (MainScreen)", () => {
   it("folds to the rail in Docs: the page gets the room, the title row keeps its width, 「チャンネル一覧を表示」 brings it back", async () => {
     const { w, controller, page } = await setup();
     expect(channelList()).toBeTruthy();
-    expect(root().style.getPropertyValue("--sidebar-w")).toBe("336px");
-    expect(titleLeft().style.width).toBe("336px");
+    expect(root().style.getPropertyValue("--sidebar-w")).toBe(`${260 + PLACES_RAIL_WIDTH}px`);
+    expect(titleLeft().style.width).toBe(`${260 + PLACES_RAIL_WIDTH}px`);
     await openDocs(w, controller, page.id);
     expect(channelList()).toBeNull();
     expect(column().hasAttribute("data-rail-only")).toBe(true);
-    expect(root().style.getPropertyValue("--sidebar-w")).toBe("76px");
-    expect(titleLeft().style.width).toBe("336px");
+    expect(root().style.getPropertyValue("--sidebar-w")).toBe(`${PLACES_RAIL_WIDTH}px`);
+    expect(titleLeft().style.width).toBe(`${260 + PLACES_RAIL_WIDTH}px`);
     // No sidebar to drag in Docs.
     expect(screen.queryByRole("separator", { name: "サイドバーの幅" })).toBeNull();
     // Places kept as sidebar rows (スレッド, 下書き) stand in the rail meanwhile.
@@ -304,7 +305,7 @@ describe("the channel list in Docs (MainScreen)", () => {
     fireEvent.click(within(column()).getByRole("button", { name: /チャンネル一覧を表示/ }));
     await settle(w);
     expect(channelList()).toBeTruthy();
-    expect(root().style.getPropertyValue("--sidebar-w")).toBe("336px");
+    expect(root().style.getPropertyValue("--sidebar-w")).toBe(`${260 + PLACES_RAIL_WIDTH}px`);
     expect(localStorage.getItem("chikuwa.prefs.docsAppSidebar")).toBe("full");
     // The tree's header has the switch too, now 「隠す」; ⌘⇧\ folds it again.
     const tree = screen.getByRole("complementary", { name: "ドキュメント" });

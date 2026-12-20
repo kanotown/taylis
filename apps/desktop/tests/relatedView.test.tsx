@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * M253 (docs/AI.md §15.17): 「関連研究」 — the databases the paper tasks I can see fill (a tab each), the tasks beside the one
- * on screen, my tasks filling none, and 「論文のしごとを追加」 (the channel first, then the form adding only to it).
+ * on screen, my tasks filling none, and 「論文の仕事を追加」 (the channel first, then the form adding only to it).
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -115,7 +115,7 @@ describe("the place 「関連研究」 (M253)", () => {
         task(),
         task({ id: "task-2", name: "ボブの論文", channel_id: "ch-times-bob", owner_id: BOB, can_manage: false }),
         task({ id: "task-3", name: "別の表", database_id: "db-other", database_title: "読書会", owner_id: BOB, can_manage: false }),
-        task({ id: "task-4", name: "表の無いしごと", database_id: null, database_title: null, post_to_channel: true }),
+        task({ id: "task-4", name: "表の無い仕事", database_id: null, database_title: null, post_to_channel: true }),
       ],
     });
     await settle();
@@ -123,7 +123,7 @@ describe("the place 「関連研究」 (M253)", () => {
     const tabs = within(screen.getByRole("tablist", { name: "データベース" })).getAllByRole("tab");
     expect(tabs.map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([["関連研究データベース", "true"], ["読書会", "false"]]);
     expect(screen.getByTestId("database-view").dataset.database).toBe("db-papers");
-    const list = screen.getByRole("list", { name: "このデータベースに足す論文のしごと" });
+    const list = screen.getByRole("list", { name: "このデータベースに足す論文の仕事" });
     const rows = within(list).getAllByTestId("ai-task-row");
     expect(rows.map((row) => row.textContent)).toEqual([expect.stringContaining("論文ピックアップ"), expect.stringContaining("ボブの論文")]);
     expect(rows[0]!.textContent).toContain("#times-me");
@@ -131,8 +131,8 @@ describe("the place 「関連研究」 (M253)", () => {
     expect(within(rows[0]!).getByRole("button", { name: /今すぐ足す/ })).toBeTruthy();
     expect(within(rows[1]!).queryByRole("button")).toBeNull();
     // My task that fills no database comes last, to be given one.
-    const others = screen.getByRole("list", { name: "データベースに足していない自分のしごと" });
-    expect(within(others).getByTestId("ai-task-row").textContent).toContain("表の無いしごと");
+    const others = screen.getByRole("list", { name: "データベースに足していない自分の仕事" });
+    expect(within(others).getByTestId("ai-task-row").textContent).toContain("表の無い仕事");
 
     fireEvent.click(screen.getByRole("button", { name: "行を開く" }));
     expect(requestOpenPage).toHaveBeenCalledWith("row-1");
@@ -141,14 +141,14 @@ describe("the place 「関連研究」 (M253)", () => {
 
     fireEvent.click(tabs[1]!);
     expect(screen.getByTestId("database-view").dataset.database).toBe("db-other");
-    const otherList = screen.getByRole("list", { name: "このデータベースに足す論文のしごと" });
+    const otherList = screen.getByRole("list", { name: "このデータベースに足す論文の仕事" });
     expect(within(otherList).getAllByTestId("ai-task-row").map((row) => row.textContent)).toEqual([expect.stringContaining("別の表")]);
   });
 
   it("with no database yet it says how to start one, and an old server says it is too old", async () => {
     setup({ tasks: [] });
     await settle();
-    expect(screen.getByTestId("related-empty").textContent).toContain("論文のしごとで「データベース」を選ぶと");
+    expect(screen.getByTestId("related-empty").textContent).toContain("論文の仕事で「データベース」を選ぶと");
     expect(screen.queryByTestId("database-view")).toBeNull();
     cleanup();
     setup({ tasks: new ApiError(404, "not_found", "Not Found") });
@@ -156,21 +156,21 @@ describe("the place 「関連研究」 (M253)", () => {
     expect(screen.getByText(/このサーバはまだ関連研究に対応していません/)).toBeTruthy();
   });
 
-  it("「論文のしごとを追加」 asks for the channel, then starts the form adding only to the database on screen", async () => {
+  it("「論文の仕事を追加」 asks for the channel, then starts the form adding only to the database on screen", async () => {
     const { api } = setup({
       tasks: [task()],
       pages: [{ id: "db-papers", kind: "database", title: "関連研究データベース", my_level: "edit" }],
     });
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: /論文のしごとを追加/ }));
-    const picker = screen.getByRole("dialog", { name: "どのチャンネルのしごとにしますか" });
+    fireEvent.click(screen.getByRole("button", { name: /論文の仕事を追加/ }));
+    const picker = screen.getByRole("dialog", { name: "どのチャンネルの仕事にしますか" });
     const select = within(picker).getByRole("combobox", { name: "チャンネル" }) as HTMLSelectElement;
     // Only channels I may post in (not times-bob, which I am not in); my last task's channel first.
     expect([...select.options].map((option) => option.textContent)).toEqual(["#lab", "#times-me"]);
     expect(select.value).toBe("ch-times-me");
     fireEvent.change(select, { target: { value: "ch-lab" } });
     fireEvent.click(within(picker).getByRole("button", { name: "次へ" }));
-    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    const dialog = screen.getByRole("dialog", { name: "定期の仕事を追加" });
     expect((within(dialog).getByTestId("ai-task-database-select") as HTMLSelectElement).value).toBe("db-papers");
     expect((within(dialog).getByTestId("ai-task-database-only") as HTMLInputElement).checked).toBe(true);
     fireEvent.change(within(dialog).getByLabelText(/検索の語/), { target: { value: "dental 3D" } });

@@ -115,7 +115,7 @@ import { canManageChannelByRight } from "./roles";
 // "attendance" (M140): 「在室状況」, the workspace's board (docs/PRESENCE.md §7).
 // "lending" (M170): 「備品」, the workspace's equipment lending (docs/LENDING.md §12.2).
 // "drive" (M161): 「ドライブ」, the locations and their folders (docs/DRIVE.md §17).
-// "ai-jobs" (M252): 「AI のしごと」, my requests to the AI in my own words (docs/AI.md §18.5).
+// "ai-jobs" (M252): 「AI の仕事」, my requests to the AI in my own words (docs/AI.md §18.5).
 // "related" (M253): 「関連研究」, the databases the AI's paper tasks fill (docs/AI.md §15.17).
 const CENTRE_VIEWS = ["channel", "threads", "saved", "activity", "drafts", "files", "reminders", "search", "canvases", "calendar", "tasks", "deadlines", "times", "reservations", "lending", "docs", "attendance", "actions", "drive", "ai-jobs", "related"] as const;
 type CentreView = (typeof CENTRE_VIEWS)[number];

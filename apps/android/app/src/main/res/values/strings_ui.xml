@@ -36,7 +36,7 @@
     <string name="ai_tasks_database_pending">データベースに追加中</string>
     <string name="ai_tasks_database_unreadable">（読めないデータベース）</string>
     <string name="ai_tasks_delete_confirm">削除する</string>
-    <string name="ai_tasks_delete_note">これまでの投稿は残ります。投稿した論文の記録も消えるので、同じしごとを作り直すと同じ論文をもう一度紹介することがあります。</string>
+    <string name="ai_tasks_delete_note">これまでの投稿は残ります。投稿した論文の記録も消えるので、同じ仕事を作り直すと同じ論文をもう一度紹介することがあります。</string>
     <string name="ai_tasks_delete_title">「%1$s」を削除しますか？</string>
     <string name="ai_tasks_deleted">削除しました</string>
     <string name="ai_tasks_edit_elsewhere">追加・編集はパソコンか Web のチャンネルの設定から</string>
@@ -60,7 +60,7 @@
     <string name="ai_tasks_status_failed">失敗</string>
     <string name="ai_tasks_status_posted">投稿しました</string>
     <string name="ai_tasks_status_added">データベースに足しました</string>
-    <string name="ai_tasks_title">AI の定期のしごと</string>
+    <string name="ai_tasks_title">AI の定期の仕事</string>
     <string name="ai_this_months_ai_budget_has_been">今月の AI の予算の上限に達しました。来月まで要約は使えません</string>
     <string name="ai_views_and">" と "</string>
     <string name="ai_views_cant_ask_ai_right_now">今は AI に聞けません</string>

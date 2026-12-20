@@ -1,5 +1,5 @@
 /**
- * M196 (docs/AI.md §15): 管理 →「AI」→ a bot's 「定期のしごと」 (scheduled tasks; for now the paper digest): the list
+ * M196 (docs/AI.md §15): 管理 →「AI」→ a bot's 「定期の仕事」 (scheduled tasks; for now the paper digest): the list
  * (schedule, channel, next and last run with its cost or error), the create / edit form (channel, schedule, the lab's
  * interests, search phrases, sources, watched journals with an OpenAlex lookup, journal feeds, count, language,
  * posting when nothing is new), 止める・再開, 削除, 「今すぐ試す」 (the would-be post, nothing posted; the call counts
@@ -419,7 +419,7 @@ export function PreviewDialog({ controller, run, databaseOnly = false, onClose }
 }
 
 /**
- * 管理 → AI (M241, §15.14): 「メンバーも定期のしごとを作れる」 (PATCH /admin/workspace-settings). /ai/status's
+ * 管理 → AI (M241, §15.14): 「メンバーも定期の仕事を作れる」 (PATCH /admin/workspace-settings). /ai/status's
  * `member_tasks` follows on this device at once (the server tells the others). Nothing on a server before M241 (the
  * field is missing) or for someone who cannot change the workspace's settings.
  */

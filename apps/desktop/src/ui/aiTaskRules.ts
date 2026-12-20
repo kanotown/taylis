@@ -1,5 +1,5 @@
 /**
- * M196 (docs/AI.md §15): the pure parts of the AI bots' 「定期のしごと」 (scheduled tasks; for now the paper digest):
+ * M196 (docs/AI.md §15): the pure parts of the AI bots' 「定期の仕事」 (scheduled tasks; for now the paper digest):
  * the form's draft and what it sends, and the lines the list shows. M241 (§15.14): members' tasks from a channel. M250
  * (§15.16): a task that only adds its papers to its database.
  */

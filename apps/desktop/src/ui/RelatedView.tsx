@@ -2,7 +2,7 @@
  * M253 (docs/AI.md §15.17): 「関連研究」, the desktop's place for the papers the AI's paper tasks keep (§15.15, §15.16): the
  * databases those tasks fill that I can read (a tab each when there are several), shown as on their Docs page (views,
  * search, a row beside the table), and below it the tasks filling the one on screen with their channel's actions (try,
- * post or add now, edit, pause, delete). 「論文のしごとを追加」 asks for the channel first (a task's home: who sees and
+ * post or add now, edit, pause, delete). 「論文の仕事を追加」 asks for the channel first (a task's home: who sees and
  * manages it, its 見つけた times) and starts the form adding only to this database. My own tasks that fill no database I
  * can read come last, so that one can be given a database.
  */
@@ -282,7 +282,7 @@ export function RelatedView({ controller, compact }: { controller: AppController
   );
 }
 
-/** 「論文のしごとを追加」's first step: the channel the task lives in (my last task's, else the first by name). */
+/** 「論文の仕事を追加」's first step: the channel the task lives in (my last task's, else the first by name). */
 function PickChannelDialog({ channels, first, onClose, onPick }: {
   channels: { id: string; name: string }[];
   first: string | null;

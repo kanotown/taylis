@@ -84,9 +84,9 @@ FIELDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
 }
 OPTION_COLORS = ("blue", "green", "orange", "purple", "pink", "yellow", "brown", "red", "gray")
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-GONE = "データベースが見つかりません（削除されたか、しごとを作った人が読めなくなりました）"
-NOT_EDITABLE = "しごとを作った人がこのデータベースを編集できません"
-NO_WRITER = "しごとを作った人がいないか、無効になっています"
+GONE = "データベースが見つかりません（削除されたか、仕事を作った人が読めなくなりました）"
+NOT_EDITABLE = "仕事を作った人がこのデータベースを編集できません"
+NO_WRITER = "仕事を作った人がいないか、無効になっています"
 
 
 class _Problem(Exception):

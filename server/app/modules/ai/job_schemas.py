@@ -1,4 +1,4 @@
-"""docs/AI.md §18.2: the API of AI のしごと (jobs: anyone's request in their own words, M252)."""
+"""docs/AI.md §18.2: the API of AI の仕事 (jobs: anyone's request in their own words, M252)."""
 
 from datetime import datetime
 from typing import Annotated, Literal

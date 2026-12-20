@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * M196 (docs/AI.md §15): 管理 →「AI」→ a bot's 「定期のしごと」 — the list, the form, 今すぐ試す / 今すぐ投稿, the journal lookup.
- * M241 (§15.14): the channel details' 「AI の定期のしごと」 (members' tasks), the admin's switch and who made each task.
+ * M196 (docs/AI.md §15): 管理 →「AI」→ a bot's 「定期の仕事」 — the list, the form, 今すぐ試す / 今すぐ投稿, the journal lookup.
+ * M241 (§15.14): the channel details' 「AI の定期の仕事」 (members' tasks), the admin's switch and who made each task.
  * M248 (§15.15): the papers also into a database; M250 (§15.16): only into the database.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -84,7 +84,7 @@ describe("the list", () => {
       task({ id: "task-3", name: "済み", last_run_at: "2026-11-23T00:00:00Z", last_status: "posted", last_cost_usd: 0.0812 }),
     ]);
     await settle();
-    const list = screen.getByRole("list", { name: "定期のしごと" });
+    const list = screen.getByRole("list", { name: "定期の仕事" });
     const rows = within(list).getAllByTestId("ai-task-row");
     expect(rows).toHaveLength(3);
     expect(within(rows[0]!).getByText("#papers")).toBeTruthy();
@@ -101,7 +101,7 @@ describe("the list", () => {
   it("an older server says so", async () => {
     setup(new ApiError(404, "not_found", "Not Found"));
     await settle();
-    expect(screen.getByText(/このサーバはまだ定期のしごとに対応していません/)).toBeTruthy();
+    expect(screen.getByText(/このサーバはまだ定期の仕事に対応していません/)).toBeTruthy();
   });
 
   it("says who made each task: a member's by name, the admin screen's as 管理者 (M241)", async () => {
@@ -150,7 +150,7 @@ describe("running", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /今すぐ投稿/ }));
     await settle();
-    expect(screen.getByText("この定期のしごとは実行中です。終わってからお試しください")).toBeTruthy();
+    expect(screen.getByText("この定期の仕事は実行中です。終わってからお試しください")).toBeTruthy();
   });
 });
 
@@ -158,9 +158,9 @@ describe("the form", () => {
   it("creates a task with the lab's interests, phrases, sources, a looked-up journal and a feed", async () => {
     const { api } = setup([]);
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: /しごとを追加/ }));
+    fireEvent.click(screen.getByRole("button", { name: /仕事を追加/ }));
     await settle();
-    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    const dialog = screen.getByRole("dialog", { name: "定期の仕事を追加" });
     // Only channels the bot may post to (no private one without allow_private).
     const channel = within(dialog).getByLabelText(/投稿先のチャンネル/) as HTMLSelectElement;
     expect([...channel.options].map((o) => o.textContent)).toEqual(["#general", "#papers"]);
@@ -204,9 +204,9 @@ describe("the form", () => {
   it("cannot be saved without anything to look for", async () => {
     setup([]);
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: /しごとを追加/ }));
+    fireEvent.click(screen.getByRole("button", { name: /仕事を追加/ }));
     await settle();
-    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    const dialog = screen.getByRole("dialog", { name: "定期の仕事を追加" });
     expect(within(dialog).getByRole("alert").textContent).toBe("検索の語・arXiv の分野・注目の雑誌・フィードのどれかを入れてください");
     expect((within(dialog).getByRole("button", { name: "作成" }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -321,7 +321,7 @@ describe("a channel's scheduled tasks (M241)", () => {
     });
     await settle();
     expect(api.channelAiTasks).toHaveBeenCalledWith("ch-papers");
-    expect(within(section()).getByRole("heading", { name: "AI の定期のしごと" })).toBeTruthy();
+    expect(within(section()).getByRole("heading", { name: "AI の定期の仕事" })).toBeTruthy();
     const rows = within(section()).getAllByTestId("ai-task-row");
     expect(rows).toHaveLength(2);
     expect(rows[0]!.textContent).toContain("Claude, do it.");
@@ -336,7 +336,7 @@ describe("a channel's scheduled tasks (M241)", () => {
     expect(within(section()).queryByRole("button", { name: /今すぐ試す|今すぐ投稿|編集|止める|再開|削除/ })).toBeNull();
     expect(screen.queryByText(/今月の予算に数えられます/)).toBeNull();
     // Members may add one here.
-    expect(within(section()).getByRole("button", { name: "定期のしごとを追加" })).toBeTruthy();
+    expect(within(section()).getByRole("button", { name: "定期の仕事を追加" })).toBeTruthy();
   });
 
   it("a task I manage has all the actions", async () => {
@@ -367,19 +367,19 @@ describe("a channel's scheduled tasks (M241)", () => {
     channelSetup({ status: { ...STATUS, member_tasks: false } });
     await settle();
     expect(within(section()).getAllByTestId("ai-task-row")).toHaveLength(1);
-    expect(within(section()).queryByRole("button", { name: "定期のしごとを追加" })).toBeNull();
+    expect(within(section()).queryByRole("button", { name: "定期の仕事を追加" })).toBeNull();
     cleanup();
     channelSetup({ guest: true });
     await settle();
-    expect(within(section()).queryByRole("button", { name: "定期のしごとを追加" })).toBeNull();
+    expect(within(section()).queryByRole("button", { name: "定期の仕事を追加" })).toBeNull();
     cleanup();
     channelSetup({ policy: "owners" });
     await settle();
-    expect(within(section()).queryByRole("button", { name: "定期のしごとを追加" })).toBeNull();
+    expect(within(section()).queryByRole("button", { name: "定期の仕事を追加" })).toBeNull();
     cleanup();
     channelSetup({ policy: "owners", role: "owner" });
     await settle();
-    expect(within(section()).getByRole("button", { name: "定期のしごとを追加" })).toBeTruthy();
+    expect(within(section()).getByRole("button", { name: "定期の仕事を追加" })).toBeTruthy();
   });
 
   it("with the administrator's switch off, my task can only be paused or deleted", async () => {
@@ -389,15 +389,15 @@ describe("a channel's scheduled tasks (M241)", () => {
     expect(within(row).getByRole("button", { name: /止める/ })).toBeTruthy();
     expect(within(row).getByRole("button", { name: /削除/ })).toBeTruthy();
     expect(within(row).queryByRole("button", { name: /今すぐ試す|今すぐ投稿|編集/ })).toBeNull();
-    expect(screen.getByText("管理者がメンバーの定期のしごとを止めています。止める・削除だけできます")).toBeTruthy();
+    expect(screen.getByText("管理者がメンバーの定期の仕事を止めています。止める・削除だけできます")).toBeTruthy();
   });
 
   it("adds a task on the default bot, no channel picker and no web search for a bot that may not search", async () => {
     const { api } = channelSetup({ tasks: [] });
     await settle();
     expect(within(section()).getByText(/このチャンネルに投稿します/)).toBeTruthy();
-    fireEvent.click(within(section()).getByRole("button", { name: "定期のしごとを追加" }));
-    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    fireEvent.click(within(section()).getByRole("button", { name: "定期の仕事を追加" }));
+    const dialog = screen.getByRole("dialog", { name: "定期の仕事を追加" });
     expect(within(dialog).queryByLabelText(/投稿先のチャンネル/)).toBeNull();
     expect(within(dialog).getByText(/研究室のメッセージは送りません/)).toBeTruthy();
     const bot = within(dialog).getByLabelText(/^ボット/) as HTMLSelectElement;
@@ -419,7 +419,7 @@ describe("a channel's scheduled tasks (M241)", () => {
     expect(body).toMatchObject({ agent_id: "agent-2" });
     expect(body).not.toHaveProperty("channel_id");
     expect(body).toMatchObject({ kind: "paper_digest", keywords: ["intraoral scan"], venues: [{ name: "Journal of Dentistry", issn: "0300-5712", openalex_id: "S123" }] });
-    expect(screen.queryByRole("dialog", { name: "定期のしごとを追加" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "定期の仕事を追加" })).toBeNull();
     expect(within(section()).getByText("保存しました")).toBeTruthy();
     expect(within(section()).getAllByTestId("ai-task-row")).toHaveLength(1);
   });
@@ -427,8 +427,8 @@ describe("a channel's scheduled tasks (M241)", () => {
   it("the web search switch follows the chosen bot", async () => {
     const { api } = channelSetup({ tasks: [] });
     await settle();
-    fireEvent.click(within(section()).getByRole("button", { name: "定期のしごとを追加" }));
-    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    fireEvent.click(within(section()).getByRole("button", { name: "定期の仕事を追加" }));
+    const dialog = screen.getByRole("dialog", { name: "定期の仕事を追加" });
     const bot = within(dialog).getByLabelText(/^ボット/);
     fireEvent.change(bot, { target: { value: "agent-2" } });
     expect(within(dialog).queryByRole("checkbox", { name: /ネット検索/ })).toBeNull();
@@ -443,8 +443,8 @@ describe("a channel's scheduled tasks (M241)", () => {
   it("a private channel offers only the bots allowed there", async () => {
     const { api } = channelSetup({ tasks: [], type: "private" });
     await settle();
-    fireEvent.click(within(section()).getByRole("button", { name: "定期のしごとを追加" }));
-    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    fireEvent.click(within(section()).getByRole("button", { name: "定期の仕事を追加" }));
+    const dialog = screen.getByRole("dialog", { name: "定期の仕事を追加" });
     expect(within(dialog).getByTestId("ai-task-bot").textContent).toBe("Claude, do it.");
     fireEvent.change(within(dialog).getByLabelText(/検索の語/), { target: { value: "x" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "作成" }));
@@ -455,8 +455,8 @@ describe("a channel's scheduled tasks (M241)", () => {
   it("with one bot it is named and sent", async () => {
     const { api } = channelSetup({ tasks: [], status: { ...STATUS, agents: [QUIET] } });
     await settle();
-    fireEvent.click(within(section()).getByRole("button", { name: "定期のしごとを追加" }));
-    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    fireEvent.click(within(section()).getByRole("button", { name: "定期の仕事を追加" }));
+    const dialog = screen.getByRole("dialog", { name: "定期の仕事を追加" });
     expect(within(dialog).getByTestId("ai-task-bot").textContent).toBe("Haiku");
     expect(within(dialog).queryByRole("checkbox", { name: /ネット検索/ })).toBeNull();
     fireEvent.change(within(dialog).getByLabelText(/検索の語/), { target: { value: "x" } });
@@ -469,8 +469,8 @@ describe("a channel's scheduled tasks (M241)", () => {
     const { api } = channelSetup({ tasks: [] });
     api.createChannelAiTask.mockRejectedValueOnce(new ApiError(400, "ai_private_not_allowed", "private"));
     await settle();
-    fireEvent.click(within(section()).getByRole("button", { name: "定期のしごとを追加" }));
-    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    fireEvent.click(within(section()).getByRole("button", { name: "定期の仕事を追加" }));
+    const dialog = screen.getByRole("dialog", { name: "定期の仕事を追加" });
     fireEvent.change(within(dialog).getByLabelText(/検索の語/), { target: { value: "x" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "作成" }));
     await settle();
@@ -478,7 +478,7 @@ describe("a channel's scheduled tasks (M241)", () => {
     api.createChannelAiTask.mockRejectedValueOnce(new ApiError(409, "too_many_own_ai_tasks", "3"));
     fireEvent.click(within(dialog).getByRole("button", { name: "作成" }));
     await settle();
-    expect(within(dialog).getByTestId("ai-task-save-error").textContent).toBe("自分で作れる定期のしごとは 3 件までです");
+    expect(within(dialog).getByTestId("ai-task-save-error").textContent).toBe("自分で作れる定期の仕事は 3 件までです");
   });
 
   it("edits through the members' route with the bot fixed and only the changes sent", async () => {
@@ -503,7 +503,7 @@ describe("a channel's scheduled tasks (M241)", () => {
     api.updateAiTask.mockRejectedValueOnce(new ApiError(403, "ai_task_manage_restricted", "no"));
     fireEvent.click(within(section()).getByRole("button", { name: /止める/ }));
     await settle();
-    expect(within(section()).getByRole("alert").textContent).toBe("この定期のしごとを変えられるのは、作った人、チャンネルのオーナー、管理者だけです");
+    expect(within(section()).getByRole("alert").textContent).toBe("この定期の仕事を変えられるのは、作った人、チャンネルのオーナー、管理者だけです");
     fireEvent.click(within(section()).getByRole("button", { name: /削除/ }));
     const confirm = screen.getByRole("dialog", { name: "「論文ピックアップ」を削除しますか？" });
     expect(api.deleteAiTask).not.toHaveBeenCalled();
@@ -557,7 +557,7 @@ describe("the admin's switch (M241)", () => {
   it("turns members' tasks off and reads /ai/status again", async () => {
     const { api, loadStatus } = switchSetup({ ai_member_tasks_enabled: true });
     await settle();
-    const toggle = screen.getByRole("switch", { name: "メンバーも定期のしごとを作れる" }) as HTMLInputElement;
+    const toggle = screen.getByRole("switch", { name: "メンバーも定期の仕事を作れる" }) as HTMLInputElement;
     expect(toggle.checked).toBe(true);
     expect(screen.getByText(/チャンネルの設定から作れます/)).toBeTruthy();
     fireEvent.click(toggle);
@@ -571,7 +571,7 @@ describe("the admin's switch (M241)", () => {
     const { api, setError } = switchSetup({ ai_member_tasks_enabled: false });
     api.adminUpdateWorkspaceSettings.mockRejectedValueOnce(new ApiError(403, "admin_required", "no"));
     await settle();
-    const toggle = screen.getByRole("switch", { name: "メンバーも定期のしごとを作れる" }) as HTMLInputElement;
+    const toggle = screen.getByRole("switch", { name: "メンバーも定期の仕事を作れる" }) as HTMLInputElement;
     fireEvent.click(toggle);
     await settle();
     expect(toggle.checked).toBe(false);
@@ -634,8 +634,8 @@ describe("a task's database (M248)", () => {
   it("the form offers the databases I can edit and sends the one chosen", async () => {
     const { api } = channelSetup({ tasks: [], pages: PAGES });
     await settle();
-    fireEvent.click(within(section()).getByRole("button", { name: "定期のしごとを追加" }));
-    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    fireEvent.click(within(section()).getByRole("button", { name: "定期の仕事を追加" }));
+    const dialog = screen.getByRole("dialog", { name: "定期の仕事を追加" });
     const select = within(dialog).getByTestId("ai-task-database-select") as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual(["足さない", "備品台帳", "関連研究データベース"]);
     expect(within(dialog).getByText(/J-STAGE の論文は足しません/)).toBeTruthy();
@@ -656,13 +656,13 @@ describe("a task's database (M248)", () => {
       last_database_added: 3,
       last_database_merged: 1,
     });
-    const failed = memberTask({ id: "task-2", database_id: "db-secret", database_title: null, last_database_state: "failed", last_database_error: "しごとを作った人がこのデータベースを編集できません" });
+    const failed = memberTask({ id: "task-2", database_id: "db-secret", database_title: null, last_database_state: "failed", last_database_error: "仕事を作った人がこのデータベースを編集できません" });
     const { api } = channelSetup({ tasks: [mine, failed], pages: PAGES });
     await settle();
     const rows = within(section()).getAllByTestId("ai-task-database");
     expect(rows[0]!.textContent).toBe("データベース：関連研究データベース· 前回 3 件を追加（1 件は既にあり）");
     expect(rows[1]!.textContent).toContain("（読めないデータベース）");
-    expect(rows[1]!.textContent).toContain("データベースに足せませんでした：しごとを作った人がこのデータベースを編集できません");
+    expect(rows[1]!.textContent).toContain("データベースに足せませんでした：仕事を作った人がこのデータベースを編集できません");
 
     fireEvent.click(within(within(section()).getAllByTestId("ai-task-row")[0]!).getByRole("button", { name: /編集/ }));
     const dialog = screen.getByRole("dialog");
@@ -696,8 +696,8 @@ describe("a task that only adds to its database (M250)", () => {
   it("the switch comes with a database, turns J-STAGE and 「新しい論文が無いときも投稿する」 off, and is sent", async () => {
     const { api } = channelSetup({ tasks: [], pages: PAGES });
     await settle();
-    fireEvent.click(within(section()).getByRole("button", { name: "定期のしごとを追加" }));
-    const dialog = screen.getByRole("dialog", { name: "定期のしごとを追加" });
+    fireEvent.click(within(section()).getByRole("button", { name: "定期の仕事を追加" }));
+    const dialog = screen.getByRole("dialog", { name: "定期の仕事を追加" });
     expect(within(dialog).queryByTestId("ai-task-database-only")).toBeNull();
     fireEvent.change(within(dialog).getByLabelText(/検索の語/), { target: { value: "intraoral scan" } });
     fireEvent.click(within(dialog).getByRole("checkbox", { name: /^J-STAGE/ }));
@@ -706,7 +706,7 @@ describe("a task that only adds to its database (M250)", () => {
     const jstage = within(dialog).getByRole("checkbox", { name: /^J-STAGE/ }) as HTMLInputElement;
     expect(jstage.disabled).toBe(true);
     expect(jstage.checked).toBe(false);
-    expect(within(dialog).getByText(/データベースにだけ足すしごとでは使えません/)).toBeTruthy();
+    expect(within(dialog).getByText(/データベースにだけ足す仕事では使えません/)).toBeTruthy();
     expect(within(dialog).queryByText("新しい論文が無いときも投稿する")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "作成" }));
     await settle();

@@ -1725,7 +1725,7 @@ CREATE TABLE wiki_share_events (
 );
 CREATE INDEX wiki_share_events_link_idx ON wiki_share_events (link_id, created_at);
 CREATE INDEX wiki_share_events_created_idx ON wiki_share_events (created_at);
--- M241 (0153)：workspace_settings に ai_member_tasks_enabled (既定 true)。メンバーが AI の定期のしごとを作れるか (docs/AI.md §15.14)。
+-- M241 (0153)：workspace_settings に ai_member_tasks_enabled (既定 true)。メンバーが AI の定期の仕事を作れるか (docs/AI.md §15.14)。
 -- M236：workspace_settings に wiki_links_enabled (既定 true)・wiki_link_max_days (既定 90、NULL は期限なしを許す)・
 -- wiki_link_password_required (既定 false)。ドライブの 3 つと同じ意味で別に持つ
 -- M226 (移行 0146、docs/WIKI.md §34.11)：ページのコメント。スレッドの最初のコメント (id = thread_id) だけが位置と解決の印を持つ。
@@ -2048,7 +2048,7 @@ CREATE INDEX ai_runs_input_idx     ON ai_runs (created_at) WHERE input IS NOT NU
 - run は送る本文 (`input`) を作ってから入れる (要約は頼んだ時点で本人が読めるメッセージ、メンションはその時点の会話)。worker は
   `pending` (と `next_attempt_at` を過ぎたもの) と、リースの切れた `running` を拾う。
 - ボットの削除は論理削除 (ボットのユーザーは無効化、投稿はそのまま)。ai_runs はチャンネルの seq を使わない。
-- （M196、移行 0136）`ai_runs.kind` に `paper_digest`（定期のしごとのモデルの呼び出し。`requester_id` はボットのユーザー、
+- （M196、移行 0136）`ai_runs.kind` に `paper_digest`（定期の仕事のモデルの呼び出し。`requester_id` はボットのユーザー、
   `input` は保存しない）。AI の worker はこの種類を拾わない（タスクのループが自分で呼ぶ）。
 - （M202、移行 0138）`ai_runs.doc_sources`（jsonb）：「AI に聞く」で送ったページとドライブのファイル（`[{n, kind, title, path,
   page_id, file_id, location_id, page_number, updated_at, excerpt, private}]`、番号はメッセージの `sources` の続き）。`private` は
@@ -2058,13 +2058,13 @@ CREATE INDEX ai_runs_input_idx     ON ai_runs (created_at) WHERE input IS NOT NU
   SET NULL`（読んだ `.md` / `.txt`）、`CREATE INDEX ai_runs_attachment_idx ON ai_runs (attachment_id) WHERE attachment_id IS
   NOT NULL`（添付の GC が行を消すとき）。docs/RECORDING.md §4。
 
-### ai_tasks / ai_task_runs / ai_task_items（AI のボットの定期のしごと、M196、docs/AI.md §15）
+### ai_tasks / ai_task_runs / ai_task_items（AI のボットの定期の仕事、M196、docs/AI.md §15）
 
 ```sql
 CREATE TABLE ai_tasks (
   id uuid PRIMARY KEY,
   agent_id uuid NOT NULL REFERENCES ai_agents(id) ON DELETE CASCADE,
-  kind varchar(16) NOT NULL,                       -- paper_digest / job（M252 (0158)：AI のしごと、AI.md §18。instructions が頼む文）
+  kind varchar(16) NOT NULL,                       -- paper_digest / job（M252 (0158)：AI の仕事、AI.md §18。instructions が頼む文）
   name varchar(80) NOT NULL,
   channel_id uuid NOT NULL REFERENCES channels(id) ON DELETE CASCADE,   -- 投稿先
   instructions text NOT NULL DEFAULT '',           -- 研究室の関心（≤ 4000 字）。モデルに送る
@@ -2083,7 +2083,7 @@ CREATE TABLE ai_tasks (
   last_status varchar(16), last_error text, last_run_id uuid,   -- posted / empty / failed（試しの回は数えない）
   covered_until timestamptz,                       -- 前の成功した回が見た期間の終わり
   created_by uuid REFERENCES users(id) ON DELETE SET NULL,
-  owner_id uuid REFERENCES users(id) ON DELETE CASCADE,  -- M241 (0153)：チャンネルの画面から作った人。NULL = 管理画面の管理者のしごと
+  owner_id uuid REFERENCES users(id) ON DELETE CASCADE,  -- M241 (0153)：チャンネルの画面から作った人。NULL = 管理画面の管理者の仕事
   database_id uuid REFERENCES wiki_pages(id) ON DELETE SET NULL,  -- M248 (0156)：投稿した論文も足すデータベース（AI.md §15.15）
   post_to_channel boolean NOT NULL DEFAULT true,  -- M250 (0157)：false = 投稿せず、データベースにだけ足す（AI.md §15.16）
   can_write boolean NOT NULL DEFAULT false,       -- M252 (0158)：job がタスク・予定・リマインダーを作ってよいか（AI.md §18.3）
@@ -3104,11 +3104,11 @@ SHA-256）・`enabled`）、`attendance_deliveries`（送信 Webhook の配送�
   同じ人の変更は `pg_advisory_xact_lock` で順に並べる。状態もメモも同じなら何も書かない。
 - 状態の名前は、消していない同じ範囲で大文字小文字を区別せず一意（個人の名前はワークスペースの名前とも重ならない）。
 - 匿名化（`admin.anonymize`）でその人の今の値・記録・個人の状態・配送を消す（`attendance.forget_in_tx`）。無効化だけなら行は残り、ボードから外れる。
-  M240 からふだんの部屋（`attendance_prefs` の行）も消す。
+  M240 から普段の部屋（`attendance_prefs` の行）も消す。
 - **場所（M240、移行 0152、docs/PRESENCE.md §12）**：`attendance_states.place varchar(20)`（ワークスペースの状態の部屋・キャンパスの
   短い名前（「日立」）。前後の空白を落とし、空は NULL。個人の状態は常に NULL）。分類 `in_room` の消していない状態の場所が 2 種類以上の
   とき、端末が「在室 n 人」を場所ごとに分ける。`attendance_prefs`（`user_id` PK → users ON DELETE CASCADE、`home_place varchar(20)`
-  （ふだんの部屋。ワークスペースの状態の場所に大文字小文字を区別せず合わせ、その状態の書き方で保存。NULL = 指定なし）、`updated_at`）。
+  （普段の部屋。ワークスペースの状態の場所に大文字小文字を区別せず合わせ、その状態の書き方で保存。NULL = 指定なし）、`updated_at`）。
   行が無い人は指定なし。状態の場所が後で変わっても `home_place` は残る（端末はどの場所にも無い名前なら管理者の並びのまま）。
 
 ### action_*（操作ボタン、M143、docs/ACTIONS.md §3）

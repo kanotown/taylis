@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // M240 (docs/PRESENCE.md §12): rooms on several campuses — the shared cases of the per-place counts and my buttons' order
-// (apps/shared/attendance-places.json, the same on iOS and Android), 「在室 n 人」 with the breakdown, 「ふだんの部屋」 and
+// (apps/shared/attendance-places.json, the same on iOS and Android), 「在室 n 人」 with the breakdown, 「普段の部屋」 and
 // the place of a workspace state in the admin tab.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -133,11 +133,11 @@ describe("the count above the board (P4)", () => {
     expect(document.querySelector("[data-attendance-count]")?.textContent).toBe("在室 2 人（日立 2・水戸 0）");
   });
 
-  it("without places: as before, and no 「ふだんの部屋」", () => {
+  it("without places: as before, and no 「普段の部屋」", () => {
     const plain = board({ states: [{ ...HITACHI, place: null }, { ...MITO, place: null }, CAMPUS, HOME, TRIP] });
     render(<AttendanceView controller={controllerFor(storeWith(plain), {})} />);
     expect(document.querySelector("[data-attendance-count]")?.textContent).toBe("在室 3 人");
-    expect(screen.queryByRole("combobox", { name: "ふだんの部屋" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "普段の部屋" })).toBeNull();
     expect(buttonIds()).toEqual([HITACHI.id, MITO.id, CAMPUS.id, HOME.id, TRIP.id]);
   });
 });
@@ -158,18 +158,18 @@ describe("my buttons with a home place (P5)", () => {
   it("a home place no state has any more keeps the administrator's order", () => {
     render(<AttendanceView controller={controllerFor(storeWith(board({ home_place: "東海" })), {})} />);
     expect(buttonIds()).toEqual([HITACHI.id, MITO.id, CAMPUS.id, HOME.id, TRIP.id]);
-    expect((screen.getByRole("combobox", { name: "ふだんの部屋" }) as HTMLSelectElement).value).toBe("");
+    expect((screen.getByRole("combobox", { name: "普段の部屋" }) as HTMLSelectElement).value).toBe("");
   });
 });
 
-describe("「ふだんの部屋」 (§12.4)", () => {
+describe("「普段の部屋」 (§12.4)", () => {
   it("offers the places and 「指定しない」; a choice is saved and reorders my buttons", async () => {
     const store = storeWith(board());
     const setMyHomePlace = vi.fn(async (place: string | null) => ({ home_place: place }));
     const controller = controllerFor(store, { setMyHomePlace });
     render(<AttendanceView controller={controller} />);
-    const picker = screen.getByRole("combobox", { name: "ふだんの部屋" }) as HTMLSelectElement;
-    expect(picker.closest("[data-home-place]")?.textContent).toContain("ふだんの部屋：");
+    const picker = screen.getByRole("combobox", { name: "普段の部屋" }) as HTMLSelectElement;
+    expect(picker.closest("[data-home-place]")?.textContent).toContain("普段の部屋：");
     expect([...picker.options].map((o) => [o.value, o.textContent])).toEqual([
       ["", "指定しない"],
       ["日立", "日立"],
@@ -180,9 +180,9 @@ describe("「ふだんの部屋」 (§12.4)", () => {
     await waitFor(() => expect(setMyHomePlace).toHaveBeenCalledWith("水戸"));
     await waitFor(() => expect(store.attendance?.home_place).toBe("水戸"));
     await waitFor(() => expect(buttonIds()).toEqual([MITO.id, CAMPUS.id, HOME.id, HITACHI.id, TRIP.id]));
-    expect((screen.getByRole("combobox", { name: "ふだんの部屋" }) as HTMLSelectElement).value).toBe("水戸");
+    expect((screen.getByRole("combobox", { name: "普段の部屋" }) as HTMLSelectElement).value).toBe("水戸");
 
-    fireEvent.change(screen.getByRole("combobox", { name: "ふだんの部屋" }), { target: { value: "" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "普段の部屋" }), { target: { value: "" } });
     await waitFor(() => expect(setMyHomePlace).toHaveBeenLastCalledWith(null));
     await waitFor(() => expect(buttonIds()).toEqual([HITACHI.id, MITO.id, CAMPUS.id, HOME.id, TRIP.id]));
   });
@@ -195,7 +195,7 @@ describe("「ふだんの部屋」 (§12.4)", () => {
     });
     const controller = controllerFor(store, { setMyHomePlace });
     render(<AttendanceView controller={controller} />);
-    fireEvent.change(screen.getByRole("combobox", { name: "ふだんの部屋" }), { target: { value: "日立" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "普段の部屋" }), { target: { value: "日立" } });
     await waitFor(() => expect(controller.setError).toHaveBeenCalledWith(failure));
     expect(store.attendance?.home_place).toBeNull();
   });

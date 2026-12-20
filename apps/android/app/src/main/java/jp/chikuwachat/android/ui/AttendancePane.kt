@@ -282,7 +282,7 @@ fun AttendancePane(controller: AppController, version: Int) {
 }
 
 /**
- * M240 (§12.4, P5): 「ふだんの部屋：日立 ▾」 — a menu of the breakdown's places and 「指定しない」; my buttons put the chosen
+ * M240 (§12.4, P5): 「普段の部屋：日立 ▾」 — a menu of the breakdown's places and 「指定しない」; my buttons put the chosen
  * room's states first and the other places' after the rest. [current] null = none (or a name no state has any more).
  */
 @Composable

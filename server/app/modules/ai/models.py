@@ -221,7 +221,7 @@ class AiMentionInbox(Base):
     __table_args__ = (Index("ai_mention_inbox_due_idx", "next_attempt_at"),)
 
 
-# --- scheduled tasks (定期のしごと, docs/AI.md §15, M196) -----------------------------------------
+# --- scheduled tasks (定期の仕事, docs/AI.md §15, M196) -----------------------------------------
 
 MAX_TASK_NAME_LENGTH = 80
 MAX_INSTRUCTIONS_LENGTH = 4000

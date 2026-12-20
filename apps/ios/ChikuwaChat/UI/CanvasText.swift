@@ -308,7 +308,7 @@ enum CanvasText {
         return outline(text).last { $0.line <= line }?.text
     }
 
-    // MARK: sections (§5 「見出しごとの「このセクションを編集」」)
+    // MARK: sections (§5 「見出仕事の「このセクションを編集」」)
 
     /// The section of the heading on `headingLine`: from that line up to the next heading of the same or a higher level
     /// (outside code fences), without the newline before it. nil when the line is not a heading.

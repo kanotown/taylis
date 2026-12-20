@@ -1,6 +1,6 @@
 import Foundation
 
-// M241 (docs/AI.md §15.14): the AI bots' scheduled tasks (定期のしごと, for now the paper digest) as a channel's details
+// M241 (docs/AI.md §15.14): the AI bots' scheduled tasks (定期の仕事, for now the paper digest) as a channel's details
 // list them on the phones — read, 止める / 再開, 削除 and 今すぐ試す; adding and editing are the desktop's and the web's.
 // Decoded leniently like the other AI types: only the id is required, so a field a later server adds or an older one
 // leaves out does not drop the row.
@@ -172,7 +172,7 @@ extension AiTaskRunOut: Decodable {
     }
 }
 
-/// The calls the channel details' 「AI の定期のしごと」 make (ApiClient and the test fakes).
+/// The calls the channel details' 「AI の定期の仕事」 make (ApiClient and the test fakes).
 @MainActor
 protocol AiTaskApi: AnyObject {
     /// GET /channels/{id}/ai-tasks: every task posting there, oldest first (404 on a server before M241).

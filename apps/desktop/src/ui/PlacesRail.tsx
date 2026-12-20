@@ -21,8 +21,15 @@ import { openContextMenuByKey } from "./SidebarMenus";
 import { cn, Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger, modKey } from "./primitives";
 import { type MessageKey, t } from "../i18n";
 
-/** The rail's width (px); MainScreen adds it to the sidebar's column. 52 until 2026-12-19 (icons without names). */
-export const PLACES_RAIL_WIDTH = 76;
+/**
+ * The rail's width (px); MainScreen adds it to the sidebar's column. 52 until 2026-12-19 (icons without names), 76 until
+ * 2026-12-20 (the user: 「あまり幅はとりたくない」; a long katakana name now takes two lines at a set point, RAIL_BREAKS).
+ */
+export const PLACES_RAIL_WIDTH = 64;
+/** A place's button: the rail less 3 px each side (the focus ring stays inside the rail). */
+const ITEM_WIDTH = PLACES_RAIL_WIDTH - 6;
+/** A place's name: 2 px past the button on each side (its six letters at 10 px, 60 px, still fit one line). */
+const LABEL_WIDTH = PLACES_RAIL_WIDTH - 2;
 /** One line of a place's name (px, leading-[12px]). */
 export const RAIL_LINE = 12;
 /**
@@ -131,12 +138,35 @@ export function strongestBadge(places: readonly Place[]): PlaceBadge["tone"] | n
  * (`line-clamp-2`: a longer name ends in …, never a third line). The button is the hit area and the focus ring; it is as
  * tall as its name (RAIL_ITEM_BASE).
  */
-const ITEM = "group relative flex w-[70px] shrink-0 flex-col items-center gap-0.5 rounded-lg pb-1 pt-0.5 text-sidebar-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
+const ITEM = "group relative flex shrink-0 flex-col items-center gap-0.5 rounded-lg pb-1 pt-0.5 text-sidebar-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/70";
 const BOX = "relative flex h-7 w-10 shrink-0 items-center justify-center rounded-lg transition-colors [&>svg]:h-[18px] [&>svg]:w-[18px]";
-// Lines break at spaces first (not inside the katakana of 「Times フィード」); a word longer than the line breaks where it
-// must. 2026-12-20: the name may use 74 px of the rail's 76 (2 px past the button on each side), so a seven-letter name
-// (「アクティビティ」, 70 px at 10 px) stays on one line; at 66 px its 「ィ」 went to a second line alone.
-const LABEL = "-mx-0.5 line-clamp-2 w-[74px] text-center text-[10px] font-medium leading-[12px] [overflow-wrap:anywhere] [word-break:keep-all]";
+// Lines break at spaces first (not inside the katakana of 「Times フィード」), then at a long word's set point (RAIL_BREAKS);
+// a word longer than the line otherwise breaks where it must.
+const LABEL = "-mx-0.5 line-clamp-2 text-center text-[10px] font-medium leading-[12px] [overflow-wrap:anywhere] [word-break:keep-all]";
+const ITEM_STYLE = { width: ITEM_WIDTH } as const;
+const LABEL_STYLE = { width: LABEL_WIDTH } as const;
+
+/**
+ * 2026-12-20: where a long katakana name may go to its second line when it does not fit (the user: 「アクティ／ビティ」).
+ * Without a point it broke where the line ended (「アクティビテ／ィ」, a small 「ィ」 alone). A name that fits stays one line.
+ */
+const RAIL_BREAKS: ReadonlyArray<readonly [string, string]> = [
+  ["アクティビティ", "アクティ|ビティ"],
+  ["ドキュメント", "ドキュ|メント"],
+  ["リマインダー", "リマイン|ダー"],
+  ["カレンダー", "カレン|ダー"],
+  ["キャンバス", "キャン|バス"],
+  ["チャンネル", "チャン|ネル"],
+];
+const RAIL_BREAK_PATTERN = new RegExp(RAIL_BREAKS.map(([word]) => word).join("|"), "g");
+
+/** A rail name with its words' break points (<wbr>), as RailFace and the off-screen measure draw it. */
+export function railLabel(label: string): ReactNode {
+  if (!RAIL_BREAK_PATTERN.test(label)) return label;
+  RAIL_BREAK_PATTERN.lastIndex = 0;
+  const hinted = label.replace(RAIL_BREAK_PATTERN, (word) => RAIL_BREAKS.find(([from]) => from === word)![1]);
+  return hinted.split("|").flatMap((part, i) => (i === 0 ? [part] : [<wbr key={i} />, part]));
+}
 const IDLE = "group-hover:bg-sidebar-hover group-hover:text-sidebar-strong";
 const ACTIVE = "bg-sidebar-active text-sidebar-active-fg";
 /** 「ホーム」 / 「DM」 while a page is open: their list is in the sidebar, the page has the fill (a thin outline here). */
@@ -151,7 +181,7 @@ function RailFace({ icon, label, active, shown, emphasis, badge, dot }: { icon: 
         {badge}
         {dot}
       </span>
-      <span data-rail-label="" className={cn(LABEL, active || shown || emphasis ? "text-sidebar-strong" : "group-hover:text-sidebar-strong", active && "font-semibold")}>{label}</span>
+      <span data-rail-label="" style={LABEL_STYLE} className={cn(LABEL, active || shown || emphasis ? "text-sidebar-strong" : "group-hover:text-sidebar-strong", active && "font-semibold")}>{railLabel(label)}</span>
     </>
   );
 }
@@ -254,8 +284,8 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
     >
       <div ref={measurer} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0">
         {railPlaces.map((place) => (
-          <span key={place.key} data-rail-measure={place.key} className={cn(LABEL, "mx-0 font-semibold")}>
-            {place.label}
+          <span key={place.key} data-rail-measure={place.key} style={LABEL_STYLE} className={cn(LABEL, "mx-0 font-semibold")}>
+            {railLabel(place.label)}
           </span>
         ))}
       </div>
@@ -263,7 +293,7 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
         {onShowChannels && (
           <>
             <RailTip label={t("docs.layout.showChannels", { key: `${modKey()}+Shift+\\` })}>
-              <button type="button" data-rail-item="" data-show-channels="" tabIndex={-1} aria-label={t("docs.layout.showChannels", { key: `${modKey()}+Shift+\\` })} className={ITEM} onClick={onShowChannels}>
+              <button type="button" data-rail-item="" data-show-channels="" tabIndex={-1} aria-label={t("docs.layout.showChannels", { key: `${modKey()}+Shift+\\` })} className={ITEM} style={ITEM_STYLE} onClick={onShowChannels}>
                 <RailFace icon={<PanelLeftOpen strokeWidth={1.9} />} label={t("rail.channels")} />
               </button>
             </RailTip>
@@ -296,6 +326,7 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
                 tabIndex={tabStop === "more" ? 0 : -1}
                 aria-label={t("rail.more")}
                 className={ITEM}
+                style={ITEM_STYLE}
               >
                 <RailFace
                   icon={<Ellipsis />}
@@ -328,7 +359,8 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
                   data-rail-customize=""
                   tabIndex={-1}
                   aria-label={t("rail.customize")}
-                  className="group flex h-10 w-[70px] shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg text-sidebar-fg opacity-75 outline-none transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/70"
+                  style={ITEM_STYLE}
+                  className="group flex h-10 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg text-sidebar-fg opacity-75 outline-none transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/70"
                 >
                   <span className="flex h-5 w-8 items-center justify-center rounded-md group-hover:bg-sidebar-hover group-hover:text-sidebar-strong">
                     <SlidersHorizontal size={14} />
@@ -379,6 +411,7 @@ function RailPlace({ place, home = false, tabStop, onNewTab, onMove, menu }: { p
           {...drag.props}
           onClick={(event) => { if (!clickOrNewTab(event, newTab)) place.onSelect(); }}
           className={cn(ITEM, drag.dragging && "opacity-50")}
+          style={ITEM_STYLE}
         >
           <RailFace icon={place.icon} label={place.label} active={place.active} shown={place.shown} emphasis={place.emphasis} badge={place.badge && <RailBadge badge={place.badge} />} />
           {/* The drop line, in the gap above or below the place. */}

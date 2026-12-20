@@ -1,4 +1,4 @@
-"""The tools of an AI job (AI のしごと, docs/AI.md §18.3, M252).
+"""The tools of an AI job (AI の仕事, docs/AI.md §18.3, M252).
 
 A job's model calls the connector's own tools (docs/MCP.md §5), as the job's maker: the app's
 rules decide what they read and write (SECURITY.md §3), with the maker's own limits. Where the

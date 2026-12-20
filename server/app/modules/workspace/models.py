@@ -76,7 +76,7 @@ class WorkspaceSettings(Base):
     drive_link_password_required: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
-    # M241 (docs/AI.md §15.14): 「メンバーも定期のしごとを作れる」. Off: members' scheduled AI tasks
+    # M241 (docs/AI.md §15.14): 「メンバーも定期の仕事を作れる」. Off: members' scheduled AI tasks
     # are not planned, and members cannot make, change or run them (they can pause and delete).
     ai_member_tasks_enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true")

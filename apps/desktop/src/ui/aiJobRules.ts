@@ -1,5 +1,5 @@
 /**
- * M252 (docs/AI.md §18): the rules behind 「AI のしごと」 — the form's draft and what it sends, what is wrong with it, and
+ * M252 (docs/AI.md §18): the rules behind 「AI の仕事」 — the form's draft and what it sends, what is wrong with it, and
  * the lines the list and the results show. Kept apart from the screen so the tests can read them directly.
  */
 import type { AiJobAction, AiJobCreate, AiJobOut, AiJobRunOut, AiJobUpdate, AiStatusOut } from "../api/ai";

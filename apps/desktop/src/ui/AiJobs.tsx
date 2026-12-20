@@ -1,5 +1,5 @@
 /**
- * M252 (docs/AI.md §18.5): 「AI のしごと」 — anyone's request to a bot in their own words, once or on a schedule, its answer
+ * M252 (docs/AI.md §18.5): 「AI の仕事」 — anyone's request to a bot in their own words, once or on a schedule, its answer
  * in their DM with the bot (自分あて) or in a channel. The place (AiJobsView): my jobs, the form, 今すぐ試す (the would-be
  * answer and what it would make, nothing made or posted), 今すぐ実行, 止める・再開, 履歴, 削除. A channel's details
  * (ChannelAiJobs): every job posting there, its maker, the channel's owners and administrators pause or delete it, and
@@ -602,7 +602,7 @@ function JobList({ controller, rows, load, maker, fixedChannelId, canAdd, emptyT
   );
 }
 
-/** The place 「AI のしごと」: my jobs. */
+/** The place 「AI の仕事」: my jobs. */
 export function AiJobsView({ controller }: { controller: AppController }) {
   useStoreUpdates(controller);
   const [rows, setRows] = useState<AiJobOut[] | "old" | "failed" | null>(null);

@@ -5247,7 +5247,7 @@ export const zhHans: Readonly<Record<MessageKey, string>> = {
   "reminders.page": "文档",
   "reminders.pageOrphaned": "日期已不在正文中",
   "notionSync.dropped.date_range": "日期范围（仅开始日期）",
-  // M252 (docs/AI.md §18): AI のしごと.
+  // M252 (docs/AI.md §18): AI の仕事.
   "nav.aiJobs": "AI 任务",
   "sidebar.aiJobsTitle": "AI 任务：用自己的话请 AI 做事（一次或定期）",
   "aiJobs.intro": "用平常的话请 AI 做事，可以只做一次，也可以每天、每周、每月做。回答会发到你与机器人的私信（发给自己）或你选择的频道。",

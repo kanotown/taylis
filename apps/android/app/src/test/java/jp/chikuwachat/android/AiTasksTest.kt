@@ -30,7 +30,7 @@ import org.junit.Test
 import java.io.IOException
 import java.time.ZoneId
 
-/** M241 (docs/AI.md §15.14): a channel's 「AI の定期のしごと」 on phones — words, choices, decoding, calls and following a try. */
+/** M241 (docs/AI.md §15.14): a channel's 「AI の定期の仕事」 on phones — words, choices, decoding, calls and following a try. */
 class AiTasksTest {
     private val tokyo = ZoneId.of("Asia/Tokyo")
 

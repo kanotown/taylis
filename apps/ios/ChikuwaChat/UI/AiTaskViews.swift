@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// M241 (docs/AI.md §15.14, the phone column): the channel details' 「AI の定期のしごと」 — every AI task posting here (an
+/// M241 (docs/AI.md §15.14, the phone column): the channel details' 「AI の定期の仕事」 — every AI task posting here (an
 /// administrator's and members'), shown only while there is one. Each row: name, schedule and next time, who made it,
 /// the last result, the database its papers also go to and how the last run's went there (M248), 停止中 /
 /// 実行しています…; for those who manage it (`can_manage`) a tap offers 今すぐ試す, 止める / 再開 and 削除 (asked first).
@@ -33,7 +33,7 @@ struct AiTasksSection: View {
                     Text(result.text).font(.footnote).foregroundStyle(result.ok ? Color.secondary : Color.red)
                 }
             } header: {
-                Text("AI の定期のしごと")
+                Text("AI の定期の仕事")
             } footer: {
                 if memberTasks { Text("追加・編集はパソコンか Web のチャンネルの設定から") }
             }
@@ -42,7 +42,7 @@ struct AiTasksSection: View {
                 Button("キャンセル", role: .cancel) {}
                 Button("削除", role: .destructive) { Task { await model.delete(task) } }
             } message: { _ in
-                Text("これまでの投稿は残ります。投稿した論文の記録も消えるので、同じしごとを作り直すと同じ論文をもう一度紹介することがあります。")
+                Text("これまでの投稿は残ります。投稿した論文の記録も消えるので、同じ仕事を作り直すと同じ論文をもう一度紹介することがあります。")
             }
             .sheet(item: $preview, onDismiss: { Task { await model.load() } }) { preview in
                 AiTaskPreviewSheet(controller: controller, preview: preview, api: model.api)

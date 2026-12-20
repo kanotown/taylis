@@ -15,7 +15,7 @@ import type { AppController } from "../src/state/app";
 import { Store } from "../src/sync/store";
 import { chosenSpot, defaultSpot, type DesktopPlaces, navItemsAfterPlaceDrop, placeMovable, type PlaceSpot, railShown, shownSpot, withRail, withSpot } from "../src/ui/desktopPlaces";
 import { DESKTOP_NAV_KEYS, fullNavItems, type NavItem, NAV_ORDER } from "../src/ui/navItems";
-import { type Place, PlacesRail, RAIL_CUSTOMIZE_PITCH, railFit, railLayout, railPitch, railReserved, strongestBadge } from "../src/ui/PlacesRail";
+import { type Place, PLACES_RAIL_WIDTH, PlacesRail, RAIL_CUSTOMIZE_PITCH, railFit, railLabel, railLayout, railPitch, railReserved, strongestBadge } from "../src/ui/PlacesRail";
 import { Sidebar } from "../src/ui/Sidebar";
 import { FakeServer } from "./fakeServer";
 
@@ -50,6 +50,24 @@ describe("the rules", () => {
     expect(railFit(Array(12).fill(one), 16 + one + 3 * one, railReserved({ customize: false }))).toBe(3);
     // 「ホーム」 (with 「DM」 in the rail) and Docs' 「チャンネル一覧を表示」 with its line take room at the top.
     expect(railReserved({ home: true, showChannels: true })).toBe(3 * one + RAIL_CUSTOMIZE_PITCH + 3);
+  });
+
+  it("railLabel (2026-12-20): a long katakana name breaks at its set point (アクティ／ビティ), the rail 64 px", () => {
+    expect(PLACES_RAIL_WIDTH).toBe(64);
+    const drawn = (label: string) => {
+      const { container, unmount } = render(<span>{railLabel(label)}</span>);
+      const html = container.innerHTML;
+      unmount();
+      return html;
+    };
+    expect(drawn("アクティビティ")).toBe("<span>アクティ<wbr>ビティ</span>");
+    expect(drawn("ドキュメント")).toBe("<span>ドキュ<wbr>メント</span>");
+    // A word inside a longer name too; names without such a word, and other languages, as they are.
+    expect(drawn("チャンネル一覧")).toBe("<span>チャン<wbr>ネル一覧</span>");
+    expect(drawn("Times フィード")).toBe("<span>Times フィード</span>");
+    expect(drawn("Activity")).toBe("<span>Activity</span>");
+    // The pattern is global: a second call still finds the word.
+    expect(drawn("アクティビティ")).toBe("<span>アクティ<wbr>ビティ</span>");
   });
 
   it("railLayout: the rail's places in my order, the first `fit`; the hidden and the overflow under 「その他」; sidebar rows in neither", () => {
@@ -353,7 +371,7 @@ describe("the sidebar with the rail", () => {
     expect(rowKeys()).toEqual(["threads", "drafts", "calendar"]);
   });
 
-  it("M252: 「AI のしごと」 is under 「その他」 until placed, opens from there, and can stand in the rail", async () => {
+  it("M252: 「AI の仕事」 is under 「その他」 until placed, opens from there, and can stand in the rail", async () => {
     const { controller } = controllerWith(null);
     const onAiJobs = vi.fn();
     draw(controller, handlers(), { onAiJobs });
@@ -361,7 +379,7 @@ describe("the sidebar with the rail", () => {
     fireEvent.keyDown(within(railOf()).getByRole("button", { name: "その他" }), { key: "Enter" });
     const menu = await screen.findByRole("menu");
     const item = within(menu).getAllByRole("menuitem").find((entry) => entry.dataset.navItem === "ai-jobs")!;
-    expect(item.textContent).toContain("AI のしごと");
+    expect(item.textContent).toContain("AI の仕事");
     fireEvent.click(item);
     expect(onAiJobs).toHaveBeenCalledTimes(1);
     cleanup();
@@ -374,7 +392,7 @@ describe("the sidebar with the rail", () => {
     expect(railKeys()).not.toContain("ai-jobs");
   });
 
-  it("M253: 「関連研究」 stands in the rail by default while AI is on, after the Times places and before 「AI のしごと」", () => {
+  it("M253: 「関連研究」 stands in the rail by default while AI is on, after the Times places and before 「AI の仕事」", () => {
     const { controller } = controllerWith(null, { rail: true, items: [{ key: "ai-jobs", place: "rail" }] });
     const onRelated = vi.fn();
     draw(controller, handlers(), { onRelated, onAiJobs: vi.fn() });

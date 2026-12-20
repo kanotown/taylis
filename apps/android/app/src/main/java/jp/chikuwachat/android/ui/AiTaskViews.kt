@@ -62,7 +62,7 @@ import kotlinx.coroutines.launch
 import java.time.ZoneId
 
 /**
- * Channel details (M241, docs/AI.md §15.14): 「AI の定期のしごと」, only when tasks post to this channel. Each row has
+ * Channel details (M241, docs/AI.md §15.14): 「AI の定期の仕事」, only when tasks post to this channel. Each row has
  * the name, the schedule and the next time, who made it, the last result, 停止中, and 実行しています… while a run is
  * under way, and the database its papers also go to with how the last run's went there (M248); for those who manage
  * it (its maker, the channel's owners, administrators: `can_manage`) 今すぐ試す, 止める / 再開 and 削除 (confirmed)

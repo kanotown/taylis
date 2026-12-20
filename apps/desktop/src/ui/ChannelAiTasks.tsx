@@ -1,5 +1,5 @@
 /**
- * M241 (docs/AI.md §15.14): a channel's 「AI の定期のしごと」 in its details. Everyone who reads the channel sees the tasks
+ * M241 (docs/AI.md §15.14): a channel's 「AI の定期の仕事」 in its details. Everyone who reads the channel sees the tasks
  * posting to it (the administrators' too): name, bot, schedule, next run, who made it, the last result. Its maker, the
  * channel's owners and administrators (`can_manage`) try it, post now, edit, pause / resume and delete it; members who
  * may post here add one with the admin screen's form, the bot picked instead of the channel. Nothing at all on a server

@@ -231,7 +231,7 @@ export function AttendanceView({ controller }: { controller: AppController }) {
 }
 
 /**
- * M240 (§12.4): 「ふだんの部屋：日立 ▾」 — the places of the breakdown and 「指定しない」. My buttons (and the quick switch)
+ * M240 (§12.4): 「普段の部屋：日立 ▾」 — the places of the breakdown and 「指定しない」. My buttons (and the quick switch)
  * put the other places' states last. A home place no state has any more reads as 「指定しない」 (it orders nothing).
  */
 function HomePlacePicker({ controller, places, home }: { controller: AppController; places: string[]; home: string | null }) {

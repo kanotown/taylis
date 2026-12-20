@@ -56,7 +56,7 @@ final class FakeAiTaskApi: AiTaskApi {
     }
 }
 
-/// M241 (docs/AI.md §15.14): the channel details' 「AI の定期のしごと」 — decoding (also from servers before M241), the
+/// M241 (docs/AI.md §15.14): the channel details' 「AI の定期の仕事」 — decoding (also from servers before M241), the
 /// rows' words (schedule, next time, maker, last result), which actions a row offers, following 今すぐ試す to its end,
 /// and the list's reads and actions. Times in Asia/Tokyo.
 @MainActor
@@ -378,7 +378,7 @@ final class AiTaskTests: XCTestCase {
         let lost = AiTaskPreview(task: task(), run: AiTaskRunOut(id: "run1", status: "pending"))
         await lost.follow(api: gone, every: .zero)
         XCTAssertEqual(gone.runReads, 1)
-        XCTAssertEqual(lost.phase, .failed("定期のしごとの実行が見つかりません"))
+        XCTAssertEqual(lost.phase, .failed("定期の仕事の実行が見つかりません"))
     }
 
     /// Closing the sheet cancels the following: it stops at once, the run as last read.
@@ -446,13 +446,13 @@ final class AiTaskTests: XCTestCase {
 
         api.actionError = ApiError.api(status: 403, code: "ai_member_tasks_disabled", message: "")
         await model.setEnabled(model.tasks[0], true)
-        XCTAssertEqual(model.result, ChannelAiTasks.Outcome(ok: false, text: "このサーバでは、管理者がメンバーの AI の定期のしごとを止めています"))
+        XCTAssertEqual(model.result, ChannelAiTasks.Outcome(ok: false, text: "このサーバでは、管理者がメンバーの AI の定期の仕事・AI の仕事を止めています"))
         XCTAssertEqual(statusReads, 1)
         XCTAssertFalse(model.tasks[0].enabled)
 
         api.actionError = ApiError.api(status: 403, code: "ai_task_manage_restricted", message: "")
         await model.delete(model.tasks[0])
-        XCTAssertEqual(model.result, ChannelAiTasks.Outcome(ok: false, text: "この定期のしごとを変えられるのは、作った人、チャンネルのオーナー、管理者だけです"))
+        XCTAssertEqual(model.result, ChannelAiTasks.Outcome(ok: false, text: "この定期の仕事を変えられるのは、作った人、チャンネルのオーナー、管理者だけです"))
         XCTAssertEqual(statusReads, 1)
         XCTAssertEqual(model.tasks.count, 1)
     }
@@ -473,7 +473,7 @@ final class AiTaskTests: XCTestCase {
         XCTAssertTrue(model.isRunning)
         XCTAssertEqual(R.actions(model.tasks[0]), [.pause, .delete])
 
-        for (code, status, text) in [("ai_task_busy", 409, "この定期のしごとは実行中です。終わってからお試しください"),
+        for (code, status, text) in [("ai_task_busy", 409, "この定期の仕事は実行中です。終わってからお試しください"),
                                      ("ai_task_run_limit", 429, "今すぐ投稿・今すぐ試すは 1 日 10 回までです。しばらくしてからお試しください")] {
             api.previewResult = .failure(ApiError.api(status: status, code: code, message: ""))
             let refused = await model.startPreview(model.tasks[0])

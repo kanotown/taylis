@@ -95,7 +95,7 @@ interface Props {
   /** M143: 「操作」 (only while the buttons are on and I may press one). */
   onActions?: () => void;
   actionsActive?: boolean;
-  /** M252 (docs/AI.md §18.5): 「AI のしごと」, while AI is on for this server. */
+  /** M252 (docs/AI.md §18.5): 「AI の仕事」, while AI is on for this server. */
   onAiJobs?: () => void;
   aiJobsActive?: boolean;
   /** M253 (docs/AI.md §15.17): 「関連研究」 (absent: AI is off here, or a guest). */

@@ -195,7 +195,7 @@ async def test_three_each_for_members_and_web_search_only_with_a_bot_allowed_to(
     )
     assert web.status_code == 400 and web.json()["error"]["code"] == "ai_web_search_not_allowed"
     for n in range(3):
-        await _make(client, w["cid"], name=f"しごと {n}")
+        await _make(client, w["cid"], name=f"仕事 {n}")
     fourth = await client.post(f"{API}/channels/{w['cid']}/ai-tasks", json=_body())
     assert fourth.status_code == 409 and fourth.json()["error"]["code"] == "too_many_own_ai_tasks"
     # An administrator is not counted per person.
@@ -235,9 +235,9 @@ async def test_the_related_place_lists_the_tasks_of_channels_i_can_read(
     w = await _world(client, db, as_user, allow_private=True)
     guest = await make_user(db, "gus", role="guest")
     as_user(w["alice"])
-    public = await _make(client, w["cid"], name="公開のしごと")
+    public = await _make(client, w["cid"], name="公開の仕事")
     private = await client.post(f"{API}/channels", json={"name": "secret", "type": "private"})
-    secret = await _make(client, private.json()["id"], name="非公開のしごと")
+    secret = await _make(client, private.json()["id"], name="非公開の仕事")
 
     async def seen() -> list[tuple[str, bool]]:
         listed = await client.get(f"{API}/ai-tasks")

@@ -1,4 +1,4 @@
-"""M252 (docs/AI.md §18): AI のしごと — a job in the maker's own words, done by the bot with the
+"""M252 (docs/AI.md §18): AI の仕事 — a job in the maker's own words, done by the bot with the
 connector's tools (fixed to where its answer goes), at a time, its answer posted as the bot. The
 model is FakeProvider's scripted tool loop."""
 
@@ -511,7 +511,7 @@ async def test_who_may_make_jobs_and_how_many(
     )
     assert refused.status_code in (403, 404)
     as_user(w["alice"])
-    made = [await _make(client, name=f"しごと {n}") for n in range(jobs.MAX_JOBS_PER_PERSON)]
+    made = [await _make(client, name=f"仕事 {n}") for n in range(jobs.MAX_JOBS_PER_PERSON)]
     over = await client.post(f"{API}/ai-jobs", json=_job())
     assert over.status_code == 409 and over.json()["error"]["code"] == "too_many_ai_jobs"
     # A paused one is not counted; resuming it counts again.

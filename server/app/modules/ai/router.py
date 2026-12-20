@@ -111,7 +111,7 @@ async def list_providers(_: AiManager, request: Request) -> list[AiProviderOut]:
     return await service.providers(_runtime(request))
 
 
-# --- scheduled tasks (定期のしごと, docs/AI.md §15) ------------------------------------------
+# --- scheduled tasks (定期の仕事, docs/AI.md §15) ------------------------------------------
 
 
 @router.get("/admin/ai/agents/{agent_id}/tasks", response_model=list[AiTaskOut])
@@ -249,7 +249,7 @@ async def get_channel_task_run(run_id: UUID, user: CurrentUser, db: Db) -> AiTas
     return await tasks.get_member_run(db, user, run_id)
 
 
-# --- M252 (docs/AI.md §18): AI のしごと ----------------------------------------------------------
+# --- M252 (docs/AI.md §18): AI の仕事 ----------------------------------------------------------
 
 
 @router.get("/ai-jobs", response_model=list[AiJobOut])

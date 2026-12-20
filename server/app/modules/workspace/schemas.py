@@ -103,7 +103,7 @@ class AdminWorkspaceSettingsOut(WorkspaceSettingsOut):
     # auto-provisioned accounts still join SSO_DEFAULT_CHANNELS (deprecated), shown here.
     default_channels_set: bool = False
     legacy_sso_default_channels: list[str] = []
-    # M241 (docs/AI.md §15.14): 「メンバーも定期のしごとを作れる」 (clients read
+    # M241 (docs/AI.md §15.14): 「メンバーも定期の仕事を作れる」 (clients read
     # /ai/status's member_tasks).
     ai_member_tasks_enabled: bool = True
 

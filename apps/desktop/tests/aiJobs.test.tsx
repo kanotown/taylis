@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * M252 (docs/AI.md §18.5): 「AI のしごと」 — the place (my jobs, the form, 今すぐ試す / 今すぐ実行, 止める・再開, 履歴, 削除),
+ * M252 (docs/AI.md §18.5): 「AI の仕事」 — the place (my jobs, the form, 今すぐ試す / 今すぐ実行, 止める・再開, 履歴, 削除),
  * a channel's details (the jobs posting there) and the rules behind them.
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -124,20 +124,20 @@ describe("the place", () => {
     const { controller } = setup({ jobs: new ApiError(404, "not_found", "Not Found") });
     render(<AiJobsView controller={controller} />);
     await settle();
-    expect(screen.getByText(/このサーバはまだAI のしごとに対応していません/)).toBeTruthy();
+    expect(screen.getByText(/このサーバはまだAI の仕事に対応していません/)).toBeTruthy();
     cleanup();
     const failed = setup({ jobs: new Error("offline") });
     render(<AiJobsView controller={failed.controller} />);
     await settle();
-    expect(screen.getByRole("alert").textContent).toBe("AI のしごとを読み込めませんでした");
+    expect(screen.getByRole("alert").textContent).toBe("AI の仕事を読み込めませんでした");
   });
 
   it("creates a job for a channel that may make things", async () => {
     const { controller, api } = setup({ jobs: [] });
     render(<AiJobsView controller={controller} />);
     await settle();
-    expect(screen.getByText(/まだ AI のしごとはありません/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "AI のしごとを追加" }));
+    expect(screen.getByText(/まだ AI の仕事はありません/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "AI の仕事を追加" }));
     const form = screen.getByTestId("ai-job-form");
     fireEvent.change(within(form).getByRole("textbox", { name: "名前" }), { target: { value: "週のまとめ" } });
     fireEvent.change(within(form).getByRole("textbox", { name: "頼むこと" }), { target: { value: "今週の話題をまとめて、締切をタスクにして" } });
@@ -154,7 +154,7 @@ describe("the place", () => {
       destination: "channel", channel_id: "ch-papers", agent_id: CLAUDE.id, web_search: false, can_write: true, enabled: true,
     });
     expect(screen.queryByTestId("ai-job-form")).toBeNull();
-    expect(screen.getByTestId("ai-job-result").textContent).toBe("AI のしごとを追加しました");
+    expect(screen.getByTestId("ai-job-result").textContent).toBe("AI の仕事を追加しました");
   });
 
   it("the server's refusal stays in the form; a private channel offers only the bots allowed there", async () => {
@@ -162,7 +162,7 @@ describe("the place", () => {
     api.createAiJob.mockRejectedValueOnce(new ApiError(409, "too_many_ai_jobs", "too many"));
     render(<AiJobsView controller={controller} />);
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "AI のしごとを追加" }));
+    fireEvent.click(screen.getByRole("button", { name: "AI の仕事を追加" }));
     const form = screen.getByTestId("ai-job-form");
     expect(within(within(form).getByRole("combobox", { name: "ボット" })).getAllByRole("option")).toHaveLength(2);
     fireEvent.change(within(form).getByRole("combobox", { name: "届け先" }), { target: { value: "ch-secret" } });
@@ -178,7 +178,7 @@ describe("the place", () => {
     const { controller } = setup({ jobs: [] });
     render(<AiJobsView controller={controller} />);
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "AI のしごとを追加" }));
+    fireEvent.click(screen.getByRole("button", { name: "AI の仕事を追加" }));
     const form = screen.getByTestId("ai-job-form");
     expect(within(form).getByRole("checkbox", { name: /ネットで調べてよい/ })).toBeTruthy();
     fireEvent.change(within(form).getByRole("combobox", { name: "ボット" }), { target: { value: HAIKU.id } });
@@ -253,13 +253,13 @@ describe("the place", () => {
     const guest = setup({ guest: true });
     render(<AiJobsView controller={guest.controller} />);
     await settle();
-    expect(screen.queryByRole("button", { name: "AI のしごとを追加" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "AI の仕事を追加" })).toBeNull();
     cleanup();
     const off = setup({ status: { ...STATUS, member_tasks: false } });
     render(<AiJobsView controller={off.controller} />);
     await settle();
-    expect(screen.queryByRole("button", { name: "AI のしごとを追加" })).toBeNull();
-    expect(screen.getByTestId("ai-jobs-unavailable").textContent).toContain("管理者がメンバーの AI のしごとを止めています");
+    expect(screen.queryByRole("button", { name: "AI の仕事を追加" })).toBeNull();
+    expect(screen.getByTestId("ai-jobs-unavailable").textContent).toContain("管理者がメンバーの AI の仕事を止めています");
     const row = rows()[0]!;
     expect(within(row).queryByRole("button", { name: /今すぐ試す/ })).toBeNull();
     expect(within(row).getByRole("button", { name: /止める/ })).toBeTruthy();
@@ -268,7 +268,7 @@ describe("the place", () => {
     const admin = setup({ admin: true, status: { ...STATUS, member_tasks: false } });
     render(<AiJobsView controller={admin.controller} />);
     await settle();
-    expect(screen.getByRole("button", { name: "AI のしごとを追加" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "AI の仕事を追加" })).toBeTruthy();
   });
 });
 
@@ -286,7 +286,7 @@ describe("a channel's details", () => {
     const { controller, papers, api } = setup({ channelJobs: [] });
     render(<ChannelAiJobs controller={controller} channel={papers} />);
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "AI のしごとを追加" }));
+    fireEvent.click(screen.getByRole("button", { name: "AI の仕事を追加" }));
     const form = screen.getByTestId("ai-job-form");
     expect(within(form).getByTestId("ai-job-destination").textContent).toBe("#papers");
     fireEvent.change(within(form).getByRole("textbox", { name: "名前" }), { target: { value: "話題" } });

@@ -15,6 +15,8 @@ import { getLocale, intlLocale, t, type MessageKey } from "../i18n";
 import { isImeKeyEvent, isPlainEnter } from "./ime";
 import { Avatar } from "./Avatar";
 import { PageIcon } from "./PageIcon";
+import { openInternalLink } from "./TopicText";
+import { openExternalLink } from "../platform/external";
 import { Button, cn, Field, Input, Modal } from "./primitives";
 import {
   asDate,
@@ -243,7 +245,23 @@ export function CellDisplay({ ctx, prop, row, wrap = false }: { ctx: Pick<DbCtx,
     case "url":
       return value ? (
         // M239: a long address wraps in a row's properties and ellipsises in a cell (an inline <a> ignored `truncate`).
-        <a href={String(value)} target="_blank" rel="noreferrer" title={String(value)} className={cn("text-accent hover:underline", wrap ? "[overflow-wrap:anywhere]" : "block truncate")} onClick={(event) => event.stopPropagation()}>
+        // 2026-12-20: a link on this server (a message's 「投稿」 that the AI's paper job writes, a page, a canvas…) opens in
+        // the app; any other in the browser (the Tauri webview ignored `target="_blank"`, so the click did nothing there).
+        <a
+          href={String(value)}
+          target="_blank"
+          rel="noreferrer"
+          title={String(value)}
+          className={cn("text-accent hover:underline", wrap ? "[overflow-wrap:anywhere]" : "block truncate")}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (openInternalLink(ctx.controller, ctx.controller.api?.baseUrl, String(value))) {
+              event.preventDefault();
+              return;
+            }
+            openExternalLink(event, String(value));
+          }}
+        >
           {String(value)}
         </a>
       ) : empty;

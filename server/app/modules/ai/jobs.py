@@ -1,4 +1,4 @@
-"""AI のしごと: anyone's request in their own words, done by an AI bot at a time (docs/AI.md §18,
+"""AI の仕事: anyone's request in their own words, done by an AI bot at a time (docs/AI.md §18,
 M252).
 
 A job is a row of `ai_tasks` with kind `job`: the maker's request (`instructions`), when
@@ -80,7 +80,7 @@ _POST_NAMESPACE = uuid.UUID("0c6d4f2a-61c4-4e1b-9a7e-3b5f8d2c1e90")
 NO_ANSWER = "道具を使える回数の中で答えが出ませんでした"
 STOPPED = "途中で止まりました"
 EMPTY_ANSWER = "答えが空でした"
-GONE = "AI のしごとが削除されました"
+GONE = "AI の仕事が削除されました"
 
 
 # --- schedule -----------------------------------------------------------------------------------
@@ -756,9 +756,9 @@ def system_prompt(ctx: _Context, now: datetime) -> str:
     web = "使える" if ctx.web_search else "使えない"
     return (
         f"あなたは研究室のチャット「Taylis」の AI ボット「{ctx.bot_name}」です。"
-        f"{owner}に頼まれた「AI のしごと」を、決まった時刻に、"
+        f"{owner}に頼まれた「AI の仕事」を、決まった時刻に、"
         "人が見ていないところで実行しています。\n\n"
-        f"- しごと：「{ctx.name}」（{schedule_text(ctx.schedule)}）\n"
+        f"- 仕事：「{ctx.name}」（{schedule_text(ctx.schedule)}）\n"
         f"- 今：{when}（{ctx.tz}）。前回の実行：{last}\n"
         f"- 答えの届け先：{audience}\n"
         f"- 読めるもの：{reads}\n"
@@ -804,7 +804,7 @@ _KIND_LABELS = {"task": "タスク", "event": "予定", "reminder": "リマイ�
 
 
 def render_post(name: str, answer: str, actions: list[dict[str, Any]], tz: str) -> str:
-    """「**しごとの名前**」, the answer, and what the run made (a preview: would have made)."""
+    """「**仕事の名前**」, the answer, and what the run made (a preview: would have made)."""
     made = [a for a in actions if not a.get("error")]
     lines: list[str] = []
     for action in made:

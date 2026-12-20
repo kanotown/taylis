@@ -91,7 +91,7 @@ struct AttendanceView: View {
                         Text("指定しない").tag(String?.none)
                         ForEach(places, id: \.self) { place in Text(verbatim: place).tag(String?.some(place)) }
                     } label: {
-                        Text("ふだんの部屋")
+                        Text("普段の部屋")
                     }
                     .pickerStyle(.menu)
                 }
@@ -102,7 +102,7 @@ struct AttendanceView: View {
                 if mine == nil || places {
                     VStack(alignment: .leading, spacing: 4) {
                         if mine == nil { Text("まだ状態を選んでいません。上のボタンで選べます") }
-                        if places { Text("ふだんの部屋を決めると、ほかの場所の状態はボタンの後ろに並びます") }
+                        if places { Text("普段の部屋を決めると、ほかの場所の状態はボタンの後ろに並びます") }
                     }
                 }
             }
@@ -191,7 +191,7 @@ struct AttendanceView: View {
         .buttonStyle(.plain)
     }
 
-    /// 「ふだんの部屋」: mine while it is one of the places, else 「指定しない」; a pick goes to the server.
+    /// 「普段の部屋」: mine while it is one of the places, else 「指定しない」; a pick goes to the server.
     private var homePlace: Binding<String?> {
         Binding(get: { AttendanceRules.homePlaceSelection(store.attendance) },
                 set: { place in Task { await controller.setMyHomePlace(place) } })

@@ -10,7 +10,7 @@ import { ApiError, describeError } from "./errors";
 import type { components } from "./schema";
 import { t } from "../i18n";
 
-/** M196 (docs/AI.md §15): the AI bots' scheduled tasks (定期のしごと), for now the paper digest. From the OpenAPI. */
+/** M196 (docs/AI.md §15): the AI bots' scheduled tasks (定期の仕事), for now the paper digest. From the OpenAPI. */
 /** M241 (docs/AI.md §15.14): `owner_id` / `can_manage` are missing from a server before it (every task was an administrator's);
  *  M250 (§15.16): `post_to_channel` too (every task posted). */
 export type AiTaskOut = Omit<components["schemas"]["AiTaskOut"], "owner_id" | "can_manage" | "post_to_channel"> &
@@ -25,7 +25,7 @@ export type AiTaskVenue = components["schemas"]["AiTaskVenue"];
 export type AiTaskFeed = components["schemas"]["AiTaskFeed"];
 export type AiVenueOut = components["schemas"]["AiVenueOut"];
 
-/** M252 (docs/AI.md §18): AI のしごと, anyone's request in their own words, for themselves or a channel. From the OpenAPI. */
+/** M252 (docs/AI.md §18): AI の仕事, anyone's request in their own words, for themselves or a channel. From the OpenAPI. */
 export type AiJobOut = components["schemas"]["AiJobOut"];
 export type AiJobCreate = components["schemas"]["AiJobCreate"];
 export type AiJobUpdate = components["schemas"]["AiJobUpdate"];

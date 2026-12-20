@@ -1,4 +1,4 @@
-"""Scheduled tasks of AI bots (定期のしごと, docs/AI.md §15, M196): for now the paper digest.
+"""Scheduled tasks of AI bots (定期の仕事, docs/AI.md §15, M196): for now the paper digest.
 
 An administrator gives a bot a task: what the lab is interested in, where to look (arXiv,
 OpenAlex, Crossref, PubMed, J-STAGE, journal feeds, watched journals), the channel, the schedule.
@@ -107,7 +107,7 @@ STUCK = "処理が完了しませんでした"
 # M241: a member's task whose maker is gone from the channel, or the administrator's switch is off.
 OWNER_GONE = "作った人がこのチャンネルにいません"
 OWNER_CANNOT_POST = "作った人はこのチャンネルに投稿できません"
-MEMBER_TASKS_OFF = "管理者がメンバーの定期のしごとを止めています"
+MEMBER_TASKS_OFF = "管理者がメンバーの定期の仕事を止めています"
 
 
 # --- schedule -----------------------------------------------------------------------------------
@@ -416,7 +416,7 @@ async def delete_task(db: AsyncSession, actor: User, task_id: uuid.UUID) -> None
 
 
 async def _delete(db: AsyncSession, actor: User, task: AiTask) -> None:
-    await _close_open_runs(db, [task.id], "定期のしごとが削除されました")
+    await _close_open_runs(db, [task.id], "定期の仕事が削除されました")
     await audit.record_in_tx(
         db,
         actor_id=actor.id,
@@ -865,7 +865,7 @@ async def _load(
             return None, None, None
         task = await task_repo.get_task(db, run.task_id)
         if task is None:
-            return None, run, "定期のしごとが削除されました"
+            return None, run, "定期の仕事が削除されました"
         agent = await repo.get_agent_any(db, task.agent_id)
         if run.attempts > MAX_ATTEMPTS:
             return None, run, STUCK
@@ -1010,7 +1010,7 @@ async def _candidates(
     async with database.session_factory() as db:
         task = await task_repo.get_task(db, ctx.task_id)
         if task is None:
-            raise _Fail("定期のしごとが削除されました")
+            raise _Fail("定期の仕事が削除されました")
         posted = await task_repo.posted_keys(db, task.id)
         since, until = papers.window(last_covered=task.covered_until, now=utcnow())
         spec = _spec(task, since, until)
@@ -1216,7 +1216,7 @@ async def _post(
         agent = await repo.get_agent_any(db, ctx.agent_id)
         if task is None:
             await db.commit()
-            raise _Fail("定期のしごとが削除されました")
+            raise _Fail("定期の仕事が削除されました")
         problem = await _problem(db, task, agent, posting=True)
         if problem is not None:
             await db.commit()
@@ -1274,7 +1274,7 @@ async def _store(database: Database, ctx: _Context, picks: list[dict[str, Any]])
         agent = await repo.get_agent_any(db, ctx.agent_id)
         if task is None:
             await db.commit()
-            raise _Fail("定期のしごとが削除されました")
+            raise _Fail("定期の仕事が削除されました")
         problem = await _problem(db, task, agent, posting=True)
         await db.commit()
     if problem is not None:
@@ -1290,7 +1290,7 @@ async def _store(database: Database, ctx: _Context, picks: list[dict[str, Any]])
         task = await task_repo.get_task(db, ctx.task_id, for_update=True)
         if task is None:
             await db.commit()
-            raise _Fail("定期のしごとが削除されました")
+            raise _Fail("定期の仕事が削除されました")
         now = utcnow()
         written = outcome.written
         await task_repo.remember_items(

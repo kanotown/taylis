@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// M241 (docs/AI.md §15.14): the words and small rules of the channel details' 「AI の定期のしごと」 (tested on their own).
+/// M241 (docs/AI.md §15.14): the words and small rules of the channel details' 「AI の定期の仕事」 (tested on their own).
 /// Worded as the desktop's aiTaskRules.ts; dates and times are read in `CalendarDates.zone` (tests pin Asia/Tokyo).
 enum AiTaskRules {
     /// What a row offers to someone who manages the task.

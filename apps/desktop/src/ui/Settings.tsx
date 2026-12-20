@@ -975,7 +975,7 @@ export function NavItemsSettings({ controller }: { controller: AppController }) 
             {spotSelect(key, timesLabel(key))}
           </li>
         ))}
-        {/* M253 (docs/AI.md §15.17): 「関連研究」, then M252's 「AI のしごと」 (§18.5), while AI is on here (not for guests). */}
+        {/* M253 (docs/AI.md §15.17): 「関連研究」, then M252's 「AI の仕事」 (§18.5), while AI is on here (not for guests). */}
         {placesSettable && aiJobs && (
           <li data-nav-item={RELATED_PLACE_KEY} className="flex min-h-[40px] items-center gap-2 py-1 pl-[31px] pr-[68px] text-sm">
             <span className={cn("min-w-0 flex-1 truncate", chosenSpot(places, RELATED_PLACE_KEY, workspacePlaces) === "hidden" && "text-muted")}>{t("nav.related")}</span>

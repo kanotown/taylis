@@ -11,7 +11,7 @@ import jp.chikuwachat.android.api.RecurringSchedule
 import jp.chikuwachat.android.sync.AiTaskRunEnd
 import java.time.ZoneId
 
-/** What a row of 「AI の定期のしごと」 offers to someone who manages it, in the menu's order. */
+/** What a row of 「AI の定期の仕事」 offers to someone who manages it, in the menu's order. */
 enum class AiTaskAction { PREVIEW, PAUSE, RESUME, DELETE }
 
 /** The 今すぐ試す sheet: the task's name and its finished run (the would-be post, nothing new, or why it failed). */
@@ -38,7 +38,7 @@ data class AiTaskDatabaseLine(val name: String, val last: String?, val failed: B
 }
 
 /**
- * M241 (docs/AI.md §15.14): the words and the choices of a channel's 「AI の定期のしごと」 on phones, which list the
+ * M241 (docs/AI.md §15.14): the words and the choices of a channel's 「AI の定期の仕事」 on phones, which list the
  * tasks and let those who manage one pause, resume, delete or try it (the form is the desktop's and the web's). Kept
  * apart from the views for the unit tests; the desktop's ui/aiTaskRules.ts says the same lines.
  */

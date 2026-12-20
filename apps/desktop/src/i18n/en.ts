@@ -5247,7 +5247,7 @@ export const en: Readonly<Record<MessageKey, string>> = {
   "reminders.page": "Docs",
   "reminders.pageOrphaned": "The date is no longer on the page",
   "notionSync.dropped.date_range": "Date ranges (start only)",
-  // M252 (docs/AI.md §18): AI のしごと.
+  // M252 (docs/AI.md §18): AI の仕事.
   "nav.aiJobs": "AI jobs",
   "sidebar.aiJobsTitle": "AI jobs: ask the AI in your own words, once or on a schedule",
   "aiJobs.intro": "Ask the AI for something in your own words, once or every day, week or month. The answer arrives in your DM with the bot (for you) or in a channel you choose.",
