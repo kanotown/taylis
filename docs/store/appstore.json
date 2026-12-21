@@ -7,7 +7,7 @@
   ],
   "bundleId": "jp.chikuwachat.ios",
   "platform": "IOS",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "copyright": "2026 Toru Kano",
   "releaseType": "MANUAL",
   "primaryCategory": "BUSINESS",
@@ -22,7 +22,7 @@
       "promotionalText": "在室状況、週報の提出管理、学生の作業メモ（Times）、お知らせの確認、締切・タスク・カレンダー。研究室に必要な機能を、自分たちのサーバで動くひとつのアプリにまとめました。",
       "keywords": "ゼミ,大学,在室,在室管理,週報,日報,times,セルフホスト,チーム,連絡,お知らせ,タスク,締切,カレンダー,予定,検索,ウィジェット,スレッド,投票",
       "description": "Taylis（テイリス）は、大学の研究室のためのチャットアプリです。研究室が自分たちで用意したサーバで動き、会話の記録は研究室の手元に残ります。\n\n※ 使うには、所属する組織の Taylis サーバと、管理者が発行したアカウントが必要です。アプリから新しく登録することはできません。\nサーバはオープンソース（Apache License 2.0）で公開しています。自分たちで立てる方法は https://github.com/kanotown/taylis をご覧ください。\n\n【研究室のための機能】\n・在室状況：在室・学内・学外・帰宅をワンタップで。誰が研究室にいるかひと目でわかります\n・週報：毎週スレッドが立ち、提出・未提出と締切がわかります\n・Times：学生ごとの作業メモを、ひとつのフィードで読めます\n・確認依頼：大事なお知らせに確認ボタンを付け、誰が読んだかわかります\n・締切のカウントダウン、タスク、カレンダー\n・共有の機材やソフトウェアの順番待ち（予約）\n・ホーム画面のウィジェット（在室状況、未読・メンション、今日の予定・締切）\n\n【チャットの機能】\n・チャンネル（公開・非公開）、DM、グループ DM\n・スレッド、メンション、リアクション、スタンプ\n・日本語と英語の全文検索（送信者・チャンネル・期間で絞り込み）\n・写真・動画・ファイルの共有、ほかのアプリからの共有\n・投票、日程調整\n・プッシュ通知（チャンネルごとの設定、通知しない時間帯）\n・スマートフォン・パソコン・ブラウザで未読の位置を同期\n・複数のサーバの切り替え\n\n【安全のために】\n・不適切なメッセージの報告、ユーザーのブロック\n・アプリからのアカウント削除\n・2 要素認証。組織が許可した場合は、組織の Google アカウントでもログインできます\n\nサーバの管理者が有効にした場合だけ、AI による要約や質問への回答も使えます。このとき、会話の内容は管理者が選んだ AI サービスに送られます。\n\nプライバシーポリシー：https://kano.ac/pages/apps/taylis-privacy-policy/",
-      "whatsNew": "・チャンネルの統合に対応。統合されたチャンネルに統合先を開くボタンを表示\n・ほかの人にチャンネルへ追加されたとき、そのチャンネルが未読（太字）になるように\n・ゲストも参加できるチャンネル：ゲストが「チャンネルを探す」から自分で参加可能に\n・チャンネル情報に、そのチャンネルへ投稿する AI の定期の仕事を表示（AI を有効にしたサーバ）\n・ドキュメントの編集で、貼り付けた複数行が 1 行につながらないように\n・「自分」の画面の下にアプリのバージョンを表示\n・録音中の表示が画面上部のボタンに重ならないように\n・そのほかの改善と修正"
+      "whatsNew": "・メッセージの中の場所のリンク（関連研究・予約・在室状況など。デスクトップ版の右クリック「リンクをコピー」で作るもの）を押すと、アプリの中でその画面が開くように\n・「アクティビティ」の名前を「通知」に\n・AI の定期の仕事に、論文を足すデータベースと前回の結果を表示（AI を有効にしたサーバー）\n・ゲストも参加できる Times に対応\n・チャンネルのメンバー一覧の在室は、アイコンの点だけに\n・そのほかの改善と修正"
     },
     "en-US": {
       "name": "Taylis - Team Chat for Labs",
@@ -33,7 +33,7 @@
       "promotionalText": "Attendance board, weekly report tracking, students' work logs, acknowledged notices, deadlines and tasks: everyday lab communication in one app on your own server.",
       "keywords": "university,seminar,attendance,weekly report,work log,self-hosted,tasks,deadlines,calendar,widgets",
       "description": "Taylis is a chat app for university research labs that run their own Taylis server. Messages are stored only on the server your lab operates; nothing is sent to the developer or to advertisers.\n\nNote: you need an account on a Taylis server run by your organization. Accounts are created by the server administrator; there is no public sign-up.\nThe server is open source (Apache License 2.0). To run your own, see https://github.com/kanotown/taylis\n\nFor research labs:\n- Attendance board: in the lab, on campus, off campus or gone home, with one tap; see who is in the lab at a glance\n- Weekly reports: a thread every week that shows who has submitted and the deadline\n- Times: each student's work log channel, all in one feed\n- Acknowledgement requests: add a confirm button to important notices and see who has read them\n- Deadline countdowns, tasks and a calendar\n- A queue for shared equipment and software seats\n- Home Screen widgets for attendance, unread messages and today's events and deadlines\n\nChat:\n- Public and private channels, direct and group messages\n- Threads, mentions, reactions (emoji, text reactions and your organization's stickers)\n- Full-text search in Japanese and English, filtered by person, channel and date\n- Photo, video and file attachments, and sharing from other apps\n- Polls and scheduling\n- Push notifications with per-channel settings and quiet hours; the app always resyncs with the server\n- Switch between several servers\n\nSafety:\n- Report messages, block users, delete your own messages and delete your account in the app\n- Two-factor authentication, and sign-in with your organization's Google account when the server allows it\n\nOptional AI features (a bot and summaries) are available only when your server administrator enables them; conversation content is then sent to the AI provider the administrator chose.",
-      "whatsNew": "- Channel merging: a merged channel shows a button to open the channel it went into\n- A channel someone adds you to shows as unread (bold)\n- Channels open to guests: guests can find and join them from \"Browse channels\"\n- Channel details list the AI scheduled tasks posting there (on servers with AI enabled)\n- Editing Docs: pasted lines no longer run together into one\n- The bottom of \"You\" shows the app's version\n- The recording bar no longer covers the buttons at the top\n- Other improvements and fixes"
+      "whatsNew": "- Links to a place in a message (Related work, Reservations, Room status and others, made with \"Copy link\" on the desktop) open that screen in the app\n- AI scheduled tasks show the database their papers go into and how the last run went (on servers with AI enabled)\n- Times channels can be open to guests\n- The channel member list shows presence by the dot alone\n- Other improvements and fixes"
     }
   },
   "ageRating": {
