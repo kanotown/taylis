@@ -985,6 +985,9 @@ struct MessageBodyView: View {
     /// M173 (docs/LENDING.md §17.8): an equipment link (`<server>/eq/<id>`) reads 「📦 備品を開く」 and opens in 「備品」.
     /// false (lending off or not for me, or a screen that does not open it): the plain link.
     var equipmentLinks = false
+    /// 2026-12-21 (docs/MOBILE_UI.md §37): a place's link (`<server>/<key>`) reads as the place's icon and name and opens
+    /// it (PlaceLink). false (a screen that does not open it), and for a place the phone has no screen for: the plain link.
+    var placeLinks = false
     /// M225 (docs/WIKI.md §34.3-7): a page's 「ページ内を検索」 — these words marked in the text (any case).
     var find: String? = nil
 
@@ -1404,6 +1407,13 @@ struct MessageBodyView: View {
                 var attributed = AttributedString("💬 " + ((label != nil && label != url) ? label! : tr("メッセージを表示")))
                 attributed.link = Permalink.internalLink(messageId: id)
                 return Text(attributed)
+            }
+            if placeLinks, let key = PlaceLink.key(base: internalBase, url: url), let look = PlaceLink.look(key) {
+                // 2026-12-21 (MOBILE_UI.md §37): a place of this server (the desktop's 「リンクをコピー」) opens in the
+                // app: its tile's icon and its name (or the label the sender wrote).
+                var attributed = AttributedString((label != nil && label != url) ? label! : look.name)
+                attributed.link = PlaceLink.internalLink(key: key)
+                return Text(Image(systemName: look.icon)).foregroundStyle(Color.accentColor) + Text(verbatim: " ") + Text(attributed)
             }
             var attributed = AttributedString(label ?? url)
             attributed.link = URL(string: url)

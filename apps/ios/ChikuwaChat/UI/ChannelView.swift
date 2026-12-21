@@ -1252,7 +1252,7 @@ struct MessageRow: View {
                                     onNeedEmojiImage: { controller.loadEmojiImage($0) }, keywords: store.me?.notifyKeywords ?? [], jumbo: true,
                                     userLinks: present != nil && !message.pending,
                                     driveLabel: controller.drive.map { hub in { hub.linkState($0) } },
-                                    equipmentLinks: controller.lending?.enabled == true)
+                                    equipmentLinks: controller.lending?.enabled == true, placeLinks: true)
                         .environment(\.openURL, OpenURLAction { url in
                             if url.scheme == EquipmentLink.scheme, let id = url.host {  // M173: an equipment item
                                 if let web = controller.openEquipmentLink(id) { return .systemAction(web) }
@@ -1277,6 +1277,10 @@ struct MessageRow: View {
                             if url.scheme == UserLink.scheme, let id = url.host {  // a mention: that person's profile
                                 KeyboardBehavior.dismiss()
                                 present?(MessageSheet(kind: .profile, message: message, userId: id))
+                                return .handled
+                            }
+                            if url.scheme == PlaceLink.scheme, let key = url.host {  // MOBILE_UI.md §37: a place
+                                if let web = controller.openPlaceLink(key) { return .systemAction(web) }
                                 return .handled
                             }
                             guard url.scheme == Permalink.scheme, let id = url.host else { return .systemAction }

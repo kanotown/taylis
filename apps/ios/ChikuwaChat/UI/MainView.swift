@@ -329,6 +329,12 @@ struct MainView: View {
                 land(id, parentId: note.userInfo?["parentId"] as? String, revealed: note.userInfo?["revealed"] as? Bool == true)
             }
         }
+        .onChange(of: controller.placeLink) { _, screen in
+            // MOBILE_UI.md §37: a place's link tapped (AppController.openPlaceLink).
+            guard let screen else { return }
+            controller.placeLink = nil
+            openPlace(screen)
+        }
         .onReceive(NotificationCenter.default.publisher(for: .chikuwaCloseConversation)) { note in
             // M141: the DM I closed leaves the stacks (the phone back to its list, the split's detail emptied).
             if let id = note.userInfo?["id"] as? String { nav.dropChannels { $0 == id } }
@@ -407,6 +413,23 @@ struct MainView: View {
                 PushCenter.shared.pendingChannelId = nil
                 PushCenter.shared.pendingParentId = nil
             }
+        }
+    }
+
+    /// 2026-12-21 (MOBILE_UI.md §37): a place's link: the place as its tile or tab opens it — a list on the home tab (its
+    /// stack replaced, where a notice's tap lands it too), the DM tab, the activity tab; alone in the split's detail column.
+    /// What covers the screens goes first (the search, a canvas, a page or a drive item shown from its link), as for a
+    /// message link (chikuwaOpenChannel), so the place shows.
+    private func openPlace(_ screen: PlaceLink.Screen) {
+        if sheet == .search || sheet?.isCanvasSearch == true || sheet?.isPageSearch == true { sheet = nil }
+        jumpShown = false
+        controller.canvasLink = nil
+        controller.pageLink = nil
+        controller.driveLink = nil
+        switch screen {
+        case .list(let id): nav.landList(id)
+        case .dms: nav.landDms()
+        case .activity: nav.landActivity()
         }
     }
 

@@ -237,6 +237,18 @@ struct MainNavigation: Equatable {
         }
     }
 
+    /// 2026-12-21 (MOBILE_UI.md §37): the DM list's place link: the DM tab at its list (as the home's 「すべての DM」), or
+    /// the DM list alone in the detail column (the sidebar's).
+    mutating func landDms() {
+        if layout == .split {
+            split = [.list(Self.dmsId)]
+            youSheet = false
+        } else {
+            paths[.dms] = []
+            tab = .dms
+        }
+    }
+
     /// M171: an equipment notice: on the home tab over 「備品」 (Back: its list), or in the detail column.
     mutating func landLending(_ screen: LendingScreen, listId: String) {
         let path: [MainRoute] = [.list(listId), .lending(screen)]

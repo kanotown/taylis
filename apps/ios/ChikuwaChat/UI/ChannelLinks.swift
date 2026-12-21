@@ -217,7 +217,7 @@ struct ChannelLinkEditor: View {
 /// `[text](https://…)`, bare http(s) URLs and `[text](mailto:…)` are links, **bold**, _italic_, ~~strike~~ and `code`
 /// keep their look, all on one line. Read through the message tokenizer's inline tokens (BodyTokenizer.tokenizeInline),
 /// so only http(s) and mailto are ever links (`[x](javascript:…)` stays text). The topic is still edited as plain text.
-/// A link on this server (`/m/`, `/c/`, `/p/`, `/e/`, `/d/`, `/eq/`) opens in the app, as in messages; any other one in
+/// A link on this server (`/m/`, `/c/`, `/p/`, `/e/`, `/d/`, `/eq/`, a place's) opens in the app, as in messages; any other one in
 /// the system browser. The conversation's header shows `plain` (it is one button that opens the details, where the
 /// links can be tapped).
 enum TopicText {
@@ -229,6 +229,8 @@ enum TopicText {
     /// A link of this server, opened in the app.
     enum InternalLink: Equatable {
         case message(String), canvas(String), page(String), event(String), drive(String), equipment(String)
+        /// MOBILE_UI.md §37: a place (`<server>/<key>`).
+        case place(String)
     }
 
     private static let mailto = try! NSRegularExpression(pattern: #"\[([^\]\n]+)\]\((mailto:[^\s()<>"]+@[^\s()<>"]+)\)"#)
@@ -330,6 +332,7 @@ enum TopicText {
         if let id = EventLink.eventId(base: base, url: url) { return .event(id) }
         if let id = DriveLink.itemId(base: base, url: url) { return .drive(id) }
         if let id = EquipmentLink.itemId(base: base, url: url) { return .equipment(id) }
+        if let key = PlaceLink.key(base: base, url: url) { return .place(key) }
         return nil
     }
 
@@ -346,6 +349,8 @@ enum TopicText {
             Task { await controller.openDriveLink(id) }
         case .equipment(let id)?:
             if let web = controller.openEquipmentLink(id) { return .systemAction(web) }
+        case .place(let key)?:
+            if let web = controller.openPlaceLink(key) { return .systemAction(web) }
         case nil: return .systemAction
         }
         return .handled

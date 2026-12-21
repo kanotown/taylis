@@ -75,10 +75,12 @@ enum MessageLinkCards {
         return of(body: message.body, base: base, selfId: message.id, hidden: message.hiddenPreviews, call: message.call != nil)
     }
 
-    /// A link of this server with a card or chip of its own (not an Open Graph card).
+    /// A link of this server with a card or chip of its own (not an Open Graph card). A place's (MOBILE_UI.md §37) too:
+    /// its card would only show the web app's name.
     private static func isAppLink(_ url: String, base: URL?) -> Bool {
         DriveLink.itemId(base: base, url: url) != nil || CanvasLink.canvasId(base: base, url: url) != nil
             || EventLink.eventId(base: base, url: url) != nil || PageLink.pageId(base: base, url: url) != nil
+            || PlaceLink.key(base: base, url: url) != nil
     }
 
     /// §4.3: who may remove a message's cards (for everyone): its sender or an administrator, once it is sent, not in a

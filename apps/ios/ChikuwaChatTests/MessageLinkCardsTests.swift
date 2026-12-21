@@ -91,6 +91,19 @@ final class MessageLinkCardsTests: XCTestCase {
                        "https://chat.example.com/m/0190a1b2-0000-7000-8000-00000000000a")
     }
 
+    /// MOBILE_UI.md §37: a place's link of this server (`<server>/<key>`) gets no Open Graph card (it would only show the
+    /// web app's name), whether the phone has the place or not: the next link gets it. Another server's is a plain link.
+    func testAPlaceLinkGetsNoOpenGraphCardAndTheLinkAfterItDoes() {
+        let base = URL(string: "https://chat.example.com")!
+        XCTAssertEqual(MessageLinkCards.of(body: "予約はこちら https://chat.example.com/reservations と https://example.com/", base: base).external,
+                       "https://example.com/")
+        XCTAssertNil(MessageLinkCards.of(body: "https://chat.example.com/calendar", base: base).external)
+        XCTAssertNil(MessageLinkCards.of(body: "[関連研究](https://chat.example.com/related)", base: base).external)
+        // Not a place (more path after the key), and another server's: ordinary links.
+        XCTAssertEqual(MessageLinkCards.of(body: "https://chat.example.com/drive/lab", base: base).external, "https://chat.example.com/drive/lab")
+        XCTAssertEqual(MessageLinkCards.of(body: "https://other.example.com/calendar", base: base).external, "https://other.example.com/calendar")
+    }
+
     func testARowBeingSentDeletedOrASystemLineShowsNoCards() {
         let base = URL(string: "http://server")!
         let body = "http://server/m/0190a1b2-0000-7000-8000-00000000000a https://example.com/"

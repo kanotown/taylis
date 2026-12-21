@@ -601,6 +601,21 @@ final class MainNavigationTests: XCTestCase {
         XCTAssertEqual(tabs.paths[.home], [.list(MyTasksView.selectionId)])
     }
 
+    /// MOBILE_UI.md §37: the DM list's place link: the DM tab at its list, or the DM list alone in the detail column.
+    func testTheDmPlaceLandsOnTheDmList() {
+        var tabs = navigation(.tabs)
+        tabs.paths[.dms] = [.channel("dm1")]
+        tabs.landDms()
+        XCTAssertEqual(tabs.tab, .dms)
+        XCTAssertEqual(tabs.paths[.dms], [])
+        var split = navigation(.split)
+        split.select(.channel("general"))
+        split.youSheet = true
+        split.landDms()
+        XCTAssertEqual(split.split, [.list(MainNavigation.dmsId)])
+        XCTAssertFalse(split.youSheet)
+    }
+
     /// The split's detail stack does not follow several screens leaving its path at once, nor the screens over a first
     /// screen that changes (iOS 26, DRIVE.md §30.6): those changes build it again; a push or one screen back do not.
     func testTheSplitsStackIsBuiltAgainWhenSeveralScreensGoAtOnce() {

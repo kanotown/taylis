@@ -72,6 +72,95 @@ final class PermalinkTests: XCTestCase {
         }
     }
 
+    /// 2026-12-21 (MOBILE_UI.md §37): a place's link, `<server>/<key>` (apps/shared/place-links.json): every case, and
+    /// the keys this app knows are the shared list's.
+    func testTheSharedPlaceLinkCases() throws {
+        struct Fixture: Decodable {
+            struct Case: Decodable { let name: String; let base: String; let url: String; let place: String? }
+            let places: [String]
+            let cases: [Case]
+        }
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/place-links.json")
+        let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: file))
+        XCTAssertGreaterThan(fixture.cases.count, 20)
+        XCTAssertEqual(PlaceLink.keys.sorted(), fixture.places.sorted())
+        XCTAssertEqual(Set(PlaceLink.keys).count, PlaceLink.keys.count)
+        for c in fixture.cases {
+            XCTAssertEqual(PlaceLink.key(base: URL(string: c.base), url: c.url), c.place, c.name)
+        }
+        XCTAssertNil(PlaceLink.key(base: nil, url: "https://chat.example.com/related"))
+        XCTAssertEqual(PlaceLink.url(base: URL(string: "https://example.com/taylis/")!, key: "calendar"), "https://example.com/taylis/calendar")
+        XCTAssertEqual(PlaceLink.internalLink(key: "times-feed")?.host, "times-feed")
+    }
+
+    /// No message, canvas, page, event, drive or equipment link of message-links.json is a place's: the id kinds keep
+    /// winning wherever they are checked first.
+    func testNoIdLinkIsAPlace() throws {
+        struct Fixture: Decodable {
+            struct Case: Decodable { let base: String; let url: String }
+            let cases: [Case]
+        }
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/message-links.json")
+        for c in try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: file)).cases {
+            XCTAssertNil(PlaceLink.key(base: URL(string: c.base), url: c.url), c.url)
+        }
+    }
+
+    /// A place opens as its home tile or tab opens it; the desktop's own places go to the browser; one that comes and goes
+    /// (turned off in the workspace, not for a guest, no times of my own) says so while I do not have it.
+    func testWhatATappedPlaceDoes() {
+        let none = PlaceLink.Access()
+        let lists: [String: String] = [
+            "threads": ThreadsListView.selectionId, "times-feed": TimesFeedView.selectionId, "drafts": DraftsView.selectionId,
+            "saved": SavedView.selectionId, "reminders": RemindersView.selectionId, "calendar": CalendarView.selectionId,
+            "tasks": MyTasksView.selectionId, "deadlines": DeadlinesView.selectionId, "files": FilesView.selectionId,
+            "canvases": CanvasesView.selectionId,
+        ]
+        for (key, id) in lists { XCTAssertEqual(PlaceLink.target(key, access: none), .screen(.list(id)), key) }
+        XCTAssertEqual(PlaceLink.target("dms", access: none), .screen(.dms))
+        XCTAssertEqual(PlaceLink.target("activity", access: none), .screen(.activity))
+        XCTAssertEqual(PlaceLink.target("related", access: none), .browser)
+        XCTAssertEqual(PlaceLink.target("ai-jobs", access: none), .browser)
+
+        let comeAndGo: [String: (name: String, id: String)] = [
+            "drive": ("ドライブ", DriveLocationsView.selectionId), "docs": ("ドキュメント", DocsView.selectionId),
+            "reservations": ("予約", ReservationsView.selectionId), "lending": ("備品", LendingView.selectionId),
+            "attendance": ("在室状況", AttendanceView.selectionId), "actions": ("操作", ActionsView.selectionId),
+        ]
+        for (key, place) in comeAndGo {
+            XCTAssertEqual(PlaceLink.target(key, access: none), .unavailable("「\(place.name)」は今は使えません"), key)
+        }
+        XCTAssertEqual(PlaceLink.target("my-times", access: none), .unavailable("自分の Times はまだありません"))
+
+        let all = PlaceLink.Access(drive: true, docs: true, reservations: true, lending: true, attendance: true, actions: true, myTimes: "t1")
+        for (key, place) in comeAndGo { XCTAssertEqual(PlaceLink.target(key, access: all), .screen(.list(place.id)), key) }
+        XCTAssertEqual(PlaceLink.target("my-times", access: all), .channel("t1"))
+        // Only the desktop's own places have no screen here, and only they stay plain links in a body.
+        XCTAssertEqual(PlaceLink.keys.filter { PlaceLink.target($0, access: all) == .browser }, ["related", "ai-jobs"])
+        XCTAssertEqual(PlaceLink.keys.filter { PlaceLink.look($0) == nil }, ["related", "ai-jobs"])
+        XCTAssertEqual(PlaceLink.look("lending")?.icon, "shippingbox")
+        XCTAssertEqual(PlaceLink.look("saved")?.name, "保存済み")
+        XCTAssertEqual(PlaceLink.look("dms")?.name, "DM")
+    }
+
+    /// The controller: a place on screen (MainView takes `placeLink`), the notice for one I do not have, the link itself
+    /// for the browser.
+    @MainActor
+    func testTheControllerOpensAPlaceSaysSoOrHandsTheLinkToTheBrowser() {
+        let controller = AppController()
+        XCTAssertNil(controller.openPlaceLink("calendar"))
+        XCTAssertEqual(controller.placeLink, .list(CalendarView.selectionId))
+        controller.placeLink = nil
+        XCTAssertNil(controller.openPlaceLink("lending"))
+        XCTAssertNil(controller.placeLink)
+        XCTAssertEqual(controller.notice, "「備品」は今は使えません")
+        controller.api = ApiClient(baseUrl: URL(string: "https://example.com/taylis/")!)
+        XCTAssertEqual(controller.openPlaceLink("related"), URL(string: "https://example.com/taylis/related"))
+        XCTAssertNil(controller.placeLink)
+    }
+
     /// 2026-11-05: a message link written in a Japanese sentence (「…/m/<id>」を見て, …/m/<id>を見て, （…/m/<id>）) is the
     /// app's link, not a URL with the sentence in it that opened in the browser.
     func testALinkInASentenceIsTheMessage() {
@@ -199,6 +288,9 @@ final class TopicTextTests: XCTestCase {
         XCTAssertEqual(TopicText.internalLink(base: base, url: "https://chat.example.com/e/\(id)"), .event(id))
         XCTAssertEqual(TopicText.internalLink(base: base, url: "https://chat.example.com/d/\(id)"), .drive(id))
         XCTAssertEqual(TopicText.internalLink(base: base, url: "https://chat.example.com/eq/\(id)"), .equipment(id))
+        XCTAssertEqual(TopicText.internalLink(base: base, url: "https://chat.example.com/Calendar"), .place("calendar"))
+        XCTAssertEqual(TopicText.internalLink(base: base, url: "https://chat.example.com/related"), .place("related"))
+        XCTAssertNil(TopicText.internalLink(base: base, url: "https://chat.example.com/drive/lab"))
         XCTAssertNil(TopicText.internalLink(base: base, url: "https://other.example.com/m/\(id)"))
         XCTAssertNil(TopicText.internalLink(base: base, url: "https://chat.example.com/files/\(id)"))
         XCTAssertNil(TopicText.internalLink(base: nil, url: "https://chat.example.com/m/\(id)"))

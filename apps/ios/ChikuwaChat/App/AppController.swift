@@ -98,6 +98,9 @@ final class AppController {
     var driveLink: DriveLinkTarget?
     /// M166: a drive file's viewer opened from a message's card (photo, video, PDF / Office), over everything.
     var driveViewer: DriveViewing?
+    /// 2026-12-21 (docs/MOBILE_UI.md §37): a place's link (`<server>/<key>`) tapped: MainView opens the place as its tile
+    /// or tab opens it (openPlaceLink), then sets this back to nil.
+    var placeLink: PlaceLink.Screen?
     /// M122: the notice on screen opens this page when tapped (an in-app page mention or share); kept with its text.
     /// M227: a comment's opens its thread too.
     var noticePage: (notice: String, pageId: String, threadId: String?)?
@@ -2744,6 +2747,36 @@ final class AppController {
         }
         KeyboardBehavior.dismiss()
         PushCenter.shared.pendingLending = .item(itemId)
+        return nil
+    }
+
+    /// What this account has now of the places that come and go: as the home tiles (and the times rows) show them.
+    var placeAccess: PlaceLink.Access {
+        let me = store.me ?? self.me
+        return PlaceLink.Access(drive: drive?.available == true, docs: wiki?.available == true, reservations: store.reservationPools != nil,
+                                lending: lending?.enabled == true, attendance: store.attendance != nil && !isGuest,
+                                actions: ActionRules.visible(store.actions, role: me?.role),
+                                myTimes: me.flatMap { me in store.channels.values.first { $0.isMember && $0.channel.timesOwnerId == me.id }?.id })
+    }
+
+    /// 2026-12-21 (docs/MOBILE_UI.md §37): a place's link (`<server>/<key>`) tapped in this workspace: the place opens as
+    /// its tile or tab opens it (my own times as its conversation); one not available to me now (turned off in the
+    /// workspace, not for a guest, no times of my own) says so in the notice. A place the phone has no screen for (the
+    /// desktop's 関連研究, AI の仕事): the link as it is, returned for the system to open (the browser); nil: handled here.
+    func openPlaceLink(_ key: String) -> URL? {
+        switch PlaceLink.target(key, access: placeAccess) {
+        case .browser:
+            guard let api else { return nil }
+            return URL(string: PlaceLink.url(base: api.baseUrl, key: key))
+        case .unavailable(let text):
+            notice = text
+        case .channel(let id):
+            KeyboardBehavior.dismiss()
+            NotificationCenter.default.post(name: .chikuwaOpenChannel, object: nil, userInfo: ["id": id])
+        case .screen(let screen):
+            KeyboardBehavior.dismiss()
+            placeLink = screen
+        }
         return nil
     }
 

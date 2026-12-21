@@ -92,17 +92,23 @@ enum ServerLink {
 
     /// The id when `url` is `<base><path><uuid>`; `path` is the kind's, e.g. "/m/".
     static func id(base: URL?, url: String, path: String) -> String? {
-        guard let base, let server = parts(base.absoluteString), let link = parts(url), link.authority == server.authority else { return nil }
-        var root = server.path
-        while root.hasSuffix("/") { root.removeLast() }
-        let head = root + path
-        guard link.path.count >= head.count, link.path.prefix(head.count).lowercased() == head.lowercased() else { return nil }
-        let tail = link.path.dropFirst(head.count)
+        guard let tail = rest(base: base, url: url, after: path) else { return nil }
         let id = String(tail.prefix(36))
         let after = tail.dropFirst(36)
         guard uuid.firstMatch(in: id, range: NSRange(location: 0, length: (id as NSString).length)) != nil,
               after.first.map({ "/?#".contains($0) }) ?? true else { return nil }
         return id.lowercased()
+    }
+
+    /// What `url` has after `<base><prefix>` (the prefix in any case), query and fragment included, when it is a link of
+    /// the server signed in to (its host and port, then its path); nil for anything else.
+    static func rest(base: URL?, url: String, after prefix: String) -> Substring? {
+        guard let base, let server = parts(base.absoluteString), let link = parts(url), link.authority == server.authority else { return nil }
+        var root = server.path
+        while root.hasSuffix("/") { root.removeLast() }
+        let head = root + prefix
+        guard link.path.count >= head.count, link.path.prefix(head.count).lowercased() == head.lowercased() else { return nil }
+        return link.path.dropFirst(head.count)
     }
 
     /// An http(s) URL's host and port (lower case, without the scheme's default port) and the rest; nil for anything else.
@@ -196,4 +202,121 @@ enum EquipmentLink {
 
     /// The in-app link put into a body's attributed text; the row's `openURL` handler opens the item.
     static func internalLink(itemId: String) -> URL? { URL(string: "\(scheme)://\(itemId)") }
+}
+
+/// 2026-12-21 (docs/MOBILE_UI.md §37, apps/shared/place-links.json): a place's link, `<server>/<key>` (the desktop's
+/// 「リンクをコピー」 on a rail icon or a place row), recognised only for the server we are logged into, as the desktop's
+/// permalink.ts parsePlaceLink: the server part as ServerLink's, then exactly one segment, one of `keys` (any case),
+/// ending there or with `/` `?` `#`. Tapped, the place opens as its home tile (or its tab) opens it; a place without a
+/// screen on the phone opens in the browser, one not available to me now says so (AppController.openPlaceLink).
+enum PlaceLink {
+    static let scheme = "chikuwa-place"
+
+    /// Every place a link can name (place-links.json `places`, the desktop's PLACE_LINK_KEYS).
+    static let keys = ["dms", "threads", "activity", "saved", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks",
+                       "deadlines", "reservations", "lending", "attendance", "actions", "times-feed", "my-times", "related", "ai-jobs"]
+
+    /// The place's key (lower case) when `url` is a place's link on `base`; more path after the key (`/drive/lab/…`),
+    /// letters after it or any other word is not one.
+    static func key(base: URL?, url: String) -> String? {
+        guard let rest = ServerLink.rest(base: base, url: url, after: "/") else { return nil }
+        let word = rest.prefix { $0.isASCII && ($0.isLetter || $0 == "-") }
+        var after = rest.dropFirst(word.count)
+        if after.first == "/" { after = after.dropFirst() }
+        let key = word.lowercased()
+        guard !key.isEmpty, keys.contains(key), after.first.map({ "?#".contains($0) }) ?? true else { return nil }
+        return key
+    }
+
+    static func url(base: URL, key: String) -> String {
+        var text = base.absoluteString
+        while text.hasSuffix("/") { text.removeLast() }
+        return text + "/" + key
+    }
+
+    /// The in-app link put into a body's attributed text; the row's `openURL` handler opens the place.
+    static func internalLink(key: String) -> URL? { URL(string: "\(scheme)://\(key)") }
+
+    /// A screen of the phone a place opens (MainView): a home tile's list (its `selectionId`), the DM tab or the activity.
+    enum Screen: Equatable {
+        case list(String)
+        case dms
+        case activity
+    }
+
+    /// What a tapped place link does.
+    enum Target: Equatable {
+        /// The place's screen, as its tile or tab opens it.
+        case screen(Screen)
+        /// A conversation: my own times.
+        case channel(String)
+        /// A place the phone has, not available to me now: this notice says so.
+        case unavailable(String)
+        /// A place the phone has no screen for (the desktop's 関連研究, AI の仕事): the link opens in the browser.
+        case browser
+    }
+
+    /// What this account has now of the places that come and go (as the home tiles show them).
+    struct Access: Equatable {
+        /// The server has the drive (GET /drive/locations answered).
+        var drive = false
+        /// The server has the wiki.
+        var docs = false
+        /// The server answered the reservation pools.
+        var reservations = false
+        /// The workspace has 備品 on for me.
+        var lending = false
+        /// The workspace has the 在室状況 board on, and I am not a guest.
+        var attendance = false
+        /// The buttons are on and I may press one.
+        var actions = false
+        /// My own times, when I am in it.
+        var myTimes: String? = nil
+    }
+
+    /// The home tile a key opens (every place but the DM list, the activity, my own times and the desktop's own).
+    static func tile(_ key: String) -> HomeTile.Kind? { HomeTile.Kind.allCases.first { $0.navKey == key } }
+
+    static func target(_ key: String, access: Access) -> Target {
+        switch key {
+        case "dms": return .screen(.dms)
+        case "activity": return .screen(.activity)
+        case "my-times": return access.myTimes.map { .channel($0) } ?? .unavailable(tr("自分の Times はまだありません"))
+        default: break
+        }
+        guard let kind = tile(key) else { return .browser }
+        let available = switch kind {
+        case .drive: access.drive
+        case .docs: access.docs
+        case .reservations: access.reservations
+        case .lending: access.lending
+        case .attendance: access.attendance
+        case .actions: access.actions
+        default: true
+        }
+        guard available else { return .unavailable(tr("「\(name(key))」は今は使えません")) }
+        return .screen(.list(HomeTile(kind: kind, count: nil, alert: false).selectionId))
+    }
+
+    /// The place's name, as its tile or tab says it (「保存済み」 in full: a link reading 「保存」 would read as a button).
+    static func name(_ key: String) -> String {
+        switch key {
+        case "dms": "DM"
+        case "activity": ActivityRules.title
+        case "my-times": tr("自分の Times")
+        case "saved": tr("保存済み")
+        default: NavItems.label(key)
+        }
+    }
+
+    /// How a body draws the link: the place's icon (its tile's, its tab's) and name; nil for a place the phone has no
+    /// screen for, which stays a plain link (the browser opens it).
+    static func look(_ key: String) -> (icon: String, name: String)? {
+        switch key {
+        case "dms": return ("bubble.left.and.bubble.right", name(key))
+        case "activity": return ("bell", name(key))
+        case "my-times": return ("number", name(key))
+        default: return tile(key).map { (HomeTile(kind: $0, count: nil, alert: false).icon, name(key)) }
+        }
+    }
 }

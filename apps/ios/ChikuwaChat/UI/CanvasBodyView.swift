@@ -152,6 +152,10 @@ struct CanvasBodyView: View {
                 Task { await controller.openEventLink(id) }
                 return .handled
             }
+            if url.scheme == PlaceLink.scheme, let key = url.host {  // MOBILE_UI.md §37: a place
+                if let web = controller.openPlaceLink(key) { return .systemAction(web) }
+                return .handled
+            }
             // M122: a wiki page (`page:` or `/p/`): the screen that shows this body may open it itself (a page's own
             // links stay on its stack), else over everything.
             if url.scheme == PageLink.scheme, let id = url.host {
@@ -387,7 +391,7 @@ struct CanvasBlocksView: View {
         return MessageBodyView(text: "", users: store.users, groups: store.groups, internalBase: controller.api?.baseUrl,
                                customEmoji: store.customEmoji, emojiImages: store.emojiImages,
                                onNeedEmojiImage: { controller.loadEmojiImage($0) }, preparsed: blocks,
-                               pageLabel: { id in wiki?.linkState(id) }, find: find?.query)
+                               pageLabel: { id in wiki?.linkState(id) }, placeLinks: true, find: find?.query)
     }
 }
 
@@ -496,7 +500,7 @@ struct CanvasBookmarkView<Plain: View>: View {
     static func isOwn(_ url: String, base: URL?) -> Bool {
         PageLink.pageId(base: base, url: url) != nil || CanvasLink.canvasId(base: base, url: url) != nil
             || EventLink.eventId(base: base, url: url) != nil || DriveLink.itemId(base: base, url: url) != nil
-            || EquipmentLink.itemId(base: base, url: url) != nil
+            || EquipmentLink.itemId(base: base, url: url) != nil || PlaceLink.key(base: base, url: url) != nil
     }
 }
 

@@ -362,6 +362,11 @@ struct PageCommentsSheet: View {
             Task { await controller.openEventLink(id) }
             return .handled
         }
+        if url.scheme == PlaceLink.scheme, let key = url.host {  // MOBILE_UI.md §37: a place
+            if let web = controller.openPlaceLink(key) { return .systemAction(web) }
+            dismiss()
+            return .handled
+        }
         return TopicText.open(url, controller: controller)
     }
 }
@@ -485,7 +490,7 @@ struct CommentThreadCard: View {
                         MessageBodyView(text: comment.body, users: store.users, groups: store.groups, internalBase: controller.api?.baseUrl,
                                         customEmoji: store.customEmoji, emojiImages: store.emojiImages,
                                         onNeedEmojiImage: { controller.loadEmojiImage($0) },
-                                        pageLabel: { [wiki = controller.wiki] id in wiki?.linkState(id) })
+                                        pageLabel: { [wiki = controller.wiki] id in wiki?.linkState(id) }, placeLinks: true)
                             .font(.subheadline)
                     }
                 }
