@@ -74,6 +74,9 @@ SHOW_FNS = frozenset(("show_original", "show_unique"))
 # What a rollup cannot read: a relation or a rollup (one hop only) and files (their names are the
 # related row's page's).
 NOT_ROLLED = frozenset(("relation", "rollup", "files"))
+# A gallery picture that comes from a property (the view's `cover_prop_id`): its type. M229: the
+# first image of a files cell; M265 (WIKI.md §34.27): the drive file a url cell links to.
+COVER_PROP_TYPES = {"files": "files", "link": "url"}
 COMPUTED = frozenset(("created_time", "updated_time", "created_by", "updated_by"))
 TEXTUAL = frozenset(("title", "text", "url"))
 DATEISH = frozenset(("date", "created_time", "updated_time"))
@@ -186,7 +189,7 @@ def view_doc(view_id: str, view: Mapping[str, Any]) -> dict[str, Any]:
         "group_by": view.get("group_by"),
         "cover": view.get("cover", "body"),
         "card_size": view.get("card_size", "medium"),
-        # M229: the files property of a `files` cover.
+        # M229: the files property of a `files` cover (M265: the url property of a `link` one).
         "cover_prop_id": view.get("cover_prop_id"),
         # M221 (WIKI.md §34.3-2).
         "calcs": dict(view.get("calcs") or {}),
@@ -1070,10 +1073,11 @@ def check_view(
             raise InvalidView("A calendar needs a date property")
     if view.get("type") == "timeline":
         check_timeline(schema, view, database_id=database_id)
-    if view.get("cover") == "files":  # M229
+    if view.get("cover") in COVER_PROP_TYPES:  # M229, M265
         prop = props.get(view.get("cover_prop_id") or "")
-        if prop is None or prop["type"] != "files":
-            raise InvalidView("A files cover needs a files property")
+        wanted = COVER_PROP_TYPES[view["cover"]]
+        if prop is None or prop["type"] != wanted:
+            raise InvalidView(f"A {view['cover']} cover needs a {wanted} property")
     check_group(schema, view.get("type") or "table", view.get("group_by"))
 
 

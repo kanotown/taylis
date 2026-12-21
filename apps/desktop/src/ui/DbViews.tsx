@@ -25,6 +25,11 @@ import { cellValue, type Column, formatDate, groupableProps, groupDate, isDateis
 /** M147 / M157 (WIKI.md §33): a gallery card's picture — the body's first image, the page cover, or none. */
 export type GalleryCover = NonNullable<DbViewIn["cover"]>;
 
+/** Whether a gallery's picture comes from a property (the view's `cover_prop_id`): M229 a files cell's first image, M265 the drive file a url cell links to. */
+export function coverFromProp(cover: GalleryCover | null | undefined): cover is "files" | "link" {
+  return cover === "files" || cover === "link";
+}
+
 export function viewIcon(type: DbViewType) {
   switch (type) {
     case "calendar":
@@ -201,17 +206,17 @@ export function LayoutButton({ ctx, draft, groups, onChange }: { ctx: DbCtx; dra
           <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3">
             <label className="text-xs font-semibold text-muted">
               {t("docs.db.cardImage")}
-              <select className={cn(selectClass, "mt-1 w-full font-normal text-ink")} value={draft.cover === "files" ? `files:${draft.cover_prop_id ?? ""}` : draft.cover ?? "body"}
+              <select className={cn(selectClass, "mt-1 w-full font-normal text-ink")} value={coverFromProp(draft.cover) ? `${draft.cover}:${draft.cover_prop_id ?? ""}` : draft.cover ?? "body"}
                 onChange={(event) => {
-                  // M229: a files property's first image (`files:<id>`).
-                  const value = event.target.value;
-                  if (value.startsWith("files:")) onChange({ ...draft, cover: "files", cover_prop_id: value.slice(6) });
-                  else onChange({ ...draft, cover: value as GalleryCover, cover_prop_id: null });
+                  // M229: a files property's first image (`files:<id>`); M265: the drive file a url property links to (`link:<id>`).
+                  const [source, propId] = event.target.value.split(":") as [GalleryCover, string | undefined];
+                  onChange({ ...draft, cover: source, cover_prop_id: coverFromProp(source) ? propId ?? null : null });
                 }}
               >
                 <option value="body">{t("docs.db.cover.body")}</option>
                 <option value="page_cover">{t("docs.db.cover.pageCover")}</option>
                 {ctx.database.properties.filter((p) => p.type === "files").map((p) => <option key={p.id} value={`files:${p.id}`}>{t("docs.db.cover.files", { name: propName(p) })}</option>)}
+                {ctx.database.properties.filter((p) => p.type === "url").map((p) => <option key={p.id} value={`link:${p.id}`}>{t("docs.db.cover.link", { name: propName(p) })}</option>)}
                 <option value="none">{t("docs.db.cover.none")}</option>
               </select>
             </label>

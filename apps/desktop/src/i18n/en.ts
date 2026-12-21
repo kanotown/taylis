@@ -4081,6 +4081,7 @@ export const en: Readonly<Record<MessageKey, string>> = {
   "docs.db.groupByStatusGroup": "Group by status group (To-do, In progress, Complete)",
   "docs.db.addOptionIn": "Add to {group}",
   "docs.db.cover.files": "First image of {name}",
+  "docs.db.cover.link": "File {name} links to",
   "docs.db.addFile": "Add a file",
   "docs.db.uploading": "Uploading…",
   "docs.db.noFiles": "No files",

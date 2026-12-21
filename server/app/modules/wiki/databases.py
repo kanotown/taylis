@@ -26,6 +26,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, insert, select, text
@@ -39,6 +40,8 @@ from app.modules.attachments import service as attachments
 from app.modules.attachments.models import Attachment
 from app.modules.audit import service as audit
 from app.modules.canvases import templates as tpl
+from app.modules.drive import access as drive_access
+from app.modules.drive.models import DriveLocation
 from app.modules.lending.csvio import cell as csv_cell
 from app.modules.users.models import User
 from app.modules.wiki import access, events, follows, ordering
@@ -1027,6 +1030,73 @@ _PAGE_COVERS = text(
     "AND a.status = 'attached' AND a.content_type LIKE 'image/%' "
     "WHERE p.id = ANY(CAST(:ids AS uuid[]))"
 )
+# M265: the current version of drive files that can be a picture (an image, or a file with a
+# thumbnail: a PDF's first page, a video's frame), not in the trash.
+_DRIVE_COVERS = text(
+    "SELECT i.id, i.location_id, a.id, a.thumbnail_key IS NOT NULL, a.width, a.height, "
+    "a.content_type "
+    "FROM drive_items i "
+    "JOIN drive_file_versions v ON v.id = i.current_version_id "
+    "JOIN attachments a ON a.id = v.attachment_id AND a.status = 'attached' "
+    "AND (a.thumbnail_key IS NOT NULL OR a.content_type LIKE 'image/%') "
+    "WHERE i.id = ANY(CAST(:ids AS uuid[])) AND i.kind = 'file' AND i.trashed_at IS NULL"
+)
+# A link to a drive item (`<server>/d/<id>`, as the clients' permalink rules and the MCP tools
+# read it): the id at the end of the link's path.
+_DRIVE_LINK = re.compile(r"(?:^|/)d/([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})/?$")
+
+
+def drive_link_id(value: Any) -> uuid.UUID | None:
+    """M265: the drive item a url cell links to (`https://<host>/d/<id>`, or the path alone);
+    None for any other value. The host is not checked: the id must be a drive item here that
+    the reader can read."""
+    if not isinstance(value, str):
+        return None
+    text_value = value.strip()
+    if not text_value.startswith(("http://", "https://", "/d/")):
+        return None
+    found = _DRIVE_LINK.search(urlsplit(text_value).path)
+    return uuid.UUID(found.group(1)) if found is not None else None
+
+
+async def _drive_covers(
+    db: AsyncSession, actor: User, rows: Sequence[ds.Row], prop_id: str | None
+) -> dict[uuid.UUID, RowCover]:
+    """M265 (WIKI.md §34.27): the picture of the drive file each row's url cell links to,
+    when the reader can read that file (its location: the drive's own rule) and it has one
+    (`offset` 0 for a document's page: its top shows; 50 for a photo or a video)."""
+    linked = {
+        row.id: item_id
+        for row in rows
+        if (item_id := drive_link_id((row.props or {}).get(prop_id or ""))) is not None
+    }
+    if not linked:
+        return {}
+    found = await db.execute(_DRIVE_COVERS, {"ids": list(set(linked.values()))})
+    files = {item_id: rest for item_id, *rest in found.all()}
+    readable: dict[uuid.UUID, bool] = {}
+    for location_id in {rest[0] for rest in files.values()}:
+        location = await db.get(DriveLocation, location_id)
+        readable[location_id] = (
+            location is not None and (await drive_access.access(db, actor, location)).can_read
+        )
+    out: dict[uuid.UUID, RowCover] = {}
+    for row_id, item_id in linked.items():
+        file = files.get(item_id)
+        if file is None or not readable[file[0]]:
+            continue
+        _, attachment_id, thumbnail, width, height, content_type = file
+        # A document's first page is cut at its top (its title), a photo or a video's frame in
+        # the middle (as a body's image).
+        media = str(content_type or "").startswith(("image/", "video/"))
+        out[row_id] = RowCover(
+            attachment_id=attachment_id,
+            thumbnail=thumbnail,
+            width=width,
+            height=height,
+            offset=50 if media else 0,
+        )
+    return out
 
 
 async def _covers(
@@ -1034,6 +1104,7 @@ async def _covers(
     row_ids: Sequence[uuid.UUID],
     source: str = "body",
     *,
+    actor: User,
     rows: Sequence[ds.Row] = (),
     files: Mapping[uuid.UUID, Mapping[str, list[FileRef]]] | None = None,
     prop_id: str | None = None,
@@ -1041,9 +1112,12 @@ async def _covers(
     """M147: each row's gallery picture, the first image of its body when that is an image
     attached to the row (an image of another page is not shown: it is not the row's).
     M157: `page_cover`: the row's page cover instead. M229: `files`: the first image of the
-    files property `prop_id` (`files`: the rows' files as _file_refs gives them)."""
+    files property `prop_id` (`files`: the rows' files as _file_refs gives them). M265: `link`:
+    the drive file the url property `prop_id` links to."""
     if not row_ids or source == "none":
         return {}
+    if source == "link":
+        return await _drive_covers(db, actor, rows, prop_id)
     if source == "files":
         out: dict[uuid.UUID, RowCover] = {}
         for row in rows:
@@ -1164,7 +1238,7 @@ async def query(db: AsyncSession, actor: User, database_id: uuid.UUID, q: RowQue
     source = q.cover or str((view or {}).get("cover") or "body")
     cover_prop = q.cover_prop_id if q.cover is not None else (view or {}).get("cover_prop_id")
     covers = (
-        await _covers(db, unique, source, rows=shown, files=files, prop_id=cover_prop)
+        await _covers(db, unique, source, actor=actor, rows=shown, files=files, prop_id=cover_prop)
         if q.covers
         else {}
     )
@@ -2499,7 +2573,9 @@ async def _retype(
             view["calcs"] = {k: v for k, v in calcs.items() if k != prop["id"]}
         if new_type in ds.UNSORTABLE:
             view["sort"] = [s for s in view.get("sort") or [] if s["prop_id"] != prop["id"]]
-        if view.get("cover_prop_id") == prop["id"] and new_type != "files":  # M229
+        if view.get("cover_prop_id") == prop["id"] and new_type != ds.COVER_PROP_TYPES.get(
+            view.get("cover") or ""
+        ):  # M229, M265
             view["cover"], view["cover_prop_id"] = "body", None
         if view.get("date_prop_id") == prop["id"] and new_type not in ds.DATEISH:
             view["date_prop_id"] = None

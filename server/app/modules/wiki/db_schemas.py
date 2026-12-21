@@ -65,9 +65,10 @@ TimelineZoom = Literal["day", "week", "month", "quarter"]
 # How a date groups rows (M147): by its day, its week (from Monday) or its month.
 DateUnit = Literal["day", "week", "month"]
 # A gallery card's picture: the first image of the row's body, none, (M157, WIKI.md §33) the
-# row's page cover (Notion's 「ページカバー」), or (M229) the first image of a files property
-# (the view's `cover_prop_id`).
-CoverSource = Literal["body", "none", "page_cover", "files"]
+# row's page cover (Notion's 「ページカバー」), (M229) the first image of a files property (the
+# view's `cover_prop_id`), or (M265, WIKI.md §34.27) the drive file a url property links to
+# (`<server>/d/<id>`: an image, or a file with a thumbnail such as a PDF's first page).
+CoverSource = Literal["body", "none", "page_cover", "files", "link"]
 CardSize = Literal["small", "medium", "large"]
 FilterOp = Literal[
     "contains",
@@ -403,7 +404,8 @@ class ViewIn(BaseModel):
     # M147, gallery: the card's picture and size.
     cover: CoverSource = "body"
     card_size: CardSize = "medium"
-    # M229: `cover: files`: the files property whose first image is the card's picture.
+    # M229: `cover: files`: the files property whose first image is the card's picture. M265:
+    # `cover: link`: the url property whose drive file is.
     cover_prop_id: Id | None = None
     # M221 (WIKI.md §34.3-2): a column's calculation, by property id (the row under a table).
     calcs: dict[Id, CalcFn] = Field(default_factory=dict, max_length=60)
@@ -740,7 +742,8 @@ class RowQuery(BaseModel):
     # M157: where the pictures come from (`body` / `page_cover`); left out: the saved view's
     # `cover` (`body` without a view), so a phone before M157 gets a page-cover gallery right.
     cover: CoverSource | None = None
-    # M229: with `cover: files`, the files property (left out with `cover`: none).
+    # M229: with `cover: files`, the files property (left out with `cover`: none). M265: with
+    # `cover: link`, the url property.
     cover_prop_id: Id | None = None
     # The client's IANA zone: the day of a time (created / changed) when grouping by date; UTC
     # when left out. M221: the day of a time in a date filter, and today for a relative date

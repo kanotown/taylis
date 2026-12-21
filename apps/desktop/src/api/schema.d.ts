@@ -20466,7 +20466,7 @@ export interface components {
                 [key: string]: "count_all" | "count_values" | "count_empty" | "count_not_empty" | "count_unique" | "percent_empty" | "percent_not_empty" | "sum" | "average" | "median" | "min" | "max" | "range" | "earliest" | "latest" | "date_range" | "checked" | "unchecked" | "percent_checked";
             } | null;
             /** Cover */
-            cover?: ("body" | "none" | "page_cover" | "files") | null;
+            cover?: ("body" | "none" | "page_cover" | "files" | "link") | null;
             /** Cover Prop Id */
             cover_prop_id?: string | null;
             /**
@@ -22499,7 +22499,7 @@ export interface components {
              * @default body
              * @enum {string}
              */
-            cover: "body" | "none" | "page_cover" | "files";
+            cover: "body" | "none" | "page_cover" | "files" | "link";
             /** Cover Prop Id */
             cover_prop_id?: string | null;
             /** Date Prop Id */
@@ -22547,7 +22547,7 @@ export interface components {
              * @default body
              * @enum {string}
              */
-            cover: "body" | "none" | "page_cover" | "files";
+            cover: "body" | "none" | "page_cover" | "files" | "link";
             /** Cover Prop Id */
             cover_prop_id?: string | null;
             /** Date Prop Id */

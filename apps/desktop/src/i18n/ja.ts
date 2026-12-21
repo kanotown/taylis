@@ -4081,6 +4081,7 @@ export const ja = {
   "docs.db.groupByStatusGroup": "グループでまとめる（未着手・進行中・完了）",
   "docs.db.addOptionIn": "{group}に追加",
   "docs.db.cover.files": "{name} の最初の画像",
+  "docs.db.cover.link": "{name} のリンク先のファイル",
   "docs.db.addFile": "ファイルを追加",
   "docs.db.uploading": "アップロード中…",
   "docs.db.noFiles": "ファイルはありません",

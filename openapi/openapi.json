@@ -28755,7 +28755,8 @@
                   "body",
                   "none",
                   "page_cover",
-                  "files"
+                  "files",
+                  "link"
                 ],
                 "type": "string"
               },
@@ -34537,7 +34538,8 @@
               "body",
               "none",
               "page_cover",
-              "files"
+              "files",
+              "link"
             ],
             "title": "Cover",
             "type": "string"
@@ -34728,7 +34730,8 @@
               "body",
               "none",
               "page_cover",
-              "files"
+              "files",
+              "link"
             ],
             "title": "Cover",
             "type": "string"

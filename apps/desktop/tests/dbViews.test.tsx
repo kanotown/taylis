@@ -229,6 +229,31 @@ describe("the list, the gallery and the table's groups", () => {
     expect(document.querySelector("[data-row='r2'] [data-cover] img")).toBeNull();
   });
 
+  it("a gallery's picture can be the drive file a url property links to (M265)", async () => {
+    const views = [view({ id: "g", type: "gallery" })];
+    const withUrl = (): DatabaseOut => ({ ...database(views), properties: [...PROPS, p("poster", "ポスター", "url")] });
+    const { queries, fake } = setup(views, () => ({ rows: [R1], refs: [], total: 1, next_cursor: null, schema_version: 3 }), {
+      wikiDatabase: vi.fn(async () => withUrl()),
+      putWikiView: vi.fn(async () => withUrl()),
+    });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: /レイアウト/ }));
+    const select = (await screen.findByText("カードの画像")).querySelector("select") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(["本文の最初の画像", "ページカバー", "ポスター のリンク先のファイル", "なし"]);
+    fireEvent.change(select, { target: { value: "link:poster" } });
+    await settle(400);
+    expect(select.value).toBe("link:poster");
+    expect(queries.at(-1)).toMatchObject({ covers: true, cover: "link", cover_prop_id: "poster" });
+    fireEvent.click(screen.getByRole("button", { name: /ビューを保存/ }));
+    await settle();
+    expect(fake.putWikiView).toHaveBeenCalledWith("db", "g", expect.objectContaining({ cover: "link", cover_prop_id: "poster" }));
+    // Back to the body's image: no property.
+    fireEvent.change(select, { target: { value: "body" } });
+    await settle(400);
+    expect(queries.at(-1)).toMatchObject({ cover: "body" });
+    expect(queries.at(-1)).not.toHaveProperty("cover_prop_id");
+  });
+
   it("a gallery without pictures does not ask for them", async () => {
     const { queries } = setup([view({ id: "g", type: "gallery", cover: "none" })], () => ({ rows: [R1], refs: [], total: 1, next_cursor: null, schema_version: 3 }));
     await settle();

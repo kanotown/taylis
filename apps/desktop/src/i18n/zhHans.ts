@@ -4081,6 +4081,7 @@ export const zhHans: Readonly<Record<MessageKey, string>> = {
   "docs.db.groupByStatusGroup": "按状态分组（未开始、进行中、已完成）",
   "docs.db.addOptionIn": "添加到{group}",
   "docs.db.cover.files": "{name} 的第一张图片",
+  "docs.db.cover.link": "{name} 链接的文件",
   "docs.db.addFile": "添加文件",
   "docs.db.uploading": "正在上传…",
   "docs.db.noFiles": "没有文件",

@@ -415,7 +415,7 @@ export function viewDiffers(saved: DbView, draft: DbViewIn): boolean {
   const calcs = (c: DbViewIn["calcs"]) => Object.entries(c ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const norm = (v: DbViewIn) => JSON.stringify({
     c: v.columns ?? [], s: v.sort ?? [], f: filter(v.filter), d: v.date_prop_id ?? null,
-    g: group(v.group_by), cv: v.cover ?? "body", cp: v.cover === "files" ? v.cover_prop_id ?? null : null, cs: v.card_size ?? "medium", k: calcs(v.calcs),
+    g: group(v.group_by), cv: v.cover ?? "body", cp: v.cover === "files" || v.cover === "link" ? v.cover_prop_id ?? null : null, cs: v.card_size ?? "medium", k: calcs(v.calcs),
     tl: v.type === "timeline" ? { e: v.end_prop_id ?? null, z: v.zoom ?? "month", a: v.arrows_by ?? null } : null,
   });
   return norm(viewBody(saved)) !== norm(draft);

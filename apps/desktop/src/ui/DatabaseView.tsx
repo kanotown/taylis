@@ -24,7 +24,7 @@ import { getLocale, intlLocale, t, weekdayName, type MessageKey } from "../i18n"
 import { CellDisplay, CellEditor, type DbCtx, PropertyDialog, PropIcon, propName } from "./DbCells";
 import { CalcCell, FilterButton, SearchBox, selectClass, ToolButton } from "./DbQuery";
 import { type CellKey, cellDomKey, cellFromDomKey, cellSelector, sameCell, stepCell, typedSeed } from "./dbTableNav";
-import { BoardEmpty, BoardView, GalleryView, type Grouping, LayoutButton, ListView, SectionHeader, ViewFooter, viewIcon } from "./DbViews";
+import { BoardEmpty, BoardView, coverFromProp, GalleryView, type Grouping, LayoutButton, ListView, SectionHeader, ViewFooter, viewIcon } from "./DbViews";
 import { before as valuesBefore, DEFAULT_ZOOM, timelineWindow, type Zoom } from "./dbTimelineLayout";
 import { TimelineAgenda, TimelineView } from "./DbTimeline";
 import { localZone, pageTitle } from "./docsActions";
@@ -277,7 +277,7 @@ export function DatabaseView({ controller, databaseId, compact, renderPeek, onOp
         grouped,
         group_by: grouped ? draft.group_by : null,
         covers,
-        ...(covers ? { cover: coverSource, ...(coverSource === "files" ? { cover_prop_id: draft.cover_prop_id ?? null } : {}) } : {}),
+        ...(covers ? { cover: coverSource, ...(coverFromProp(coverSource) ? { cover_prop_id: draft.cover_prop_id ?? null } : {}) } : {}),
         tz: localZone(),
       });
       if (seq !== loadSeq.current) return;
