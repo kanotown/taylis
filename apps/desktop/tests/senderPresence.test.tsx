@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UserMe, UserPublic } from "../src/api/types";
 import type { AppController } from "../src/state/app";
 import { Store } from "../src/sync/store";
-import { avatarDotSize, presenceRing } from "../src/ui/Avatar";
+import { Avatar, avatarDotSize, presenceRing } from "../src/ui/Avatar";
 import { MessageRow } from "../src/ui/Timeline";
 import { FakeServer } from "./fakeServer";
 
@@ -120,5 +120,20 @@ describe("the presence dot on a message's sender", () => {
     expect(w.dot(w.ids.fromBot)).toBeNull();
     expect(w.dot(w.ids.next)).toBeNull();
     expect(w.dot(w.ids.first)).not.toBeNull();
+  });
+});
+
+describe("the dot stays on the picture's corner", () => {
+  it("a caller's classes (a margin, the radius) go to the box only, not to the picture inside it (2026-12-21: the threads view's mt-0.5 moved the picture 2 px off the dot)", () => {
+    render(<Avatar id="u-1" name="ボブ" size={36} className="mt-0.5 rounded-lg" presence="online" presenceCutout />);
+    const box = document.querySelector<HTMLElement>("[data-presence]")!.parentElement!.closest("span.relative") as HTMLElement;
+    expect(box.className).toContain("mt-0.5");
+    expect(box.className).toContain("rounded-lg");
+    const picture = box.firstElementChild as HTMLElement;
+    expect(picture.className).not.toContain("mt-0.5");
+    expect(picture.className).toContain("rounded-[inherit]");
+    // The picture fills the box exactly, so the dot (placed from the box's corner) and its cut-out (in the picture) meet.
+    expect(picture.style.width).toBe("36px");
+    expect(picture.style.height).toBe("36px");
   });
 });

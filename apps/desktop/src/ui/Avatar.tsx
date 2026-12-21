@@ -36,15 +36,17 @@ export function Avatar({ id, name, size = 36, className, presence, presenceClass
   const hole = `radial-gradient(circle at ${centre}px ${centre}px, transparent ${dot / 2}px, #000 ${dot / 2 + 0.5}px)`;
   const cut = presence && (presenceCutout || offline) ? { maskImage: hole, WebkitMaskImage: hole } : undefined;
   return (
-    // A rounded square (Slack) unless the caller sets its own radius; the picture and initials inherit it.
+    // A rounded square (Slack) unless the caller sets its own radius; the picture and initials inherit it. `className` is
+    // the box's only (2026-12-21: given to the picture too, a caller's margin moved the picture inside the box, away from
+    // the dot and its cut-out, e.g. 2 px in the threads view).
     <span className={cn("relative inline-flex shrink-0 rounded-[22%]", className)} style={{ width: size, height: size }} aria-hidden="true">
       {picture.state === "ready" ? (
-        <img src={picture.url} alt="" className={cn("h-full w-full rounded-[inherit] object-cover", className)} style={{ width: size, height: size, ...cut }} draggable={false} />
+        <img src={picture.url} alt="" className="h-full w-full rounded-[inherit] object-cover" style={{ width: size, height: size, ...cut }} draggable={false} />
       ) : picture.state === "loading" ? (
-        <span data-testid="avatar-loading" className={cn("h-full w-full rounded-[inherit]", className)} style={{ background: "rgb(128 128 128 / 0.22)", width: size, height: size, ...cut }} />
+        <span data-testid="avatar-loading" className="h-full w-full rounded-[inherit]" style={{ background: "rgb(128 128 128 / 0.22)", width: size, height: size, ...cut }} />
       ) : (
         <span
-          className={cn("inline-flex h-full w-full select-none items-center justify-center rounded-[inherit] font-bold text-white", className)}
+          className="inline-flex h-full w-full select-none items-center justify-center rounded-[inherit] font-bold text-white"
           style={{ fontSize: Math.round(size * 0.42), background: `hsl(${hue} 55% 45%)`, width: size, height: size, ...cut }}
         >
           {initials(name)}
