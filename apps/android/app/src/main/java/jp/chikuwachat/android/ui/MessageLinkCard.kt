@@ -109,8 +109,9 @@ object MessageCards {
         return CardLinks(messages.filter { shown(it.url) }, external?.takeIf { !call && shown(it) })
     }
 
+    /** This server's drive, canvas, page and event links, and (MOBILE_UI.md §37) a place's link: drawn in the body already. */
     private fun hasOwnView(baseUrl: String?, url: String): Boolean = baseUrl != null &&
-        (Permalink.driveId(baseUrl, url) ?: Permalink.canvasId(baseUrl, url) ?: Permalink.pageId(baseUrl, url) ?: Permalink.eventId(baseUrl, url)) != null
+        (Permalink.driveId(baseUrl, url) ?: Permalink.canvasId(baseUrl, url) ?: Permalink.pageId(baseUrl, url) ?: Permalink.eventId(baseUrl, url) ?: Permalink.placeKey(baseUrl, url)) != null
 
     /**
      * §5: the excerpt as a card shows it: each line as plain text (as the one-line previews: markers dropped, mentions as
