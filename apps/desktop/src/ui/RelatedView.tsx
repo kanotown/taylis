@@ -19,6 +19,7 @@ import { localZone } from "./calendarDates";
 import { BackButton } from "./compact";
 import { DatabaseView } from "./DatabaseView";
 import { DocPage } from "./DocPage";
+import { DocsPaneContext, type DocsPaneHost, useWidth } from "./DocsPanes";
 import { createPage, pageTitle, trashPage } from "./docsActions";
 import { ShareDialog } from "./DocsDialogs";
 import { useWikiHub } from "./DocsTree";
@@ -38,6 +39,9 @@ export function RelatedView({ controller, compact }: { controller: AppController
   }, [hub]);
   const [rows, setRows] = useState<AiTaskOut[] | "old" | "failed" | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [areaRef, area] = useWidth<HTMLDivElement>();
+  const [paneHost, setPaneHost] = useState<HTMLElement | null>(null);
+  const paneContext = useMemo<DocsPaneHost>(() => ({ host: paneHost, area, reserved: 0 }), [paneHost, area]);
   const [picking, setPicking] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -136,7 +140,11 @@ export function RelatedView({ controller, compact }: { controller: AppController
           </Button>
         )}
       </header>
-      <div data-scroll-memory className="min-h-0 flex-1 overflow-y-auto px-4 py-4 max-md:px-3">
+      {/* A row opens in a pane beside the scrolling list (full height, resizable, over the list when it would be cramped),
+          as on the database's Docs page (MOBILE_UI.md §34.4): inside the scroll it scrolled away with the list. */}
+      <DocsPaneContext.Provider value={paneContext}>
+      <div ref={areaRef} className="relative flex min-h-0 flex-1" data-page-area="">
+      <div data-scroll-memory className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 max-md:px-3">
         <div className="mx-auto max-w-6xl space-y-4">
           {rows === null ? (
             <p className="text-sm text-muted">{t("common.loading")}</p>
@@ -218,6 +226,9 @@ export function RelatedView({ controller, compact }: { controller: AppController
           )}
         </div>
       </div>
+      <div ref={setPaneHost} className="contents" data-docs-pane-host="" />
+      </div>
+      </DocsPaneContext.Provider>
       {picking && (
         <PickChannelDialog
           channels={homes.map((channel) => ({ id: channel.id, name: channel.name ?? "" }))}

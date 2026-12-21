@@ -16,14 +16,26 @@ import { relatedDatabases, relatedTaskStart } from "../src/ui/aiTaskRules";
 import { taskPolling } from "../src/ui/AiTasks";
 import { RelatedView } from "../src/ui/RelatedView";
 
-// The database itself is the Docs' view (its own tests): here only which one is on screen.
-vi.mock("../src/ui/DatabaseView", () => ({
-  DatabaseView: ({ databaseId, onOpenRowPage }: { databaseId: string; onOpenRowPage: (id: string) => void }) => (
-    <div data-testid="database-view" data-database={databaseId}>
-      <button type="button" onClick={() => onOpenRowPage("row-1")}>行を開く</button>
-    </div>
-  ),
-}));
+// The database itself is the Docs' view (its own tests): here only which one is on screen, and where its row pane goes
+// (like the real one: into the pane host the page offers, DatabaseView.tsx).
+vi.mock("../src/ui/DatabaseView", async () => {
+  const { useContext, useState } = await import("react");
+  const { createPortal } = await import("react-dom");
+  const { DocsPaneContext } = await vi.importActual<typeof import("../src/ui/DocsPanes")>("../src/ui/DocsPanes");
+  return {
+    DatabaseView: ({ databaseId, onOpenRowPage }: { databaseId: string; onOpenRowPage: (id: string) => void }) => {
+      const pane = useContext(DocsPaneContext);
+      const [peek, setPeek] = useState(false);
+      return (
+        <div data-testid="database-view" data-database={databaseId}>
+          <button type="button" onClick={() => onOpenRowPage("row-1")}>行を開く</button>
+          <button type="button" onClick={() => setPeek(true)}>横に開く</button>
+          {peek && (pane?.host ? createPortal(<aside data-testid="row-peek" />, pane.host) : <aside data-testid="row-peek" />)}
+        </div>
+      );
+    },
+  };
+});
 vi.mock("../src/ui/DocPage", () => ({ DocPage: () => null }));
 
 const settle = () => act(async () => { for (let i = 0; i < 6; i++) await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -138,6 +150,13 @@ describe("the place 「関連研究」 (M253)", () => {
     expect(requestOpenPage).toHaveBeenCalledWith("row-1");
     fireEvent.click(screen.getByRole("button", { name: /ドキュメントで開く/ }));
     expect(requestOpenPage).toHaveBeenLastCalledWith("db-papers");
+
+    // A row beside the list stands outside the scrolling area, so scrolling the list keeps it in view.
+    fireEvent.click(screen.getByRole("button", { name: "横に開く" }));
+    const peek = screen.getByTestId("row-peek");
+    expect(document.querySelector("[data-related-page] [data-scroll-memory]")!.contains(peek)).toBe(false);
+    expect(peek.parentElement!.hasAttribute("data-docs-pane-host")).toBe(true);
+    expect(peek.closest("[data-page-area]")).toBeTruthy();
 
     fireEvent.click(tabs[1]!);
     expect(screen.getByTestId("database-view").dataset.database).toBe("db-other");
