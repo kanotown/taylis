@@ -23,11 +23,13 @@ import {
   emptyTaskDraft,
   type FeedDraft,
   lastRunLine,
+  relatedTaskStart,
   runFinished,
   runOutcome,
   SOURCE_KEYS,
   type SourceKey,
   sourceCountsLine,
+  suggestedDatabase,
   TASK_FEEDS_MAX,
   TASK_INSTRUCTIONS_MAX,
   TASK_VENUES_MAX,
@@ -529,6 +531,28 @@ export function TaskEditor({ controller, routes, target, task, initial = null, b
     if (hub && !hub.hasTree) void hub.loadTree();
   }, [hub]);
   const databases = databaseChoices(hub?.pages.values() ?? [], task?.database_id ? { id: task.database_id, title: task.database_title ?? null } : null);
+  // 2026-12-21 (docs/AI.md §15.18): a new task starts on the database the paper tasks I see fill (if I may edit it), adding
+  // only there, as from 「関連研究」. Not when the form came with a database, nor once I have chosen myself. The list is a
+  // hint: unread (an older server's 404, a network error) means no database chosen, as before.
+  const databaseTouched = useRef(task !== null || initial?.databaseId !== undefined);
+  const [seenTasks, setSeenTasks] = useState<AiTaskOut[] | null>(null);
+  useEffect(() => {
+    if (databaseTouched.current) return;
+    let live = true;
+    void Promise.resolve()
+      .then(() => controller.api?.visibleAiTasks() ?? null)
+      .then((list) => { if (live) setSeenTasks(list); }, () => {});
+    return () => { live = false; };
+  }, [controller]);
+  const choiceIds = databases.map((d) => d.id).join(" ");
+  useEffect(() => {
+    if (databaseTouched.current || !seenTasks) return;
+    const suggested = suggestedDatabase(seenTasks, databases);
+    if (!suggested) return;
+    databaseTouched.current = true;
+    setDraft((d) => ({ ...d, ...relatedTaskStart(suggested, true), sources: { ...d.sources, jstage: false } }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `databases` is new each render; `choiceIds` is its content
+  }, [seenTasks, choiceIds]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!problem) onSave(draft, target.kind === "channel" && !task && agentId !== DEFAULT_BOT ? agentId : null);
@@ -688,7 +712,7 @@ export function TaskEditor({ controller, routes, target, task, initial = null, b
           </Field>
         </div>
         <Field label={t("aiTasks.database.label")}>
-          <select className={SELECT} value={draft.databaseId} onChange={(e) => set(e.target.value ? { databaseId: e.target.value } : { databaseId: "", postToChannel: true })} data-testid="ai-task-database-select">
+          <select className={SELECT} value={draft.databaseId} onChange={(e) => { databaseTouched.current = true; set(e.target.value ? { databaseId: e.target.value } : { databaseId: "", postToChannel: true }); }} data-testid="ai-task-database-select">
             <option value="">{t("aiTasks.database.none")}</option>
             {databases.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
           </select>
@@ -700,7 +724,7 @@ export function TaskEditor({ controller, routes, target, task, initial = null, b
               type="checkbox"
               className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
               checked={!draft.postToChannel}
-              onChange={(e) => set(e.target.checked ? { postToChannel: false, sources: { ...draft.sources, jstage: false } } : { postToChannel: true })}
+              onChange={(e) => { databaseTouched.current = true; set(e.target.checked ? { postToChannel: false, sources: { ...draft.sources, jstage: false } } : { postToChannel: true }); }}
               data-testid="ai-task-database-only"
             />
             <span>

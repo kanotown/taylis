@@ -37,13 +37,14 @@ export const AI_JOBS_PLACE_KEY = "ai-jobs";
 export const RELATED_PLACE_KEY = "related";
 
 /**
- * Not chosen (§35.3, 2026-12-19, fewer than before): DM, アクティビティ, Times フィード, カレンダー, ドキュメント, ドライブ,
- * 在室状況 and (M253, while AI is on) 関連研究 stand in the rail; スレッド and 下書き are sidebar rows (under ⌘K / 未読); everything else is only under
- * 「その他」 until placed.
+ * Not chosen (§35.3, 2026-12-19, fewer than before): DM, 通知, 保存済み (§35.9, 2026-12-21: right under 通知), Times
+ * フィード, カレンダー, ドキュメント, ドライブ, 在室状況 and (M253, while AI is on) 関連研究 stand in the rail; スレッド and 下書き
+ * are sidebar rows (under ⌘K / 未読); everything else is only under 「その他」 until placed.
  */
 const DEFAULT_SPOTS: Readonly<Record<string, PlaceSpot>> = {
   [DM_PLACE_KEY]: "rail",
   activity: "rail",
+  saved: "rail",
   "times-feed": "rail",
   calendar: "rail",
   docs: "rail",

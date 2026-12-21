@@ -38,8 +38,8 @@ enum NavItems {
     ] }
 
     static let order: [Platform: [String]] = [
-        .desktop: ["threads", "activity", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks", "deadlines", "reservations",
-                   "lending", "saved", "times-feed", "attendance", "actions"],
+        .desktop: ["threads", "activity", "saved", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks", "deadlines",
+                   "reservations", "lending", "times-feed", "attendance", "actions"],
         .mobile: ["threads", "times-feed", "drafts", "saved", "reminders", "calendar", "tasks", "deadlines", "reservations", "lending", "files", "drive",
                   "canvases", "docs", "activity", "attendance", "actions"],
     ]

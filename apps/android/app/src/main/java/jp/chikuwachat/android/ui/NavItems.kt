@@ -40,7 +40,7 @@ object NavItems {
     )
 
     val order: Map<Platform, List<String>> = mapOf(
-        Platform.DESKTOP to listOf("threads", "activity", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks", "deadlines", "reservations", "lending", "saved", "times-feed", "attendance", "actions"),
+        Platform.DESKTOP to listOf("threads", "activity", "saved", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks", "deadlines", "reservations", "lending", "times-feed", "attendance", "actions"),
         Platform.MOBILE to listOf("threads", "times-feed", "drafts", "saved", "reminders", "calendar", "tasks", "deadlines", "reservations", "lending", "files", "drive", "canvases", "docs", "activity", "attendance", "actions"),
     )
 

@@ -14,7 +14,7 @@ import type { AppController } from "../src/state/app";
 import { Store } from "../src/sync/store";
 import type { ChannelState } from "../src/sync/types";
 import type { AdminWorkspaceSettingsOut, ChannelOut, UserMe, UserPublic } from "../src/api/types";
-import { canAddChannelTask, databaseChoices, databaseLine, emptyTaskDraft, memberTaskCreateBody, splitList, taskCreateBody, taskDraftProblem, taskMakerLine, taskPatch, taskScheduleLabel, draftFromTask, lastRunLine, runOutcome, sourceCountsLine } from "../src/ui/aiTaskRules";
+import { canAddChannelTask, databaseChoices, databaseLine, emptyTaskDraft, memberTaskCreateBody, splitList, taskCreateBody, taskDraftProblem, taskMakerLine, taskPatch, taskScheduleLabel, draftFromTask, lastRunLine, runOutcome, sourceCountsLine, suggestedDatabase } from "../src/ui/aiTaskRules";
 import { AiTasksDialog, MemberTasksSwitch, taskPolling } from "../src/ui/AiTasks";
 import { ChannelAiTasks } from "../src/ui/ChannelAiTasks";
 
@@ -265,8 +265,10 @@ function memberTask(fields: Partial<AiTaskOut> = {}): AiTaskOut {
   return task({ owner_id: BOB, can_manage: false, ...fields });
 }
 
-function channelSetup({ tasks = [memberTask()], status = STATUS, guest = false, admin = false, role = "member", policy = "everyone", archived = false, type = "public", pages = [] }: {
+function channelSetup({ tasks = [memberTask()], status = STATUS, guest = false, admin = false, role = "member", policy = "everyone", archived = false, type = "public", pages = [], seen }: {
   tasks?: AiTaskOut[] | Error;
+  /** 2026-12-21 (§15.18): the paper tasks I can see (GET /ai-tasks); left out: the call is not there (an older client's mock). */
+  seen?: AiTaskOut[] | Error | Promise<AiTaskOut[]>;
   /** M248: the Docs' tree the form offers databases from. */
   pages?: { id: string; kind: "page" | "database" | "row"; title: string; my_level: "view" | "edit" | "full" }[];
   status?: AiStatusOut | null;
@@ -299,6 +301,7 @@ function channelSetup({ tasks = [memberTask()], status = STATUS, guest = false, 
     startAiTaskRun: vi.fn(async (_id: string, preview: boolean) => run({ trigger: preview ? "preview" : "manual" })),
     aiTaskRun: vi.fn(async () => run({ status: "preview", body: "**今週の論文ピックアップ（1 件）**\n\n**1.** [Teeth in 3D](https://doi.org/10.1/x) — Ito K", candidate_count: 9, picked_count: 1, cost_usd: 0.05 })),
     aiVenues: vi.fn(async () => [{ name: "Journal of Dentistry", issn: "0300-5712", openalex_id: "S123", publisher: "Elsevier BV", type: "journal", works_count: 9000 }]),
+    ...(seen === undefined ? {} : { visibleAiTasks: vi.fn(async () => { if (seen instanceof Error) throw seen; return seen; }) }),
   };
   const setError = vi.fn();
   const wiki = { pages: new Map(pages.map((p) => [p.id, p])), hasTree: true, version: 1, subscribe: () => () => {}, loadTree: vi.fn(async () => {}) };
@@ -767,5 +770,78 @@ describe("a task that only adds to its database (M250)", () => {
     expect(draftFromTask(task()).postToChannel).toBe(true); // a server before M250: every task posts
     expect(runOutcome(run({ status: "posted", message_id: null, database_state: "done", database_added: 2, database_merged: 1 }))).toBe("3 件の論文をデータベースに足しました");
     expect(runOutcome(run({ status: "posted", message_id: "m-1", picked_count: 2 }))).toBe("2 件の論文を投稿しました");
+  });
+});
+
+// --- 2026-12-21 (docs/AI.md §15.18): a new task starts on the lab's paper database, adding only there ----------------------
+
+describe("a new paper task's database (§15.18)", () => {
+  const PAGES = [
+    { id: "db-papers", kind: "database" as const, title: "関連研究データベース", my_level: "edit" as const },
+    { id: "db-gear", kind: "database" as const, title: "備品台帳", my_level: "full" as const },
+    { id: "db-view", kind: "database" as const, title: "見るだけの表", my_level: "view" as const },
+  ];
+  const SEEN = [task({ id: "t-1", database_id: "db-papers" }), task({ id: "t-2", database_id: "db-papers" }), task({ id: "t-3", database_id: "db-view" }), task({ id: "t-4", database_id: "db-view" }), task({ id: "t-5", database_id: "db-view" }), task({ id: "t-6", database_id: "db-gear" })];
+  const openAdd = () => {
+    fireEvent.click(within(section()).getByRole("button", { name: "定期の仕事を追加" }));
+    return screen.getByRole("dialog", { name: "定期の仕事を追加" });
+  };
+
+  it("starts on the database most paper tasks fill (one I may edit), adding only there, and is sent so", async () => {
+    const { api } = channelSetup({ tasks: [], pages: PAGES, seen: SEEN });
+    await settle();
+    const dialog = openAdd();
+    await settle();
+    expect((within(dialog).getByTestId("ai-task-database-select") as HTMLSelectElement).value).toBe("db-papers");
+    expect((within(dialog).getByTestId("ai-task-database-only") as HTMLInputElement).checked).toBe(true);
+    expect((within(dialog).getByRole("checkbox", { name: /^J-STAGE/ }) as HTMLInputElement).disabled).toBe(true);
+    // It can still post: the switch turns off as before.
+    fireEvent.click(within(dialog).getByTestId("ai-task-database-only"));
+    fireEvent.click(within(dialog).getByTestId("ai-task-database-only"));
+    fireEvent.change(within(dialog).getByLabelText(/検索の語/), { target: { value: "intraoral scan" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "作成" }));
+    await settle();
+    expect(api.createChannelAiTask.mock.calls[0]![1]).toMatchObject({ database_id: "db-papers", post_to_channel: false, sources: expect.objectContaining({ jstage: false }) });
+  });
+
+  it("no database when the list is not there (an older server) or no task fills one I may edit; an edit keeps its own", async () => {
+    channelSetup({ tasks: [], pages: PAGES, seen: new ApiError(404, "not_found", "Not Found") });
+    await settle();
+    let dialog = openAdd();
+    await settle();
+    expect((within(dialog).getByTestId("ai-task-database-select") as HTMLSelectElement).value).toBe("");
+    cleanup();
+    channelSetup({ tasks: [], pages: PAGES, seen: [task({ database_id: "db-view" })] });
+    await settle();
+    dialog = openAdd();
+    await settle();
+    expect((within(dialog).getByTestId("ai-task-database-select") as HTMLSelectElement).value).toBe("");
+    cleanup();
+    const mine = memberTask({ owner_id: ME, can_manage: true });
+    channelSetup({ tasks: [mine], pages: PAGES, seen: SEEN });
+    await settle();
+    fireEvent.click(within(within(section()).getAllByTestId("ai-task-row")[0]!).getByRole("button", { name: /編集/ }));
+    await settle();
+    expect((within(screen.getByRole("dialog")).getByTestId("ai-task-database-select") as HTMLSelectElement).value).toBe("");
+  });
+
+  it("my own choice made before the list comes stays", async () => {
+    let answer: (list: AiTaskOut[]) => void = () => {};
+    channelSetup({ tasks: [], pages: PAGES, seen: new Promise<AiTaskOut[]>((resolve) => { answer = resolve; }) });
+    await settle();
+    const dialog = openAdd();
+    fireEvent.change(within(dialog).getByTestId("ai-task-database-select"), { target: { value: "db-gear" } });
+    answer(SEEN);
+    await settle();
+    expect((within(dialog).getByTestId("ai-task-database-select") as HTMLSelectElement).value).toBe("db-gear");
+    expect((within(dialog).getByTestId("ai-task-database-only") as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("rules", () => {
+    const choices = databaseChoices(PAGES, null);
+    expect(suggestedDatabase(SEEN, choices)).toBe("db-papers"); // 見るだけの表 fills more, but I may not edit it
+    expect(suggestedDatabase([task({ database_id: "db-gear" }), task({ database_id: "db-papers" })], choices)).toBe("db-gear"); // a tie: by title
+    expect(suggestedDatabase([task()], choices)).toBeNull();
+    expect(suggestedDatabase([], choices)).toBeNull();
   });
 });

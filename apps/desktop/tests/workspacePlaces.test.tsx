@@ -29,6 +29,24 @@ describe("the default spot of a place", () => {
     // With the rail hidden, a workspace's rail place is a sidebar row like any other.
     expect(shownSpot({ rail: false, items: [] }, "lending", WORKSPACE)).toBe("sidebar");
   });
+
+  it("follows the workspace's defaults when only they change (2026-12-21: such a change was dropped before)", () => {
+    const store = new Store();
+    const settings = { show_membership_messages: true, preview_before_join: true, icon_version: "v3", default_desktop_places: null };
+    store.setWorkspaceSettings(settings);
+    const emitted = vi.fn();
+    store.subscribe(emitted);
+    store.setWorkspaceSettings({ ...settings, default_desktop_places: WORKSPACE });
+    expect(store.workspaceSettings.default_desktop_places).toEqual(WORKSPACE);
+    expect(emitted).toHaveBeenCalledTimes(1);
+    // The same settings again (a reconnect's bootstrap): nothing to draw again.
+    store.setWorkspaceSettings({ ...settings, default_desktop_places: { items: (WORKSPACE.items ?? []).map((item) => ({ ...item })) } });
+    expect(emitted).toHaveBeenCalledTimes(1);
+    // Any other field likewise (the drive and MCP switches were dropped the same way).
+    store.setWorkspaceSettings({ ...settings, default_desktop_places: WORKSPACE, channel_files_to_drive: true });
+    expect(store.workspaceSettings.channel_files_to_drive).toBe(true);
+    expect(emitted).toHaveBeenCalledTimes(2);
+  });
 });
 
 const BASE: AdminWorkspaceSettingsOut = {

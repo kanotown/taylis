@@ -88,8 +88,9 @@ describe("the rules", () => {
     expect(defaultSpot("threads")).toBe("sidebar");
     expect(defaultSpot("drafts")).toBe("sidebar");
     // 2026-12-19 (MOBILE_UI.md §35.3): fewer in the rail; the others only under 「その他」 until placed (a new key too).
-    for (const key of ["dms", "activity", "times-feed", "calendar", "docs", "drive", "attendance"]) expect(defaultSpot(key), key).toBe("rail");
-    for (const key of ["files", "my-times", "canvases", "reminders", "saved", "tasks", "deadlines", "reservations", "lending", "actions", "future"]) expect(defaultSpot(key), key).toBe("hidden");
+    // 2026-12-21 (§35.9): 保存済み in the rail, right under 通知.
+    for (const key of ["dms", "activity", "saved", "times-feed", "calendar", "docs", "drive", "attendance"]) expect(defaultSpot(key), key).toBe("rail");
+    for (const key of ["files", "my-times", "canvases", "reminders", "tasks", "deadlines", "reservations", "lending", "actions", "future"]) expect(defaultSpot(key), key).toBe("hidden");
     // 「DM」 keeps its place before the items, as Times after them.
     expect(placeMovable("dms")).toBe(false);
     expect(placeMovable("times-feed")).toBe(false);
@@ -113,13 +114,13 @@ describe("the rules", () => {
   it("dragging a place (2026-10-13): it moves next to the target in nav_items' one order, the other slots kept; Times stays put", () => {
     const keys = (list: NavItem[] | null) => list?.map((item) => item.key);
     // Before 「通知」: the phones' times-feed and the items this client does not draw keep their slots.
-    const moved = navItemsAfterPlaceDrop(null, DESKTOP_NAV_KEYS, "saved", "activity", false);
-    expect(keys(moved)).toEqual(["threads", "saved", "activity", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks", "deadlines", "lending", "reservations", "times-feed", "attendance", "actions"]); // M170: 「備品」 (not drawn here) keeps its slot
+    const moved = navItemsAfterPlaceDrop(null, DESKTOP_NAV_KEYS, "reservations", "activity", false);
+    expect(keys(moved)).toEqual(["threads", "reservations", "activity", "saved", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks", "deadlines", "lending", "times-feed", "attendance", "actions"]); // M170: 「備品」 (not drawn here) keeps its slot
     expect(moved!.every((item) => item.visible)).toBe(true);
     // After a target; the phones' visibility and an unknown key are kept.
     const stored: NavItem[] = [{ key: "future", visible: true }, ...fullNavItems(null).map((item) => (item.key === "files" ? { ...item, visible: false } : item))];
     const after = navItemsAfterPlaceDrop(stored, DESKTOP_NAV_KEYS, "threads", "docs", true)!;
-    expect(keys(after)!.slice(0, 10)).toEqual(["future", "activity", "drafts", "reminders", "files", "drive", "canvases", "docs", "threads", "calendar"]);
+    expect(keys(after)!.slice(0, 11)).toEqual(["future", "activity", "saved", "drafts", "reminders", "files", "drive", "canvases", "docs", "threads", "calendar"]);
     expect(after.find((item) => item.key === "files")!.visible).toBe(false);
     // Nothing moves: onto itself, onto its own spot, an unknown or undrawn key.
     expect(navItemsAfterPlaceDrop(null, DESKTOP_NAV_KEYS, "files", "files", false)).toBeNull();
@@ -343,7 +344,7 @@ describe("the sidebar with the rail", () => {
     const inRail = [...railOf().querySelectorAll<HTMLElement>("button[data-nav-item]")].filter((b) => b.dataset.navItem !== "dms");
     // 2026-12-19 (§35.3): the rail's defaults are fewer; スレッド and 下書き are rows by default.
     expect(inRail.map((b) => b.dataset.navItem)).toEqual(["activity", "drive", "calendar"]);
-    expect(rowKeys()).toEqual(["threads", "drafts", "saved"]);
+    expect(rowKeys()).toEqual(["threads", "saved", "drafts"]);
     for (const button of inRail) fireEvent.click(button);
     const rows = [...document.querySelectorAll<HTMLElement>("[data-sidebar-places] button[data-nav-item]")];
     for (const button of rows) fireEvent.click(button);
@@ -368,7 +369,7 @@ describe("the sidebar with the rail", () => {
       default_desktop_places: { items: [{ key: "drive", place: "hidden" }, { key: "calendar", place: "sidebar" }, { key: "tasks", place: "rail" }] },
     };
     draw(controller, handlers());
-    expect(railKeys()).toEqual(["dms", "activity", "drive", "docs", "tasks"]);
+    expect(railKeys()).toEqual(["dms", "activity", "saved", "drive", "docs", "tasks"]);
     expect(rowKeys()).toEqual(["threads", "drafts", "calendar"]);
   });
 
@@ -465,11 +466,11 @@ describe("the sidebar with the rail", () => {
     draw(controller, h, { onArrangePlaces: vi.fn() });
     expect(screen.queryByRole("navigation", { name: "場所" })).toBeNull();
     // The rail's places (「DM」 first) become rows; the ones that default to 「その他」 stay there.
-    expect(rowKeys()).toEqual(["dms", ...DESKTOP_NAV_KEYS.filter((key) => defaultSpot(key) !== "hidden")]);
+    expect(rowKeys()).toEqual(["dms", ...NAV_ORDER.desktop.filter((key) => DESKTOP_NAV_KEYS.includes(key) && defaultSpot(key) !== "hidden")]);
     fireEvent.keyDown(document.querySelector<HTMLElement>("[data-sidebar-more]")!, { key: "Enter" });
     const menu = await screen.findByRole("menu");
     const hidden = within(menu).getAllByRole("menuitem").filter((item) => item.dataset.navItem);
-    expect(hidden.map((item) => item.dataset.navItem)).toEqual(DESKTOP_NAV_KEYS.filter((key) => defaultSpot(key) === "hidden"));
+    expect(hidden.map((item) => item.dataset.navItem)).toEqual(NAV_ORDER.desktop.filter((key) => DESKTOP_NAV_KEYS.includes(key) && defaultSpot(key) === "hidden"));
     expect(hidden.map((item) => item.dataset.navItem)).toContain("files");
     fireEvent.click(within(menu).getByRole("menuitem", { name: "アイコン列を表示" }));
     expect(setDesktopPlaces).toHaveBeenLastCalledWith({ rail: true, items: [{ key: "files", place: "hidden" }] });
@@ -486,7 +487,7 @@ describe("the sidebar with the rail", () => {
   it("dragging a rail icon onto another saves nav_items' order (shared with the phones), not desktop_places", () => {
     const { controller, setNavItems, setDesktopPlaces } = controllerWith(null);
     draw(controller, handlers());
-    expect(railKeys()).toEqual(["dms", "activity", "drive", "docs", "calendar"]);
+    expect(railKeys()).toEqual(["dms", "activity", "saved", "drive", "docs", "calendar"]);
     const icon = (key: string) => railOf().querySelector<HTMLElement>(`[data-nav-item="${key}"]`)!;
     // 「DM」 stays first: it does not drag.
     expect(icon("dms").hasAttribute("draggable")).toBe(false);
@@ -495,11 +496,11 @@ describe("the sidebar with the rail", () => {
     fireEvent.drop(icon("activity"));
     fireEvent.dragEnd(icon("calendar"));
     expect(setNavItems).toHaveBeenCalledTimes(1);
-    expect(setNavItems.mock.calls[0]![0]!.map((item) => item.key).slice(0, 4)).toEqual(["threads", "calendar", "activity", "drafts"]);
+    expect(setNavItems.mock.calls[0]![0]!.map((item) => item.key).slice(0, 4)).toEqual(["threads", "calendar", "activity", "saved"]);
     expect(setDesktopPlaces).not.toHaveBeenCalled();
     cleanup();
     draw(controller, handlers());
-    expect(railKeys()).toEqual(["dms", "calendar", "activity", "drive", "docs"]);
+    expect(railKeys()).toEqual(["dms", "calendar", "activity", "saved", "drive", "docs"]);
   });
 
   it("dragging a sidebar row onto another reorders the rows; a rail icon dropped on a row does nothing", () => {
@@ -597,7 +598,7 @@ describe("the sidebar with the rail", () => {
     cleanup();
     draw(controller, handlers());
     // 「DM」 keeps the top: 「通知」 is the first that moves.
-    expect(railKeys().slice(0, 3)).toEqual(["dms", "drive", "activity"]);
+    expect(railKeys().slice(0, 3)).toEqual(["dms", "saved", "activity"]);
     const last = await openMenuOn(railOf().querySelector<HTMLElement>('[data-nav-item="calendar"]')!);
     expect(within(last).getByRole("menuitem", { name: "下へ" }).hasAttribute("data-disabled")).toBe(true);
     fireEvent.click(within(last).getByRole("menuitem", { name: "上へ" }));

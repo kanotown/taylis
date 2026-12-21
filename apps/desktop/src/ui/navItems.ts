@@ -43,7 +43,7 @@ export const NAV_CATALOGUE: readonly CatalogueItem[] = [
 ];
 
 export const NAV_ORDER: Readonly<Record<NavPlatform, readonly string[]>> = {
-  desktop: ["threads", "activity", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks", "deadlines", "reservations", "lending", "saved", "times-feed", "attendance", "actions"],
+  desktop: ["threads", "activity", "saved", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks", "deadlines", "reservations", "lending", "times-feed", "attendance", "actions"],
   mobile: ["threads", "times-feed", "drafts", "saved", "reminders", "calendar", "tasks", "deadlines", "reservations", "lending", "files", "drive", "canvases", "docs", "activity", "attendance", "actions"],
 };
 

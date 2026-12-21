@@ -296,8 +296,24 @@ export function relatedDatabases(tasks: readonly Pick<AiTaskOut, "database_id" |
 }
 
 /**
+ * 2026-12-21 (docs/AI.md §15.18): the database a new paper task starts with: the one most of the paper tasks I can see
+ * fill, among those I may edit (`choices`, by title: the first wins a tie). null when none of them fills one.
+ */
+export function suggestedDatabase(tasks: readonly Pick<AiTaskOut, "database_id">[], choices: readonly { id: string }[]): string | null {
+  const counts = new Map<string, number>();
+  for (const task of tasks) if (task.database_id) counts.set(task.database_id, (counts.get(task.database_id) ?? 0) + 1);
+  let best: { id: string; count: number } | null = null;
+  for (const choice of choices) {
+    const count = counts.get(choice.id) ?? 0;
+    if (count > 0 && (!best || count > best.count)) best = { id: choice.id, count };
+  }
+  return best?.id ?? null;
+}
+
+/**
  * M253: a task 「関連研究」 starts for the database on screen: adding only to it (§15.16; J-STAGE is off by default) when I
- * may edit it (it is among the form's choices), else as any new task.
+ * may edit it (it is among the form's choices), else as any new task. 2026-12-21 (§15.18): the start of any new paper task
+ * on its suggested database too.
  */
 export function relatedTaskStart(databaseId: string, editable: boolean): Partial<TaskDraft> | null {
   return editable ? { databaseId, postToChannel: false } : null;

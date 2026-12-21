@@ -82,10 +82,10 @@ function rowKeys(): string[] {
 describe("the sidebar", () => {
   const handlers = { onThreads: noop, onActivity: noop, onFiles: noop, onCanvases: noop, onCalendar: noop, onTasks: noop, onDeadlines: noop, onSaved: noop };
 
-  it("not customised (2026-12-19, fewer in the rail): DM, アクティビティ and カレンダー in the rail, スレッド a sidebar row, the rest under 「その他」", () => {
+  it("not customised (2026-12-19, fewer in the rail; 2026-12-21 保存済み under 通知): DM, アクティビティ, 保存済み and カレンダー in the rail, スレッド a sidebar row, the rest under 「その他」", () => {
     const { controller } = controllerWith(null);
     render(<Sidebar controller={controller} channels={[]} currentId={null} unreadOnly={false} onToggleUnreadOnly={noop} onOpen={noop} onNewDm={noop} onNewChannel={noop} {...handlers} />);
-    expect(menuLabels()).toEqual(["DM", "メンション", "カレンダー"]);
+    expect(menuLabels()).toEqual(["DM", "メンション", "保存済み", "カレンダー"]);
     expect(rowKeys()).toEqual(["threads"]);
   });
 
@@ -119,7 +119,7 @@ describe("the settings", () => {
     const { controller } = controllerWith([{ key: "calendar", visible: false }], { rail: true, items: [{ key: "files", place: "hidden" }] });
     render(<NavItemsSettings controller={controller} />);
     // 2026-12-19 (MOBILE_UI.md §35): 「DM」 first, a spot of its own and no order.
-    expect(rows()).toEqual(["dms", "calendar", "threads", "activity", "drafts", "reminders", "files", "drive", "canvases", "docs", "tasks", "deadlines", "reservations", "saved"]);
+    expect(rows()).toEqual(["dms", "calendar", "threads", "activity", "saved", "drafts", "reminders", "files", "drive", "canvases", "docs", "tasks", "deadlines", "reservations"]);
     expect(where("DM").value).toBe("rail");
     expect(screen.queryByRole("button", { name: "DM を上へ" })).toBeNull();
     expect(where("カレンダー").value).toBe("rail");
@@ -127,6 +127,7 @@ describe("the settings", () => {
     expect(where("スレッド").value).toBe("sidebar");
     expect(where("下書き").value).toBe("sidebar");
     expect(where("ファイル").value).toBe("hidden");
+    expect(where("保存済み").value).toBe("rail");
     expect(screen.queryByRole("switch", { name: "カレンダー を表示" })).toBeNull();
     expect((screen.getByRole("switch", { name: "アイコン列を使う" }) as HTMLInputElement).checked).toBe(true);
   });
@@ -147,7 +148,7 @@ describe("the settings", () => {
     expect((screen.getByRole("button", { name: "元に戻す" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "保存済み を上へ" }));
     let saved = setNavItems.mock.calls.at(-1)![0]!;
-    expect(shownNavItems(saved).map((item) => item.key).slice(-2)).toEqual(["saved", "reservations"]);
+    expect(shownNavItems(saved).map((item) => item.key).slice(0, 3)).toEqual(["threads", "saved", "activity"]);
     cleanup();
     render(<NavItemsSettings controller={controller} />);
     const items = screen.getAllByRole("listitem");

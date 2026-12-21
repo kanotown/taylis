@@ -71,6 +71,16 @@ export const THREAD_PREVIEW_REPLIES = 2;
  */
 export const DEFAULT_WORKSPACE_SETTINGS: Readonly<WorkspaceSettingsOut> = { show_membership_messages: true, preview_before_join: true, calls_enabled: false, meeting_base_url: null };
 
+/** Whether two settings objects hold the same value in every field (nested ones, such as the rail's defaults, by value). */
+function sameFields(a: object, b: object): boolean {
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+    if (JSON.stringify(left[key]) !== JSON.stringify(right[key])) return false;
+  }
+  return true;
+}
+
 export interface Draft {
   text: string;
   attachments: AttachmentOut[];
@@ -947,9 +957,9 @@ export class Store {
   /** M88: bootstrap's (none from a server before M88: the defaults) or the event's settings. */
   setWorkspaceSettings(settings: WorkspaceSettingsOut | null | undefined): void {
     const next = { ...DEFAULT_WORKSPACE_SETTINGS, ...(settings ?? {}) };
-    const current = this.workspaceSettings;
-    const same = next.show_membership_messages === current.show_membership_messages && next.preview_before_join === current.preview_before_join && next.icon_version === current.icon_version;
-    if (same && next.calls_enabled === current.calls_enabled && next.meeting_base_url === current.meeting_base_url) return;
+    // Every field, not a chosen few (2026-12-21: a change of only the rail's defaults, M258, was dropped, so nobody's
+    // rail followed the administrator's 「アイコン列の既定」 until the app started again).
+    if (sameFields(next, this.workspaceSettings)) return;
     this.workspaceSettings = next;
     this.emit();
   }
