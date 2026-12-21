@@ -3088,6 +3088,23 @@ DM の出し方は Slack 型（アイコン列の「DM」でサイドバーが D
 - ブラウザで開いたとき：`parseEntryPath` が `{ kind: "place" }` にし、ログインして最初の同期の後に同じく開く（アドレスは `/` に戻す）。
   このとき、ブラウザで `/eq/<id>`（備品のラベルの QR コード）を開いても備品が出ていなかったのに気づき、同じ所で直した（開いた
   リンクを待つかどうかの判定 `entryToReveal` に `/eq/` が抜けていた）。
+- Android：本文（タイムライン・スレッド・Times フィード・プレビュー）、キャンバスとページを読む画面、トピック、ピン留めのリンクで、
+  場所のリンクはその場所のタイルかタブのアイコンと名前の文字（ほかの内部のリンクと同じく、リンクの色の文字。「自分の times」は
+  「自分の times に書く」の鉛筆）。押すと通知と同じく着地する（`MainTabs.landPlace`、`AppController.pendingPlace`）：ホームの
+  タイルの場所はそのページをホームのタブの一覧の上に（タブレットは一覧の横に。タイルとページの対応は `HomeTile.route` に 1 つ）、
+  `dms` は DM のタブ、`activity` は通知のタブ、`my-times` は自分の times の会話。ホームのタブの画面は置き換わるので、ホームの
+  タブの会話から押したときの戻るはホームの一覧（カレンダーの通知や「このチャンネルの予定」と同じ）。スマートフォンに画面の無い
+  `related` と `ai-jobs` はふつうのリンク（ブラウザ）。使えないとき（ホームのタイルと同じ判定：ドライブ・予約・備品・在室状況・
+  操作）は「備品は今使えません」、自分の times が無いときは「自分の times はまだありません」（`PhonePlace`、`ui/PlaceLinks.kt`）。
+  スレッドの一覧のプレビュー・ドキュメントのコメント・AI の画面は押したときの扱いを持たないので、そこではブラウザで開く。
+- iOS：メッセージの行（タイムライン・スレッド・入っていないチャンネルのプレビュー・Times フィード）、キャンバスとページ、ページの
+  コメント、トピックで、場所のリンクはその場所のホームのタイルの SF Symbol と名前（ほかの内部のリンクと同じく、アクセントの色の
+  文字。押せるのは名前。`saved` は「保存」だとボタンに読めるので「保存済み」）。押すと `AppController.openPlaceLink` →
+  `MainView`：スマートフォンはホームのタブの画面を置き換えて（通知や備品のリンクと同じ着地）その場所、iPad は詳細の欄にその場所
+  だけ。検索・キャンバス・ページ・ドライブのシートは先に閉じる。`dms` は DM のタブの一覧（`MainNavigation.landDms`）、`activity` は
+  通知のタブ、`my-times` は自分の Times の会話。ドライブ・ドキュメント・予約・備品・在室状況・操作はホームのタイルが出ているとき
+  だけ開き、出ていなければ「「備品」は今は使えません」、自分の Times が無ければ「自分の Times はまだありません」。`related` と
+  `ai-jobs` はふつうのリンク（ブラウザ）。押したときの扱いを持たない画面では URL のまま（`MessageBodyView.placeLinks`）。
 - 限り：URL の範囲は今までの字句解析のまま（`inline-format.json`）。`…/related を見て` や `…/related）` は場所のリンクになるが、
   `…/relatedを見て` のように key に日本語が続くと、そこまで URL に入ってふつうのリンクになる（`/m/` などの UUID のような
   終わりの目印が無い）。案内では、リンクの後ろに空白・改行・括弧を置く。
@@ -3102,7 +3119,13 @@ DM の出し方は Slack 型（アイコン列の「DM」でサイドバーが D
 - 覚え方：ドキュメントは今までどおり自分の値（`chikuwa.prefs.docsAppSidebar`、既定はたたむ）。ほかの画面は 1 つの値を共有
   （`chikuwa.prefs.appSidebar`、既定は出す）。どちらもこの端末だけ。ドキュメントで出した・たたんだは、ほかの画面に移らない。
 - たたんでいる間は、サイドバーの幅を変える境目は無い。見出しの行（ワークスペースの名前・在室のバッジ・検索欄）の幅は変わらない。
-- 試験：vitest `tests/placeLinks.test.tsx`（新規 7：ブラウザの `/<key>` と `/eq/` の待ち、リンクで開く（切り替えにしない・無い
+
+### 37.3 試験
+
+- vitest `tests/placeLinks.test.tsx`（新規 7：ブラウザの `/<key>` と `/eq/` の待ち、リンクで開く（切り替えにしない・無い
   場所の知らせ・DM）、本文のボタン、「リンクをコピー」、どの画面でもたたむ（ボタン・⌘⇧\・戻す・覚える）、たたんだまま始まり
   `/dms` で一覧が出る）、`tests/permalink.test.ts`（`place-links.json` の事例と key の一覧）、右クリックのメニューの項目の
-  期待値（`placesRail`・`sidebarDms`）。
+  期待値（`placesRail`・`sidebarDms`）。`link-cards.json` に場所のリンクの例 2 つ（外部のカードにしない。3 端末が通す）。
+  Android：`PermalinkTest`（事例・key の一覧・ブラウザに回す key・id のリンクと重ならない）、`MainTabsTest`（着地）、
+  `TopicTextTest`。iOS：`PermalinkTests`（事例・key の一覧・`message-links.json` のリンクは場所にならない・行き先・
+  `openPlaceLink`）、`TopicTextTests`、`MainNavigationTests`（DM の一覧）、`MessageLinkCardsTests`。
