@@ -2627,6 +2627,8 @@ export const zhHans: Readonly<Record<MessageKey, string>> = {
   "places.movedToRail": "已将{name}移到图标栏",
   "places.hiddenNotice": "已隐藏{name}（仍可从“更多”中打开）",
   "places.undo": "撤销",
+  "places.linkCopied": "已复制{name}的链接",
+  "places.linkUnavailable": "此处无法打开{name}",
   "rail.channels": "频道",
   "places.dms": "私信",
   "places.dmsTitle": "最近的私信和搜索",

@@ -1,5 +1,5 @@
 import { tokenize } from "./markdown";
-import { parseDriveLink, parsePermalink } from "./permalink";
+import { parseDriveLink, parsePermalink, parsePlaceLink } from "./permalink";
 
 /**
  * Every link a body shows, in order (M11g, M185): the links its tokenizer reads (2026-11-05, apps/shared/link-cards.json
@@ -43,9 +43,9 @@ export interface CardLinks {
 /**
  * M185 (docs/LINK_PREVIEWS.md §2): which cards a message shows under its body. A link to a message on this server
  * (`<base>/m/<id>`) is a message card: up to MESSAGE_CARDS_MAX distinct messages, not the message itself. The first
- * other link that is not a drive link (its own card in the body, M165) gets the Open Graph card, unless the message
- * announces a call (M117: its card stands for the link). A card whose link's key the sender removed (`hidden`) is left
- * out; nothing takes its place.
+ * other link that is not a drive link (its own card in the body, M165) or a place's (its button, MOBILE_UI.md §37) gets
+ * the Open Graph card, unless the message announces a call (M117: its card stands for the link). A card whose link's key
+ * the sender removed (`hidden`) is left out; nothing takes its place.
  */
 export function cardLinks(body: string, baseUrl: string | null | undefined, options: { selfId?: string; hidden?: readonly string[] | null; call?: boolean } = {}): CardLinks {
   const hidden = new Set(options.hidden ?? []);
@@ -61,7 +61,8 @@ export function cardLinks(body: string, baseUrl: string | null | undefined, opti
       if (seen.size <= MESSAGE_CARDS_MAX) messages.push({ id, url });
       continue;
     }
-    if (external === null && !(baseUrl && parseDriveLink(baseUrl, url))) external = url;
+    // A drive item (its card in the body, M165) and a place (its button, MOBILE_UI.md §37) are drawn in the body already.
+    if (external === null && !(baseUrl && (parseDriveLink(baseUrl, url) ?? parsePlaceLink(baseUrl, url)))) external = url;
   }
   return {
     messages: messages.filter((card) => shown(card.url)),

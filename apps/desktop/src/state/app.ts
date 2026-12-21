@@ -8,7 +8,7 @@ import { calendarAlarmText } from "../sync/calendar";
 import { taskNoticeText } from "../ui/tasks";
 import { reactionText } from "../ui/customEmoji";
 import { clearEmojiImages, serverKey } from "../ui/emojiImageCache";
-import { canvasLink, messagePermalink, pageLink } from "../ui/permalink";
+import { canvasLink, messagePermalink, pageLink, placeLink } from "../ui/permalink";
 import { inviteErrorText } from "../ui/invite";
 import { challengeFor, type ClaimUse, issuerMatches, newVerifier, parseSsoDeepLink, saveSsoPending, type SsoPending, ssoErrorText, type SsoReturn, ssoStartUrl, takeSsoPending, takeSsoReturn } from "../ui/sso";
 import { isSignInMethods } from "../ui/signIn";
@@ -327,6 +327,14 @@ export class AppController {
   /** 2026-12-10 (docs/DRIVE.md §13.4): the browser opened at `<server>/drive/lab/<folder>/…` (the segments, decoded). */
   private entryDrivePath: string[] | null = null;
 
+  /**
+   * Whether the browser opened at a link still to show once signed in (revealEntry). 2026-12-21: the equipment link
+   * (`/eq/`, a label's QR code) was missing from this test, so a browser opened at one never showed the item.
+   */
+  private get entryToReveal(): boolean {
+    return !!(this.entryMessage || this.entryCanvas || this.entryPage || this.entryEvent || this.entryDrive || this.entryDriveHome || this.entryDrivePath || this.entryEquipment || this.entryTask || this.entryPlace);
+  }
+
   /** 2026-12-10: a drive address the browser opened at, not on screen yet (the main screen leaves the address alone). */
   get entryWaiting(): boolean {
     return this.entryDriveHome || this.entryDrivePath !== null;
@@ -335,7 +343,9 @@ export class AppController {
   private entryEquipment: string | null = null;
   /** M198 (docs/MCP.md §12): a `/t/<id>` task link (the MCP tools give it to the AI) opened in the browser. */
   private entryTask: string | null = null;
-  /** The browser opened this page at a link (/m/, /c/, /p/, /e/, /d/, /eq/, /t/): MOBILE_UI.md §19.4 puts it in a tab of its own. */
+  /** 2026-12-21 (docs/MOBILE_UI.md §37): a place's link `<server>/<key>` opened in the browser. */
+  private entryPlace: string | null = null;
+  /** The browser opened this page at a link (/m/, /c/, /p/, /e/, /d/, /eq/, /t/, a place): MOBILE_UI.md §19.4 puts it in a tab of its own. */
   openedAtLink = false;
   /**
    * M195-2 (docs/MCP.md §11.5): an AI app's sign-in waiting for my answer (`/connect/<id>`, the browser only). Signed in,
@@ -393,6 +403,7 @@ export class AppController {
     else if (entry.kind === "drivePath") this.entryDrivePath = entry.segments;
     else if (entry.kind === "equipment") this.entryEquipment = entry.id;
     else if (entry.kind === "task") this.entryTask = entry.id;
+    else if (entry.kind === "place") this.entryPlace = entry.key;
     else this.entryMessage = entry.id;
     // The drive's address stays (2026-12-10, docs/DRIVE.md §13.4): the drive keeps it in step while on screen.
     if (entry.kind !== "driveHome" && entry.kind !== "drivePath") history.replaceState(null, "", "/");
@@ -424,6 +435,9 @@ export class AppController {
     const taskId = this.entryTask;
     this.entryTask = null;
     if (taskId) await this.openTaskLink(taskId);
+    const place = this.entryPlace;
+    this.entryPlace = null;
+    if (place) this.requestOpenPlace(place);
     const id = this.entryMessage;
     if (!id) return;
     this.entryMessage = null;
@@ -1688,6 +1702,12 @@ export class AppController {
     await this.copyToClipboard(pageLink(this.api.baseUrl, pageId), t("app.linkCopied"));
   }
 
+  /** 2026-12-21 (docs/MOBILE_UI.md §37): `<server>/<key>` of a place (a rail icon's or place row's 「リンクをコピー」). */
+  async copyPlaceLink(key: string, name: string): Promise<void> {
+    if (!this.api) return;
+    await this.copyToClipboard(placeLink(this.api.baseUrl, key), t("places.linkCopied", { name }));
+  }
+
   /** M44: `<server>/c/<id>` of a canvas (CANVAS.md §4.13). */
   async copyCanvasLink(canvasId: string): Promise<void> {
     if (!this.api) return;
@@ -2931,7 +2951,7 @@ export class AppController {
     }
     void engine.start();
     this.reportDeviceOnce(session, engine);
-    if (this.active === session && (this.entryMessage || this.entryCanvas || this.entryPage || this.entryEvent || this.entryDrive || this.entryDriveHome || this.entryDrivePath || this.entryTask)) {
+    if (this.active === session && this.entryToReveal) {
       // M12j: the browser has no local store; reveal once the first sync has brought the channels. "online" comes only
       // after that sync (2026-12-10: no longer also waiting for a channel, which someone without any never got).
       const unsubscribe = engine.subscribe(() => {
@@ -3472,6 +3492,17 @@ export class AppController {
   /** `open` (2026-12-10, a file's address): its viewer opens too, not only the selection. */
   requestShowInDrive(target: { locationId: string; folderId: string; itemId?: string; open?: boolean }): void {
     this.openDriveRequest = target;
+    this.emit();
+  }
+
+  /**
+   * 2026-12-21 (docs/MOBILE_UI.md §37): a place's link pressed or opened in the browser (`<server>/<key>`): the main
+   * screen opens the place as its item would (never as the item's toggle), or says it is not there. `n` counts requests.
+   */
+  openPlaceRequest: { key: string; n: number } | null = null;
+
+  requestOpenPlace(key: string): void {
+    this.openPlaceRequest = { key, n: (this.openPlaceRequest?.n ?? 0) + 1 };
     this.emit();
   }
 

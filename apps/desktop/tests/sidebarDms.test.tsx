@@ -146,11 +146,11 @@ describe("「DM」 in the rail with 「ホーム」 (the default)", () => {
     expect(document.querySelector<HTMLElement>('[data-dm-row="dm-bob"]')!.getAttribute("aria-current")).toBeNull();
   });
 
-  it("「DM」's menu: サイドバーに移動 / 表示しない, no new tab, no 上へ / 下へ (it keeps the top); 「ホーム」 has none", async () => {
+  it("「DM」's menu: リンクをコピー, サイドバーに移動 / 表示しない, no new tab, no 上へ / 下へ (it keeps the top); 「ホーム」 has none", async () => {
     draw(world(), { onPlaceInNewTab: vi.fn(), onArrangePlaces: vi.fn() });
     fireEvent.contextMenu(dmIcon());
     await act(async () => {});
-    expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["サイドバーに移動", "表示しない", "並べ替え…"]);
+    expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["リンクをコピー", "サイドバーに移動", "表示しない", "並べ替え…"]);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     await act(async () => {});
     fireEvent.contextMenu(home()!);

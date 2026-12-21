@@ -1,5 +1,5 @@
-import { AlarmClock, ArrowDown, ArrowUp, AtSign, Bell, BellOff, BookOpen, Bookmark, CalendarDays, CheckCheck, ChevronDown, DoorOpen, Ellipsis, Eye, FileText, Files, FolderPlus, GraduationCap, HardDrive, Hash, House, ListTodo, Lock, MessageCircle, MessagesSquare, Newspaper, NotebookPen, NotebookText, Package, Plus, Search, Settings, ShieldCheck, Sparkles, Ticket, Timer, Users, WifiOff, Zap } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { AlarmClock, ArrowDown, ArrowUp, AtSign, Bell, BellOff, BookOpen, Bookmark, CalendarDays, CheckCheck, ChevronDown, DoorOpen, Ellipsis, Eye, FileText, Files, FolderPlus, GraduationCap, HardDrive, Hash, House, ListTodo, Lock, MessageCircle, MessagesSquare, Newspaper, NotebookPen, NotebookText, Package, PanelLeftClose, Plus, Search, Settings, ShieldCheck, Sparkles, Ticket, Timer, Users, WifiOff, Zap } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import type { DefaultSectionKey } from "../api/types";
 import type { AppController, SortTarget } from "../state/app";
@@ -12,6 +12,7 @@ import { activityBadge, dmBadge, homeDot } from "./mobileTabs";
 import { pressable } from "./actions";
 import { AI_JOBS_PLACE_KEY, DM_PLACE_KEY, navItemsAfterPlaceDrop, placeMovable, type PlaceSpot, railShown, RELATED_PLACE_KEY, shownSpot, TIMES_PLACE_KEYS, TIMES_SECTION, timesAnchor, timesAnchorAt, timesAnchorMoved, withRail, withSpot, withTimesBefore, withTimesPlaced } from "./desktopPlaces";
 import { desktopNavKeys, fullNavItems, shownNavItems } from "./navItems";
+import { PLACE_LINK_KEYS } from "./permalink";
 import { neighbourMoves, type Place, PlaceContextMenu, type PlaceMenuActions, PlaceMenuItems, type PlaceMove, PlacesRail, usePlaceDrag } from "./PlacesRail";
 import { Badge, cn, IconButton, Kbd, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, modKey } from "./primitives";
 import { SectionIcon } from "./SectionDialog";
@@ -116,11 +117,13 @@ interface Props {
   onPlaceInNewTab?: (key: string, foreground: boolean) => void;
   /** M239 (MOBILE_UI.md §34.2): Docs with the channel list folded: only the places rail, topped by 「チャンネル一覧を表示」. */
   railOnly?: boolean;
+  /** 2026-12-21 (MOBILE_UI.md §37): the header's 「チャンネル一覧を隠す」 (⌘⇧\), on every screen of a wide window. */
+  onHideChannels?: () => void;
   onShowChannels?: () => void;
 }
 
 export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleUnreadOnly, onOpen, onNewDm,
-  onDirectory, onNewChannel, onCreateTimes, onTimesFeed, timesFeedActive = false, onSearch, onSettings, onThreads, threadsActive = false, onSaved, savedActive = false, onAdmin, onBrowse, onActivity, activityActive = false, onDrafts, draftsActive = false, onFiles, filesActive = false, onDrive, driveActive = false, onCanvases, canvasesActive = false, onDocs, docsActive = false, onCalendar, calendarActive = false, onTasks, tasksActive = false, onDeadlines, deadlinesActive = false, onReservations, reservationsActive = false, reservationsCount = 0, onLending, lendingActive = false, lendingCount = 0, onAttendance, attendanceActive = false, attendanceCount = 0, onActions, actionsActive = false, onAiJobs, aiJobsActive = false, onRelated, relatedActive = false, onReadAll, onReminders, remindersActive = false, onArrangePlaces, onChannelAction, onOpenInNewTab, onPlaceInNewTab, railOnly = false, onShowChannels }: Props) {
+  onDirectory, onNewChannel, onCreateTimes, onTimesFeed, timesFeedActive = false, onSearch, onSettings, onThreads, threadsActive = false, onSaved, savedActive = false, onAdmin, onBrowse, onActivity, activityActive = false, onDrafts, draftsActive = false, onFiles, filesActive = false, onDrive, driveActive = false, onCanvases, canvasesActive = false, onDocs, docsActive = false, onCalendar, calendarActive = false, onTasks, tasksActive = false, onDeadlines, deadlinesActive = false, onReservations, reservationsActive = false, reservationsCount = 0, onLending, lendingActive = false, lendingCount = 0, onAttendance, attendanceActive = false, attendanceCount = 0, onActions, actionsActive = false, onAiJobs, aiJobsActive = false, onRelated, relatedActive = false, onReadAll, onReminders, remindersActive = false, onArrangePlaces, onChannelAction, onOpenInNewTab, onPlaceInNewTab, railOnly = false, onShowChannels, onHideChannels }: Props) {
   const store = controller.store;
   const reminderCount = store.reminders.size;
   const firedCount = store.firedReminderCount();
@@ -322,6 +325,8 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
     });
   });
   const sidebarOrder = sidebarPlaces.filter((entry) => placeMovable(entry.key)).map((entry) => entry.key);
+  // 2026-12-21 (MOBILE_UI.md §37): 「リンクをコピー」 on a rail icon or a place row, `<server>/<key>` for a channel's notice.
+  const copyPlaceLink = (key: string, name: string) => void controller.copyPlaceLink(key, name);
   const homeInRail = !!onThreads && railOn && spotOf(DM_PLACE_KEY) === "rail";
 
   const item = (channel: ChannelState, folded = false, order?: Reorder) => {
@@ -583,13 +588,14 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
     );
   });
 
-  // M239 (MOBILE_UI.md §34.2): Docs with the channel list folded away: the rail alone (the places I keep as sidebar rows
-  // too, as the rows are not on screen), topped by 「チャンネル一覧を表示」. Even with the rail turned off in my settings.
+  // M239 (MOBILE_UI.md §34.2): Docs with the channel list folded away (2026-12-21, §37: any screen): the rail alone (the
+  // places I keep as sidebar rows too, as the rows are not on screen), topped by 「チャンネル一覧を表示」. Even with the
+  // rail turned off in my settings.
   if (railOnly) {
     const railSpot = (key: string): PlaceSpot => (spotOf(key) === "sidebar" ? "rail" : spotOf(key));
     return (
       <div data-sidebar-column="" data-rail-only="" className="flex h-full min-h-0 bg-sidebar text-sidebar-fg">
-        <PlacesRail places={places} spotOf={railSpot} onPlace={placeAt} onPlaceFromMenu={placeFromMenu} onArrange={onArrangePlaces} onNewTab={onPlaceInNewTab} onMove={movePlace} movable={placeMovable} onShowChannels={onShowChannels} home={railSpot(DM_PLACE_KEY) === "rail" ? homePlace : undefined} />
+        <PlacesRail places={places} spotOf={railSpot} onPlace={placeAt} onPlaceFromMenu={placeFromMenu} onArrange={onArrangePlaces} onNewTab={onPlaceInNewTab} onMove={movePlace} movable={placeMovable} onShowChannels={onShowChannels} onCopyLink={copyPlaceLink} home={railSpot(DM_PLACE_KEY) === "rail" ? homePlace : undefined} />
       </div>
     );
   }
@@ -598,7 +604,7 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
     <div data-sidebar-column="" className="flex h-full min-h-0 border-r border-sidebar-edge bg-sidebar text-sidebar-fg">
       {/* 2026-10-12 (MOBILE_UI.md §18): the menu items are a rail of icons, so the list below starts with the channels. */}
       {onThreads && railOn && (
-        <PlacesRail places={places} spotOf={spotOf} onPlace={placeAt} onPlaceFromMenu={placeFromMenu} onHideRail={setRail && (() => setRail(false))} onArrange={onArrangePlaces} onNewTab={onPlaceInNewTab} onMove={movePlace} movable={placeMovable} home={homeInRail ? homePlace : undefined} />
+        <PlacesRail places={places} spotOf={spotOf} onPlace={placeAt} onPlaceFromMenu={placeFromMenu} onHideRail={setRail && (() => setRail(false))} onArrange={onArrangePlaces} onNewTab={onPlaceInNewTab} onMove={movePlace} movable={placeMovable} onCopyLink={copyPlaceLink} home={homeInRail ? homePlace : undefined} />
       )}
     {/* MOBILE_UI.md §18.6: right-click on the sidebar's empty space (a row's own menu wins). */}
     <SidebarContextMenu
@@ -646,6 +652,11 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
             <Settings size={17} />
           </IconButton>
         )}
+        {onHideChannels && (
+          <IconButton tone="sidebar" label={t("docs.layout.hideChannels", { key: `${modKey()}+Shift+\\` })} onClick={onHideChannels} data-hide-channels="">
+            <PanelLeftClose size={17} />
+          </IconButton>
+        )}
       </div>
 
       {dmsMode ? (
@@ -691,7 +702,7 @@ export function Sidebar({ controller, channels, currentId, unreadOnly, onToggleU
         <ul data-sidebar-places="" aria-label={t("places.sidebarRows")} className="mb-1 space-y-px">
           {sidebarPlaces.map((entry) => (
             <li key={entry.key}>
-              <SidebarPlaceRow place={entry} onNewTab={onPlaceInNewTab} onMove={placeMovable(entry.key) ? movePlace : undefined} menu={{ onSpot: placeFromMenu && ((spot) => placeFromMenu(entry.key, spot)), ...(movePlace && placeMovable(entry.key) ? neighbourMoves(sidebarOrder, entry.key, movePlace) : {}), onArrange: onArrangePlaces }} />
+              <SidebarPlaceRow place={entry} onNewTab={onPlaceInNewTab} onMove={placeMovable(entry.key) ? movePlace : undefined} menu={{ onCopyLink: PLACE_LINK_KEYS.includes(entry.key) ? () => copyPlaceLink(entry.key, entry.label) : undefined, onSpot: placeFromMenu && ((spot) => placeFromMenu(entry.key, spot)), ...(movePlace && placeMovable(entry.key) ? neighbourMoves(sidebarOrder, entry.key, movePlace) : {}), onArrange: onArrangePlaces }} />
             </li>
           ))}
           {!railOn && (
@@ -785,6 +796,21 @@ const MODE_KEY = "chikuwa.sidebar.mode";
 /** 2026-12-19 (MOBILE_UI.md §35): what the sidebar lists, the channels (home) or the recent DMs. */
 export type SidebarMode = "home" | "dms";
 
+const modeListeners = new Set<(mode: SidebarMode) => void>();
+
+/**
+ * The sidebar's mode set from outside it too (2026-12-21, MOBILE_UI.md §37: a `<server>/dms` link pressed in a message);
+ * kept on this device and passed to every sidebar on screen.
+ */
+export function setSidebarMode(next: SidebarMode): void {
+  try {
+    localStorage.setItem(MODE_KEY, next);
+  } catch {
+    /* the mode still holds for this session */
+  }
+  for (const listener of modeListeners) listener(next);
+}
+
 /** The sidebar's mode on this device (home until 「DM」 is chosen); kept across starts. */
 export function useSidebarMode(): [SidebarMode, (mode: SidebarMode) => void] {
   const [mode, setModeState] = useState<SidebarMode>(() => {
@@ -794,15 +820,11 @@ export function useSidebarMode(): [SidebarMode, (mode: SidebarMode) => void] {
       return "home";
     }
   });
-  const setMode = (next: SidebarMode) => {
-    setModeState(next);
-    try {
-      localStorage.setItem(MODE_KEY, next);
-    } catch {
-      /* the mode still holds for this session */
-    }
-  };
-  return [mode, setMode];
+  useEffect(() => {
+    modeListeners.add(setModeState);
+    return () => void modeListeners.delete(setModeState);
+  }, []);
+  return [mode, setSidebarMode];
 }
 
 /** Which default sections are folded on this device (favorites, channels, times, dms); a per-viewer convenience. */

@@ -2627,6 +2627,8 @@ export const en: Readonly<Record<MessageKey, string>> = {
   "places.movedToRail": "Moved {name} to the icon rail",
   "places.hiddenNotice": "Hid {name} (it still opens from More)",
   "places.undo": "Undo",
+  "places.linkCopied": "Copied the link to {name}",
+  "places.linkUnavailable": "{name} isn't available here",
   "rail.channels": "Channels",
   "places.dms": "DMs",
   "places.dmsTitle": "Recent DMs and search",

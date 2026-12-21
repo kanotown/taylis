@@ -10,7 +10,7 @@ import type { MouseEvent, ReactNode } from "react";
 
 import type { AppController } from "../state/app";
 import { type EmphasisPiece, emphasisPieces, tokenizeInline, type Token } from "./markdown";
-import { parseCanvasLink, parseDriveLink, parseEquipmentLink, parseEventLink, parsePageLink, parsePermalink, parseTaskLink } from "./permalink";
+import { parseCanvasLink, parseDriveLink, parseEquipmentLink, parseEventLink, parsePageLink, parsePermalink, parsePlaceLink, parseTaskLink } from "./permalink";
 import { openExternalLink } from "../platform/external";
 import { cn } from "./primitives";
 
@@ -89,6 +89,9 @@ export function openInternalLink(controller: AppController, base: string | null 
   if (equipment) return controller.requestOpenLending({ itemId: equipment, loanId: null }), true;
   const task = parseTaskLink(base, url);
   if (task) return void controller.openTaskLink(task), true;
+  // 2026-12-21 (docs/MOBILE_UI.md §37): a place's link, `<server>/<key>`.
+  const place = parsePlaceLink(base, url);
+  if (place) return controller.requestOpenPlace(place), true;
   return false;
 }
 

@@ -76,6 +76,26 @@ export function writeDocsAppSidebar(value: DocsAppSidebar): void {
   writePref(APP_SIDEBAR_KEY, value === "rail" ? null : value);
 }
 
+// --- the app's own sidebar on every other screen (2026-12-21, MOBILE_UI.md §37) --------------------------------------
+
+/**
+ * Outside Docs the channel list folds to the rail too, by my choice (the sidebar's own button, ⌘⇧\): shown by default,
+ * one choice for every screen but Docs, which keeps its own (above, folded by default). Remembered on this device.
+ */
+const OTHER_SIDEBAR_KEY = "chikuwa.prefs.appSidebar";
+
+export function parseAppSidebar(raw: string | null): DocsAppSidebar {
+  return raw === "rail" ? "rail" : "full";
+}
+
+export function readAppSidebar(): DocsAppSidebar {
+  return parseAppSidebar(readPref(OTHER_SIDEBAR_KEY));
+}
+
+export function writeAppSidebar(value: DocsAppSidebar): void {
+  writePref(OTHER_SIDEBAR_KEY, value === "full" ? null : value);
+}
+
 // --- the right-hand panes ----------------------------------------------------------------------------------------------
 
 export type DocsPaneKind = "comments" | "peek";

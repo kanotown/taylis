@@ -17,6 +17,7 @@ import { type DragEvent, forwardRef, type HTMLAttributes, type KeyboardEvent, ty
 
 import { clickOrNewTab, MENU, MENU_ITEM, middleClickProps } from "./DesktopTabBar";
 import type { PlaceSpot } from "./desktopPlaces";
+import { PLACE_LINK_KEYS } from "./permalink";
 import { openContextMenuByKey } from "./SidebarMenus";
 import { cn, Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger, modKey } from "./primitives";
 import { type MessageKey, t } from "../i18n";
@@ -185,7 +186,7 @@ function RailFace({ icon, label, active, shown, emphasis, badge, dot }: { icon: 
   );
 }
 
-export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRail, onArrange, onNewTab, onMove, movable, onShowChannels, home }: {
+export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRail, onArrange, onNewTab, onMove, movable, onShowChannels, onCopyLink, home }: {
   /** Every place I can open here, in my order. */
   places: readonly Place[];
   /** 2026-12-19 (§35): 「ホーム」 at the top (while 「DM」 stands in the rail): back to the channels in the sidebar. */
@@ -206,8 +207,10 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
   onMove?: PlaceMove;
   /** Which places drag (default: all, when `onMove` is given). */
   movable?: (key: string) => boolean;
-  /** M239 (MOBILE_UI.md §34.2): Docs with the channel list folded to the rail: 「チャンネル一覧を表示」 tops the rail. */
+  /** M239 (MOBILE_UI.md §34.2, §37): the channel list folded to the rail (Docs, or any screen): 「チャンネル一覧を表示」 tops it. */
   onShowChannels?: () => void;
+  /** 2026-12-21 (MOBILE_UI.md §37): an icon's 「リンクをコピー」 (only for places a link can name). */
+  onCopyLink?: (key: string, name: string) => void;
 }) {
   const root = useRef<HTMLElement>(null);
   const [height, setHeight] = useState(0);
@@ -308,6 +311,7 @@ export function PlacesRail({ places, spotOf, onPlace, onPlaceFromMenu, onHideRai
             onNewTab={onNewTab}
             onMove={canMove(place.key) ? onMove : undefined}
             menu={{
+              onCopyLink: onCopyLink && PLACE_LINK_KEYS.includes(place.key) ? () => onCopyLink(place.key, place.label) : undefined,
               onSpot: placeFromMenu && ((spot) => placeFromMenu(place.key, spot)),
               ...(onMove && canMove(place.key) ? neighbourMoves(railOrder, place.key, onMove) : {}),
               onArrange,
@@ -425,6 +429,8 @@ function RailPlace({ place, home = false, tabStop, onNewTab, onMove, menu }: { p
 export interface PlaceMenuActions {
   /** 「新しいタブで開く」 (MOBILE_UI.md §19). */
   onNewTab?: () => void;
+  /** 2026-12-21 (MOBILE_UI.md §37): 「リンクをコピー」, the place's `<server>/<key>`. */
+  onCopyLink?: () => void;
   /** Moves the place: the rail's icons offer サイドバー / 表示しない, the sidebar's rows アイコン列 / 表示しない. */
   onSpot?: (spot: PlaceSpot) => void;
   onUp?: (() => void) | null;
@@ -451,11 +457,18 @@ export function neighbourMoves(order: readonly string[], key: string, onMove: Pl
  * the context-menu key open it from the keyboard, as on the conversation rows. Nothing to offer: no menu.
  */
 export function PlaceContextMenu({ scope, label, actions, children }: { scope: "rail" | "sidebar"; label: string; actions: PlaceMenuActions; children: ReactNode }) {
-  const { onNewTab, onSpot, onUp, onDown, onArrange } = actions;
+  const { onNewTab, onCopyLink, onSpot, onUp, onDown, onArrange } = actions;
   const moves = onUp !== undefined || onDown !== undefined;
-  if (!onNewTab && !onSpot && !moves && !onArrange) return <>{children}</>;
+  if (!onNewTab && !onCopyLink && !onSpot && !moves && !onArrange) return <>{children}</>;
   const groups: ReactNode[] = [];
-  if (onNewTab) groups.push(<ContextMenu.Item key="tab" className={MENU_ITEM} data-open-new-tab="" onSelect={onNewTab}>{t("tabs.openInNewTab")}</ContextMenu.Item>);
+  if (onNewTab || onCopyLink) {
+    groups.push(
+      <ContextMenu.Group key="tab">
+        {onNewTab && <ContextMenu.Item className={MENU_ITEM} data-open-new-tab="" onSelect={onNewTab}>{t("tabs.openInNewTab")}</ContextMenu.Item>}
+        {onCopyLink && <ContextMenu.Item className={MENU_ITEM} data-place-action="copy-link" onSelect={onCopyLink}>{t("canvas.copyLink")}</ContextMenu.Item>}
+      </ContextMenu.Group>,
+    );
+  }
   if (onSpot) {
     groups.push(
       <ContextMenu.Group key="spot">

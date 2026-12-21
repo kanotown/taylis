@@ -555,7 +555,7 @@ describe("the sidebar with the rail", () => {
     draw(controller, h, { onArrangePlaces: vi.fn(), onPlaceInNewTab: vi.fn() });
     const menu = await openMenuOn(railOf().querySelector<HTMLElement>('[data-nav-item="calendar"]')!);
     expect(menu.getAttribute("aria-label")).toBe("カレンダー のメニュー");
-    expect(menuItems(menu)).toEqual(["新しいタブで開く", "サイドバーに移動", "表示しない", "上へ", "下へ", "並べ替え…"]);
+    expect(menuItems(menu)).toEqual(["新しいタブで開く", "リンクをコピー", "サイドバーに移動", "表示しない", "上へ", "下へ", "並べ替え…"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "サイドバーに移動" }));
     await act(async () => {});
     expect(setDesktopPlaces).toHaveBeenLastCalledWith({ rail: true, items: [{ key: "calendar", place: "sidebar" }] });
@@ -613,7 +613,7 @@ describe("the sidebar with the rail", () => {
     draw(controller, handlers(), { onArrangePlaces: vi.fn() });
     const menu = await openMenuOn(row("threads"));
     expect(menu.getAttribute("aria-label")).toBe("スレッド のメニュー");
-    expect(menuItems(menu)).toEqual(["アイコン列に移動", "表示しない", "上へ", "下へ", "並べ替え…"]);
+    expect(menuItems(menu)).toEqual(["リンクをコピー", "アイコン列に移動", "表示しない", "上へ", "下へ", "並べ替え…"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "下へ" }));
     await act(async () => {});
     expect(setNavItems).toHaveBeenCalledTimes(1);
@@ -659,7 +659,7 @@ describe("the sidebar with the rail", () => {
     const { controller } = controllerWith(undefined, "absent");
     draw(controller, handlers(), { onPlaceInNewTab: vi.fn() });
     const menu = await openMenuOn(railOf().querySelector<HTMLElement>('[data-nav-item="drive"]')!);
-    expect(menuItems(menu)).toEqual(["新しいタブで開く"]);
+    expect(menuItems(menu)).toEqual(["新しいタブで開く", "リンクをコピー"]);
   });
 });
 

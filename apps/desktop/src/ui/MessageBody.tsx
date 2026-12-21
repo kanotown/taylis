@@ -7,7 +7,8 @@ import { replaceShortcodes } from "./emoji";
 import { CustomEmojiImage, splitCustomEmoji } from "./customEmoji";
 import { splitKeywords } from "./keywords";
 import { CanvasLinkCard } from "./CanvasLinkCard";
-import { attachmentRefId, pageRefId, parseCanvasLink, parseDriveLink, parseEquipmentLink, parseEventLink, parsePageLink, parsePermalink, parseTaskLink } from "./permalink";
+import { attachmentRefId, pageRefId, parseCanvasLink, parseDriveLink, parseEquipmentLink, parseEventLink, parsePageLink, parsePermalink, parsePlaceLink, parseTaskLink } from "./permalink";
+import { PlaceIcon, placeName } from "./placeLinks";
 import { DriveLinkCard } from "./DriveLinkCard";
 import { FileLinkChip, PageLinkChip } from "./PageLinkChip";
 import { openExternalLink } from "../platform/external";
@@ -459,6 +460,25 @@ export function inline(tokens: Token[], users: Map<string, UserPublic>, options:
               }}
             >
               <ListChecks size={13} /> {token.label && token.label !== token.url ? token.label : t("tasks.openLink")}
+            </button>
+          );
+        }
+        // 2026-12-21 (docs/MOBILE_UI.md §37): a place's link (`<server>/related`, 「リンクをコピー」 on a rail icon) opens the place.
+        const placeKey = internalBase && controller ? parsePlaceLink(internalBase, token.url) : null;
+        if (placeKey && controller) {
+          return (
+            <button
+              key={i}
+              type="button"
+              data-place-link={placeKey}
+              className="inline-flex items-center gap-1 rounded-md border border-line bg-panel px-1.5 py-0.5 align-baseline text-[13px] leading-5 text-accent hover:bg-accent-soft/40"
+              title={token.url}
+              onClick={(event) => {
+                event.stopPropagation();
+                controller.requestOpenPlace(placeKey);
+              }}
+            >
+              <PlaceIcon place={placeKey} size={13} /> {token.label && token.label !== token.url ? token.label : placeName(placeKey)}
             </button>
           );
         }

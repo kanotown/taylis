@@ -2626,6 +2626,8 @@ export const ja = {
   "places.movedToRail": "{name} をアイコン列に移動しました",
   "places.hiddenNotice": "{name} を表示しないようにしました（「その他」から開けます）",
   "places.undo": "元に戻す",
+  "places.linkCopied": "{name} のリンクをコピーしました",
+  "places.linkUnavailable": "{name} はここでは開けません",
   "rail.channels": "チャンネル",
   "places.dms": "DM",
   "places.dmsTitle": "直近の DM と検索",

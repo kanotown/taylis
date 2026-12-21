@@ -1,4 +1,6 @@
-/** The browser build's entry URLs (M12j): a message permalink, a canvas link (M44), a Docs page (M121), a calendar event (CALENDAR.md §11), a drive item (M165), an equipment item's label (M173, `/eq/`), a task (M198, `/t/`, the MCP tools' link), an invite link opened in a browser, or (M195-2) an AI app's sign-in waiting for my answer (`/connect/<id>`). */
+/** The browser build's entry URLs (M12j): a message permalink, a canvas link (M44), a Docs page (M121), a calendar event (CALENDAR.md §11), a drive item (M165), an equipment item's label (M173, `/eq/`), a task (M198, `/t/`, the MCP tools' link), an invite link opened in a browser, a place (`/<key>`, MOBILE_UI.md §37), or (M195-2) an AI app's sign-in waiting for my answer (`/connect/<id>`). */
+
+import { PLACE_LINK_KEYS } from "./permalink";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN = /^[A-Za-z0-9_-]{20,128}$/;
@@ -14,7 +16,8 @@ export type EntryRoute =
   | { kind: "equipment"; id: string }
   | { kind: "task"; id: string }
   | { kind: "invite"; token: string }
-  | { kind: "connect"; id: string };
+  | { kind: "connect"; id: string }
+  | { kind: "place"; key: string };
 
 /** What `location.pathname` asks for; null for the app root or anything unknown. */
 export function parseEntryPath(pathname: string): EntryRoute | null {
@@ -29,6 +32,8 @@ export function parseEntryPath(pathname: string): EntryRoute | null {
       return { kind: "driveHome" }; // a broken escape: the drive itself
     }
   }
+  // 2026-12-21 (docs/MOBILE_UI.md §37): a place's link, `<server>/<key>` (「リンクをコピー」 on a rail icon or a place row).
+  if (parts.length === 1 && PLACE_LINK_KEYS.includes(parts[0]!.toLowerCase())) return { kind: "place", key: parts[0]!.toLowerCase() };
   if (parts.length !== 2) return null;
   // 2026-11-05: a link another app (a chat, a mail) linked with the closing mark after it (「…/m/<id>）」, `…/m/<id>.`)
   // asks for the id with that mark, encoded: the id is still the UUID it starts with, unless letters or digits run on.

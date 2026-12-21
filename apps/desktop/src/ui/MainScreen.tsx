@@ -70,7 +70,8 @@ import { DriveUploadPanel } from "./DriveUploadPanel";
 import { JumpView } from "./JumpView";
 import { NewMessageView } from "./NewMessageView";
 import { pushRecentConversation, readGatherUnread, readRecentConversations, recentConversationsKey, writeGatherUnread } from "./home";
-import { Sidebar } from "./Sidebar";
+import { setSidebarMode, Sidebar } from "./Sidebar";
+import { placeName } from "./placeLinks";
 import { PLACES_RAIL_WIDTH } from "./PlacesRail";
 import { ThreadPane } from "./ThreadPane";
 import { ThreadsView } from "./ThreadsView";
@@ -87,7 +88,7 @@ import { StatusGlyph } from "./UserPopover";
 import { activeStatus } from "./users";
 import { StatusDialog } from "./StatusDialog";
 import { CONVERSATION_MIN, headerFit, paneLayout } from "./paneLayout";
-import { type DocsAppSidebar, readDocsAppSidebar, writeDocsAppSidebar } from "./docsLayout";
+import { type DocsAppSidebar, docsLayoutKey, readAppSidebar, readDocsAppSidebar, writeAppSidebar, writeDocsAppSidebar } from "./docsLayout";
 import { useNavigationHistory } from "./navigationHistory";
 import { canGo, centreKey, dismiss, type DrivePlace, emptyHistory, go, type Place, type PlaceHistory, placeKey, type PlaceTab, placeThread, restore, visit } from "./placeHistory";
 import { conversationScrollKey, scrollMemoryFor } from "./scrollMemory";
@@ -359,9 +360,29 @@ export function MainScreen({ controller }: { controller: AppController }) {
     writeDocsAppSidebar(next);
     return next;
   }), []);
-  const docsRail = !compact && view === "docs" && docsAppSidebar === "rail";
+  // 2026-12-21 (MOBILE_UI.md §37): every other screen folds the list too, by my choice (the sidebar's button, ⌘⇧\): one
+  // choice for them all, shown by default; Docs keeps its own (folded by default).
+  const [otherAppSidebar, setOtherAppSidebar] = useState<DocsAppSidebar>(readAppSidebar);
+  const toggleOtherAppSidebar = useCallback(() => setOtherAppSidebar((current) => {
+    const next: DocsAppSidebar = current === "rail" ? "full" : "rail";
+    writeAppSidebar(next);
+    return next;
+  }), []);
+  const sidebarFolded = !compact && (view === "docs" ? docsAppSidebar === "rail" : otherAppSidebar === "rail");
+  const toggleSidebar = view === "docs" ? toggleDocsAppSidebar : toggleOtherAppSidebar;
+  // ⌘⇧\ outside Docs (DocsView takes it while Docs is open, with ⌘\ for its tree).
+  useEffect(() => {
+    if (compact || view === "docs") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (docsLayoutKey(event) !== "appSidebar") return;
+      event.preventDefault();
+      toggleOtherAppSidebar();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [compact, view, toggleOtherAppSidebar]);
   const fullColumns = paneLayout(contentWidth, sidebarWidth, paneWidth, !!threadId || pinsOpen);
-  const columns = docsRail ? paneLayout(contentWidth, sidebarWidth, paneWidth, !!threadId || pinsOpen, true) : fullColumns;
+  const columns = sidebarFolded ? paneLayout(contentWidth, sidebarWidth, paneWidth, !!threadId || pinsOpen, true) : fullColumns;
   // The conversation header's own width: with the thread pane open the centre narrows and its tabs and buttons fold
   // (headerFit) instead of overlapping (2026-10-02).
   const [headerWidth, setHeaderWidth] = useState(0);
@@ -1080,6 +1101,88 @@ export function MainScreen({ controller }: { controller: AppController }) {
     setPane("main");
     setView((v) => (v === "threads" && !compactRef.current ? "channel" : "threads"));
   };
+
+  /**
+   * 2026-12-21 (MOBILE_UI.md §37): a place's link pressed in a message or opened in the browser (`<server>/<key>`): the
+   * place as its item opens it, never as the item's toggle (asked for while on screen, it stays). False when the place is
+   * not here: turned off in the workspace, AI off, a guest, no Times of my own.
+   */
+  const openPlace = (key: string): boolean => {
+    const views = ["drafts", "reminders", "canvases", "tasks", "deadlines", "drive"] as const;
+    switch (key) {
+      case "dms":
+        if (compact) selectTab("dm");
+        else {
+          setSidebarMode("dms");
+          if (sidebarFolded) toggleSidebar();
+        }
+        return true;
+      case "threads":
+        if (view !== "threads") openThreads();
+        return true;
+      case "saved":
+        if (view !== "saved") openSaved();
+        return true;
+      case "activity":
+        if (compact) selectTab("activity");
+        else openView("activity", false);
+        return true;
+      case "files":
+        openFiles(null);
+        return true;
+      case "calendar":
+        setCalendarRequest(null);
+        openView("calendar", false);
+        return true;
+      case "docs":
+        if (!engine?.wiki?.available) return false;
+        openView("docs", false);
+        return true;
+      case "reservations":
+        if (!store.reservationPools) return false;
+        openView("reservations", false);
+        return true;
+      case "lending":
+        if (!store.lending) return false;
+        openView("lending", false);
+        return true;
+      case "attendance":
+        if (!store.attendance) return false;
+        openView("attendance", false);
+        return true;
+      case "actions":
+        if (!pressable(store.actions).length) return false;
+        openView("actions", false);
+        return true;
+      case "ai-jobs":
+      case "related":
+        if (!store.aiStatus?.available || controller.isGuest) return false;
+        openView(key, false);
+        return true;
+      case "times-feed":
+        if (!channels.some((channel) => !!channel.times_owner_id)) return false;
+        openView("times", false);
+        return true;
+      case "my-times": {
+        const mine = channels.find((channel) => channel.isMember && !!channel.times_owner_id && channel.times_owner_id === store.me?.id);
+        if (!mine) return false;
+        open(mine.id);
+        return true;
+      }
+      default:
+        if (!(views as readonly string[]).includes(key)) return false;
+        openView(key as (typeof views)[number], false);
+        return true;
+    }
+  };
+  const placeAsked = useRef(controller.openPlaceRequest?.n ?? 0);
+  useEffect(() => {
+    const request = controller.openPlaceRequest;
+    if (!request || request.n === placeAsked.current) return;
+    placeAsked.current = request.n;
+    if (!openPlace(request.key)) controller.setNotice(t("places.linkUnavailable", { name: placeName(request.key) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controller.openPlaceRequest]);
 
   /** L8: 「N 件の返信」 or 「スレッドで返信」 on a row of the Times feed: its thread beside the feed (over it on a phone). */
   const openFeedThread = (channelId: string, parentId: string) => {
@@ -1828,8 +1931,9 @@ export function MainScreen({ controller }: { controller: AppController }) {
       onChannelAction={(id, action) => { open(id); setDialog(action); }}
       onOpenInNewTab={openConversationInNewTab}
       onPlaceInNewTab={openPlaceInNewTab}
-      railOnly={docsRail}
-      onShowChannels={docsRail ? toggleDocsAppSidebar : undefined}
+      railOnly={sidebarFolded}
+      onShowChannels={sidebarFolded ? toggleSidebar : undefined}
+      onHideChannels={compact ? undefined : toggleSidebar}
     />
   );
   // The channel's own ⋯ items (on a phone they follow the conversation items in the same menu).
@@ -2574,7 +2678,8 @@ export function MainScreen({ controller }: { controller: AppController }) {
         showDeskTabs ? "desk-tabs-on grid-rows-[auto_auto_minmax(0,1fr)]" : "grid-rows-[auto_minmax(0,1fr)]",
       )}
       style={{ "--sidebar-w": `${columns.sidebarWidth + PLACES_RAIL_WIDTH}px` } as React.CSSProperties}
-      data-docs-rail={docsRail ? "" : undefined}
+      data-docs-rail={sidebarFolded && view === "docs" ? "" : undefined}
+      data-sidebar-folded={sidebarFolded ? "" : undefined}
     >
       {/* The workspace over the sidebar (M16c) and the search box across the rest (M16b), as in Slack. On macOS this
           row is the title bar: it moves the window, and leaves room for the window buttons when no rail does. On Windows
@@ -2623,7 +2728,7 @@ export function MainScreen({ controller }: { controller: AppController }) {
       )}
       {/* min-h-0: a grid item's default min-height is its content height, which would grow the row past the window. */}
       <main className="relative flex min-h-0 min-w-0 flex-col" style={showDeskTabs ? { gridColumn: 2, gridRow: 3 } : undefined}>
-        {!docsRail && <div
+        {!sidebarFolded && <div
           role="separator"
           aria-orientation="vertical"
           aria-label={t("main.sidebarWidth")}
