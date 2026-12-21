@@ -230,6 +230,18 @@ object MainTabs {
         landOn(state, MainTab.HOME, MainNav.openMyTasks(rootStack(MainTab.HOME)))
 
     /**
+     * MOBILE_UI.md §37: a place link (`<server>/<key>`) lands its place as its own tile or tab opens it (not as a toggle):
+     * a tile's page over the home tab's list (the list beside it when wide, as the tile's [AdaptiveLayout.openFromList]),
+     * 「DM」 and 「通知」 their tab at its root. My own times is a conversation: it lands as one ([land]); unchanged here.
+     */
+    fun landPlace(state: TabStacks, place: PhonePlace): TabStacks = when (place) {
+        is PhonePlace.Tile -> landOn(state, MainTab.HOME, rootStack(MainTab.HOME) + place.tile.route)
+        PhonePlace.Dms -> landOn(state, MainTab.DM, rootStack(MainTab.DM))
+        PhonePlace.Activity -> landActivity(state)
+        PhonePlace.MyTimes -> state
+    }
+
+    /**
      * A search result lands on its tab. On the tab the search is on, the results stay behind the conversation (M16b:
      * back and 「検索結果に戻る」 return to them); on another tab, the search's tab keeps its results for when it comes back.
      * A reply's thread (2026-10-27) always opens over the results on the search's tab, so back returns to them

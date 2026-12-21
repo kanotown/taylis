@@ -197,7 +197,7 @@ private fun TabIcon(tab: MainTab, selected: Boolean, badges: TabBadges) {
 
 private fun badgeText(count: Int): String = if (count > 99) "99+" else count.toString()
 
-private fun tabIcons(tab: MainTab): Pair<ImageVector, ImageVector> = when (tab) {
+internal fun tabIcons(tab: MainTab): Pair<ImageVector, ImageVector> = when (tab) {
     MainTab.HOME -> Icons.Filled.Home to Icons.Outlined.Home
     MainTab.DM -> Icons.Filled.ChatBubble to Icons.Outlined.ChatBubbleOutline
     MainTab.ACTIVITY -> Icons.Filled.Notifications to Icons.Outlined.Notifications

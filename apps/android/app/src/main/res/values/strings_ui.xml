@@ -1010,6 +1010,9 @@
     <string name="people_list_acknowledged_2">が確認</string>
     <string name="pins_pane_long_press_a_message_and_choose">メッセージを長押しして「チャンネルにピン留め」を選ぶと、ここに集まります。</string>
     <string name="pins_pane_no_pinned_messages">ピン留めされたメッセージはありません</string>
+    <string name="place_link_my_times">自分の times</string>
+    <string name="place_link_no_times">自分の times はまだありません</string>
+    <string name="place_link_unavailable">%1$sは今使えません</string>
     <string name="poll_card_close_poll">締め切る</string>
     <string name="poll_card_closed_votes">締め切りました · %1$s 票</string>
     <string name="poll_card_multiple_choice">複数選択可</string>

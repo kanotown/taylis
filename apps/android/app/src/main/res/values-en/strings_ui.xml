@@ -1016,6 +1016,9 @@
     <string name="people_list_acknowledged_2">" acknowledged"</string>
     <string name="pins_pane_long_press_a_message_and_choose">Long-press a message and choose \"Pin to channel\" to collect it here.</string>
     <string name="pins_pane_no_pinned_messages">No pinned messages</string>
+    <string name="place_link_my_times">Your times</string>
+    <string name="place_link_no_times">You don\'t have a times yet</string>
+    <string name="place_link_unavailable">%1$s isn\'t available right now</string>
     <string name="poll_card_close_poll">Close poll</string>
     <string name="poll_card_closed_votes">Closed · %1$s votes</string>
     <string name="poll_card_multiple_choice">Multiple choice</string>

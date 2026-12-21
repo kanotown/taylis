@@ -44,6 +44,8 @@ sealed class TopicInternalLink {
     data class Event(val id: String) : TopicInternalLink()
     data class Drive(val id: String) : TopicInternalLink()
     data class Equipment(val id: String) : TopicInternalLink()
+    /** MOBILE_UI.md §37: a place this phone has a screen for (`<server>/<key>`). */
+    data class Place(val place: PhonePlace) : TopicInternalLink()
 }
 
 /**
@@ -128,13 +130,15 @@ object TopicText {
         Permalink.eventId(base, url)?.let { return TopicInternalLink.Event(it) }
         Permalink.driveId(base, url)?.let { return TopicInternalLink.Drive(it) }
         Permalink.equipmentId(base, url)?.let { return TopicInternalLink.Equipment(it) }
+        PhonePlace.link(base, url)?.let { return TopicInternalLink.Place(it) }
         return null
     }
 }
 
 /**
  * A link of this server that this screen opens in the app ([TopicText.internal]): a page link needs the main screen's
- * page links and an equipment link needs lending (else the browser takes them).
+ * page links and an equipment link needs lending (else the browser takes them). A place (§37) always: one this account
+ * does not have now says so ([AppController.openPlaceLink]); a desktop-only place is not one at all.
  */
 fun inAppLink(controller: AppController, url: String, pageLinks: PageLinks?): TopicInternalLink? =
     TopicText.internal(controller.serverBase, url)
@@ -153,6 +157,7 @@ fun openInApp(controller: AppController, url: String, pageLinks: PageLinks?): Bo
         is TopicInternalLink.Event -> controller.scope.launch { controller.openEventLink(link.id) }
         is TopicInternalLink.Drive -> controller.scope.launch { controller.openDriveLink(link.id) }
         is TopicInternalLink.Equipment -> controller.openEquipmentLink(link.id)
+        is TopicInternalLink.Place -> controller.openPlaceLink(link.place)
     }
     return true
 }

@@ -5,7 +5,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 /**
  * Message permalinks (M12b): `<server>/m/<message_id>`, recognised only for the server we are logged into. M46: canvas
  * links (`<server>/c/<canvas_id>`, CANVAS.md §4.13) the same way, and calendar events (`<server>/e/<event_id>`, the
- * 「予定」 bot's announcement of a new channel event).
+ * 「予定」 bot's announcement of a new channel event). MOBILE_UI.md §37: places (`<server>/<key>`, [placeKey]).
  */
 object Permalink {
     private val UUID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOption.IGNORE_CASE)
@@ -48,20 +48,53 @@ object Permalink {
     fun equipmentId(baseUrl: String, url: String): String? = idAfter(baseUrl, url, "/eq/")
 
     /**
-     * The id when `url` is `<server><path><uuid>` on `baseUrl` (apps/shared/message-links.json): the same host (any case)
-     * and port (the default one written out or not) and the server's path, http or https alike (2026-11-05: a link written
-     * with the other scheme opened in the browser), then the UUID (any case), ending there or with `/` `?` `#`.
+     * MOBILE_UI.md §37 (apps/shared/place-links.json `places`): every place's key, as Desktop / Web's 「リンクをコピー」 of a
+     * rail icon or place row writes it (`<server>/<key>`). [PhonePlace] says which of them this app has a screen for.
+     */
+    val PLACE_KEYS: List<String> = listOf(
+        "dms", "threads", "activity", "saved", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks",
+        "deadlines", "reservations", "lending", "attendance", "actions", "times-feed", "my-times", "related", "ai-jobs",
+    )
+
+    private val PLACE_SEGMENT = Regex("^([A-Za-z-]+)/?(.*)$", RegexOption.DOT_MATCHES_ALL)
+
+    /**
+     * MOBILE_UI.md §37: the place's key (lower case) when `url` is `<server>/<key>` on `baseUrl` (apps/shared/place-links.json):
+     * the server part as the id links' ([pathAfter]), then exactly one segment, a key of [PLACE_KEYS] (any case), ending
+     * there or with `/`, `?` or `#`. More path after it (`/drive/lab/…`, a place in the drive), letters after it or any
+     * other word: null (an ordinary link). Never a UUID, so the id links never meet one.
+     */
+    fun placeKey(baseUrl: String, url: String): String? {
+        val rest = pathAfter(baseUrl, url, "/") ?: return null
+        val match = PLACE_SEGMENT.matchEntire(rest) ?: return null
+        val key = match.groupValues[1].lowercase()
+        val after = match.groupValues[2]
+        return if (key in PLACE_KEYS && (after.isEmpty() || after[0] in "?#")) key else null
+    }
+
+    /**
+     * The id when `url` is `<server><path><uuid>` on `baseUrl` (apps/shared/message-links.json): the server part as
+     * [pathAfter] reads it, then the UUID (any case), ending there or with `/` `?` `#`.
      */
     private fun idAfter(baseUrl: String, url: String, path: String): String? {
+        val rest = pathAfter(baseUrl, url, path) ?: return null
+        val id = rest.take(36)
+        val after = rest.drop(36)
+        return if (UUID.matches(id) && (after.isEmpty() || after[0] in "/?#")) id.lowercase() else null
+    }
+
+    /**
+     * What follows `<server><path>` in `url`, when `url` is on `baseUrl` (apps/shared/message-links.json): the same host
+     * (any case) and port (the default one written out or not) and the server's path, http or https alike (2026-11-05: a
+     * link written with the other scheme opened in the browser), then `path` (any case). Null for anything else.
+     */
+    private fun pathAfter(baseUrl: String, url: String, path: String): String? {
         val base = serverPart(baseUrl) ?: return null
         val link = serverPart(url) ?: return null
         if (link.first != base.first) return null
         val head = base.second.trimEnd('/') + path
         if (!link.second.startsWith(head, ignoreCase = true)) return null
-        val rest = link.second.substring(head.length)
-        val id = rest.take(36)
-        val after = rest.drop(36)
-        return if (UUID.matches(id) && (after.isEmpty() || after[0] in "/?#")) id.lowercase() else null
+        return link.second.substring(head.length)
     }
 
     private val SERVER = Regex("^(https?)://([^/?#]*)(.*)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))

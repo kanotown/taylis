@@ -1,5 +1,7 @@
 package jp.chikuwachat.android
 
+import jp.chikuwachat.android.ui.HomeTile
+import jp.chikuwachat.android.ui.PhonePlace
 import jp.chikuwachat.android.ui.TopicInternalLink
 import jp.chikuwachat.android.ui.TopicText
 import jp.chikuwachat.android.ui.TopicToken
@@ -70,6 +72,11 @@ class TopicTextTest {
         assertEquals(TopicInternalLink.Event(id), TopicText.internal(base, "$base/e/$id"))
         assertEquals(TopicInternalLink.Drive(id), TopicText.internal(base, "$base/d/$id"))
         assertEquals(TopicInternalLink.Equipment(id), TopicText.internal(base, "$base/eq/$id"))
+        // MOBILE_UI.md §37: a place this phone has; the desktop's own places go to the browser.
+        assertEquals(TopicInternalLink.Place(PhonePlace.Tile(HomeTile.ATTENDANCE)), TopicText.internal(base, "$base/attendance"))
+        assertEquals(TopicInternalLink.Place(PhonePlace.Dms), TopicText.internal(base, "$base/dms"))
+        assertNull(TopicText.internal(base, "$base/related"))
+        assertNull(TopicText.internal(base, "$base/drive/lab"))
         // Another server, another path, a mail address, or no server: the system opens it.
         assertNull(TopicText.internal(base, "https://other.example.jp/m/$id"))
         assertNull(TopicText.internal(base, "$base/x/$id"))

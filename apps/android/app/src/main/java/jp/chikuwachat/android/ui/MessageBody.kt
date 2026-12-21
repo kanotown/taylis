@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -111,6 +112,11 @@ fun MessageBody(
     /** M173: equipment links on this server (`<base>/eq/<id>`) open the item in 「備品」; null (lending off): a plain link. */
     onOpenEquipment: ((String) -> Unit)? = null,
     /**
+     * MOBILE_UI.md §37: a place's link on this server (`<base>/<key>`) that this phone has a screen for, drawn as the
+     * place's icon and name, opens it ([AppController.openPlaceLink]); null, or a desktop-only place: a plain link.
+     */
+    onOpenPlace: ((PhonePlace) -> Unit)? = null,
+    /**
      * M203 (docs/AI.md §17.3): an AI answer's [n] that cite a page or a file, by their links (`<base>/p/<id>`,
      * `<base>/d/<id>`, AiTexts.linkCitations): drawn 「[n]」 like a message's, a tap does what is given here instead of
      * the page's or the drive's own link.
@@ -124,7 +130,7 @@ fun MessageBody(
             return
         }
     }
-    val inline = bodyInline(users, internalBase, onOpenMessage, onOpenCanvas, customEmoji, emojiImages, emojiAnimations, onNeedEmojiImage, groups, version, citations, onOpenUser, onOpenEvent, onOpenEquipment, citationLinks)
+    val inline = bodyInline(users, internalBase, onOpenMessage, onOpenCanvas, customEmoji, emojiImages, emojiAnimations, onNeedEmojiImage, groups, version, citations, onOpenUser, onOpenEvent, onOpenEquipment, citationLinks, onOpenPlace)
     // The parse depends on the text alone (M28c: keyed on the version too, every keystroke in the composer parsed every
     // row on screen again).
     val blocks = remember(text) { parseBlocks(text) }
@@ -224,6 +230,8 @@ fun bodyInline(
     onOpenEquipment: ((String) -> Unit)? = null,
     /** M203: an AI answer's [n] for a page or a file, by link: drawn 「[n]」, opened this way (MessageBody's). */
     citationLinks: Map<String, () -> Unit> = emptyMap(),
+    /** MOBILE_UI.md §37: a place's link on this server that this phone has (MessageBody's). */
+    onOpenPlace: ((PhonePlace) -> Unit)? = null,
 ): BodyInline {
     // The Store's maps change in place, so `version` is read here on purpose: the Compose compiler leaves a parameter the
     // body never reads out of the skip check, and the body was never drawn again when only the maps had changed (custom
@@ -328,6 +336,8 @@ fun bodyInline(
                         val file = jp.chikuwachat.android.sync.WikiLinks.attachmentOf(token.url)
                         val drive = internalBase?.let { Permalink.driveId(it, token.url) }
                         val equipment = internalBase?.let { Permalink.equipmentId(it, token.url) }
+                        // MOBILE_UI.md §37: after the id links (a place's never has a UUID); a desktop-only one is none.
+                        val place = PhonePlace.link(internalBase, token.url)
                         val written = token.label?.takeIf { it != token.url }
                         // M203: checked first — the same link elsewhere is a page's title or a drive item's name.
                         val cited = citationLinks[token.url]
@@ -369,6 +379,16 @@ fun bodyInline(
                         } else if (equipment != null && onOpenEquipment != null) {
                             withLink(LinkAnnotation.Clickable("equipment:$equipment", TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { onOpenEquipment(equipment) }) {
                                 append("📦 " + (token.label?.takeIf { it != token.url } ?: L10n.str(R.string.lending_open_item)))
+                            }
+                        } else if (place != null && onOpenPlace != null) {
+                            // The place's own icon (its tile's or tab's) before its name, or the label written.
+                            val icon = "place:" + place.key
+                            inlineContent[icon] = InlineTextContent(Placeholder(1.1.em, 1.1.em, PlaceholderVerticalAlign.TextCenter)) {
+                                Icon(place.icon, contentDescription = null, tint = linkColor, modifier = Modifier.fillMaxSize())
+                            }
+                            withLink(LinkAnnotation.Clickable("place:" + place.key, TextLinkStyles(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))) { onOpenPlace(place) }) {
+                                appendInlineContent(icon, "\u200B")
+                                append(" " + (written ?: place.label))
                             }
                         } else withLink(
                         LinkAnnotation.Url(token.url, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))),

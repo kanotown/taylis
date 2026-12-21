@@ -730,6 +730,7 @@ fun MessageRow(
                         onOpenEvent = { id -> controller.scope.launch { controller.openEventLink(id) } },
                         // M173 (docs/LENDING.md §17.8): while lending is on for me; otherwise the link stays a plain one.
                         onOpenEquipment = if (store.lending != null) { id -> controller.openEquipmentLink(id) } else null,
+                        onOpenPlace = { place -> controller.openPlaceLink(place) },  // MOBILE_UI.md §37
                         customEmoji = store.customEmoji, emojiImages = store.emojiImages, emojiAnimations = store.emojiAnimations, onNeedEmojiImage = { controller.loadEmojiImage(it) }, version = version,
                         canvasCard = { canvasId -> CanvasLinkCard(controller, canvasId, version) },  // M58
                         jumbo = true,  // M101

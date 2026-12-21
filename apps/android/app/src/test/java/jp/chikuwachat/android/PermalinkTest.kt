@@ -1,14 +1,17 @@
 package jp.chikuwachat.android
 
 import jp.chikuwachat.android.api.Codec
+import jp.chikuwachat.android.ui.HomeTile
 import jp.chikuwachat.android.ui.MessageLinkContext
 import jp.chikuwachat.android.ui.Permalink
 import jp.chikuwachat.android.ui.PermalinkJump
+import jp.chikuwachat.android.ui.PhonePlace
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -87,6 +90,67 @@ class PermalinkTest {
                 else -> error("unknown kind $kind")
             }
             assertEquals(name, expected, actual)
+        }
+    }
+
+    private val placeLinks by lazy {
+        val file = File("../../shared/place-links.json")
+        check(file.isFile) { "apps/shared/place-links.json not found from ${File("").absolutePath}" }
+        Codec.plain.parseToJsonElement(file.readText()).jsonObject
+    }
+
+    /** MOBILE_UI.md §37: a place's link (`<server>/<key>`) as every client recognises it (apps/shared/place-links.json). */
+    @Test fun theSharedPlaceLinkCases() {
+        val cases = placeLinks["cases"]!!.jsonArray
+        assertTrue(cases.size > 20)
+        for (case in cases) {
+            val c = case.jsonObject
+            val name = c["name"]!!.jsonPrimitive.content
+            val expected = c["place"]!!.takeUnless { it is JsonNull }?.jsonPrimitive?.content
+            assertEquals(name, expected, Permalink.placeKey(c["base"]!!.jsonPrimitive.content, c["url"]!!.jsonPrimitive.content))
+        }
+    }
+
+    @Test fun thePlaceKeysAreTheSharedOnes() {
+        val places = placeLinks["places"]!!.jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(places.sorted(), Permalink.PLACE_KEYS.sorted())
+        assertEquals(Permalink.PLACE_KEYS.size, Permalink.PLACE_KEYS.toSet().size)
+    }
+
+    /** §37: every place has a screen here but the desktop's own two, which stay ordinary links (the browser opens them). */
+    @Test fun thePhoneOpensEveryPlaceButTheDesktopOnes() {
+        val browser = Permalink.PLACE_KEYS.filter { PhonePlace.of(it) == null }
+        assertEquals(listOf("related", "ai-jobs"), browser)
+        for (key in Permalink.PLACE_KEYS - browser.toSet()) assertEquals(key, PhonePlace.of(key)!!.key)
+        // Each home tile is a place, and so are the DM and activity tabs and my own times.
+        for (tile in HomeTile.entries) assertEquals(PhonePlace.Tile(tile), PhonePlace.of(tile.navKey))
+        assertEquals(PhonePlace.Dms, PhonePlace.of("dms"))
+        assertEquals(PhonePlace.Activity, PhonePlace.of("activity"))
+        assertEquals(PhonePlace.MyTimes, PhonePlace.of("my-times"))
+        assertEquals(PhonePlace.Tile(HomeTile.TIMES), PhonePlace.of("times-feed"))
+        assertNull(PhonePlace.of("settings"))
+        // A link: only this server's, never with an id after the key; a desktop-only place is none.
+        val base = "https://chat.example.com"
+        assertEquals(PhonePlace.Tile(HomeTile.LENDING), PhonePlace.link(base, "https://CHAT.example.com/Lending/"))
+        assertNull(PhonePlace.link(base, "$base/related"))
+        assertNull(PhonePlace.link(base, "https://other.example.com/calendar"))
+        assertNull(PhonePlace.link(null, "$base/calendar"))
+        assertNull(PhonePlace.link(base, "$base/drive/$id"))
+        // Each place has its name and icon here.
+        for (key in Permalink.PLACE_KEYS) PhonePlace.of(key)?.let { assertTrue(key, it.label.isNotBlank()); assertNotNull(it.icon) }
+        assertEquals("自分の times", PhonePlace.MyTimes.label)
+        assertEquals("在室状況", PhonePlace.Tile(HomeTile.ATTENDANCE).label)
+    }
+
+    /** The id links come first: a place's link never has a UUID, and an id link is never a place's. */
+    @Test fun placeLinksAndIdLinksNeverMeet() {
+        val base = "https://chat.example.com"
+        for (prefix in listOf("m", "c", "p", "e", "d", "eq")) assertNull(Permalink.placeKey(base, "$base/$prefix/$id"))
+        for (key in Permalink.PLACE_KEYS) {
+            val url = "$base/$key"
+            assertNull(key, Permalink.messageId(base, url) ?: Permalink.canvasId(base, url) ?: Permalink.pageId(base, url)
+                ?: Permalink.eventId(base, url) ?: Permalink.driveId(base, url) ?: Permalink.equipmentId(base, url))
+            assertEquals(key, Permalink.placeKey(base, url))
         }
     }
 }

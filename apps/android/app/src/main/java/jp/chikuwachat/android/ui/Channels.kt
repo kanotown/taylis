@@ -367,6 +367,26 @@ enum class HomeTile(private val labelRes: Int?) {
 
     /** M111: the key in apps/shared/nav-items.json (UserMe.nav_items). */
     val navKey: String get() = if (this == TIMES) "times-feed" else name.lowercase()
+
+    /** The page a tap on the tile opens over the home's list (MOBILE_UI.md §37: a place link's [PhonePlace.Tile] too). */
+    val route: Route get() = when (this) {
+        THREADS -> Route.Threads
+        TIMES -> Route.TimesFeed
+        DRAFTS -> Route.Drafts
+        SAVED -> Route.Saved
+        REMINDERS -> Route.Reminders
+        CALENDAR -> Route.Calendar
+        TASKS -> Route.Tasks
+        DEADLINES -> Route.Deadlines
+        RESERVATIONS -> Route.Reservations
+        LENDING -> Route.Lending() // M172
+        FILES -> Route.Files()
+        DRIVE -> Route.Drive() // M166
+        CANVASES -> Route.Canvases
+        DOCS -> Route.Docs
+        ATTENDANCE -> Route.Attendance
+        ACTIONS -> Route.Actions
+    }
 }
 
 /** A tile's number (null: none shown), red when `alert`; a 0 is dimmed but still opens its list. */

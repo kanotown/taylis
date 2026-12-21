@@ -1010,6 +1010,9 @@
     <string name="people_list_acknowledged_2">已确认</string>
     <string name="pins_pane_long_press_a_message_and_choose">长按消息并选择\"置顶到频道\"，即会集中显示在这里。</string>
     <string name="pins_pane_no_pinned_messages">没有置顶的消息</string>
+    <string name="place_link_my_times">自己的 times</string>
+    <string name="place_link_no_times">你还没有自己的 times</string>
+    <string name="place_link_unavailable">%1$s 当前不可用</string>
     <string name="poll_card_close_poll">截止</string>
     <string name="poll_card_closed_votes">已截止 · %1$s 票</string>
     <string name="poll_card_multiple_choice">可多选</string>

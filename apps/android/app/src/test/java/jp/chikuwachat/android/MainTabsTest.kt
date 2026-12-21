@@ -13,6 +13,8 @@ import jp.chikuwachat.android.ui.channelTitle
 import jp.chikuwachat.android.ui.introSummary
 import jp.chikuwachat.android.ui.myDisplayName
 import jp.chikuwachat.android.ui.ConversationTab
+import jp.chikuwachat.android.ui.HomeTile
+import jp.chikuwachat.android.ui.PhonePlace
 import jp.chikuwachat.android.ui.MainNav
 import jp.chikuwachat.android.ui.MainTab
 import jp.chikuwachat.android.ui.MainTabs
@@ -340,6 +342,41 @@ class MainTabsTest {
         assertEquals(listOf(Route.ChannelList, Route.Channel("c1", tab = ConversationTab.TASKS)), MainTabs.stack(toBoard))
         assertEquals(listOf(Route.Activity(), Route.Channel("c9")), MainTabs.stack(toBoard, MainTab.ACTIVITY))
         assertEquals(listOf(Route.ChannelList, Route.Tasks), MainTabs.stack(MainTabs.landMyTasks(busy)))
+    }
+
+    /**
+     * MOBILE_UI.md §37: a place link lands its place as its own tile or tab opens it: a tile's page over the home tab's
+     * list (whatever that tab had open goes, as a notice's landing), 「DM」 and 「通知」 their tab at its root.
+     */
+    @Test
+    fun aPlaceLinkLandsAsItsTileOrTab() {
+        val busy = MainTabs.update(MainTabs.tap(
+            MainTabs.update(MainTabs.tap(MainTabs.update(start) { MainNav.openConversation(it, "c1") }, MainTab.DM).state) { MainNav.openConversation(it, "d2") },
+            MainTab.ACTIVITY,
+        ).state) { MainNav.openConversation(it, "c9") }
+        for (tile in HomeTile.entries) {
+            val landed = MainTabs.landPlace(busy, PhonePlace.Tile(tile))
+            assertEquals(MainTab.HOME, landed.selected)
+            assertEquals(listOf(Route.ChannelList, tile.route), MainTabs.stack(landed))
+            assertEquals(listOf(Route.DmList, Route.Channel("d2")), MainTabs.stack(landed, MainTab.DM))
+            assertEquals(listOf(Route.Activity(), Route.Channel("c9")), MainTabs.stack(landed, MainTab.ACTIVITY))
+        }
+        // The same stacks as the landings that already were (a calendar alarm, a reservation notice).
+        assertEquals(MainTabs.landCalendar(busy), MainTabs.landPlace(busy, PhonePlace.Tile(HomeTile.CALENDAR)))
+        assertEquals(MainTabs.landReservations(busy), MainTabs.landPlace(busy, PhonePlace.Tile(HomeTile.RESERVATIONS)))
+        assertEquals(listOf(Route.ChannelList, Route.Lending()), MainTabs.stack(MainTabs.landPlace(busy, PhonePlace.Tile(HomeTile.LENDING))))
+        val dms = MainTabs.landPlace(busy, PhonePlace.Dms)
+        assertEquals(MainTab.DM, dms.selected)
+        assertEquals(listOf(Route.DmList), MainTabs.stack(dms))
+        assertEquals(listOf(Route.ChannelList, Route.Channel("c1")), MainTabs.stack(dms, MainTab.HOME))
+        val activity = MainTabs.landPlace(busy, PhonePlace.Activity)
+        assertEquals(MainTab.ACTIVITY, activity.selected)
+        assertEquals(listOf(Route.Activity()), MainTabs.stack(activity))
+        // My own times is its conversation: the controller lands it as one.
+        assertEquals(busy, MainTabs.landPlace(busy, PhonePlace.MyTimes))
+        // Its page starts over (M238), unless it is on screen already.
+        val calendar = MainTabs.landPlace(start, PhonePlace.Tile(HomeTile.CALENDAR))
+        assertEquals(calendar, MainTabs.landPlace(calendar, PhonePlace.Tile(HomeTile.CALENDAR)))
     }
 
     @Test

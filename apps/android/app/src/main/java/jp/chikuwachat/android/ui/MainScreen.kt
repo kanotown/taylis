@@ -196,6 +196,11 @@ fun MainScreen(controller: AppController) {
         })
     }
     val canvasesListState = rememberLazyListState()
+    /** 「キャンバス」 afresh, as its tile (or a place link, §37) opens it: back from a canvas keeps the pages and the place. */
+    fun freshCanvases() {
+        myCanvases.clear()
+        canvasesListState.requestScrollToItem(0)
+    }
     // M122: the tree's place, kept while a page is open over it.
     val docsListState = rememberLazyListState()
     var docsOpenRows by rememberSaveable { mutableStateOf("") }
@@ -794,6 +799,17 @@ fun MainScreen(controller: AppController) {
         controller.messageFocus = null
         focusManager.clearFocus()
         tabs = MainTabs.landLending(tabs, target.itemId, target.loanId)
+    }
+    // MOBILE_UI.md §37: a place link tapped (`<server>/<key>`): the place as its own tile or tab opens it, landing like a
+    // notice (my own times comes as pendingChannelId, a place I do not have now as the controller's notice).
+    LaunchedEffect(controller.pendingPlace) {
+        val place = controller.pendingPlace ?: return@LaunchedEffect
+        controller.pendingPlace = null
+        closeCovers()
+        controller.messageFocus = null
+        focusManager.clearFocus()
+        if (place == PhonePlace.Tile(HomeTile.CANVASES)) freshCanvases()
+        tabs = MainTabs.landPlace(tabs, place)
     }
     // M192 (PUSH_NOTIFICATIONS.md §18): the tapped summary of what a pause held back: the activity tab.
     LaunchedEffect(controller.pendingActivity) {
@@ -1511,33 +1527,8 @@ fun MainScreen(controller: AppController) {
                         onJump = ::openJump,
                         onSelect = { controller.messageFocus = null; openConversation(it) },
                         onTile = { tile ->
-                            stack = AdaptiveLayout.openFromList(
-                                stack,
-                                when (tile) {
-                                    HomeTile.THREADS -> Route.Threads
-                                    HomeTile.TIMES -> Route.TimesFeed
-                                    HomeTile.DRAFTS -> Route.Drafts
-                                    HomeTile.SAVED -> Route.Saved
-                                    HomeTile.REMINDERS -> Route.Reminders
-                                    HomeTile.CALENDAR -> Route.Calendar
-                                    HomeTile.TASKS -> Route.Tasks
-                                    HomeTile.DEADLINES -> Route.Deadlines
-                                    HomeTile.RESERVATIONS -> Route.Reservations
-                                    HomeTile.LENDING -> Route.Lending() // M172
-                                    HomeTile.ATTENDANCE -> Route.Attendance
-                                    HomeTile.ACTIONS -> Route.Actions
-                                    HomeTile.FILES -> Route.Files()
-                                    HomeTile.DRIVE -> Route.Drive() // M166
-                                    HomeTile.DOCS -> Route.Docs
-                                    HomeTile.CANVASES -> {
-                                        // Afresh from the tile (back from a canvas keeps the pages and the place).
-                                        myCanvases.clear()
-                                        canvasesListState.requestScrollToItem(0)
-                                        Route.Canvases
-                                    }
-                                },
-                                layout,
-                            )
+                            if (tile == HomeTile.CANVASES) freshCanvases()
+                            stack = AdaptiveLayout.openFromList(stack, tile.route, layout)
                         },
                         onAddChannel = { dialog = MainDialog.BROWSE },
                         onTimesFeed = { stack = AdaptiveLayout.openFromList(stack, Route.TimesFeed, layout) },

@@ -4397,6 +4397,34 @@ class AppController(private val app: Application) {
         pendingLending = jp.chikuwachat.android.platform.LendingTarget(itemId = itemId, loanId = null)
     }
 
+    // --- place links (MOBILE_UI.md §37) -------------------------------------------------------------------
+
+    /** §37: the place the main screen should open as its own tile or tab opens it (a place link tapped). */
+    var pendingPlace by mutableStateOf<jp.chikuwachat.android.ui.PhonePlace?>(null)
+
+    /**
+     * §37: a place link (`<server>/<key>`) tapped in a body, a topic or a pinned link: the place opens as its tile or tab
+     * does ([pendingPlace]); my own times as its conversation ([pendingChannelId]). A place this account does not have
+     * now — one the tile row leaves out (the workspace turned it off, a guest, the drive or the pools not there), or no
+     * times of my own — says so instead. A key this phone has no screen for never comes here (an ordinary link).
+     */
+    fun openPlaceLink(place: jp.chikuwachat.android.ui.PhonePlace) {
+        if (place == jp.chikuwachat.android.ui.PhonePlace.MyTimes) {
+            val mine = jp.chikuwachat.android.ui.TimesFeed.myTimes(store.channels.values, store.me?.id)
+            if (mine == null) notice = L10n.str(R.string.place_link_no_times) else pendingChannelId = mine.id
+            return
+        }
+        val available = when ((place as? jp.chikuwachat.android.ui.PhonePlace.Tile)?.tile) {
+            jp.chikuwachat.android.ui.HomeTile.DRIVE -> drive?.available == true
+            jp.chikuwachat.android.ui.HomeTile.RESERVATIONS -> store.reservationPools != null
+            jp.chikuwachat.android.ui.HomeTile.LENDING -> store.lending != null
+            jp.chikuwachat.android.ui.HomeTile.ATTENDANCE -> jp.chikuwachat.android.ui.AttendanceRules.shown(store.attendance, store.me?.role)
+            jp.chikuwachat.android.ui.HomeTile.ACTIONS -> jp.chikuwachat.android.ui.ActionRules.shown(store.actions, store.me?.role)
+            else -> true
+        }
+        if (available) pendingPlace = place else notice = L10n.str(R.string.place_link_unavailable, place.label)
+    }
+
     /** M172: the bar's title of an item or loan page (its name, once read). */
     val lendingTitles = androidx.compose.runtime.mutableStateMapOf<String, String>()
 

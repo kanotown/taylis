@@ -375,7 +375,7 @@ private fun Tile(state: TileState, onClick: () -> Unit) {
     }
 }
 
-private fun tileIcon(tile: HomeTile): ImageVector = when (tile) {
+internal fun tileIcon(tile: HomeTile): ImageVector = when (tile) {
     HomeTile.THREADS -> Icons.Default.Forum
     HomeTile.TIMES -> Icons.Default.DynamicFeed
     HomeTile.DRAFTS -> Icons.Default.Description
