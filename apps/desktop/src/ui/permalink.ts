@@ -90,6 +90,34 @@ export function parseTaskLink(baseUrl: string, url: string): string | null {
 }
 
 /**
+ * 2026-12-21 (docs/MOBILE_UI.md §37, apps/shared/place-links.json): every place a link can name, `<server>/<key>`
+ * (「リンクをコピー」 on a rail icon or a place row). The phones recognise the same keys.
+ */
+export const PLACE_LINK_KEYS: readonly string[] = ["dms", "threads", "activity", "saved", "drafts", "reminders", "files", "drive", "canvases", "docs", "calendar", "tasks", "deadlines", "reservations", "lending", "attendance", "actions", "times-feed", "my-times", "related", "ai-jobs"];
+
+export function placeLink(baseUrl: string, key: string): string {
+  return `${baseUrl.replace(/\/+$/, "")}/${key}`;
+}
+
+/**
+ * The place's key when `url` is `<server>/<key>` on `baseUrl`: the server part as parseLink's, then exactly one segment,
+ * a key of PLACE_LINK_KEYS (any case), ending there or with `/` `?` `#` (more path after it, `/drive/lab/…`, is not one).
+ */
+export function parsePlaceLink(baseUrl: string, url: string): string | null {
+  const base = serverPart(baseUrl);
+  const link = serverPart(url);
+  if (!base || !link || link.authority !== base.authority) return null;
+  const head = base.path.replace(/\/+$/, "") + "/";
+  if (link.path.slice(0, head.length).toLowerCase() !== head.toLowerCase()) return null;
+  const rest = link.path.slice(head.length);
+  const match = /^([A-Za-z-]+)\/?(.*)$/s.exec(rest);
+  if (!match) return null;
+  const key = match[1]!.toLowerCase();
+  const after = match[2]!;
+  return PLACE_LINK_KEYS.includes(key) && (after === "" || "?#".includes(after[0]!)) ? key : null;
+}
+
+/**
  * The id when `url` is `<server><prefix><uuid>` on `baseUrl` (apps/shared/message-links.json): the same host (any case)
  * and port (the default one written out or not) and the server's path, http or https alike (2026-11-05: a link written
  * with the other scheme opened in the browser), then the UUID (any case), ending there or with `/` `?` `#`.

@@ -1,0 +1,196 @@
+{
+  "_comment": "2026-12-21 (docs/MOBILE_UI.md §37): a place's link, `<server>/<key>` (「リンクをコピー」 in a rail icon's or place row's right-click menu on Desktop / Web), as every client recognises it in a body (desktop permalink.ts parsePlaceLink, iOS Permalink.swift, Android Permalink.kt) and the web app at its address (routes.ts parseEntryPath). The server part is message-links.json's: only the server signed in to, its host (any case) and port (the default one written out or not) and its path, http and https alike. Then exactly one more path segment, one of `places` (any case; the result is lower case), ending there or with `/`, `?` or `#` (what follows the mark is ignored). More path after the key (`/drive/lab/…`, a place in the drive), letters after it, or any other word is not one and stays an ordinary link. Pressed in an app, the place opens as its own item would open it (not as a toggle); a place this device or account does not have (turned off in the workspace, AI off, a phone without the screen) says so, and a phone opens the link in the browser instead for a place it has no screen for. `places`: every key, in no particular order (a client's list is checked against it). `place`: the key, or null when `url` is not a place's link.",
+  "places": [
+    "dms",
+    "threads",
+    "activity",
+    "saved",
+    "drafts",
+    "reminders",
+    "files",
+    "drive",
+    "canvases",
+    "docs",
+    "calendar",
+    "tasks",
+    "deadlines",
+    "reservations",
+    "lending",
+    "attendance",
+    "actions",
+    "times-feed",
+    "my-times",
+    "related",
+    "ai-jobs"
+  ],
+  "cases": [
+    {
+      "name": "the related-work place",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/related",
+      "place": "related"
+    },
+    {
+      "name": "the base with a trailing slash",
+      "base": "https://chat.example.com/",
+      "url": "https://chat.example.com/calendar",
+      "place": "calendar"
+    },
+    {
+      "name": "an upper-case host and key",
+      "base": "https://chat.example.com",
+      "url": "HTTPS://CHAT.EXAMPLE.COM/Reservations",
+      "place": "reservations"
+    },
+    {
+      "name": "a trailing slash",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/attendance/",
+      "place": "attendance"
+    },
+    {
+      "name": "a query and a fragment",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/docs?x=1#y",
+      "place": "docs"
+    },
+    {
+      "name": "a key with a hyphen",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/times-feed",
+      "place": "times-feed"
+    },
+    {
+      "name": "my own times",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/my-times",
+      "place": "my-times"
+    },
+    {
+      "name": "the AI's jobs",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/ai-jobs",
+      "place": "ai-jobs"
+    },
+    {
+      "name": "the DM list",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/dms",
+      "place": "dms"
+    },
+    {
+      "name": "the drive (the same address as before)",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/drive",
+      "place": "drive"
+    },
+    {
+      "name": "http for an https server",
+      "base": "https://chat.example.com",
+      "url": "http://chat.example.com/lending",
+      "place": "lending"
+    },
+    {
+      "name": "the default port written out",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com:443/saved",
+      "place": "saved"
+    },
+    {
+      "name": "the server's own port",
+      "base": "http://127.0.0.1:8000",
+      "url": "http://127.0.0.1:8000/tasks",
+      "place": "tasks"
+    },
+    {
+      "name": "a server under a path",
+      "base": "https://example.com/taylis",
+      "url": "https://example.com/taylis/deadlines",
+      "place": "deadlines"
+    },
+    {
+      "name": "outside the server's path",
+      "base": "https://example.com/taylis",
+      "url": "https://example.com/deadlines",
+      "place": null
+    },
+    {
+      "name": "another port",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com:8443/related",
+      "place": null
+    },
+    {
+      "name": "another server",
+      "base": "https://chat.example.com",
+      "url": "https://other.example.com/related",
+      "place": null
+    },
+    {
+      "name": "a host that only starts like the server's",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com.other.example/related",
+      "place": null
+    },
+    {
+      "name": "user info before another host",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com@other.example/related",
+      "place": null
+    },
+    {
+      "name": "more path after the key (a place in the drive)",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/drive/lab/papers",
+      "place": null
+    },
+    {
+      "name": "letters after the key",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/relatedx",
+      "place": null
+    },
+    {
+      "name": "a full-width parenthesis after the key",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/related）",
+      "place": null
+    },
+    {
+      "name": "a word that is not a place",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/settings",
+      "place": null
+    },
+    {
+      "name": "the server itself",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/",
+      "place": null
+    },
+    {
+      "name": "the server without a slash",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com",
+      "place": null
+    },
+    {
+      "name": "a message link",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/m/0190a8c2-7d3e-7b1a-9c4e-1f2a3b4c5d6e",
+      "place": null
+    },
+    {
+      "name": "a place under another word",
+      "base": "https://chat.example.com",
+      "url": "https://chat.example.com/x/related",
+      "place": null
+    },
+    {
+      "name": "not a URL",
+      "base": "https://chat.example.com",
+      "url": "/related",
+      "place": null
+    }
+  ]
+}
