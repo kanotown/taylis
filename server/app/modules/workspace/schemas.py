@@ -7,6 +7,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.modules.users.schemas import MAX_NAV_ITEMS, DesktopPlace
 
 
+class PushRelayOut(BaseModel):
+    """docs/PUSH_RELAY.md §4: this server pushes through the open relay. The app has a handle made
+    there for `server_key`, if `url` is the relay it was built with, and registers that instead of
+    its push token."""
+
+    url: str
+    server_key: str
+
+
 class ServerInfoOut(BaseModel):
     # Always "chikuwachat": the add-workspace dialog tells our server from any other site.
     product: Literal["chikuwachat"] = "chikuwachat"
@@ -18,6 +27,7 @@ class ServerInfoOut(BaseModel):
     # M93 (WORKSPACES.md §3.4): the icon's version, or null when there is none (the letter tile).
     # The picture is GET /server/icon?v=<icon_version>, public like this answer.
     icon_version: str | None = None
+    push_relay: PushRelayOut | None = None
 
 
 class InAppCallsOut(BaseModel):

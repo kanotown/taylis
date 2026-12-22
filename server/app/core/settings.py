@@ -151,6 +151,30 @@ class Settings(BaseSettings):
     # PUSH_RELAY_SECRETS_DIR/clients.
     push_relay_serve: bool = False
     push_relay_rate_per_minute: int = 1200
+    # docs/PUSH_RELAY.md §4, the open relay. A server without its own keys turns on
+    # PUSH_RELAY_PUBLIC and nothing else (not together with the settings above, APNs or FCM).
+    # The apps only take the address they were built with.
+    push_relay_public: bool = False
+    push_relay_public_url: str = "https://push.kano-lab.com"
+    # Repeated pushes to one phone are merged to one per this many seconds.
+    push_relay_public_merge_seconds: float = 10.0
+    # The relay's side, for whoever distributes the app: off (404) | on | paused (503) | ended
+    # (410). Its keys are the files public_handle_keys, public_tag_key and (optional)
+    # public_blocked in PUSH_RELAY_SECRETS_DIR.
+    push_relay_public_serve: Literal["off", "on", "paused", "ended"] = "off"
+    # Keys for third parties' pushes only; empty: this server's own.
+    push_relay_public_apns_key_path: str = ""
+    push_relay_public_apns_key_id: str = ""
+    push_relay_public_fcm_service_account_path: str = ""
+    push_relay_public_device_per_minute: int = 10
+    push_relay_public_device_per_day: int = 500
+    push_relay_public_server_per_minute: int = 300
+    push_relay_public_server_per_day: int = 20_000
+    push_relay_public_ip_per_minute: int = 600
+    push_relay_public_total_per_minute: int = 1200
+    push_relay_public_total_per_day: int = 100_000
+    push_relay_public_handles_per_ip_per_hour: int = 60
+    push_relay_public_concurrency: int = 3
     attachment_max_bytes: int = 100 * 1024 * 1024
     attachment_pending_ttl_hours: int = 24
     attachment_gc_interval_seconds: int = 3600

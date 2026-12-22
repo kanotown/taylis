@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.auth.models import Device, UserSession
 from app.modules.users.schemas import UserMe
@@ -21,6 +21,21 @@ class DeviceUpdate(BaseModel):
     push_provider: PushProvider | None = None
     push_token: str | None = Field(default=None, min_length=1, max_length=4096)
     push_environment: PushEnvironment | None = None
+    # docs/PUSH_RELAY.md §4: instead of push_token on a server whose GET /server has `push_relay`:
+    # the handle and tag the relay made for this device and that server's key. Such a server
+    # ignores push_token, and every other server ignores these.
+    push_relay_handle: str | None = Field(
+        default=None, max_length=2600, pattern=r"^trh1\.[A-Za-z0-9_-]+$", repr=False
+    )
+    push_relay_tag: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{20,64}$")
+
+    @model_validator(mode="after")
+    def _handle_with_its_tag(self) -> "DeviceUpdate":
+        if (self.push_relay_handle is None) != (self.push_relay_tag is None):
+            raise ValueError("push_relay_handle and push_relay_tag go together")
+        if self.push_relay_handle is not None and self.push_provider not in ("apns", "fcm"):
+            raise ValueError("push_relay_handle needs push_provider")
+        return self
 
 
 class DeviceCreate(DeviceUpdate):

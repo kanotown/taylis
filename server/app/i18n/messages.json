@@ -66,6 +66,8 @@
   "push.reaction.quote": {"ja": "{emoji} 「{excerpt}」", "en": "{emoji} “{excerpt}”", "zh-Hans": "{emoji} “{excerpt}”"},
   "push.reaction.fallback": {"ja": "リアクション", "en": "Reaction", "zh-Hans": "表情回应"},
 
+  "push.relay.message": {"ja": "新しいメッセージがあります", "en": "You have new messages", "zh-Hans": "你有新消息"},
+  "push.relay.other": {"ja": "新しいお知らせがあります", "en": "You have new notifications", "zh-Hans": "你有新通知"},
   "push.test.body": {"ja": "テスト通知です。この端末に通知が届いています。", "en": "This is a test notification. Notifications reach this device.", "zh-Hans": "这是一条测试通知。此设备可以收到通知。"},
 
   "push.digest.title": {"ja": "通知を止めていた間に", "en": "While notifications were paused", "zh-Hans": "通知暂停期间"},

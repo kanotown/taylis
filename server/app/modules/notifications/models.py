@@ -10,6 +10,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -76,6 +77,18 @@ class PushDelivery(Base):
             postgresql_where=text("status = 'pending'"),
         ),
     )
+
+
+class PushRelayRevocation(Base):
+    """On the open push relay (docs/PUSH_RELAY.md §4.5): a sign-out ended every handle made until
+    `revoked_at` for one (server, device). Only the tag's hash is kept, until no such handle can
+    still be valid."""
+
+    __tablename__ = "push_relay_revocations"
+
+    tag_hash: Mapped[bytes] = mapped_column(LargeBinary(32), primary_key=True)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class NotificationDigestItem(Base):

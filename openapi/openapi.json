@@ -12760,6 +12760,31 @@
             ],
             "title": "Push Provider"
           },
+          "push_relay_handle": {
+            "anyOf": [
+              {
+                "maxLength": 2600,
+                "pattern": "^trh1\\.[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Relay Handle"
+          },
+          "push_relay_tag": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{20,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Relay Tag"
+          },
           "push_token": {
             "anyOf": [
               {
@@ -12944,6 +12969,31 @@
               }
             ],
             "title": "Push Provider"
+          },
+          "push_relay_handle": {
+            "anyOf": [
+              {
+                "maxLength": 2600,
+                "pattern": "^trh1\\.[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Relay Handle"
+          },
+          "push_relay_tag": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{20,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Relay Tag"
           },
           "push_token": {
             "anyOf": [
@@ -26038,6 +26088,25 @@
         "title": "ProviderMethod",
         "type": "object"
       },
+      "PushRelayOut": {
+        "description": "docs/PUSH_RELAY.md §4: this server pushes through the open relay. The app has a handle made\nthere for `server_key`, if `url` is the relay it was built with, and registers that instead of\nits push token.",
+        "properties": {
+          "server_key": {
+            "title": "Server Key",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "server_key"
+        ],
+        "title": "PushRelayOut",
+        "type": "object"
+      },
       "QuietHours": {
         "additionalProperties": false,
         "description": "A daily window (in the user's zone) during which pushes are held back (M12c).",
@@ -29877,6 +29946,16 @@
             "default": "chikuwachat",
             "title": "Product",
             "type": "string"
+          },
+          "push_relay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushRelayOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "workspace_id": {
             "format": "uuid",

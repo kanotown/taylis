@@ -8,11 +8,13 @@ from app.core.errors import rate_limited
 from app.core.roles import ensure_capability
 from app.modules.attachments import service as attachments
 from app.modules.auth.deps import ChannelsManager, WorkspaceAdmin
+from app.modules.notifications.relay_public_client import relay_origin, server_key
 from app.modules.workspace import default_channels, service
 from app.modules.workspace.schemas import (
     AdminWorkspaceSettingsOut,
     DefaultChannelsApply,
     DefaultChannelsApplyOut,
+    PushRelayOut,
     ServerInfoOut,
     WorkspaceSettingsUpdate,
 )
@@ -22,11 +24,15 @@ router = APIRouter(tags=["server"])
 
 @router.get("/server", response_model=ServerInfoOut)
 async def server_info(request: Request, db: Db) -> ServerInfoOut:
+    settings = request.app.state.settings
     return ServerInfoOut(
         workspace_id=await service.workspace_id(db) or await service.ensure(db),
-        name=request.app.state.settings.workspace_display_name,
+        name=settings.workspace_display_name,
         api_version=request.app.version,
         icon_version=await service.icon_version(db),
+        push_relay=PushRelayOut(url=relay_origin(settings), server_key=server_key(settings))
+        if settings.push_relay_public
+        else None,
     )
 
 

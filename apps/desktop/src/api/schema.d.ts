@@ -14108,6 +14108,10 @@ export interface components {
             push_environment?: ("sandbox" | "production") | null;
             /** Push Provider */
             push_provider?: ("apns" | "fcm" | "none") | null;
+            /** Push Relay Handle */
+            push_relay_handle?: string | null;
+            /** Push Relay Tag */
+            push_relay_tag?: string | null;
             /** Push Token */
             push_token?: string | null;
         };
@@ -14157,6 +14161,10 @@ export interface components {
             push_environment?: ("sandbox" | "production") | null;
             /** Push Provider */
             push_provider?: ("apns" | "fcm" | "none") | null;
+            /** Push Relay Handle */
+            push_relay_handle?: string | null;
+            /** Push Relay Tag */
+            push_relay_tag?: string | null;
             /** Push Token */
             push_token?: string | null;
         };
@@ -19388,6 +19396,18 @@ export interface components {
             personal: "off" | "invite";
         };
         /**
+         * PushRelayOut
+         * @description docs/PUSH_RELAY.md §4: this server pushes through the open relay. The app has a handle made
+         *     there for `server_key`, if `url` is the relay it was built with, and registers that instead of
+         *     its push token.
+         */
+        PushRelayOut: {
+            /** Server Key */
+            server_key: string;
+            /** Url */
+            url: string;
+        };
+        /**
          * QuietHours
          * @description A daily window (in the user's zone) during which pushes are held back (M12c).
          */
@@ -20837,6 +20857,7 @@ export interface components {
              * @constant
              */
             product: "chikuwachat";
+            push_relay?: components["schemas"]["PushRelayOut"] | null;
             /**
              * Workspace Id
              * Format: uuid

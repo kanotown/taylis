@@ -101,6 +101,8 @@ from app.modules.notifications.planner import PushPlanner
 from app.modules.notifications.providers import build_providers
 from app.modules.notifications.relay import RateLimiter as PushRelayLimiter
 from app.modules.notifications.relay import router as push_relay_router
+from app.modules.notifications.relay_public import PublicRelay, purge_revocations
+from app.modules.notifications.relay_public import router as push_relay_public_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.notifications.sender import PushSender
 from app.modules.provider_keys import service as provider_keys
@@ -180,6 +182,7 @@ async def _purge_loop(app: FastAPI, stop: asyncio.Event) -> None:
                 purged_pushes = await notifications_repo.purge_deliveries(
                     session, utcnow() - timedelta(days=settings.push_retention_days)
                 )
+                await purge_revocations(session, utcnow())
                 await session.commit()
             if purged_pushes:
                 log.info("purged %d push deliveries", purged_pushes)
@@ -748,6 +751,7 @@ def build_api_router() -> APIRouter:
     api.include_router(sso_router)
     api.include_router(totp_router)
     api.include_router(push_relay_router)
+    api.include_router(push_relay_public_router)  # docs/PUSH_RELAY.md §4
     api.include_router(apple_revoke_router)  # M218: the relay's Sign in with Apple revocation
     api.include_router(
         avatars_router
@@ -1044,6 +1048,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.bus.subscribe(app.state.hub.on_event)
     app.state.push_providers = build_providers(settings)
     app.state.push_relay_limiter = PushRelayLimiter()  # docs/PUSH_RELAY.md
+    app.state.push_relay_public = PublicRelay(settings)  # §4
     app.state.push_sender = PushSender(
         app.state.db,
         app.state.push_providers,
@@ -1051,6 +1056,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         batch_size=settings.push_batch_size,
         concurrency=settings.push_concurrency,
         lease_seconds=settings.push_lease_seconds,
+        merge_seconds=settings.push_relay_public_merge_seconds,
     )
     planner = PushPlanner(
         settings,

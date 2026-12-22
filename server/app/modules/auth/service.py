@@ -273,6 +273,7 @@ async def update_device(
     *,
     locale: str | None = None,
     base_url: str | None = None,
+    push_relay_public: bool = False,
 ) -> DeviceOut:
     context = await _lock_current(db, context)
     device = await _require_device(db, context.session)
@@ -284,7 +285,9 @@ async def update_device(
         device.device_name = data.device_name
     if "app_version" in data.model_fields_set:
         device.app_version = data.app_version
-    if "push_token" in data.model_fields_set or "push_provider" in data.model_fields_set:
+    if push_relay_public:
+        await _register_relay_handle(db, device, data)
+    elif "push_token" in data.model_fields_set or "push_provider" in data.model_fields_set:
         provider = data.push_provider or (
             device.push_provider if device.push_provider != "none" else "apns"
         )
@@ -295,6 +298,7 @@ async def update_device(
             await repo.release_push_token(db, provider, data.push_token, except_device_id=device.id)
             device.push_token = data.push_token
             device.push_token_invalid_reason = None
+        device.push_relay_tag = None
         device.push_provider = provider if device.push_token is not None else "none"
     if "push_environment" in data.model_fields_set:
         device.push_environment = data.push_environment
@@ -302,6 +306,21 @@ async def update_device(
     device.updated_at = device.last_seen_at
     await db.commit()
     return to_device_out(device)
+
+
+async def _register_relay_handle(db: AsyncSession, device: Device, data: DeviceUpdate) -> None:
+    """docs/PUSH_RELAY.md §4: this server pushes through the open relay. It takes the handle the
+    device had made for it; the device's own token (an app that knows no handles) is not kept."""
+    if data.push_relay_handle is not None and data.push_relay_tag is not None:
+        await repo.release_push_relay_tag(db, data.push_relay_tag, except_device_id=device.id)
+        device.push_token = data.push_relay_handle
+        device.push_relay_tag = data.push_relay_tag
+        device.push_provider = data.push_provider or "none"
+        device.push_token_invalid_reason = None
+    elif data.model_fields_set & {"push_relay_handle", "push_token", "push_provider"}:
+        device.push_token = None
+        device.push_relay_tag = None
+        device.push_provider = "none"
 
 
 async def change_password(

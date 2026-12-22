@@ -26,6 +26,9 @@ class Device(Base):
         String(8), default="none", server_default="none"
     )  # apns | fcm | none
     push_token: Mapped[str | None] = mapped_column(Text)
+    # docs/PUSH_RELAY.md §4: set when push_token holds a handle of the open push relay (this server
+    # never sees the device's own token then); it names the device across handles.
+    push_relay_tag: Mapped[str | None] = mapped_column(String(64))
     push_environment: Mapped[str | None] = mapped_column(String(16))  # apns: sandbox | production
     push_token_invalid_reason: Mapped[str | None] = mapped_column(String(32))
     # The address this device reaches the server by (PUSH_NOTIFICATIONS.md §16): the iOS message
@@ -49,6 +52,11 @@ class Device(Base):
             "push_token",
             unique=True,
             postgresql_where=text("push_token IS NOT NULL"),
+        ),
+        Index(
+            "devices_push_relay_tag_idx",
+            "push_relay_tag",
+            postgresql_where=text("push_relay_tag IS NOT NULL"),
         ),
     )
 

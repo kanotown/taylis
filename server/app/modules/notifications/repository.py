@@ -120,6 +120,20 @@ async def invalidate_push_token(db: AsyncSession, device: Device, reason: str) -
     device.push_token_invalid_reason = reason
 
 
+async def newest_pending_badge(db: AsyncSession, device_id: uuid.UUID) -> int | None:
+    """The badge the last planned push to a device carries (a merged push shows that one)."""
+    payload = (
+        await db.execute(
+            select(PushDelivery.payload)
+            .where(PushDelivery.device_id == device_id, PushDelivery.status == "pending")
+            .order_by(PushDelivery.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    badge = payload.get("badge") if payload else None
+    return badge if isinstance(badge, int) else None
+
+
 async def purge_deliveries(db: AsyncSession, older_than: datetime) -> int:
     stmt = (
         delete(PushDelivery)

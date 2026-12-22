@@ -9,8 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import Database
 from app.core.time import utcnow
+from app.modules.auth.models import Device
 from app.modules.notifications import repository as repo
-from app.modules.notifications.providers import PushProvider
+from app.modules.notifications.models import PushDelivery
+from app.modules.notifications.providers import PushProvider, PushResult
 
 log = logging.getLogger("app.push")
 
@@ -27,6 +29,7 @@ class PushSender:
         batch_size: int = 50,
         concurrency: int = 10,
         lease_seconds: int = 60,
+        merge_seconds: float = 10.0,
     ) -> None:
         self.db = db
         self.providers = providers
@@ -36,6 +39,10 @@ class PushSender:
         self.lease = timedelta(seconds=lease_seconds)
         self._wake = asyncio.Event()
         self.sent_total = 0
+        # docs/PUSH_RELAY.md §4.4: the open relay's fixed texts say nothing new when repeated.
+        self.merge = timedelta(seconds=merge_seconds)
+        self._merge_locks: dict[uuid.UUID, asyncio.Lock] = {}
+        self._merged_at: dict[uuid.UUID, datetime] = {}
 
     def wake(self) -> None:
         self._wake.set()
@@ -90,9 +97,18 @@ class PushSender:
                         "failed",
                         f"no provider for {device.push_provider}",
                     )
+                elif bool(getattr(provider, "takes_handles", False)) != (
+                    device.push_relay_tag is not None
+                ):
+                    # Registered before the server's way of pushing changed: the app registers
+                    # again on its next start.
+                    delivery.status, delivery.last_error = "skipped", "push_route_changed"
                 else:
                     try:
-                        result = await provider.send(device, delivery.payload)
+                        if device.push_relay_tag is not None:
+                            result = await self._send_merged(session, provider, delivery, device)
+                        else:
+                            result = await provider.send(device, delivery.payload)
                     except Exception as exc:  # the lease makes a crash here a retry, not a loss
                         log.exception(
                             "push provider %s raised for delivery %s",
@@ -104,6 +120,46 @@ class PushSender:
                     if result is not None:
                         self.apply(delivery, device, result, now)
             await session.commit()
+
+    async def _send_merged(
+        self,
+        session: AsyncSession,
+        provider: PushProvider,
+        delivery: PushDelivery,
+        device: Device,
+    ) -> PushResult | None:
+        """One push per phone and `merge` seconds through the open relay. A push planned before
+        the last one went out is covered by it (its badge was the newest); a later one waits for
+        its turn, and takes those that gather meanwhile along. None: nothing sent now."""
+        lock = self._merge_locks.setdefault(device.id, asyncio.Lock())
+        async with lock:
+            now = utcnow()
+            last = self._merged_at.get(device.id)
+            if last is not None and delivery.created_at <= last:
+                delivery.status, delivery.last_error = "skipped", "merged"
+                return None
+            if last is not None and now < last + self.merge:
+                delivery.attempts -= 1  # waiting is not a failure
+                delivery.next_attempt_at, delivery.last_error = last + self.merge, "merging"
+                return None
+            badge = await repo.newest_pending_badge(session, device.id)
+            payload = delivery.payload if badge is None else {**delivery.payload, "badge": badge}
+            result = await provider.send(device, payload)
+            if result.outcome == "sent":
+                self._merged_at[device.id] = now
+                self._forget_merged(now)
+            return result
+
+    def _forget_merged(self, now: datetime) -> None:
+        """Only pushes still pending ask about the last one, and those expire in minutes."""
+        if len(self._merged_at) <= 1000:
+            return
+        old = [d for d, at in self._merged_at.items() if at < now - timedelta(hours=1)]
+        for device_id in old:
+            self._merged_at.pop(device_id, None)
+            lock = self._merge_locks.get(device_id)
+            if lock is not None and not lock.locked():
+                del self._merge_locks[device_id]
 
     @staticmethod
     async def _session_alive(session: AsyncSession, device_id: uuid.UUID, now: datetime) -> bool:

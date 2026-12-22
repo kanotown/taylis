@@ -192,6 +192,13 @@ class APNsPushProvider:
             "lending_item_id": payload.get("lending_item_id"),
             "loan_id": payload.get("loan_id"),
         }
+        if payload.get("ref"):
+            # The open relay's push (docs/PUSH_RELAY.md §4.4): the extension puts the workspace's
+            # name, which only the phone knows, over the fixed text.
+            body["ref"] = payload["ref"]
+            body["relay_kind"] = payload.get("relay_kind")
+            aps["thread-id"] = str(payload["ref"])
+            aps["mutable-content"] = 1
         if payload.get("sender_id"):
             # kind message (§16): the sender and the conversation for the extension.
             body["sender_id"] = payload.get("sender_id")
@@ -317,6 +324,10 @@ class FCMPushProvider:
             key: str(payload[key])
             for key in (
                 "kind",
+                # The open relay's push (docs/PUSH_RELAY.md §4.4): no ids, the app's own name for
+                # the workspace.
+                "relay_kind",
+                "ref",
                 "workspace_id",
                 "channel_id",
                 "message_id",
@@ -402,6 +413,16 @@ class FCMPushProvider:
 def build_providers(settings: Any) -> dict[str, PushProvider]:
     """Provider registry from settings; unconfigured platforms log instead of sending."""
     providers: dict[str, PushProvider] = {}
+    if getattr(settings, "push_relay_public", False):
+        # docs/PUSH_RELAY.md §4: the devices hold handles then, which only the open relay takes.
+        if settings.push_relay_url or settings.push_apns_enabled or settings.push_fcm_enabled:
+            raise RuntimeError(
+                "PUSH_RELAY_PUBLIC cannot be combined with PUSH_RELAY_URL, PUSH_APNS_ENABLED or "
+                "PUSH_FCM_ENABLED"
+            )
+        from app.modules.notifications.relay_public_client import PublicRelayPushProvider
+
+        return {name: PublicRelayPushProvider(name, settings=settings) for name in ("apns", "fcm")}
     if getattr(settings, "push_relay_url", ""):
         # docs/PUSH_RELAY.md: both platforms through the relay (it holds the keys).
         from app.modules.notifications.relay import RelayPushProvider

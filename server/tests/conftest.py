@@ -85,6 +85,7 @@ TABLES = [
     "poll_votes",
     "reactions",
     "push_deliveries",
+    "push_relay_revocations",
     "notification_preferences",
     "outbox_events",
     "messages",

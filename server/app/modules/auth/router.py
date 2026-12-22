@@ -110,7 +110,12 @@ async def update_device(
     _: CurrentUser, context: CurrentSession, body: DeviceUpdate, request: Request, db: Db
 ) -> DeviceOut:
     return await service.update_device(
-        db, context, body, locale=_locale(request), base_url=_base_url(request)
+        db,
+        context,
+        body,
+        locale=_locale(request),
+        base_url=_base_url(request),
+        push_relay_public=request.app.state.settings.push_relay_public,
     )
 
 

@@ -46,6 +46,18 @@ async def release_push_token(
     )
 
 
+async def release_push_relay_tag(
+    db: AsyncSession, tag: str, *, except_device_id: uuid.UUID
+) -> None:
+    """As release_push_token, for a relay handle: each is different, the tag names the device."""
+    await db.execute(
+        update(Device)
+        .where(Device.push_relay_tag == tag, Device.id != except_device_id)
+        .values(push_token=None, push_relay_tag=None)
+        .execution_options(synchronize_session=False)
+    )
+
+
 async def list_sessions(
     db: AsyncSession, user_id: uuid.UUID, now: datetime
 ) -> list[tuple[UserSession, Device]]:
@@ -170,5 +182,11 @@ async def clear_push_tokens(db: AsyncSession, user_id: uuid.UUID) -> None:
     await db.execute(
         update(Device)
         .where(Device.user_id == user_id)
-        .values(push_token=None, push_provider="none", enabled=False, disabled_reason="anonymized")
+        .values(
+            push_token=None,
+            push_relay_tag=None,
+            push_provider="none",
+            enabled=False,
+            disabled_reason="anonymized",
+        )
     )

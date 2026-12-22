@@ -112,6 +112,10 @@ async def send_test(
             results[device.id] = ("disabled", "session_expired")
         elif not device.push_registered:
             results[device.id] = ("no_token" if device.platform in MOBILE else "in_app", None)
+        elif bool(getattr(providers.get(device.push_provider), "takes_handles", False)) != (
+            device.push_relay_tag is not None
+        ):
+            results[device.id] = ("no_token", None)  # registered for another way of pushing
         elif not configured(providers.get(device.push_provider)):
             results[device.id] = ("not_configured", None)
         else:

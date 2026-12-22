@@ -167,6 +167,7 @@ CREATE TABLE devices (
   platform                 text NOT NULL,                     -- 'ios' | 'android' | 'desktop'
   push_provider            text NOT NULL DEFAULT 'none',      -- 'apns' | 'fcm' | 'none'
   push_token               text,                              -- 無効になったら NULL に戻す
+  push_relay_tag           text,                              -- 0163 公開の中継の handle を push_token に入れているときの、端末の印 (PUSH_RELAY.md §4.2)。端末のトークンのときは NULL
   push_environment         text,                              -- apns: 'sandbox' | 'production'
   push_token_invalid_reason text,                             -- 'unregistered' | 'invalid_token' (再登録で消す)
   base_url                 text,                              -- 2026-10-06 (0088) この端末がサーバに届くアドレス (PUT /devices/current の PUBLIC_BASE_URL か要求の URL)。iOS のプッシュの署名つきアイコン URL の前半 (PUSH_NOTIFICATIONS.md §16)
@@ -193,6 +194,8 @@ CREATE INDEX devices_user_enabled_idx ON devices (user_id) WHERE enabled;
   (`skipped / session_expired`)。以前は期限切れの端末が有効なままで、本文入りのプッシュを受け取り続けていた (M28a)。
 - プッシュトークンは後から `PUT /devices/current` で登録・更新する。同じ `(push_provider, push_token)` が
   別の行にあれば、その行のトークンを NULL にしてから付け替える (端末を別ユーザーが使い始めた場合)。
+- `push_relay_revocations`（0163、公開の中継をするサーバだけが使う）：`tag_hash`（bytea、主キー）、`revoked_at`、`expires_at`。
+  サインアウトで止めた handle の記録で、トークンも持ち主も分からない。91 日で消す（PUSH_RELAY.md §4.5）。
 - 1 ユーザーが複数端末・複数トークンを持つ前提。Desktop は `push_provider = 'none'`。
 
 ### sessions (refresh token)

@@ -20,6 +20,7 @@ async def test_server_info_is_public(client: AsyncClient, db: AsyncSession) -> N
         "name": "Taylis",
         "api_version": API_VERSION,
         "icon_version": None,
+        "push_relay": None,
     }
 
 
