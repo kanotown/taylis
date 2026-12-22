@@ -61,7 +61,8 @@ Chat and workspace (pictured at the top):
 - Threads, reactions, mentions, editing and deletion, unread state synchronised across devices
 - Reliable delivery: server-side ordering, idempotent sends, catch-up after reconnects (WebSocket + REST,
   [docs/SYNC_PROTOCOL.md](docs/SYNC_PROTOCOL.md))
-- Push notifications through APNs (iOS) and FCM (Android), sent from a transactional outbox
+- Push notifications through APNs (iOS) and FCM (Android), sent from a transactional outbox; servers without
+  their own keys can send a fixed-text push to the official apps through an open relay (trial)
 - Japanese and English full-text search (PostgreSQL + PGroonga), a search tab on phones, people search for new DMs
 - File attachments in S3-compatible object storage (versitygw by default); videos (and, on desktop, audio) play in
   place, animated GIFs play on phones too

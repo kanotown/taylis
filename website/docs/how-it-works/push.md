@@ -54,4 +54,11 @@ flowchart TD
 通知の本文にはメッセージの抜粋が入ります。サーバの設定 `PUSH_INCLUDE_CONTENT=false` にすると、本文を入れず
 「新しいメッセージがあります」のような文だけにできます（APNs や FCM に本文を渡したくない場合）。
 
+## 自分の鍵を持たないサーバ
+
+APNs と FCM の通知は、アプリを配る人の鍵でしか送れません。鍵を持たないサーバは、公開の中継に頼めます。アプリが中継で
+「そのサーバ専用の合言葉」を作ってサーバに渡し、サーバは合言葉と種類と未読の数だけを、自分の鍵で署名して送ります。
+中継は本文を受け取らず、サーバは端末のトークンを受け取りません（[使い方](../self-hosting/push.md#relay)、
+[docs/PUSH_RELAY.md](https://github.com/kanotown/taylis/blob/main/docs/PUSH_RELAY.md)）。
+
 詳しくは [docs/PUSH_NOTIFICATIONS.md](https://github.com/kanotown/taylis/blob/main/docs/PUSH_NOTIFICATIONS.md) をご覧ください。

@@ -18,9 +18,11 @@ setup is designed for several dozen users and millions of messages.
 | Ports | TCP 80 and 443 (also used to obtain the certificate); UDP 443 for HTTP/3 |
 | Disk | Room for attachments (several GB if you import a large workspace) and backups |
 
-Push notifications on phones need your own build of the apps, with an Apple Developer Program membership (iOS) and a
-Firebase project (Android): the official apps from the stores and TestFlight do not receive push from a self-hosted
-server (they notify while open, and the desktop and browser clients notify from any server).
+The official phone apps can receive a simple “You have new messages” push from a self-hosted server through an open relay:
+set `PUSH_RELAY_PUBLIC=true` in `infra/.env` (a trial with no guarantee; no message text or names leave your server; needs
+server v0.1.133, iOS 1.1.3 and Android 1.1.7 or later). Notifications that show the message need your own build of the
+apps, with an Apple Developer Program membership (iOS) and a Firebase project (Android). The desktop and browser clients
+notify from any server.
 
 ## Components
 

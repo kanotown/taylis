@@ -1,6 +1,7 @@
 # App のプライバシー / データ セーフティ / 年齢区分 の回答
 
-前提：アプリは利用者が入力したサーバ（組織が運用）にだけデータを送る。開発者はデータを受け取らない。
+前提：アプリは利用者が入力したサーバ（組織が運用）にだけデータを送る。開発者は、下の 2 つの中継（Apple の取り消し、
+プッシュ）を通るものを除き、データを受け取らない。
 ストアの定義では「端末の外に送ること」が「収集」なので、運用者のサーバに送るものも収集として答える
 （`apps/ios/ChikuwaChat/Resources/PrivacyInfo.xcprivacy`（M103）と同じ内容にそろえる）。
 根拠：docs/SECURITY.md、docs/PUSH_NOTIFICATIONS.md §5、docs/AI.md、docs/SSO.md、Info.plist、AndroidManifest.xml。
@@ -32,6 +33,12 @@
   開発者のサーバに送ります。このコードは Apple に取り消しを依頼するためだけに使い、保存しません。」
   （英語：When you delete an account that uses Sign in with Apple in the app, the app sends a one-time code to the
   developer's server only to ask Apple to revoke the sign-in; the code is not stored.）
+
+- **プッシュの公開の中継（M266、docs/PUSH_RELAY.md §4）**：自分の鍵を持たないサーバにつないだときだけ、アプリは端末の通知用
+  トークン・言語・サーバの公開鍵を **開発者の中継**（Info.plist の `TaylisPushRelayURL`）に送る。中継はそれを暗号化して返し、
+  保存しない（DB に残すのは、サインアウトの記録のハッシュと時刻だけ、91 日。接続の記録の IP アドレスは約 2 週間）。上の表の
+  答えは変わらない（トークンは Apple の区分ではデバイス ID に当たらない。Play では「デバイスまたはその他の ID」としてすでに
+  答えている）。
 
 ## 2. Google Play：データ セーフティ
 

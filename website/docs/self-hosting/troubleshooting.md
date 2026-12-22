@@ -42,7 +42,9 @@ curl https://chat.example.com/healthz
     1. 利用者に「テスト通知を送る」を試してもらい、結果を見ます（[通知の設定](../guide/notifications.md#test)）。
     2. サーバで `python -m app.cli push-test --user <名前>` を実行します。
     3. `docker compose ... logs app | grep -i apns`（または `fcm`）を見ます。
-    4. 別の端末で操作中・既読・ミュート・おやすみ時間の間は、仕様として送りません。
+    4. 公開の中継を使っているときは、管理 →「設定」の「スマートフォンのプッシュ通知」を見ます
+       （[必要な版と条件](push.md#relay)）。
+    5. 別の端末で操作中・既読・ミュート・おやすみ時間の間は、仕様として送りません。
 
     詳しくは [プッシュ通知](push.md) をご覧ください。
 
