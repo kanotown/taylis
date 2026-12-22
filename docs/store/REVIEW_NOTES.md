@@ -51,7 +51,7 @@ Deleting an account
 自分 (You) > アカウント (Account) > アカウントを削除 (Delete account). The profile and sign-in data are erased. Messages stay, shown as "退会したユーザー" (deleted user). For an account that uses Sign in with Apple, the app asks the user to confirm with Apple once more, then revokes the Apple tokens through the developer's server, which keeps nothing. If revoking fails, the account is still deleted, and the app explains how to stop using Sign in with Apple in Settings.
 
 Push notifications
-The app asks for permission after sign-in. To test delivery, open 自分 (You) > 通知 (Notifications) and tap "テスト通知を送る" (Send test notification).
+To test, open 自分 (You) > 通知 (Notifications) and tap "テスト通知を送る" (Send test). The text is fixed: this server sends through the developer's relay, which gets no message text.
 
 Networking
 NSAllowsArbitraryLoads is set because each organization types in its own server URL, and servers on a local network may not use TLS. Production servers use HTTPS.
