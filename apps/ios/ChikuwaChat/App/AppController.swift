@@ -261,6 +261,8 @@ final class AppController {
     @ObservationIgnored private var clients: [String: ApiClient] = [:]
     /// The APNs token each workspace got in this run; a new session registers it again.
     @ObservationIgnored private var pushTokens: [String: String] = [:]
+    /// docs/PUSH_RELAY.md §4: the handles for servers that push through the open relay.
+    @ObservationIgnored lazy var pushRelay = PushRelay(defaults: defaults)
     @ObservationIgnored private var pushUploads: Set<String> = []
     /// The workspaces told this build's version in this run (reportAppVersion).
     @ObservationIgnored private var versionReported: Set<String> = []
@@ -695,6 +697,7 @@ final class AppController {
         if let known, known.username != username {
             // Another account of this server leaves this device (one account per server).
             SharedTokens.signOut(account: known.account) // a new session generation, then its tokens go (AccountSessions)
+            pushRelay.end(account: known.account)
             SharedContainer.forget(account: known.account)
             AppleSessions.forget(account: known.account)
             forgetAttendanceWidget(account: known.account) // its widgets' snapshots too
@@ -707,7 +710,8 @@ final class AppController {
         // `info` is this address's own answer; the workspace_id first recorded for it stays (§5.1).
         let entry = Workspace(serverUrl: serverUrl, workspaceId: known?.workspaceId ?? info?.workspaceId, name: info?.name ?? known?.name,
                               username: username, userId: me.id,
-                              iconVersion: info?.hasIconVersion == true ? info?.iconVersion : known?.iconVersion)
+                              iconVersion: info?.hasIconVersion == true ? info?.iconVersion : known?.iconVersion,
+                              pushRef: pushRelay.ref(account: "\(serverUrl)|\(username)"))
         if let index = workspaces.firstIndex(where: { $0.serverUrl == serverUrl }) { workspaces[index] = entry } else { workspaces.append(entry) }
         activeServerUrl = serverUrl
         activeBadge = 0
@@ -1095,8 +1099,14 @@ final class AppController {
 
     /// The workspace on screen (re)connected: register the APNs token with it again (a new login has a new device row).
     func pushSessionStarted() {
-        if let serverUrl = activeServerUrl { pushTokens[serverUrl] = nil }
-        Task { await uploadPushTokens() }
+        if let serverUrl = activeServerUrl {
+            pushTokens[serverUrl] = nil
+            if let ref = workspaces.first(where: { $0.serverUrl == serverUrl })?.pushRef { PushCenter.shared.clearNotifications(ref: ref) }
+        }
+        Task {
+            await pushRelay.flush()
+            await uploadPushTokens()
+        }
     }
 
     /// PUT /devices/current with this device's APNs token on every signed-in workspace that does not have it yet
@@ -1117,13 +1127,48 @@ final class AppController {
             }
             pushUploads.insert(serverUrl)
             do {
-                _ = try await api.updateDevice(pushProvider: "apns", pushToken: token, pushEnvironment: environment)
-                if clients[serverUrl] === api { pushTokens[serverUrl] = token }
+                if try await registerPush(token, environment: environment, workspace: workspace, api: api), clients[serverUrl] === api {
+                    pushTokens[serverUrl] = token
+                }
             } catch {
                 print("push token upload failed (\(workspace.host)): \(error)")
             }
             pushUploads.remove(serverUrl)
         }
+    }
+
+    /// The token to a server that pushes by itself; to one that uses the open relay (GET /server says so) a handle made for
+    /// it, never the token (docs/PUSH_RELAY.md §4). False: not done, tried again at the next session start.
+    private func registerPush(_ token: String, environment: String, workspace: Workspace, api: ApiClient) async throws -> Bool {
+        let info: PushRelayInfo?
+        do {
+            info = try await api.serverInfo().pushRelay
+        } catch ApiError.api(404, _, _) {
+            info = nil // a server before M16c: it pushes by itself
+        }
+        let account = workspace.account
+        let registration = await pushRelay.registration(account: account, info: info, token: token, environment: environment,
+                                                        lang: UILanguage.shared.effective.rawValue)
+        // Signed out meanwhile: a handle made just now must not outlive the session.
+        guard clients[workspace.serverUrl] === api else {
+            if case .handle(let handle) = registration, !workspaces.contains(where: { $0.account == account && $0.isSignedIn }) { pushRelay.end(handle) }
+            return false
+        }
+        switch registration {
+        case .token:
+            if workspace.pushRef != nil { patch(workspace.serverUrl) { $0.pushRef = nil } }
+            pushRelay.end(account: account) // it pushed through the relay before
+            _ = try await api.updateDevice(pushProvider: "apns", pushToken: token, pushEnvironment: environment)
+        case .handle(let handle):
+            // Known here (and to the notification extension) before the server can use it.
+            if workspace.pushRef != handle.ref { patch(workspace.serverUrl) { $0.pushRef = handle.ref } }
+            _ = try await api.updateDevice(relayHandle: handle)
+        case .nothing:
+            break
+        case .later:
+            return false
+        }
+        return true
     }
 
     /// willPresent (WORKSPACES.md §7): the workspace on screen syncs and only the conversation open there stays quiet;
@@ -2974,6 +3019,8 @@ final class AppController {
         let wasActive = serverUrl == activeServerUrl
         if let api = clients.removeValue(forKey: serverUrl), api.refreshToken != nil || api.accessToken != nil { api.signOut() }
         pushTokens[serverUrl] = nil
+        pushRelay.end(account: workspace.account) // the server is not trusted to stop (PUSH_RELAY.md §4.5)
+        if let ref = workspace.pushRef { PushCenter.shared.clearNotifications(ref: ref) }
         if wasActive {
             closeSession()
             activeBadge = 0
@@ -2995,6 +3042,7 @@ final class AppController {
                 entry.signedOut = true
                 entry.badge = nil
                 entry.hasUnread = nil
+                entry.pushRef = nil
             }
         }
         if workspaces.contains(where: { $0.serverUrl != serverUrl && $0.isSignedIn }) {

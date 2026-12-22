@@ -115,6 +115,13 @@ class MainActivity : ComponentActivity() {
             return
         }
         // M192 (PUSH_NOTIFICATIONS.md §18): the summary of what a pause held back opens 「アクティビティ」.
+        if (intent.getBooleanExtra(Notifier.EXTRA_WORKSPACE_ONLY, false)) {
+            val workspace = intent.getStringExtra(Notifier.EXTRA_WORKSPACE)
+            intent.removeExtra(Notifier.EXTRA_WORKSPACE_ONLY)
+            intent.removeExtra(Notifier.EXTRA_WORKSPACE)
+            controller.openWorkspaceFromNotification(workspace)
+            return
+        }
         if (intent.getBooleanExtra(Notifier.EXTRA_ACTIVITY, false)) {
             val workspace = intent.getStringExtra(Notifier.EXTRA_WORKSPACE)
             intent.removeExtra(Notifier.EXTRA_ACTIVITY)

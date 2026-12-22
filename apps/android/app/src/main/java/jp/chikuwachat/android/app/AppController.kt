@@ -101,6 +101,8 @@ import jp.chikuwachat.android.platform.ConversationNote
 import jp.chikuwachat.android.platform.Notifier
 import jp.chikuwachat.android.platform.PushCenter
 import jp.chikuwachat.android.platform.PushMessage
+import jp.chikuwachat.android.platform.PushRelay
+import jp.chikuwachat.android.platform.PushRelayClient
 import jp.chikuwachat.android.platform.deleteFcmToken
 import jp.chikuwachat.android.platform.fetchFcmToken
 import jp.chikuwachat.android.platform.RoomPersistence
@@ -137,6 +139,7 @@ import okio.source
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import jp.chikuwachat.android.R
+import jp.chikuwachat.android.BuildConfig
 import jp.chikuwachat.android.L10n
 
 /**
@@ -634,11 +637,13 @@ class AppController(private val app: Application) {
     /** Before Android 13 a new language shows once the activity is recreated (MainActivity sets this). */
     var languageRecreate: (() -> Unit)? = null
     /** FCM token registration with every signed-in workspace (PUSH_NOTIFICATIONS.md §3); a no-op until Firebase is configured. */
-    val push = PushCenter(scope, { fetchFcmToken(app) }, { pushTargets() }, { deleteFcmToken(app) })
+    val push = PushCenter(scope, { fetchFcmToken(app) }, { pushTargets() }, { deleteFcmToken(app) }, { key, client, token -> registerPush(key, client, token) })
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS)
         // docs/I18N.md: every request says the UI language; the server words its errors and texts in it.
         .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Accept-Language", L10n.language).build()) }
         .build()
+    /** docs/PUSH_RELAY.md §4: the handles for servers that push through the open relay. */
+    private val pushRelay = PushRelay(prefs, BuildConfig.PUSH_RELAY_URL, PushRelayClient(BuildConfig.PUSH_RELAY_URL, http))
     /** The API client of the workspace on screen (one of [clients]). */
     private var api: ApiClient? = null
     /** One API client per signed-in workspace: its refreshes are serialised (WORKSPACES.md §8, SECURITY.md §2). */
@@ -801,7 +806,10 @@ class AppController(private val app: Application) {
         saveWorkspaces()
         val client = if (entry.signedOut) null else clientFor(entry)
         if (client == null) {
-            if (!entry.signedOut) updateWorkspace(entry.serverUrl) { it.copy(signedOut = true) }
+            if (!entry.signedOut) {
+                updateWorkspace(entry.serverUrl) { it.copy(signedOut = true, pushRef = null) }
+                endPushRelay(account(entry.serverUrl, entry.username))
+            }
             screen = Screen.LOGIN
             return
         }
@@ -980,6 +988,48 @@ class AppController(private val app: Application) {
                 clientFor(entry)?.let { entry.serverUrl to it }
             }
         }
+    }
+
+    /**
+     * The token to a server that pushes by itself; to one that uses the open relay (GET /server says so) a handle made for
+     * it, never the token (docs/PUSH_RELAY.md §4). False: not done, tried again at the next refresh.
+     */
+    private suspend fun registerPush(serverUrl: String, client: ApiClient, token: String): Boolean {
+        val username = workspaces.firstOrNull { it.serverUrl == serverUrl && !it.signedOut }?.username ?: return false
+        val account = account(serverUrl, username)
+        val info = try {
+            client.serverInfo().pushRelay
+        } catch (e: ApiException.Api) {
+            if (e.status != 404) throw e
+            null // a server before M16c: it pushes by itself
+        }
+        val registration = pushRelay.registration(account, info, token, L10n.language)
+        // Signed out meanwhile: a handle made just now must not outlive the session.
+        val entry = workspaces.firstOrNull { it.serverUrl == serverUrl }
+        if (entry == null || entry.signedOut || entry.username != username) {
+            endPushRelay(account)
+            return false
+        }
+        when (registration) {
+            PushRelay.Registration.Token -> {
+                updateWorkspace(serverUrl) { it.copy(pushRef = null) }
+                endPushRelay(account) // it pushed through the relay before
+                client.updateDevice("fcm", token)
+            }
+            is PushRelay.Registration.Handle -> {
+                // Known here before the server can use it: a push with an unknown name is not shown.
+                updateWorkspace(serverUrl) { it.copy(pushRef = registration.value.ref) }
+                client.updateDeviceRelay(registration.value.handle, registration.value.tag)
+            }
+            PushRelay.Registration.Nothing -> Unit
+            PushRelay.Registration.Later -> return false
+        }
+        return true
+    }
+
+    /** The account left this device: the relay stops its pushes, now or when it can be reached (docs/PUSH_RELAY.md §4.5). */
+    private fun endPushRelay(account: String) {
+        if (pushRelay.end(account)) scope.launch { pushRelay.flush() }
     }
 
     /**
@@ -1733,6 +1783,8 @@ class AppController(private val app: Application) {
                 attached = true
                 attachedKey = api.baseUrl
                 push.attach(api.baseUrl) // this session's device row gets the push token
+                notifier.clear(api.baseUrl, PushMessage.RELAY_KEY) // the relay's 「新しいメッセージ」: the workspace is open now
+                scope.launch { pushRelay.flush() }
                 // Its app_version becomes this build's, so 「ログイン中の端末」 shows an update without signing in again
                 // (PUSH_NOTIFICATIONS.md §3; Desktop and iOS do the same). Best effort: the next session start tries again.
                 scope.launch {
@@ -1823,7 +1875,21 @@ class AppController(private val app: Application) {
             if (!(target.serverUrl == activeKey && api != null)) pushReachedWidgets(target.serverUrl, message)
             val key = message.notificationKey
             // §15: each test alerts again (an update of the one still on screen would be silent: setOnlyAlertOnce).
-            if (message.isTest && key != null) notifier.clear(target.serverUrl, key)
+            if ((message.isTest || (message.isRelay && message.relayKind != "message")) && key != null) notifier.clear(target.serverUrl, key)
+            if (message.isRelay) {
+                // docs/PUSH_RELAY.md §4.4: a fixed text under the workspace's name, which only this device knows. With the
+                // workspace on screen and live a new message is seen there; anything else (a test) still shows.
+                val open = target.serverUrl == activeKey && api != null
+                if (!open && message.relayKind == "message") updateWorkspace(target.serverUrl) { it.copy(hasUnread = true, badge = message.badge ?: it.badge) }
+                if (!(open && appForeground && engineStatus == EngineStatus.ONLINE && message.relayKind == "message")) {
+                    notifier.notifyMessage(
+                        null, target.name.ifBlank { message.title }, message.body, key = PushMessage.RELAY_KEY, workspace = target.serverUrl,
+                        badge = totalBadge(), workspaceOnly = true,
+                    )
+                }
+                if (open) engine?.pushReceived(null, null)
+                return@launch
+            }
             if (target.serverUrl == activeKey && api != null) {
                 // The conversation being read is never announced; while the socket is live everything else arrives
                 // over it (and alerts from there).
@@ -1848,7 +1914,7 @@ class AppController(private val app: Application) {
     }
 
     private suspend fun routePush(message: PushMessage): Workspace? =
-        Workspaces.route(workspaces, activeKey, message.workspaceId, message.channelId) { entry, channelId ->
+        if (message.isRelay) Workspaces.routeRelay(workspaces, message.ref) else Workspaces.route(workspaces, activeKey, message.workspaceId, message.channelId) { entry, channelId ->
             if (entry.serverUrl == activeKey && persistence != null) {
                 store.channel(channelId) != null
             } else {
@@ -2085,6 +2151,7 @@ class AppController(private val app: Application) {
         val username = entry?.username ?: if (wasActive) savedUsername else null
         if (username != null) {
             secrets.putSecret(account(serverUrl, username), null)
+            endPushRelay(account(serverUrl, username)) // the server is not trusted to stop
             withContext(Dispatchers.IO) { RoomPersistence.delete(app, account(serverUrl, username)) }
         }
         notifier.clearWorkspace(serverUrl, everything = workspaces.size <= 1)
@@ -2104,7 +2171,7 @@ class AppController(private val app: Application) {
             jp.chikuwachat.android.widget.AttendanceWidgetData.forget(app, serverUrl)
             forgetPlanWidgets(serverUrl)
         } else {
-            updateWorkspace(serverUrl) { it.copy(signedOut = true, badge = 0, hasUnread = false) }
+            updateWorkspace(serverUrl) { it.copy(signedOut = true, badge = 0, hasUnread = false, pushRef = null) }
             jp.chikuwachat.android.widget.AttendanceWidgetData.signedOut(app, serverUrl)
             forgetPlanWidgets(serverUrl)
         }
@@ -2150,6 +2217,7 @@ class AppController(private val app: Application) {
     /** An account's token, local store, recent searches and conversations (§11); its database must not be open. */
     private suspend fun forgetAccountData(account: String) {
         secrets.putSecret(account, null)
+        endPushRelay(account)
         RecentSearches.clear(prefs, RecentSearches.key(account))
         RecentConversations.clear(prefs, RecentConversations.key(account))
         RecentConversations.clear(prefs, jp.chikuwachat.android.share.ShareModel.recentKey(account))
@@ -4362,6 +4430,12 @@ class AppController(private val app: Application) {
         pendingWorkspaceKey = workspaceKey
         pendingActivity = true
         bringWorkspace { pendingActivity = true }
+    }
+
+    /** docs/PUSH_RELAY.md §4.4: the open relay's notification: its workspace comes on screen, nothing more. */
+    fun openWorkspaceFromNotification(workspaceKey: String?) {
+        pendingWorkspaceKey = workspaceKey
+        bringWorkspace {}
     }
 
     /** M112: a tapped reservation notification: its workspace comes on screen, then 「予約」 opens on the home tab. */

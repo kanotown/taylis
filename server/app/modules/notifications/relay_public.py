@@ -16,7 +16,7 @@ import logging
 import time
 import uuid
 from collections.abc import Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -224,9 +224,14 @@ def _tag_hash(tag: str) -> bytes:
     return hashlib.sha256(tag.encode()).digest()
 
 
-async def revoke_tag(db: AsyncSession, tag: str, now: datetime) -> None:
+async def revoke_tag(db: AsyncSession, tag: str, until_ms: int) -> None:
+    """Ends the tag's handles made up to `until_ms`: when the handle given back was made, not now,
+    so that a sign-out delivered late never ends the handle of a later sign-in."""
+    until = datetime.fromtimestamp(until_ms / 1000, UTC)
     statement = insert(PushRelayRevocation).values(
-        tag_hash=_tag_hash(tag), revoked_at=now, expires_at=now + timedelta(days=REVOCATION_DAYS)
+        tag_hash=_tag_hash(tag),
+        revoked_at=until,
+        expires_at=until + timedelta(days=REVOCATION_DAYS),
     )
     await db.execute(
         statement.on_conflict_do_update(
@@ -252,7 +257,7 @@ async def _revoked(db: AsyncSession, tag: str, issued_ms: int) -> bool:
             )
         )
     ).scalar_one_or_none()
-    return revoked_at is not None and issued_ms <= int(revoked_at.timestamp() * 1000)
+    return revoked_at is not None and issued_ms <= round(revoked_at.timestamp() * 1000)
 
 
 async def purge_revocations(db: AsyncSession, now: datetime) -> int:
@@ -375,7 +380,7 @@ async def create_handle(request: Request) -> JSONResponse:
 
 @router.post("/revoke", include_in_schema=False)
 async def revoke_handle(request: Request) -> JSONResponse:
-    """Ends every handle made so far for the handle's (server, device). Holding one is the proof."""
+    """Ends this handle and the earlier ones for its (server, device). Holding one is the proof."""
     try:
         _, relay, keys = _state(request, ending=True)
         bucket = _ip_bucket(_ip(request))
@@ -392,7 +397,7 @@ async def revoke_handle(request: Request) -> JSONResponse:
     if content is not None:
         async with request.app.state.db.session_factory() as db:
             tag = keys.tag_for(content.server_key, content.provider, content.token)
-            await revoke_tag(db, tag, utcnow())
+            await revoke_tag(db, tag, content.issued_ms)
     return _ok({"outcome": "revoked"})
 
 

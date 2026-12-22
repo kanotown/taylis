@@ -47,6 +47,12 @@ data class PushMessage(
     val loanId: String? = null,
     /** 2026-10-15: whom the server sent it to (the device's owner); absent from older servers. */
     val recipientId: String? = null,
+    /**
+     * The open relay's push (`kind = relay`, docs/PUSH_RELAY.md §4.4): it names only the workspace, by `Workspace.pushRef`,
+     * and whether it is about a message or something else.
+     */
+    val ref: String? = null,
+    val relayKind: String? = null,
 ) {
     val isSilent: Boolean get() = kind == "silent"
 
@@ -77,8 +83,11 @@ data class PushMessage(
     /** §15: 「テスト通知を送る」: no conversation; the tap only opens the app. */
     val isTest: Boolean get() = kind == "test"
 
+    /** Through the open relay: a fixed text; the tap opens the workspace, nothing more. */
+    val isRelay: Boolean get() = kind == "relay"
+
     /** Whether it becomes a notification: a conversation's, or a calendar alarm's / a task's / a test's (which have no conversation). */
-    val shown: Boolean get() = !isSilent && notificationKey != null && (channelId != null || isCalendar || isTask || isTest || isReservation || isPage || isLending || isDigest)
+    val shown: Boolean get() = !isSilent && notificationKey != null && (channelId != null || isCalendar || isTask || isTest || isReservation || isPage || isLending || isDigest || isRelay)
 
     /** M39: someone reacted to my message (PUSH_NOTIFICATIONS.md §4); the tap opens that message. */
     val isReaction: Boolean get() = kind == "reaction"
@@ -129,10 +138,14 @@ data class PushMessage(
         "digest" -> collapseKey ?: "digest"
         // §15: one test notification at a time (the server's collapse key is "test").
         "test" -> collapseKey ?: "test"
+        // docs/PUSH_RELAY.md §4.4: one per workspace, gone once the workspace is opened.
+        "relay" -> RELAY_KEY
         else -> channelId
     }
 
     companion object {
+        const val RELAY_KEY = "relay"
+
         fun parse(data: Map<String, String>): PushMessage? {
             val kind = data["kind"] ?: return null
             return PushMessage(
@@ -159,6 +172,8 @@ data class PushMessage(
                 recipientId = data["recipient_id"]?.takeIf { it.isNotBlank() },
                 lendingItemId = data["lending_item_id"]?.takeIf { it.isNotBlank() },
                 loanId = data["loan_id"]?.takeIf { it.isNotBlank() },
+                ref = data["ref"]?.takeIf { it.isNotBlank() },
+                relayKind = data["relay_kind"]?.takeIf { it.isNotBlank() },
             )
         }
     }

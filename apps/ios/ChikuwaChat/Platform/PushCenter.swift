@@ -80,6 +80,15 @@ final class PushCenter {
         }
     }
 
+    /// The open relay's notifications of one workspace (`Workspace.pushRef`): it is on screen now, or signed out.
+    func clearNotifications(ref: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getDeliveredNotifications { delivered in
+            let ids = delivered.filter { PushPayload(userInfo: $0.request.content.userInfo).ref == ref }.map { $0.request.identifier }
+            if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
+
     /// The app icon number: the controller adds up the workspaces (WORKSPACES.md §6).
     func setBadge(_ count: Int) {
         UNUserNotificationCenter.current().setBadgeCount(count) { _ in }

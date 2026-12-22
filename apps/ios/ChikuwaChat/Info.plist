@@ -47,6 +47,8 @@
 	<string>https://taylis.kano-lab.com/api/v1/apple/revoke</string>
 	<key>TaylisKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)jp.chikuwachat.ios.shared</string>
+	<key>TaylisPushRelayURL</key>
+	<string>https://push.kano-lab.com</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

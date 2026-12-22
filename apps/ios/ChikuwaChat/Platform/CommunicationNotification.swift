@@ -92,6 +92,7 @@ enum CommunicationNotification {
     /// `workspaces`: the list the app keeps in the App Group (nil: read it there).
     static func update(_ content: UNNotificationContent, workspaces: [SavedWorkspace]? = nil,
                        load: @Sendable (URL) async -> Data? = fetchAvatar) async -> UNNotificationContent {
+        if let relayed = relayed(content, workspaces: workspaces ?? savedWorkspaces()) { return relayed }
         guard var push = CommunicationPush(userInfo: content.userInfo, title: content.title) else { return content }
         push.avatarURL = avatarURL(of: push, in: workspaces ?? savedWorkspaces())
         let image = INImage(imageData: await senderPicture(push, load: load))
@@ -112,6 +113,17 @@ enum CommunicationNotification {
         }
     }
 
+    /// docs/PUSH_RELAY.md §4.4: the open relay's push has a fixed text and this app's own name (`ref`) for the workspace; the
+    /// title becomes the workspace's name, which only this device knows. Nil for any other push.
+    static func relayed(_ content: UNNotificationContent, workspaces: [SavedWorkspace]) -> UNNotificationContent? {
+        guard content.userInfo["kind"] as? String == "relay" else { return nil }
+        guard let ref = content.userInfo["ref"] as? String, !ref.isEmpty,
+              let name = workspaces.first(where: { $0.pushRef == ref })?.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty,
+              let named = content.mutableCopy() as? UNMutableNotificationContent else { return content }
+        named.title = name
+        return named
+    }
+
     /// The sender's picture when the push has its URL and it loads, else their default avatar (initials on their
     /// colour, as in the app: InitialsAvatar), so the notification never shows only the app icon (§16.1).
     static func senderPicture(_ push: CommunicationPush, load: @Sendable (URL) async -> Data?) async -> Data {
@@ -126,6 +138,8 @@ enum CommunicationNotification {
     struct SavedWorkspace: Decodable, Equatable {
         let serverUrl: String
         var workspaceId: String?
+        var name: String?
+        var pushRef: String?
     }
 
     /// The workspaces the app saved for its extensions; none when the App Group cannot be read.

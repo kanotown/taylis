@@ -25,6 +25,9 @@ struct Workspace: Codable, Equatable, Identifiable {
     var hasUnread: Bool?
     /// M93 (WORKSPACES.md §3.4): the admin's workspace icon (GET /server's `icon_version`); nil = the letter tile.
     var iconVersion: String?
+    /// docs/PUSH_RELAY.md §4: this app's name for the workspace in the open relay's pushes (the notification extension
+    /// reads it here too); nil while the server pushes by itself.
+    var pushRef: String?
 
     var id: String { serverUrl }
     /// Names this account's Keychain item, local store and recent searches.
@@ -40,7 +43,8 @@ struct Workspace: Codable, Equatable, Identifiable {
     var hasNews: Bool { isSignedIn && ((badge ?? 0) > 0 || hasUnread == true) }
 
     init(serverUrl: String, workspaceId: String? = nil, name: String? = nil, username: String, loginName: String? = nil, userId: String? = nil,
-         signedOut: Bool? = nil, badge: Int? = nil, hasUnread: Bool? = nil, iconVersion: String? = nil) {
+         signedOut: Bool? = nil, badge: Int? = nil, hasUnread: Bool? = nil, iconVersion: String? = nil,
+         pushRef: String? = nil) {
         self.serverUrl = serverUrl
         self.workspaceId = workspaceId
         self.name = name ?? Workspaces.host(serverUrl)
@@ -51,9 +55,10 @@ struct Workspace: Codable, Equatable, Identifiable {
         self.badge = badge
         self.hasUnread = hasUnread
         self.iconVersion = iconVersion
+        self.pushRef = pushRef
     }
 
-    private enum CodingKeys: String, CodingKey { case serverUrl, workspaceId, name, username, loginName, userId, signedOut, badge, hasUnread, iconVersion }
+    private enum CodingKeys: String, CodingKey { case serverUrl, workspaceId, name, username, loginName, userId, signedOut, badge, hasUnread, iconVersion, pushRef }
 
     /// A damaged field loses only itself; a row without its server or account is not a workspace.
     init(from decoder: Decoder) throws {
@@ -68,6 +73,7 @@ struct Workspace: Codable, Equatable, Identifiable {
         badge = try? c.decodeIfPresent(Int.self, forKey: .badge)
         hasUnread = try? c.decodeIfPresent(Bool.self, forKey: .hasUnread)
         iconVersion = try? c.decodeIfPresent(String.self, forKey: .iconVersion)
+        pushRef = try? c.decodeIfPresent(String.self, forKey: .pushRef)
     }
 }
 
@@ -96,6 +102,10 @@ struct PushPayload: Equatable, Sendable {
     /// morning summary.
     var lendingItemId: String? = nil
     var loanId: String? = nil
+    /// The open relay's push (`kind = relay`, docs/PUSH_RELAY.md §4.4): it names only the workspace, by `Workspace.pushRef`,
+    /// and whether it is about a message or something else.
+    var ref: String? = nil
+    var relayKind: String? = nil
 
     init(workspaceId: String? = nil, channelId: String? = nil, messageId: String? = nil, parentId: String? = nil, badge: Int? = nil,
          kind: String? = nil, eventId: String? = nil, taskId: String? = nil, canvasId: String? = nil) {
@@ -109,6 +119,9 @@ struct PushPayload: Equatable, Sendable {
         self.taskId = taskId
         self.canvasId = canvasId
     }
+
+    /// Through the open relay: the tap opens the workspace, nothing more.
+    var isRelay: Bool { kind == "relay" }
 
     /// M52: a calendar alarm opens its event in the workspace calendar (filtered to its channel for a channel's event).
     var opensEvent: Bool { kind == "calendar" && eventId != nil }
@@ -159,6 +172,8 @@ struct PushPayload: Equatable, Sendable {
         commentThreadId = text("comment_thread_id")
         lendingItemId = text("lending_item_id")
         loanId = text("loan_id")
+        ref = text("ref")
+        relayKind = text("relay_kind")
         badge = (userInfo["aps"] as? [AnyHashable: Any])?["badge"] as? Int
     }
 }
@@ -307,6 +322,8 @@ enum Workspaces {
     /// one. nil when two or more workspaces have the id (a server claims another's): the app opens without switching or
     /// opening anything, as which one sent it cannot be told (2026-11-16). nil for an empty list too.
     static func route(_ payload: PushPayload, list: [Workspace], active: String?, hasChannel: (Workspace, String) -> Bool) -> Workspace? {
+        // The open relay's push: the workspace this app made the name for, or none (never a guess).
+        if payload.isRelay { return payload.ref.flatMap { ref in list.first { $0.pushRef == ref } } }
         if let id = payload.workspaceId {
             let matches = list.filter { $0.workspaceId == id }
             if matches.count == 1 { return matches[0] }
@@ -323,6 +340,8 @@ enum Workspaces {
     /// in the workspace on screen (its WebSocket delivered the message already).
     /// A calendar alarm and a task's notification (M56) always show: the open conversation says nothing of them.
     static func shouldPresent(_ payload: PushPayload, target: Workspace?, active: String?, openChannelId: String?) -> Bool {
+        // The open relay's says no conversation: with its workspace on screen a new message is seen there.
+        if payload.isRelay { return payload.relayKind != "message" || target == nil || target?.serverUrl != active }
         // A canvas mention (M73) is not the conversation's messages: shown even while that conversation is open.
         // A test notification (PUSH_NOTIFICATIONS.md §15) is pressed for with the app open: it must show.
         if payload.kind == "calendar" || payload.kind == "task" || payload.kind == "canvas" || payload.kind == "page" || payload.kind == "test" { return true }

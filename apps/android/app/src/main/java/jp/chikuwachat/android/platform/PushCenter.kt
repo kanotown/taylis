@@ -21,6 +21,11 @@ class PushCenter(
     private val targets: suspend () -> List<Pair<String, ApiClient>>,
     /** Invalidates this install's token at the provider (FirebaseMessaging.deleteToken in the app). */
     private val tokenDeleter: suspend () -> Unit = {},
+    /** Registers the token with one workspace; false = not now, tried again at the next refresh (docs/PUSH_RELAY.md §4). */
+    private val register: suspend (key: String, client: ApiClient, token: String) -> Boolean = { _, client, token ->
+        client.updateDevice("fcm", token)
+        true
+    },
 ) {
     var token: String? = null
         private set
@@ -75,8 +80,8 @@ class PushCenter(
         val current = token ?: return@withLock
         for ((key, client) in targets()) {
             if (uploaded[key] == current) continue
-            runCatching { client.updateDevice("fcm", current) }
-                .onSuccess { uploaded[key] = current; uploads += 1 }
+            runCatching { register(key, client, current) }
+                .onSuccess { if (it) { uploaded[key] = current; uploads += 1 } }
                 .onFailure { Log.w("PushCenter", "push token upload failed: $it") }
         }
     }

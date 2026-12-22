@@ -40,6 +40,11 @@ data class Workspace(
      * it with [userId] and runs only while both are still the ones here; null for an entry signed in before it existed.
      */
     val session: String? = null,
+    /**
+     * docs/PUSH_RELAY.md §4: this app's name for the workspace in the open relay's pushes; null while the server pushes by
+     * itself.
+     */
+    val pushRef: String? = null,
 ) {
     /** M96: the name to show and to sign in with ([username] may be the old one). */
     val signInName: String get() = loginName ?: username
@@ -220,9 +225,17 @@ object Workspaces {
             userId = userId,
             iconVersion = if (info?.knowsIcon == true) info.iconVersion else known?.iconVersion,
             session = session,
+            pushRef = known?.takeIf { it.username == username }?.pushRef,
         )
         return if (known != null) entries.map { if (it.serverUrl == serverUrl) entry else it } else entries + entry
     }
+
+    /**
+     * Which workspace the open relay's push belongs to (docs/PUSH_RELAY.md §4.4): the signed-in one this app made the name
+     * for. Null (show nothing) for any other name: never a guess.
+     */
+    fun routeRelay(entries: List<Workspace>, ref: String?): Workspace? =
+        if (ref == null) null else entries.firstOrNull { !it.signedOut && it.pushRef == ref }
 
     /**
      * Which workspace a push belongs to (WORKSPACES.md §7): its `workspace_id` when exactly one entry has it; without a

@@ -1889,9 +1889,12 @@ struct ServerInfoOut: Codable, Equatable {
     var iconVersion: String? = nil
     /// The answer had `icon_version` (null or not); a server before M93 has none, and then the saved one stays.
     var hasIconVersion = false
+    /// docs/PUSH_RELAY.md §4: the server pushes through the open relay; nil = by itself (or not at all).
+    var pushRelay: PushRelayInfo? = nil
 
     /// `iconVersion`: .none = the field is missing (a server before M93), .some(nil) = no icon.
-    init(product: String? = nil, workspaceId: String, name: String, apiVersion: String? = nil, iconVersion: String?? = .none) {
+    init(product: String? = nil, workspaceId: String, name: String, apiVersion: String? = nil, iconVersion: String?? = .none, pushRelay: PushRelayInfo? = nil) {
+        self.pushRelay = pushRelay
         self.product = product
         self.workspaceId = workspaceId
         self.name = name
@@ -1910,18 +1913,20 @@ struct ServerInfoOut: Codable, Equatable {
         apiVersion = try c.decodeIfPresent(String.self, forKey: .apiVersion)
         hasIconVersion = c.contains(.iconVersion)
         iconVersion = try? c.decodeIfPresent(String.self, forKey: .iconVersion)
+        pushRelay = try c.decodeIfPresent(PushRelayInfo.self, forKey: .pushRelay)
     }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(product, forKey: .product)
+        try c.encodeIfPresent(pushRelay, forKey: .pushRelay)
         try c.encode(workspaceId, forKey: .workspaceId)
         try c.encode(name, forKey: .name)
         try c.encodeIfPresent(apiVersion, forKey: .apiVersion)
         if hasIconVersion { try c.encode(iconVersion, forKey: .iconVersion) }
     }
 
-    enum CodingKeys: String, CodingKey { case product, workspaceId, name, apiVersion, iconVersion }
+    enum CodingKeys: String, CodingKey { case product, workspaceId, name, apiVersion, iconVersion, pushRelay }
 }
 
 /// GET /sync/summary (M16c): the badge and unread flag of a workspace that is not open.

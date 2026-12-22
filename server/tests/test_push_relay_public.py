@@ -242,8 +242,10 @@ async def test_signing_out_ends_the_handles_until_the_next_sign_in(
     first = await handle_for(client, key_of(lab))
     second = await handle_for(client, key_of(lab))
     elsewhere = await handle_for(client, key_of(other))
+    await asyncio.sleep(0.002)  # handles are told apart by the millisecond
     assert first["handle"] != second["handle"] and first["tag"] == second["tag"]
     assert elsewhere["tag"] != first["tag"]
+    newer = await handle_for(client, key_of(lab))
     # The relay takes it even while it is paused or over.
     for mode in ("paused", "ended", "on"):
         app.state.settings = app.state.settings.model_copy(update={"push_relay_public_serve": mode})
@@ -254,9 +256,8 @@ async def test_signing_out_ends_the_handles_until_the_next_sign_in(
             "invalid_token", "relay_handle_revoked"
         )
     assert (await other.send(holding(elsewhere["handle"]), PAYLOAD)).outcome == "sent"
-    await asyncio.sleep(0.002)  # handles are told apart by the millisecond
-    again = await handle_for(client, key_of(lab))
-    assert (await lab.send(holding(again["handle"]), PAYLOAD)).outcome == "sent"
+    # Signed in again before the sign-out arrived: the newer handle stays.
+    assert (await lab.send(holding(newer["handle"]), PAYLOAD)).outcome == "sent"
     row = (await db.execute(select(PushRelayRevocation))).scalar_one()
     assert first["tag"].encode() not in row.tag_hash and len(row.tag_hash) == 32
     assert await purge_revocations(db, utcnow() + timedelta(days=90)) == 0

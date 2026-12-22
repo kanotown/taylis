@@ -57,6 +57,9 @@ android {
         // grow with every upload (any track), raised by one per uploaded build (docs/STORE_RELEASE.md).
         versionCode = 66
         versionName = "1.1.6"
+        // docs/PUSH_RELAY.md §4: the open push relay for servers without this app's FCM key. Only this address gets the
+        // push token. Build your own app: your own relay, or "" (servers then need your own Firebase project).
+        buildConfigField("String", "PUSH_RELAY_URL", "\"https://push.kano-lab.com\"")
     }
 
     signingConfigs {

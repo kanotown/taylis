@@ -1255,6 +1255,10 @@ data class SearchFilters(
     val isTimes: Boolean = false,
 )
 
+/** GET /server's `push_relay`: the relay this server uses and the key it signs with. */
+@Serializable
+data class PushRelayInfo(val url: String, val serverKey: String)
+
 /** GET /server (M16c, no sign-in): which ChikuwaChat deployment a URL is (WORKSPACES.md §3.1). */
 @Serializable
 data class ServerInfoOut(
@@ -1270,6 +1274,8 @@ data class ServerInfoOut(
      */
     val callsEnabled: Boolean = false,
     val meetingBaseUrl: String? = null,
+    /** docs/PUSH_RELAY.md §4: the server pushes through the open relay; null = by itself (or not at all). */
+    val pushRelay: PushRelayInfo? = null,
 ) {
     /** M93: the workspace icon's version (GET /server/icon?v=…); null = none. */
     val iconVersion: String? get() = iconVersionOf(iconVersionJson)

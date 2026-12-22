@@ -69,9 +69,11 @@ class Notifier(private val context: Context) {
         activity: Boolean = false,
         /** M227: a page comment's thread: the tap opens the page at it. */
         commentThreadId: String? = null,
+        /** docs/PUSH_RELAY.md §4.4: the tap opens the workspace, nothing more. */
+        workspaceOnly: Boolean = false,
     ) {
         if (!permitted) return
-        val pending = contentIntent(channelId, key, workspace, messageId, parentId, reveal, eventId, taskId, canvasId, reservations, pageId, lending, activity, commentThreadId)
+        val pending = contentIntent(channelId, key, workspace, messageId, parentId, reveal, eventId, taskId, canvasId, reservations, pageId, lending, activity, commentThreadId, workspaceOnly)
         val builder = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
@@ -161,6 +163,7 @@ class Notifier(private val context: Context) {
         channelId: String?, key: String, workspace: String?, messageId: String?, parentId: String?, reveal: Boolean = false,
         eventId: String? = null, taskId: String? = null, canvasId: String? = null, reservations: Boolean = false, pageId: String? = null,
         lending: LendingTarget? = null, activity: Boolean = false, commentThreadId: String? = null,
+        workspaceOnly: Boolean = false,
     ): PendingIntent {
         // M16c: the tap opens the notification's workspace first (WORKSPACES.md §7).
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -171,6 +174,7 @@ class Notifier(private val context: Context) {
             if (canvasId != null) putExtra(EXTRA_CANVAS_ID, canvasId)
             if (reservations) putExtra(EXTRA_RESERVATIONS, true)
             if (activity) putExtra(EXTRA_ACTIVITY, true)
+            if (workspaceOnly) putExtra(EXTRA_WORKSPACE_ONLY, true)
             if (pageId != null) putExtra(EXTRA_PAGE_ID, pageId)
             if (pageId != null && commentThreadId != null) putExtra(EXTRA_COMMENT_THREAD_ID, commentThreadId)
             if (lending != null) {
@@ -269,6 +273,8 @@ class Notifier(private val context: Context) {
         const val EXTRA_RESERVATIONS = "reservations"
         /** M192: the summary after a pause opens 「アクティビティ」. */
         const val EXTRA_ACTIVITY = "activity"
+        /** docs/PUSH_RELAY.md §4.4: open the workspace, nothing more. */
+        const val EXTRA_WORKSPACE_ONLY = "workspace_only"
         /** M172: an equipment notice, with its item and loan when it has them. */
         const val EXTRA_LENDING = "lending"
         const val EXTRA_LENDING_ITEM_ID = "lending_item_id"

@@ -344,6 +344,15 @@ final class ApiClient: SyncApi, DraftApi, ChannelLinksApi, ActivityApi, CanvasAp
         ]))
     }
 
+    /// The same on a server that pushes through the open relay (docs/PUSH_RELAY.md §4): the handle, never the token.
+    func updateDevice(relayHandle: PushRelayHandle) async throws -> DeviceOut {
+        try await request("PUT", "/api/v1/devices/current", body: .object([
+            "push_provider": .string("apns"),
+            "push_relay_handle": .string(relayHandle.handle),
+            "push_relay_tag": .string(relayHandle.tag),
+        ]))
+    }
+
     /// This session's device row gets this build's version (AppController.reportAppVersion); the push token stays.
     func updateAppVersion(_ version: String) async throws -> DeviceOut {
         try await request("PUT", "/api/v1/devices/current", body: .object(["app_version": .string(version)]))

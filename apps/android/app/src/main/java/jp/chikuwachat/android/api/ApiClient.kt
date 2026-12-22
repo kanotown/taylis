@@ -381,6 +381,14 @@ class ApiClient(
             put("push_token", pushToken?.let { JsonPrimitive(it) } ?: JsonNull)
         })
 
+    /** The same on a server that pushes through the open relay (docs/PUSH_RELAY.md §4): the handle, never the token. */
+    suspend fun updateDeviceRelay(handle: String, tag: String): DeviceOut =
+        request("PUT", "/api/v1/devices/current", buildJsonObject {
+            put("push_provider", "fcm")
+            put("push_relay_handle", handle)
+            put("push_relay_tag", tag)
+        })
+
     /** This session's device row gets this build's version (once per session start); the push token stays. */
     suspend fun updateAppVersion(version: String): DeviceOut =
         request("PUT", "/api/v1/devices/current", buildJsonObject { put("app_version", version) })
