@@ -217,7 +217,7 @@ Android：`AttendanceBadgeColorsTest`）：
   `PUT /admin/attendance/states/order {ids}`。ワークスペースの状態は 20 個まで。最後の 1 つは消せない（`409 attendance_last_state`）。
 - `PUT /admin/attendance/users/{user_id} {state_id, note?}`：ほかの人の状態を変える（監査 `attendance.set_by_admin`、source `admin`）。
 - 連携：`GET /admin/attendance/integrations`、`POST`（作成。受信を使うなら `inbound: true` で作るとトークンを 1 回だけ返す）、
-  `PATCH /{id} {name?, url?, secret_name?, enabled?}`、`DELETE /{id}`、`POST /{id}/token`（トークンを作り直す。前のものはすぐ無効）、
+  `PATCH /{id} {name?, url?, secret_name?, enabled?}`、`DELETE /{id}`、`POST /{id}/token`（トークンを作り直す。前のものはすぐ無効なので、画面は押したときに確かめる）、
   `DELETE /{id}/token`（受信をやめる）、`POST /{id}/test`（テスト送信。その場で送り、結果を返す。1 分 6 回）、
   `GET /{id}/deliveries`（最近の 50 件）。設定・状態・連携の変更はすべて監査に残す（秘密の値は残さない）。
 

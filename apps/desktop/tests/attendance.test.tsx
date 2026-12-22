@@ -274,6 +274,24 @@ describe("the admin tab", () => {
     expect(await screen.findByText("tya_secret")).toBeTruthy();
   });
 
+  it("asks before it regenerates a token: the current one stops at once", async () => {
+    const adminRotateAttendanceToken = vi.fn(async () => ({ token: "tya_new" }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      render(<AttendanceAdminTab controller={controllerFor(storeWith(board()), adminApi({ adminRotateAttendanceToken }), true)} />);
+      const rotate = await screen.findByRole("button", { name: "トークンを作り直す" });
+      fireEvent.click(rotate);
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("「研究室サイト」"));
+      expect(adminRotateAttendanceToken).not.toHaveBeenCalled();
+      confirm.mockReturnValue(true);
+      fireEvent.click(rotate);
+      expect(await screen.findByText("tya_new")).toBeTruthy();
+      expect(adminRotateAttendanceToken).toHaveBeenCalledWith("i1");
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
   it("off: only the switch", async () => {
     const api = adminApi({ adminAttendanceSettings: vi.fn(async () => ({ ...settings, enabled: false })) });
     render(<AttendanceAdminTab controller={controllerFor(storeWith(null), api, true)} />);

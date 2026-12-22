@@ -513,6 +513,7 @@ export const zhHans: Readonly<Record<MessageKey, string>> = {
   "attendanceAdmin.test": "发送测试",
   "attendanceAdmin.deliveries": "发送记录",
   "attendanceAdmin.rotateToken": "重新生成令牌",
+  "attendanceAdmin.rotateConfirm": "为“{name}”生成新令牌后，当前令牌将立即失效。在对方网站的设置中填入新令牌之前，来自该网站的更改将无法送达。要重新生成吗？",
   "attendanceAdmin.makeToken": "创建接收令牌",
   "attendanceAdmin.revokeToken": "停止接收",
   "attendanceAdmin.url": "发送地址 URL（可选）",

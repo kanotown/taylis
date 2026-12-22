@@ -513,6 +513,7 @@ export const en: Readonly<Record<MessageKey, string>> = {
   "attendanceAdmin.test": "Send a test",
   "attendanceAdmin.deliveries": "Deliveries",
   "attendanceAdmin.rotateToken": "Regenerate the token",
+  "attendanceAdmin.rotateConfirm": "A new token for “{name}” stops the current one at once. Changes from the other site do not arrive until its settings have the new token. Regenerate it?",
   "attendanceAdmin.makeToken": "Create an inbound token",
   "attendanceAdmin.revokeToken": "Stop receiving",
   "attendanceAdmin.url": "Webhook URL (optional)",

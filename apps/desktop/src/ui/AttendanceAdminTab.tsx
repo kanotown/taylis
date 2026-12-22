@@ -326,10 +326,14 @@ function Integrations({ controller }: { controller: AppController }) {
                     {t("attendanceAdmin.deliveries")}
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => {
-                  const out = await api.adminRotateAttendanceToken(row.id);
-                  setToken({ name: row.name, token: out.token });
-                })}>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
+                  // The current token stops at once: the other site is refused until it has the new one.
+                  if (row.inbound && !window.confirm(t("attendanceAdmin.rotateConfirm", { name: row.name }))) return;
+                  void run(async () => {
+                    const out = await api.adminRotateAttendanceToken(row.id);
+                    setToken({ name: row.name, token: out.token });
+                  });
+                }}>
                   <KeyRound size={14} /> {row.inbound ? t("attendanceAdmin.rotateToken") : t("attendanceAdmin.makeToken")}
                 </Button>
                 {row.inbound && (

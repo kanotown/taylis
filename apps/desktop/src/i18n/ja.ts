@@ -512,6 +512,7 @@ export const ja = {
   "attendanceAdmin.test": "テスト送信",
   "attendanceAdmin.deliveries": "配送の記録",
   "attendanceAdmin.rotateToken": "トークンを作り直す",
+  "attendanceAdmin.rotateConfirm": "「{name}」の新しいトークンを作ると、今のトークンはすぐに使えなくなります。連携先のサイトの設定に新しいトークンを入れるまで、そのサイトからの変更は届きません。作り直しますか？",
   "attendanceAdmin.makeToken": "受信トークンを作る",
   "attendanceAdmin.revokeToken": "受信をやめる",
   "attendanceAdmin.url": "送信先の URL（なくても可）",
