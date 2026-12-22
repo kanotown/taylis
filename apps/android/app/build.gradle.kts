@@ -55,8 +55,8 @@ android {
         targetSdk = 37
         // versionName: what people see (X.Y.Z, raised for a store release). versionCode: an integer Play needs to
         // grow with every upload (any track), raised by one per uploaded build (docs/STORE_RELEASE.md).
-        versionCode = 66
-        versionName = "1.1.6"
+        versionCode = 67
+        versionName = "1.1.7"
         // docs/PUSH_RELAY.md §4: the open push relay for servers without this app's FCM key. Only this address gets the
         // push token. Build your own app: your own relay, or "" (servers then need your own Firebase project).
         buildConfigField("String", "PUSH_RELAY_URL", "\"https://push.kano-lab.com\"")
