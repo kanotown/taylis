@@ -47,7 +47,7 @@ function usePendingAcks(controller: AppController, message: MessageState, enable
 
 /**
  * M15e, reworked 2026-10-05 (「確認を求める」 was easy to miss): a row of its own under the message,
- * 「確認のお願い · 3/8 人が確認 · 山田、佐藤…」 with a prominent 「確認する」 for a reader who has not yet. Once they have, the
+ * 「確認のお願い · 3/8 人が確認 · 山田、佐藤…」 with a prominent 「確認した」 for a reader who has not yet. Once they have, the
  * row starts with a green 「✓ 確認済み」 instead (a state, not a button) and ends with a quiet 「取り消す」: 「確認しました」 before
  * the press and a pressed 「確認済み」 after it read the same (2026-12-22). The author and an admin also see 「未確認 5 人」; the
  * count and that open the list (AcksDialog: who confirmed, who has not, the reminder). `readOnly` (a channel read before

@@ -39,7 +39,7 @@
     { "ja": "通話", "en": "Call", "zh-Hans": "通话", "note": "M117 (docs/CALLS.md): 通話を始める = Start a call / 发起通话, 参加する (a call) = Join / 加入" },
     { "ja": "予約投稿", "en": "Scheduled message", "zh-Hans": "定时消息" },
     { "ja": "定期投稿", "en": "Recurring post", "zh-Hans": "定期消息" },
-    { "ja": "確認を求める / 確認する / 確認済み", "en": "Ask for acknowledgement / Acknowledge / Acknowledged", "zh-Hans": "请求确认 / 确认 / 已确认" },
+    { "ja": "確認を求める / 確認した / 確認済み", "en": "Ask for acknowledgement / Acknowledge / Acknowledged", "zh-Hans": "请求确认 / 确认 / 已确认" },
     { "ja": "Times", "en": "Times", "zh-Hans": "Times", "note": "the personal times-channel feed; a name, not translated" },
     { "ja": "名簿", "en": "Roster", "zh-Hans": "名册" },
     { "ja": "検索", "en": "Search", "zh-Hans": "搜索" },

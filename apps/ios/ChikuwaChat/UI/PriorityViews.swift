@@ -15,7 +15,7 @@ struct PriorityLabelView: View {
     }
 }
 
-/// M15e: 「確認する」 for readers (a green 「確認済み」 once they have, with taking it back apart from it), and who has
+/// M15e: 「確認した」 for readers (a green 「確認済み」 once they have, with taking it back apart from it), and who has
 /// acknowledged so far.
 struct AckBarView: View {
     let message: MessageState
@@ -42,9 +42,12 @@ struct AckBarView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("確認を取り消す")
                 } else {
-                    Button { Task { await controller.toggleAck(message) } } label: { Text("確認する").bold().fixedSize() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                    // A key of its own: 「確認した」 is "Confirm" for equipment lending.
+                    Button { Task { await controller.toggleAck(message) } } label: {
+                        Text(tr(LocalizedStringResource("ack.acknowledge", defaultValue: "確認した"))).bold().fixedSize()  // i18n-ignore: keyed (ack.acknowledge)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                 }
             }
             if let present, !readOnly {

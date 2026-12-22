@@ -1038,7 +1038,7 @@
     <string name="preview_pane_loading_replies">返信を読み込んでいます…</string>
     <string name="preview_pane_the_original_message_is_not_in">元のメッセージはこのプレビューにありません</string>
     <string name="preview_pane_this_channel_is_archived_read_only">アーカイブされたチャンネルです（読むだけ）</string>
-    <string name="priority_views_acknowledge">確認する</string>
+    <string name="priority_views_acknowledge">確認した</string>
     <string name="priority_views_acknowledged">確認済み</string>
     <string name="priority_views_acknowledged_by">確認した人</string>
     <string name="priority_views_everyone_has_acknowledged">全員が確認しました</string>

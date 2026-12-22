@@ -44813,12 +44813,18 @@
         }
       }
     },
-    "確認する" : {
+    "ack.acknowledge" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Acknowledge"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認した"
           }
         },
         "zh-Hans" : {

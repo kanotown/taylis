@@ -58,7 +58,7 @@ fun PriorityLabel(priority: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * M15e: 「確認する」 for readers (a green 「確認済み」 once they have, with taking it back apart from it), and who has acknowledged so far. M27: the first names are on the line (「山田、佐藤 が確認」,
+ * M15e: 「確認した」 for readers (a green 「確認済み」 once they have, with taking it back apart from it), and who has acknowledged so far. M27: the first names are on the line (「山田、佐藤 が確認」,
  * then 「… ほか N 人が確認」); tapping it lists everyone, oldest first. `readOnly`: a channel only previewed (§7.6.1), where
  * nobody acknowledges. `version` keeps the names current.
  */
