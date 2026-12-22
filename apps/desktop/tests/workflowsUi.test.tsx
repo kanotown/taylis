@@ -432,7 +432,7 @@ describe("「投稿で確認を求める」 and the priority (request_ack, WORKF
     const seminar: WorkflowOut = { ...WORKFLOW, id: "w-seminar", name: "ゼミ案内", fields: [agree], template: "<!channel> 明日はゼミです\n読んだ：{{同意}}", request_ack: true, priority: "urgent" };
     render(<WorkflowRunDialog controller={controller} workflow={seminar} onClose={() => {}} />);
     const dialog = within(screen.getByRole("dialog", { name: "🙇 ゼミ案内" }));
-    expect(dialog.getByText("この投稿はメンバーに確認（「確認しました」）を求めます")).toBeTruthy();
+    expect(dialog.getByText("この投稿はメンバーに確認を求めます")).toBeTruthy();
     expect(dialog.getByText("重要度：緊急")).toBeTruthy();
     const box = dialog.getByLabelText(/資料を読んだ/) as HTMLInputElement;
     expect(box.type).toBe("checkbox");

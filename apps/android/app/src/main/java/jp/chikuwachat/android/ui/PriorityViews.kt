@@ -12,13 +12,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,7 +58,7 @@ fun PriorityLabel(priority: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * M15e: 「確認しました」 for readers, and who has acknowledged so far. M27: the first names are on the line (「山田、佐藤 が確認」,
+ * M15e: 「確認する」 for readers (a green 「確認済み」 once they have, with taking it back apart from it), and who has acknowledged so far. M27: the first names are on the line (「山田、佐藤 が確認」,
  * then 「… ほか N 人が確認」); tapping it lists everyone, oldest first. `readOnly`: a channel only previewed (§7.6.1), where
  * nobody acknowledges. `version` keeps the names current.
  */
@@ -68,10 +70,15 @@ fun AckBar(message: MessageState, store: Store, controller: AppController, versi
     val people = remember(version, message.acks) { PeopleText.people(store, message.acks.map { it.userId }) }
     var showNames by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        if (!own && !readOnly) {
-            OutlinedButton(onClick = { controller.scope.launch { controller.toggleAck(message) } }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
-                Icon(Icons.Outlined.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp), tint = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(if (mine) stringResource(R.string.priority_views_acknowledged) else stringResource(R.string.priority_views_acknowledge), style = MaterialTheme.typography.labelMedium)
+        if (!own && !readOnly && mine) {
+            Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = DONE_GREEN)
+            Text(stringResource(R.string.priority_views_acknowledged), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = DONE_GREEN, modifier = Modifier.padding(start = 4.dp))
+            IconButton(onClick = { controller.scope.launch { controller.toggleAck(message) } }) {
+                Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = stringResource(R.string.priority_views_undo_acknowledgement), modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else if (!own && !readOnly) {
+            Button(onClick = { controller.scope.launch { controller.toggleAck(message) } }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp)) {
+                Text(stringResource(R.string.priority_views_acknowledge), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
         }
         // M28c: a 48 dp touch target around the names line (the row's layout is unchanged).

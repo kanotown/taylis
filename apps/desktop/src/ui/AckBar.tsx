@@ -1,4 +1,4 @@
-import { Check, CheckCheck, CheckCircle2 } from "lucide-react";
+import { CheckCheck, CheckCircle2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { AppController } from "../state/app";
@@ -47,8 +47,9 @@ function usePendingAcks(controller: AppController, message: MessageState, enable
 
 /**
  * M15e, reworked 2026-10-05 (「確認を求める」 was easy to miss): a row of its own under the message,
- * 「✓ 確認のお願い · 3/8 人が確認 · 山田、佐藤…」 with a prominent 「確認しました」 for a reader who has not yet (「確認済み」,
- * pressed, once they have; a second press takes it back, as before). The author and an admin also see 「未確認 5 人」; the
+ * 「確認のお願い · 3/8 人が確認 · 山田、佐藤…」 with a prominent 「確認する」 for a reader who has not yet. Once they have, the
+ * row starts with a green 「✓ 確認済み」 instead (a state, not a button) and ends with a quiet 「取り消す」: 「確認しました」 before
+ * the press and a pressed 「確認済み」 after it read the same (2026-12-22). The author and an admin also see 「未確認 5 人」; the
  * count and that open the list (AcksDialog: who confirmed, who has not, the reminder). `readOnly` (a channel read before
  * joining): the count and names only. The server's rules are unchanged.
  */
@@ -80,9 +81,15 @@ export function AckBar({ controller, message, readOnly }: { controller: AppContr
         state === "todo" && !readOnly ? "border-accent/40 bg-accent-soft" : "border-line bg-panel",
       )}
     >
-      <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-accent">
-        <CheckCircle2 size={14} aria-hidden /> {t("reminders.ack")}
-      </span>
+      {state === "done" ? (
+        <span data-ack-done="" className="inline-flex shrink-0 items-center gap-1 font-semibold text-success">
+          <CheckCircle2 size={16} aria-hidden /> {t("ack.done")}
+        </span>
+      ) : (
+        <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-accent">
+          <CheckCheck size={14} aria-hidden /> {t("reminders.ack")}
+        </span>
+      )}
       {readOnly ? (
         <span className="flex min-w-0 items-center gap-1">{count}</span>
       ) : (
@@ -107,15 +114,13 @@ export function AckBar({ controller, message, readOnly }: { controller: AppContr
       {!own && !readOnly && (
         <button
           type="button"
-          aria-pressed={mine}
-          title={mine ? t("ack.undoTitle") : undefined}
           className={cn(
-            "ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
-            mine ? "border border-accent/40 bg-canvas text-accent hover:bg-accent-soft" : "bg-accent-solid text-white shadow-sm hover:bg-accent-solid/90",
+            "ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+            mine ? "font-medium text-muted hover:bg-ink/6 hover:text-ink" : "bg-accent-solid font-semibold text-white shadow-sm hover:bg-accent-solid/90",
           )}
           onClick={() => void controller.toggleAck(message)}
         >
-          {mine ? <Check size={14} aria-hidden /> : <CheckCheck size={14} aria-hidden />} {mine ? t("ack.done") : t("ack.ack")}
+          {mine ? t("ack.undo") : t("ack.ack")}
         </button>
       )}
       {listOpen && <AcksDialog controller={controller} message={message} readOnly={readOnly} onClose={() => setListOpen(false)} />}

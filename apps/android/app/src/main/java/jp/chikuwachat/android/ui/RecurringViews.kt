@@ -95,7 +95,7 @@ import androidx.compose.ui.res.stringResource
 
 /** The chip's 「未提出」 before the due time (amber, as on the desktop); red once it has passed. */
 private val AMBER = Color(0xFFF59E0B)
-private val DONE_GREEN = Color(0xFF34C759)
+internal val DONE_GREEN = Color(0xFF34C759)
 
 /**
  * L6 (M60, RECURRING.md §5): under a collecting post, 「提出 7/10 · 締切 10/9 (金) 18:00」 with 「未提出」 (amber; red after

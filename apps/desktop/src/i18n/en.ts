@@ -2922,7 +2922,7 @@ export const en: Readonly<Record<MessageKey, string>> = {
   "ack.who": "Acknowledged by ({count})",
   "ack.pending": "{count} not yet",
   "ack.all": "Everyone acknowledged",
-  "ack.undoTitle": "Press again to undo",
+  "ack.undo": "Undo",
   "ack.done": "Acknowledged",
   "ack.ack": "Acknowledge",
   "color.gray": "Gray",

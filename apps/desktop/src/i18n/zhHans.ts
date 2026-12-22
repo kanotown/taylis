@@ -2922,7 +2922,7 @@ export const zhHans: Readonly<Record<MessageKey, string>> = {
   "ack.who": "已确认的人（{count} 人）",
   "ack.pending": "未确认 {count} 人",
   "ack.all": "所有人都已确认",
-  "ack.undoTitle": "再次点击即可撤销",
+  "ack.undo": "撤销",
   "ack.done": "已确认",
   "ack.ack": "确认",
   "color.gray": "灰色",

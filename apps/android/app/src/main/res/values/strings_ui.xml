@@ -1038,14 +1038,15 @@
     <string name="preview_pane_loading_replies">返信を読み込んでいます…</string>
     <string name="preview_pane_the_original_message_is_not_in">元のメッセージはこのプレビューにありません</string>
     <string name="preview_pane_this_channel_is_archived_read_only">アーカイブされたチャンネルです（読むだけ）</string>
-    <string name="priority_views_acknowledge">" 確認しました"</string>
-    <string name="priority_views_acknowledged">" 確認済み"</string>
+    <string name="priority_views_acknowledge">確認する</string>
+    <string name="priority_views_acknowledged">確認済み</string>
     <string name="priority_views_acknowledged_by">確認した人</string>
     <string name="priority_views_everyone_has_acknowledged">全員が確認しました</string>
     <string name="priority_views_important">" 重要"</string>
     <string name="priority_views_no_one_has_acknowledged_yet">まだ誰も確認していません</string>
     <string name="priority_views_pending">未確認</string>
     <string name="priority_views_remind_those_who_havent_acknowledged">未確認の人にリマインド</string>
+    <string name="priority_views_undo_acknowledgement">確認を取り消す</string>
     <string name="priority_views_urgent">" 緊急"</string>
     <string name="profile_dialog_block">ブロック</string>
     <string name="profile_dialog_blocked_their_messages_are_collapsed_and">ブロック中（メッセージは折りたたまれ、通知されません）</string>

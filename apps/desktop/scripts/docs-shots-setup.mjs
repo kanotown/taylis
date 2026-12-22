@@ -122,7 +122,7 @@ if (meeting && !workflows.some((w) => w.name === "ゼミの案内")) {
   await api("POST", "/workflows", {
     name: "ゼミの案内",
     emoji: "📣",
-    description: "次の研究ミーティングの案内を出します。全員に「確認しました」を押してもらいます。",
+    description: "次の研究ミーティングの案内を出します。全員に「確認する」を押してもらいます。",
     channel_id: meeting,
     fields: [
       { key: "日時", label: "日時", type: "datetime", required: true, default: { kind: "next_weekday", weekday: 0, time: "10:00" } },

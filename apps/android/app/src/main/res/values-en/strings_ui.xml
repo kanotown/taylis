@@ -1044,14 +1044,15 @@
     <string name="preview_pane_loading_replies">Loading replies…</string>
     <string name="preview_pane_the_original_message_is_not_in">The original message is not in this preview</string>
     <string name="preview_pane_this_channel_is_archived_read_only">This channel is archived (read-only)</string>
-    <string name="priority_views_acknowledge">" Acknowledge"</string>
-    <string name="priority_views_acknowledged">" Acknowledged"</string>
+    <string name="priority_views_acknowledge">Acknowledge</string>
+    <string name="priority_views_acknowledged">Acknowledged</string>
     <string name="priority_views_acknowledged_by">Acknowledged by</string>
     <string name="priority_views_everyone_has_acknowledged">Everyone has acknowledged</string>
     <string name="priority_views_important">" Important"</string>
     <string name="priority_views_no_one_has_acknowledged_yet">No one has acknowledged yet</string>
     <string name="priority_views_pending">Pending</string>
     <string name="priority_views_remind_those_who_havent_acknowledged">Remind those who haven\'t acknowledged</string>
+    <string name="priority_views_undo_acknowledgement">Undo acknowledgement</string>
     <string name="priority_views_urgent">" Urgent"</string>
     <string name="profile_dialog_block">Block</string>
     <string name="profile_dialog_blocked_their_messages_are_collapsed_and">Blocked (their messages are collapsed and don\'t notify you)</string>

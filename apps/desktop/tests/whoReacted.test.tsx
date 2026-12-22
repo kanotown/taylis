@@ -128,7 +128,7 @@ describe("リアクションした人 (M27)", () => {
 
 
 describe("確認のお願い (M27, its own row since 2026-10-05)", () => {
-  it("a reader who has not confirmed: the tinted row, 「0/2 人が確認」 and a prominent 「確認しました」", async () => {
+  it("a reader who has not confirmed: the tinted row, 「0/2 人が確認」 and a prominent 「確認する」", async () => {
     touchScreen(false);
     const w = world();
     const row = w.ackRow();
@@ -138,8 +138,8 @@ describe("確認のお願い (M27, its own row since 2026-10-05)", () => {
     // Before the server says who is pending, no total.
     expect(within(row).getByText("まだ誰も確認していません")).toBeTruthy();
     expect(await within(row).findByText("0/2 人が確認")).toBeTruthy();
-    const confirm = within(row).getByRole("button", { name: "確認しました" });
-    expect(confirm.getAttribute("aria-pressed")).toBe("false");
+    expect(within(row).queryByText("確認済み")).toBeNull();
+    const confirm = within(row).getByRole("button", { name: "確認する" });
     expect(confirm.className).toContain("bg-accent-solid");
     fireEvent.click(confirm);
     expect(w.controller.toggleAck).toHaveBeenCalledTimes(1);
@@ -149,15 +149,18 @@ describe("確認のお願い (M27, its own row since 2026-10-05)", () => {
     expect(w.controller.ackPending).toHaveBeenCalledWith(expect.objectContaining({ id: w.message.id }), { quiet: true });
   });
 
-  it("once I have: 「確認済み」 pressed, the count and names, and a click lists all of them, oldest first", async () => {
+  it("once I have: a green 「確認済み」 that is not a button, 「取り消す」 apart from it, the count and names, and a click lists all of them, oldest first", async () => {
     touchScreen(false);
     const w = world();
     w.acknowledge([2, 0]);
     const row = w.ackRow();
     expect(row.getAttribute("data-ack-row")).toBe("done");
     expect(row.className).not.toContain("bg-accent-soft");
-    const done = within(row).getByRole("button", { name: "確認済み" });
-    expect(done.getAttribute("aria-pressed")).toBe("true");
+    expect(within(row).getByText("確認済み").className).toContain("text-success");
+    expect(within(row).queryByRole("button", { name: "確認済み" })).toBeNull();
+    expect(within(row).queryByRole("button", { name: "確認する" })).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "取り消す" }));
+    expect(w.controller.toggleAck).toHaveBeenCalledTimes(1);
     expect(await within(row).findByText("2/4 人が確認")).toBeTruthy();
     const count = within(row).getByRole("button", { name: "確認した人（2 人）" });
     expect(count.textContent).toBe("2/4 人が確認· Carol、Alice");
@@ -179,19 +182,19 @@ describe("確認のお願い (M27, its own row since 2026-10-05)", () => {
     const w = world({ meIndex: 1 });
     const row = w.ackRow();
     expect(row.getAttribute("data-ack-row")).toBe("author");
-    expect(within(row).queryByRole("button", { name: /確認しました|確認済み/ })).toBeNull();
+    expect(within(row).queryByRole("button", { name: /確認する|取り消す/ })).toBeNull();
     fireEvent.click(await within(row).findByRole("button", { name: "未確認 2 人" }));
     const list = screen.getByRole("dialog", { name: "確認した人" });
     expect(await within(list).findByText("未確認 2 人")).toBeTruthy();
     expect(within(list).getByRole("button", { name: "未確認の人にリマインド" })).toBeTruthy();
   });
 
-  it("an admin who is a reader: both 「確認しました」 and 「未確認 N 人」", async () => {
+  it("an admin who is a reader: both 「確認する」 and 「未確認 N 人」", async () => {
     touchScreen(false);
     const w = world({ isAdmin: true });
     const row = w.ackRow();
     expect(await within(row).findByRole("button", { name: "未確認 2 人" })).toBeTruthy();
-    expect(within(row).getByRole("button", { name: "確認しました" })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "確認する" })).toBeTruthy();
   });
 
   it("「まだ誰も確認していません」 opens the list too, with who has not confirmed (M31)", async () => {

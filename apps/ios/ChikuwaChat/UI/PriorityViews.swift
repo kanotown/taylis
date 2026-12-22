@@ -15,7 +15,8 @@ struct PriorityLabelView: View {
     }
 }
 
-/// M15e: 「確認しました」 for readers, and who has acknowledged so far.
+/// M15e: 「確認する」 for readers (a green 「確認済み」 once they have, with taking it back apart from it), and who has
+/// acknowledged so far.
 struct AckBarView: View {
     let message: MessageState
     @Bindable var controller: AppController
@@ -31,12 +32,20 @@ struct AckBarView: View {
         let names = message.acks.map { store.users[$0.userId]?.displayName ?? "?" }
         HStack(spacing: 8) {
             if !own && !readOnly {
-                Button { Task { await controller.toggleAck(message) } } label: {
-                    Label(mine ? "確認済み" : "確認しました", systemImage: "checkmark.circle")
+                if mine {
+                    Label("確認済み", systemImage: "checkmark.circle.fill")
+                        .font(.caption.bold()).foregroundStyle(.green).fixedSize()
+                    Button { Task { await controller.toggleAck(message) } } label: {
+                        Image(systemName: "arrow.uturn.backward").font(.caption).foregroundStyle(.secondary)
+                            .padding(6).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("確認を取り消す")
+                } else {
+                    Button { Task { await controller.toggleAck(message) } } label: { Text("確認する").bold().fixedSize() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
                 }
-                .buttonStyle(.bordered)
-                .tint(mine ? Color.accentColor : Color.secondary)
-                .controlSize(.mini)
             }
             if let present, !readOnly {
                 // L4: who has and who has not, and (for the author) a reminder to the rest.
