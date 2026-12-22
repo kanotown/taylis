@@ -1189,6 +1189,27 @@ export interface paths {
         patch: operations["update_settings_api_v1_admin_lending_settings_patch"];
         trace?: never;
     };
+    "/api/v1/admin/push-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Push Status
+         * @description How this server sends pushes to phones, and what the open relay last refused
+         *     (docs/PUSH_RELAY.md §4.8). Reads only; asks nobody.
+         */
+        get: operations["get_push_status_api_v1_admin_push_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reports": {
         parameters: {
             query?: never;
@@ -19408,6 +19429,33 @@ export interface components {
             url: string;
         };
         /**
+         * PushStatusOut
+         * @description GET /admin/push-status: how this server reaches phones (docs/PUSH_RELAY.md §4.8).
+         */
+        PushStatusOut: {
+            /** Android */
+            android: boolean;
+            /** Ios */
+            ios: boolean;
+            /** Last Sent At */
+            last_sent_at?: string | null;
+            /** Phones Ready */
+            phones_ready: number;
+            /** Phones Waiting */
+            phones_waiting: number;
+            /** Problem */
+            problem?: ("ended" | "refused" | "busy" | "unreachable") | null;
+            /** Problem Since */
+            problem_since?: string | null;
+            /** Relay Url */
+            relay_url?: string | null;
+            /**
+             * Route
+             * @enum {string}
+             */
+            route: "own" | "relay" | "open_relay" | "off";
+        };
+        /**
          * QuietHours
          * @description A daily window (in the user's zone) during which pushes are held back (M12c).
          */
@@ -25431,6 +25479,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_push_status_api_v1_admin_push_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushStatusOut"];
                 };
             };
         };

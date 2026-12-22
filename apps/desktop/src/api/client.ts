@@ -10,7 +10,7 @@ import type { MySitesOut, SiteCreate, SiteGateKeyOut, SiteGateSettingsOut, SiteG
 import type { PageActivityPage, PageInfoOut, WikiCommentCreate, WikiCommentsOut, WikiCommentThread, WikiFavoritesOut, WikiFollowOut, WikiRecentOut } from "./types";
 import type { McpOAuthRedirectOut, McpOAuthRequestOut, McpScope, McpStatusOut, McpTokenCreate, McpTokenCreated, McpTokenOut } from "./types";
 import type { SendOptions } from "../sync/types";
-import type { PresenceUpdate, TestNotificationOut } from "./types";
+import type { PresenceUpdate, PushStatusOut, TestNotificationOut } from "./types";
 import type { AccountDeletion, AdminReportOut, BlockOut, BlockStateOut, GeneralReportAck, GeneralReportCreate, ReportAck, ReportCreate } from "./types";
 import type { AnalyticsMembersOut, AnalyticsMembersQuery, AnalyticsOverviewOut } from "./types";
 import type { DriveChannelPostsOut, DriveChildrenOut, DriveCopyResultsOut, DriveDownloadTicketOut, DriveLocationUsageOut, DriveUsageOut, DriveVersionListOut, DriveZipOut, DriveItemDetailOut, DriveItemOut, DriveLocationListOut, DriveLocationOut, DrivePreviewOut, DriveResultsOut, DriveSearchOut, DriveSearchOrigin, DriveImpactOut, DriveMessageFilesOut, DriveTrashOut, DriveUploadCompleteOut, DriveUploadCreate, DriveUploadListOut, DriveUploadOut, DriveUploadPartOut, DriveUploadPatch } from "./types";
@@ -1856,6 +1856,11 @@ export class ApiClient {
   /** `month` "YYYY-MM"; this month when left out. */
   adminAiUsage(month?: string): Promise<AiUsageOut> {
     return this.request("GET", `/api/v1/admin/ai/usage${month ? `?month=${encodeURIComponent(month)}` : ""}`);
+  }
+
+  /** docs/PUSH_RELAY.md §4.8: how this server reaches phones (404 on a server before it). */
+  adminPushStatus(): Promise<PushStatusOut> {
+    return this.request("GET", "/api/v1/admin/push-status");
   }
 
   /** M88 (docs/MEMBERSHIP.md §3): 「参加・退出の表示」 and 「参加前にチャンネルの中を見られる」 (404 on a server before it). */

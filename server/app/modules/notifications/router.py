@@ -5,12 +5,13 @@ from fastapi import APIRouter, Request
 
 from app.core.db import Db
 from app.core.errors import AppError, request_locale
-from app.modules.auth.deps import CurrentUser
+from app.modules.auth.deps import CurrentUser, WorkspaceAdmin
 from app.modules.auth.models import UserSession
-from app.modules.notifications import push_test, service
+from app.modules.notifications import push_status, push_test, service
 from app.modules.notifications.schemas import (
     NotificationPreferenceIn,
     NotificationPreferenceOut,
+    PushStatusOut,
     TestNotificationOut,
 )
 
@@ -24,6 +25,14 @@ async def set_preference(
     channel_id: UUID, user: CurrentUser, body: NotificationPreferenceIn, db: Db
 ) -> NotificationPreferenceOut:
     return await service.set_preference(db, user, channel_id, body)
+
+
+@router.get("/admin/push-status", response_model=PushStatusOut, tags=["admin"])
+async def get_push_status(_: WorkspaceAdmin, request: Request, db: Db) -> PushStatusOut:
+    """How this server sends pushes to phones, and what the open relay last refused
+    (docs/PUSH_RELAY.md §4.8). Reads only; asks nobody."""
+    state = request.app.state
+    return await push_status.push_status(db, state.push_providers, state.settings)
 
 
 @router.post("/users/me/test-notification", response_model=TestNotificationOut)

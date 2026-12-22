@@ -119,3 +119,25 @@ class TestNotificationOut(BaseModel):
     dnd_active: bool
     sent_count: int
     devices: list[TestNotificationDevice]
+
+
+class PushStatusOut(BaseModel):
+    """GET /admin/push-status: how this server reaches phones (docs/PUSH_RELAY.md §4.8)."""
+
+    # own: this server's APNs / FCM keys; relay: through a trusted server (§2); open_relay: fixed
+    # texts through the open relay (§4); off: nothing is sent.
+    route: Literal["own", "relay", "open_relay", "off"]
+    ios: bool
+    android: bool
+    # The relay's address (relay and open_relay).
+    relay_url: str | None = None
+    # Phones of signed-in people that can get a push now, and those that cannot yet (the OS
+    # permission is off, or an app too old for this server's way of pushing).
+    phones_ready: int
+    phones_waiting: int
+    last_sent_at: datetime | None = None
+    # open_relay only: what the relay last answered instead of taking a push. ended: the service is
+    # over; refused: this server's requests are not accepted (its clock, a block); busy: over a
+    # limit or paused; unreachable. Null: no trouble since this server started.
+    problem: Literal["ended", "refused", "busy", "unreachable"] | None = None
+    problem_since: datetime | None = None

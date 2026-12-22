@@ -7,6 +7,7 @@ import type { AppController } from "../state/app";
 import { fullTimestamp } from "./format";
 import { Button, cn, Input } from "./primitives";
 import { WorkspaceIcon } from "./workspaceIcons";
+import { PushStatusSection } from "./PushStatusSection";
 import { WorkspacePlacesSection } from "./WorkspacePlacesSection";
 import { t } from "../i18n";
 
@@ -100,6 +101,7 @@ export function WorkspaceSettingsTab({ controller }: { controller: AppController
         />
       </label>
       <WorkspacePlacesSection controller={controller} settings={settings} onSaved={setSettings} />
+      <PushStatusSection controller={controller} />
       </>
       )}
       {controller.can("channels.manage") && <DefaultChannelsSection controller={controller} settings={settings} onSaved={setSettings} />}

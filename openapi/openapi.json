@@ -26107,6 +26107,98 @@
         "title": "PushRelayOut",
         "type": "object"
       },
+      "PushStatusOut": {
+        "description": "GET /admin/push-status: how this server reaches phones (docs/PUSH_RELAY.md §4.8).",
+        "properties": {
+          "android": {
+            "title": "Android",
+            "type": "boolean"
+          },
+          "ios": {
+            "title": "Ios",
+            "type": "boolean"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          },
+          "phones_ready": {
+            "title": "Phones Ready",
+            "type": "integer"
+          },
+          "phones_waiting": {
+            "title": "Phones Waiting",
+            "type": "integer"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ended",
+                  "refused",
+                  "busy",
+                  "unreachable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "problem_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem Since"
+          },
+          "relay_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relay Url"
+          },
+          "route": {
+            "enum": [
+              "own",
+              "relay",
+              "open_relay",
+              "off"
+            ],
+            "title": "Route",
+            "type": "string"
+          }
+        },
+        "required": [
+          "route",
+          "ios",
+          "android",
+          "phones_ready",
+          "phones_waiting"
+        ],
+        "title": "PushStatusOut",
+        "type": "object"
+      },
       "QuietHours": {
         "additionalProperties": false,
         "description": "A daily window (in the user's zone) during which pushes are held back (M12c).",
@@ -40173,6 +40265,34 @@
         "summary": "Update Settings",
         "tags": [
           "lending",
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/push-status": {
+      "get": {
+        "description": "How this server sends pushes to phones, and what the open relay last refused\n(docs/PUSH_RELAY.md §4.8). Reads only; asks nobody.",
+        "operationId": "get_push_status_api_v1_admin_push_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Push Status",
+        "tags": [
+          "notifications",
           "admin"
         ]
       }

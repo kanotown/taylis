@@ -666,6 +666,8 @@ export interface WikiEdited {
 }
 /** POST /users/me/test-notification (PUSH_NOTIFICATIONS.md §15): what happened on each device of mine. */
 export type TestNotificationOut = components["schemas"]["TestNotificationOut"];
+/** docs/PUSH_RELAY.md §4.8: how the server reaches phones (404 on a server before it). */
+export type PushStatusOut = components["schemas"]["PushStatusOut"];
 export type TestNotificationDevice = components["schemas"]["TestNotificationDevice"];
 /** notification.test (to me only): a test notification was asked for; `device_id` is the device that asked. */
 export interface NotificationTest {

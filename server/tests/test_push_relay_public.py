@@ -559,3 +559,83 @@ async def test_a_failed_push_covers_nothing_and_routes_are_not_mixed(
     await _plan(db, device, 3, badge=3)
     await PushSender(app.state.db, {"apns": direct}).process_batch()
     assert direct.sent == [] and (await _statuses(db))[2][:2] == ("skipped", "push_route_changed")
+
+
+async def test_the_administrators_see_how_phones_are_reached(
+    app: FastAPI, client: AsyncClient, db: AsyncSession, test_settings: Settings
+) -> None:
+    await make_user(db, "root", password=PASSWORD, role="admin")
+    await make_user(db, "alice", password=PASSWORD)
+    root = bearer(await login(client, "root"))
+    alice = bearer(await login(client, "alice"))
+    path = f"{API}/admin/push-status"
+    assert (await client.get(path, headers=alice)).status_code == 403
+
+    async def status() -> dict[str, Any]:
+        response = await client.get(path, headers=root)
+        assert response.status_code == 200, response.text
+        result: dict[str, Any] = response.json()
+        return result
+
+    def use(**extra: Any) -> None:
+        app.state.settings = test_settings.model_copy(update=extra)
+
+    use(push_apns_enabled=False, push_fcm_enabled=False)
+    off = await status()
+    assert (off["route"], off["ios"], off["android"], off["phones_waiting"]) == (
+        "off",
+        False,
+        False,
+        0,
+    )
+    use(push_apns_enabled=True, push_fcm_enabled=False)
+    own = await status()
+    assert (own["route"], own["ios"], own["android"], own["relay_url"]) == (
+        "own",
+        True,
+        False,
+        None,
+    )
+
+    # Through the open relay: a phone is ready once it holds a handle, not a token.
+    phones = list((await db.execute(select(Device).order_by(Device.created_at))).scalars())
+    for phone, tag in zip(phones, (None, "T" * 43), strict=True):
+        phone.platform, phone.push_provider = "ios", "apns"
+        phone.push_token, phone.push_relay_tag = f"trh1.{phone.id}", tag
+    await db.commit()
+    use(push_relay_public=True)
+    answers: list[httpx.Response | None] = []
+
+    def relay(request: httpx.Request) -> httpx.Response:
+        answer = answers.pop(0)
+        if answer is None:
+            raise httpx.ConnectError("down")
+        return answer
+
+    mock = httpx.AsyncClient(transport=httpx.MockTransport(relay))
+    providers = {
+        name: PublicRelayPushProvider(name, settings=app.state.settings, client=mock)
+        for name in ("apns", "fcm")
+    }
+    app.state.push_providers = providers
+
+    async def send(answer: httpx.Response | None, provider: str = "apns") -> dict[str, Any]:
+        answers.append(answer)
+        await providers[provider].send(phones[1], {"kind": "message"})
+        return await status()
+
+    fresh = await status()
+    assert (fresh["route"], fresh["relay_url"]) == ("open_relay", "https://push.kano-lab.com")
+    assert (fresh["phones_ready"], fresh["phones_waiting"]) == (1, 1)
+    assert (fresh["problem"], fresh["last_sent_at"]) == (None, None)
+
+    sent = httpx.Response(200, json={"outcome": "sent", "detail": None, "retry_after": None})
+    assert (await send(sent))["last_sent_at"] is not None
+    down = await send(None)
+    assert down["problem"] == "unreachable" and down["problem_since"]
+    assert (await send(None))["problem_since"] == down["problem_since"]
+    assert (await send(httpx.Response(401)))["problem"] == "refused"
+    assert (await send(httpx.Response(429)))["problem"] == "busy"
+    # The relay is one: an answer for Android ends the trouble an iPhone's push met.
+    assert (await send(sent, "fcm"))["problem"] is None
+    assert (await send(httpx.Response(410)))["problem"] == "ended"
