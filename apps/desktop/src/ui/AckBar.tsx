@@ -77,45 +77,48 @@ export function AckBar({ controller, message, readOnly }: { controller: AppContr
       aria-label={t("reminders.ack")}
       data-ack-row={state}
       className={cn(
-        "mt-1.5 flex min-w-0 max-w-xl flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border px-2.5 py-1.5 text-xs",
+        "mt-1.5 flex min-w-0 max-w-xl items-center gap-x-2 rounded-lg border px-2.5 py-1.5 text-xs",
         state === "todo" && !readOnly ? "border-accent/40 bg-accent-soft" : "border-line bg-panel",
       )}
     >
-      {state === "done" ? (
-        <span data-ack-done="" className="inline-flex shrink-0 items-center gap-1 font-semibold text-success">
-          <CheckCircle2 size={16} aria-hidden /> {t("ack.done")}
-        </span>
-      ) : (
-        <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-accent">
-          <CheckCheck size={14} aria-hidden /> {t("reminders.ack")}
-        </span>
-      )}
-      {readOnly ? (
-        <span className="flex min-w-0 items-center gap-1">{count}</span>
-      ) : (
-        <HoverList content={names.join("、")}>
-          <button
-            type="button"
-            data-ack-count=""
-            className="flex min-w-0 items-center gap-1 rounded text-left hover:underline"
-            aria-label={acks.length > 0 ? t("ack.who", { count: acks.length }) : undefined}
-            onClick={() => setListOpen(true)}
-          >
-            {count}
+      {/* Only the texts wrap in a narrow row: the button keeps its place at the end, before and after the press. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
+        {state === "done" ? (
+          <span data-ack-done="" className="inline-flex shrink-0 items-center gap-1 font-semibold text-success">
+            <CheckCircle2 size={16} aria-hidden /> {t("ack.done")}
+          </span>
+        ) : (
+          <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-accent">
+            <CheckCheck size={14} aria-hidden /> {t("reminders.ack")}
+          </span>
+        )}
+        {readOnly ? (
+          <span className="flex min-w-0 items-center gap-1">{count}</span>
+        ) : (
+          <HoverList content={names.join("、")}>
+            <button
+              type="button"
+              data-ack-count=""
+              className="flex min-w-0 items-center gap-1 rounded text-left hover:underline"
+              aria-label={acks.length > 0 ? t("ack.who", { count: acks.length }) : undefined}
+              onClick={() => setListOpen(true)}
+            >
+              {count}
+            </button>
+          </HoverList>
+        )}
+        {canChase && pending && pending.length > 0 && (
+          <button type="button" data-ack-pending="" className="inline-flex shrink-0 items-center gap-1 rounded font-medium text-ink hover:underline" onClick={() => setListOpen(true)}>
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-warning" />{t("ack.pending", { count: pending.length })}
           </button>
-        </HoverList>
-      )}
-      {canChase && pending && pending.length > 0 && (
-        <button type="button" data-ack-pending="" className="inline-flex shrink-0 items-center gap-1 rounded font-medium text-ink hover:underline" onClick={() => setListOpen(true)}>
-          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-warning" />{t("ack.pending", { count: pending.length })}
-        </button>
-      )}
-      {pending && pending.length === 0 && acks.length > 0 && <span className="shrink-0 font-medium text-muted">{t("ack.all")}</span>}
+        )}
+        {pending && pending.length === 0 && acks.length > 0 && <span className="shrink-0 font-medium text-muted">{t("ack.all")}</span>}
+      </div>
       {!own && !readOnly && (
         <button
           type="button"
           className={cn(
-            "ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
+            "inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50",
             mine ? "font-medium text-muted hover:bg-ink/6 hover:text-ink" : "bg-accent-solid font-semibold text-white shadow-sm hover:bg-accent-solid/90",
           )}
           onClick={() => void controller.toggleAck(message)}
