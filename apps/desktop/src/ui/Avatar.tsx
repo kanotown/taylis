@@ -31,9 +31,12 @@ export function Avatar({ id, name, size = 36, className, presence, presenceClass
   const overhang = -presenceOverhang(size, dot);
   const picture = useAvatar(id);
   const offline = presence === "offline";
-  // The hole: a circle the dot's size (its 2 px border included) centred where the dot is.
+  // The hole: a circle the dot's size (its ring included) centred where the dot is. Only percentages: WKWebView keeps a
+  // gradient's px lengths as they were at the zoom it was first drawn at, so after ⌘ + / ⌘ - a hole given in px stayed
+  // behind while the dot moved (2026-12-23). `farthest-side` makes the circle's 100 % the distance to the left edge.
   const centre = size - overhang - dot / 2;
-  const hole = `radial-gradient(circle at ${centre}px ${centre}px, transparent ${dot / 2}px, #000 ${dot / 2 + 0.5}px)`;
+  const at = `${(centre / size) * 100}%`;
+  const hole = `radial-gradient(circle farthest-side at ${at} ${at}, transparent ${(dot / 2 / centre) * 100}%, #000 ${((dot / 2 + 0.5) / centre) * 100}%)`;
   const cut = presence && (presenceCutout || offline) ? { maskImage: hole, WebkitMaskImage: hole } : undefined;
   return (
     // A rounded square (Slack) unless the caller sets its own radius; the picture and initials inherit it. `className` is

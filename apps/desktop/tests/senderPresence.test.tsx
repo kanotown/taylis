@@ -107,6 +107,8 @@ describe("the presence dot on a message's sender", () => {
     expect(ring.style.borderWidth).toBe("2px");
     const picture = ring.closest("[aria-hidden]")!.firstElementChild as HTMLElement;
     expect(picture.style.maskImage).toContain("radial-gradient");
+    // No px in it: WKWebView would leave the hole where it was when the app is zoomed (⌘ +), away from the dot.
+    expect(picture.style.maskImage).not.toContain("px");
     // A bot offline still has none.
     expect(w.dot(w.ids.fromBot)).toBeNull();
   });
