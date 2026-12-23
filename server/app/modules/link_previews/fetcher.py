@@ -1,6 +1,6 @@
 """SSRF-safe page fetch (SECURITY.md §14): public http(s) hosts only, every redirect re-checked,
 bounded time (per I/O and an overall deadline over DNS, redirects and the body) and size, HTML
-only. The feed fetcher (docs/FEEDS.md, M97) shares the checks: any
+(or the JSON of an oEmbed answer) only. The feed fetcher (docs/FEEDS.md, M97) shares the checks: any
 content type, a conditional GET (ETag / Last-Modified), and a body over the cap is an error."""
 
 import asyncio
@@ -134,7 +134,9 @@ def build_fetcher(
                     if response.status_code >= 400:
                         raise PreviewError("http_error", f"HTTP {response.status_code}")
                     content_type = response.headers.get("content-type", "")
-                    if not content_type.startswith(("text/html", "application/xhtml")):
+                    if not content_type.startswith(
+                        ("text/html", "application/xhtml", "application/json")  # JSON: oEmbed
+                    ):
                         raise PreviewError("not_html", content_type or "no content type")
                     raw = bytearray()
                     async for chunk in response.aiter_bytes():

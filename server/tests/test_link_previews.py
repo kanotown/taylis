@@ -1,5 +1,7 @@
 """Link previews (M11g): Open Graph parsing, SSRF guard, caching and the rate limit."""
 
+import hashlib
+import json
 from collections.abc import Callable
 from datetime import timedelta
 
@@ -12,7 +14,8 @@ from app.core.ratelimit import RateLimiter
 from app.core.time import utcnow
 from app.modules.link_previews.fetcher import PreviewError, UrlNotAllowed, validate_public_url
 from app.modules.link_previews.models import LinkPreview
-from app.modules.link_previews.parser import decode_html, parse_page
+from app.modules.link_previews.parser import PageMeta, decode_html, parse_page
+from app.modules.link_previews.x_posts import oembed_url, parse_oembed
 from app.modules.users.models import User
 from tests.helpers import make_user
 
@@ -126,3 +129,81 @@ async def test_previews_are_fetched_once_cached_and_rate_limited(
     assert (
         await client.get("/api/v1/link-previews", params={"url": "https://wiki.example.com/b"})
     ).status_code == 429
+
+
+X_POST = {
+    "author_name": "NASA Webb Telescope",
+    "author_url": "https://x.com/NASAWebb",
+    "html": '<blockquote class="twitter-tweet"><p lang="en" dir="ltr">Sharpest &amp; '
+    "deepest<br>image "
+    '<a href="https://x.com/hashtag/Webb">#Webb</a> '
+    '<a href="https://t.co/Y7">pic.twitter.com/Y7ebmQwT7j</a></p>&mdash; NASA Webb Telescope '
+    '(@NASAWebb) <a href="https://x.com/NASAWebb/status/15">July 11, 2022</a></blockquote>',
+}
+
+
+def test_links_to_x_posts_become_oembed_requests() -> None:
+    start = "https://publish.x.com/oembed?url=https%3A%2F%2Fx.com%2F"
+    for url, post in (
+        ("https://x.com/NASAWebb/status/15?s=20", "NASAWebb%2Fstatus%2F15&"),
+        ("https://twitter.com/NASAWebb/status/15/photo/1", "NASAWebb%2Fstatus%2F15&"),
+        ("https://mobile.twitter.com/i/web/status/15", "i%2Fstatus%2F15&"),
+    ):
+        assert (oembed_url(url) or "").startswith(start + post), url
+    for url in (
+        "https://x.com/NASAWebb",
+        "https://x.com/NASAWebb/status/abc",
+        "https://notx.com/NASAWebb/status/15",
+        "https://x.com.example.com/NASAWebb/status/15",
+    ):
+        assert oembed_url(url) is None, url
+
+
+def test_an_oembed_answer_gives_the_author_and_the_text() -> None:
+    meta = parse_oembed(json.dumps(X_POST))
+    assert meta.title == "NASA Webb Telescope (@NASAWebb)"
+    assert meta.description == "Sharpest & deepest image #Webb"
+    assert meta.site_name == "X" and meta.image_url is None
+    for bad in ("<html>", "[]", "{}", '{"author_name": 5}'):
+        assert parse_oembed(bad) == PageMeta()
+
+
+async def test_x_previews_read_oembed_and_replace_blank_cards(
+    app: FastAPI, client: AsyncClient, db: AsyncSession, as_user: Callable[[User], None]
+) -> None:
+    as_user(await make_user(db, "alice"))
+    calls: list[str] = []
+
+    async def fake_fetch(url: str) -> tuple[str, str]:
+        calls.append(url)
+        if url.startswith("https://publish.x.com/oembed"):
+            return url, json.dumps(X_POST)
+        if url == "https://t.co/abc":
+            return "https://x.com/NASAWebb/status/16", "<title>X</title>"
+        return url, "<title>X</title>"
+
+    app.state.link_fetcher = fake_fetch
+    post = "https://x.com/NASAWebb/status/15"
+    db.add(  # what the server stored before
+        LinkPreview(
+            url_hash=hashlib.sha256(post.encode()).hexdigest(),
+            url=post,
+            status="ok",
+            title="X",
+            fetched_at=utcnow(),
+        )
+    )
+    await db.commit()
+
+    async def preview(url: str) -> dict[str, object]:
+        response = await client.get("/api/v1/link-previews", params={"url": url})
+        assert response.status_code == 200, response.text
+        return dict(response.json())
+
+    for url in (post, "https://t.co/abc"):
+        body = await preview(url)
+        assert body["status"] == "ok" and body["title"] == "NASA Webb Telescope (@NASAWebb)"
+    assert len(calls) == 3 and post not in calls
+    await preview(post)
+    assert len(calls) == 3  # cached now
+    assert (await preview("https://x.com/NASAWebb"))["status"] == "failed"

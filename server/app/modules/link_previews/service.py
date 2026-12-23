@@ -19,8 +19,9 @@ from app.modules.link_previews.fetcher import (
     validate_public_url,
 )
 from app.modules.link_previews.models import LinkPreview
-from app.modules.link_previews.parser import parse_page
+from app.modules.link_previews.parser import PageMeta, parse_page
 from app.modules.link_previews.schemas import LinkPreviewOut
+from app.modules.link_previews.x_posts import is_blank_page, oembed_url, parse_oembed
 
 log = logging.getLogger("app.link_previews")
 MAX_URL_LENGTH = 2048
@@ -42,6 +43,20 @@ def to_out(row: LinkPreview) -> LinkPreviewOut:
         site_name=row.site_name,
         fetched_at=row.fetched_at,
     )
+
+
+async def _read(url: str, fetch: Fetcher) -> PageMeta:
+    """The page's data; a post on X, linked directly or through a redirect, comes from oEmbed."""
+    post = oembed_url(url)
+    if post is None:
+        final_url, html = await fetch(url)
+        post = oembed_url(final_url)
+        if post is None:
+            meta = parse_page(html, final_url)
+            blank = is_blank_page(final_url, meta.title, meta.description)
+            return PageMeta() if blank else meta
+    _, answer = await fetch(post)
+    return parse_oembed(answer)
 
 
 async def get_preview(
@@ -67,12 +82,15 @@ async def get_preview(
             if cached.status == "ok"
             else settings.link_preview_negative_ttl_hours
         )
-        if cached.fetched_at + ttl > now:
+        # Cards that say only "X", stored before posts were read from oEmbed, are read again.
+        blank = cached.status == "ok" and is_blank_page(
+            cached.url, cached.title, cached.description
+        )
+        if cached.fetched_at + ttl > now and not blank:
             return to_out(cached)
     row = LinkPreview(url_hash=key, url=normalized, status="failed", fetched_at=now)
     try:
-        final_url, html = await fetch(normalized)
-        meta = parse_page(html, final_url)
+        meta = await _read(normalized, fetch)
         if meta.title or meta.description:
             row.status = "ok"
             row.title = meta.title

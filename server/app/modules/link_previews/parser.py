@@ -51,7 +51,7 @@ class _HeadParser(HTMLParser):
             self.title += data
 
 
-def _clean(value: str | None, limit: int) -> str | None:
+def clean(value: str | None, limit: int) -> str | None:
     if not value:
         return None
     text = _WS.sub(" ", unescape(value)).strip()
@@ -87,13 +87,13 @@ def parse_page(html: str, base_url: str) -> PageMeta:
     meta = parser.meta
     image = meta.get("og:image") or meta.get("og:image:url") or meta.get("twitter:image")
     return PageMeta(
-        title=_clean(meta.get("og:title") or meta.get("twitter:title") or parser.title, 200),
-        description=_clean(
+        title=clean(meta.get("og:title") or meta.get("twitter:title") or parser.title, 200),
+        description=clean(
             meta.get("og:description")
             or meta.get("twitter:description")
             or meta.get("description"),
             300,
         ),
         image_url=urljoin(base_url, image.strip()) if image and image.strip() else None,
-        site_name=_clean(meta.get("og:site_name"), 80),
+        site_name=clean(meta.get("og:site_name"), 80),
     )
