@@ -17,6 +17,7 @@
 | `backup.sh` / `restore.sh` / `restore-rehearsal.sh` | 毎日のバックアップ (変わらないオブジェクトはハードリンクで SHA-256 も引き継ぐ、M164)・復元・同じサーバの中での復元のリハーサル (下の「デプロイ手順」) |
 | `offsite-backup.sh` / `offsite.conf.example` | サーバの外へのバックアップ (restic、M164)。送り先は `offsite.conf` (git に入れない) に書く (下の「サーバの外へのバックアップ」) |
 | `site-gate/` | 外部サイトの門番（M255）：Taylis の外の静的なサイトの前に置く PHP 1 ファイルと `.htaccess`。置き方は `site-gate/README.md`、設計は docs/SITE_GATE.md |
+| `rotate-secrets.sh` | `SECRET_KEY`・DB パスワード・S3 の秘密の値を新しくする (下の「秘密の値の交換」) |
 | `offsite-rehearsal.sh` | 別の機械で、サーバの外のリポジトリから使い捨ての compose に戻して件数を比べるリハーサル (M164) |
 
 ## 使い方
@@ -537,6 +538,32 @@ CHIKUWA_SERVER_IMAGE=$REGISTRY/chikuwachat-server:$(cat .release) CHIKUWA_WEB_IM
 **手元で確かめた内容 (2026-09-27)**: ローカルのレジストリと別プロジェクトの compose で、強制コマンド経由の
 upload / deploy、初回起動、更新 (バックアップあり)、起動しないリリースの自動ロールバック、
 復元 (`restore.sh`) が通ることを確認した。GitHub Actions 上での実行は、リポジトリを push した後の最初のタグで確かめる。
+
+### 秘密の値の交換
+
+`.env` の `SECRET_KEY`・`POSTGRES_PASSWORD`・`S3_SECRET_KEY` を新しいランダム値にする（漏れた疑いがあるとき、`.env` を見られる人が
+入れ替わったとき）。止まるのは短い間だけで、だれもサインアウトにならない（v0.1.138 から。docs/SECURITY.md §7）。
+
+```sh
+cd /srv/chikuwachat/infra
+./rotate-secrets.sh --dump-dir /srv/backups --dry-run   # 前提だけを調べる（何も変えない）
+./rotate-secrets.sh --dump-dir /srv/backups             # デモは PROJECT=taylis-demo を付ける
+```
+
+DB の書き出しと `.env` の控え（`.env.before-rotation-<時刻>`）を取ってから、app を止め、DB のパスワードと `.env` を替え、管理画面で
+入れた API キーを暗号化し直して起動する。途中で失敗すれば元の値に戻して起動する。値は画面に出ない。
+
+終わったら：
+
+1. サインイン・ファイル・AI の動作を確かめる。
+2. 外部サイトの門番（docs/SITE_GATE.md）を使っているなら、管理画面で鍵を作り直し、門番の `config.php` に入れる。
+3. `.env.before-rotation-*` と、ほかの古い `.env` の写しを消す（古い値が入っている）。ただし**替える前のバックアップの API キーは
+   替える前の `SECRET_KEY` でしか読めない**。そのバックアップから戻したときは管理画面で入れ直す。
+
+`secrets/` の鍵（APNs・FCM・AI など）は発行元で作り直すもので、ここでは替えない。
+
+**確かめた内容（2026-12-24、デモのサーバ）**：外から見て止まったのは約 27 秒。同じセッションのまま続き、ファイルと入れた API キーも
+使えた。古い DB のパスワードは断られた。最後の段階でわざと失敗させると、元の値に戻って起動した（このときは約 55 秒）。
 
 ### 絵文字のセット (プリセット、M102)
 

@@ -36,6 +36,10 @@ PostgreSQL と versitygw のポートはホストに公開しない。本番で�
 - 検証: 署名と `exp` を確認した後、**`sid` のセッション行を 1 クエリで読み** `revoked_at IS NULL` と
   `expires_at > now()`、および user が無効化されていないことを確認する。これにより失効が即時に効く
   (数十人規模なら 1 クエリのコストは無視できる。必要なら 60 秒のメモリキャッシュを足す)。
+- 答えるコード: 期限切れと**署名が合わないもの**は `401 token_expired`、形が壊れている・セッションが無いものは
+  `401 invalid_token`。どちらも断ることは同じで、違いはクライアントの動きだけ（`token_expired` は refresh して 1 回だけ
+  やり直し、ほかの 401 はサインアウト）。署名が合わないものを前者にするのは、`SECRET_KEY` を替えた直後に使用中の
+  トークンがすべてこれになるため（v0.1.137 までは `invalid_token` で、全員がサインアウトになった）。
 - 送信は `Authorization: Bearer` ヘッダのみ。クエリパラメータや cookie では受け付けない。
 
 ### 2.3 refresh token とセッション
@@ -904,9 +908,16 @@ iOS は ATS の `NSAllowsArbitraryLoads`、Android は `usesCleartextTraffic="tr
 - `SECRET_KEY`、DB パスワード、versitygw のルート認証情報 (`ROOT_ACCESS_KEY_ID` / `ROOT_SECRET_ACCESS_KEY`)、APNs の `.p8` 鍵、FCM サービスアカウント、Google でログインの client secret (M48)、Anthropic・OpenAI の API キー（M65・AI.md §12、`AI_API_KEY_FILE`・`AI_OPENAI_API_KEY_FILE`。2026-11-29 から管理画面でも入れられ、そのときは DB に暗号化して置く：§7.1。端末には置かない）、Team ID /
   Key ID / Bundle ID は環境変数またはマウントしたファイル (`/run/secrets/...`) で渡す。
   リポジトリにはコミットしない (`.env.example` のみ。`.gitignore` で `.env` と `*.p8` を除外)。
-- `SECRET_KEY` のローテーション: 変更すると access token が無効になる (最大 15 分の影響)。
-  refresh token はハッシュ保存なので影響しない。（M197）管理画面で入れた API キーは `SECRET_KEY` から作った鍵で暗号化して
-  あるので、変えると「読めません」になり、入れ直すまでその事業者は使えない（§7.1）。
+- `SECRET_KEY`・DB パスワード・S3 の秘密の値のローテーション: `infra/rotate-secrets.sh`（infra/README.md「秘密の値の交換」）。
+  access token は無効になるが、refresh token は `SECRET_KEY` と無関係なハッシュなので、クライアントは次の要求で
+  `token_expired` を受けて refresh し、サインインしたまま続く（§2.2）。`SECRET_KEY` から作るほかのもの:
+  - 管理画面で入れた API キー（§7.1）: スクリプトが新しい鍵で暗号化し直す（`app.cli reseal-keys`）。手で `SECRET_KEY` だけを
+    変えると「読めません」になる。**替える前のバックアップに入っているキーは、替える前の `SECRET_KEY` でしか読めない**。
+  - 外部サイトの門番の鍵（docs/SITE_GATE.md）: 変わるので、管理画面で作り直して門番の `config.php` に入れる。それまで
+    門番の付いたサイトにはサインインできない。
+  - ドライブとページの共有リンクのパスワードを入れた印（12 時間）: もう一度パスワードを入れる。
+  - 送信済みの通知のアイコンの URL（24 時間）: アイコンが出ないだけ。
+  - 公開のプッシュ中継を使うサーバの端末の登録: アプリが次に開かれたときに作り直される（docs/PUSH_RELAY.md）。
 - ログに出さないもの: パスワード (仮パスワード含む)、トークン (access / refresh / push)、メッセージ本文、
   添付の内容。`DEBUG=true` は SQL のバインドパラメータをログに出すため開発専用とし、本番環境では無視する。
 - 自動デプロイ (infra/README.md「自動デプロイ」): 本番の秘密 (`.env`、`secrets/`、`deploy.conf`) は VPS にだけ置き、

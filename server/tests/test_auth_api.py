@@ -300,9 +300,24 @@ async def test_access_token_validation(
     result = await client.get("/api/v1/users/me", headers={"Authorization": f"Bearer {token}"})
     assert result.status_code == 401
     assert result.json()["error"]["code"] == (
-        "token_expired" if mode == "expired" else "invalid_token"
+        "token_expired" if mode in ("expired", "signature") else "invalid_token"
     )
     assert result.headers["WWW-Authenticate"] == "Bearer"
+
+
+async def test_a_new_secret_key_signs_nobody_out(
+    client: AsyncClient, db: AsyncSession, app: FastAPI
+) -> None:
+    """docs/SECURITY.md §7: the clients refresh on token_expired and sign out on any other 401."""
+    await make_user(db, "alice", password=PASSWORD)
+    tokens = await login(client, "alice")
+    app.state.settings.secret_key = "the-new-secret-key-" + "n" * 32
+    stale = await client.get("/api/v1/users/me", headers=bearer(tokens))
+    assert stale.status_code == 401 and stale.json()["error"]["code"] == "token_expired"
+    renewed = await refresh(client, tokens)
+    assert renewed.status_code == 200
+    assert renewed.json()["session_id"] == tokens["session_id"]
+    assert (await client.get("/api/v1/users/me", headers=bearer(renewed.json()))).status_code == 200
 
 
 async def test_tokens_only_accepted_in_bearer_header(client: AsyncClient, db: AsyncSession) -> None:

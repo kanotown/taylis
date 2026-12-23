@@ -1304,6 +1304,8 @@ ProviderKeyIn   = {key: string}（書き込み専用。OpenAPI では writeOnly�
 - 入れたキーは PostgreSQL（`provider_keys`）に入るので、毎日の `pg_dump` に暗号文のまま入る。読めるのは同じ `SECRET_KEY` の
   サーバだけ。**DB のバックアップと `infra/.env`（`SECRET_KEY`）を一緒に戻せるように控える**（`.env` は今までどおりバックアップ
   とは別の安全な場所に）。
+- `SECRET_KEY` を計画して替えるときは `infra/rotate-secrets.sh` を使う。`app.cli reseal-keys`（古い `SECRET_KEY` をファイルか標準入力で
+  受ける）が入れたキーを新しい鍵で暗号化し直すので、入れ直しは要らない。
 - `SECRET_KEY` を無くした・新しくしたとき：入れたキーは「読めません。入れ直してください」になる（アプリは止まらない。AI は
   キーを入れ直すまで使えない）。管理 →「AI」→「API キー」で入れ直す。ファイルのキーは影響を受けない。
 - 同じサーバの中の復元のリハーサル（`restore-rehearsal.sh`）は同じ `infra/.env` で立てるので、入れたキーも読める（秘密

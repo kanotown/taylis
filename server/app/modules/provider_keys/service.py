@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import cast
 
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -198,6 +198,27 @@ class ProviderKeys:
             self._cache.clear()
         else:
             self._cache.pop(provider, None)
+
+
+async def reseal(db: AsyncSession, *, old_secret: str, new_secret: str) -> dict[str, str]:
+    """After SECRET_KEY changed (infra/rotate-secrets.sh): every stored key that only the old secret
+    opens is encrypted again under the new one. Per service: resealed, current (the new secret opens
+    it already, so running this twice is harmless) or unreadable (neither does; left as it is). The
+    caller commits."""
+    old, new = KeyBox(old_secret), KeyBox(new_secret)
+    results: dict[str, str] = {}
+    rows = (await db.scalars(select(ProviderKey).with_for_update())).all()
+    for row in rows:
+        if new.open(row.provider, row.nonce, row.ciphertext) is not None:
+            results[row.provider] = "current"
+            continue
+        key = old.open(row.provider, row.nonce, row.ciphertext)
+        if key is None:
+            results[row.provider] = "unreadable"
+            continue
+        row.nonce, row.ciphertext = new.seal(row.provider, key)
+        results[row.provider] = "resealed"
+    return results
 
 
 # --- the admin API (docs/AI.md §16.4) -----------------------------------------------------------

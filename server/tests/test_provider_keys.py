@@ -24,7 +24,7 @@ from app.modules.audit.models import AuditLog
 from app.modules.provider_keys.checks import CheckResult, HttpChecker
 from app.modules.provider_keys.crypto import KeyBox
 from app.modules.provider_keys.models import ProviderKey
-from app.modules.provider_keys.service import ProviderKeys
+from app.modules.provider_keys.service import ProviderKeys, reseal
 from app.modules.users.models import User
 from tests.helpers import make_user
 from tests.test_ai import _agent
@@ -638,3 +638,28 @@ async def test_the_paper_digest_uses_the_entered_openalex_and_ncbi_keys(
     assert pubmed and all(r.url.params["api_key"] == NCBI_KEY for r in pubmed)
     # With the key, PubMed's spacing is the faster one.
     assert await http._gap("eutils.ncbi.nlm.nih.gov") == papers.NCBI_GAP_WITH_KEY
+
+
+async def test_reseal_after_a_new_secret_key(db: AsyncSession) -> None:
+    old, new = "the-old-secret-" + "o" * 32, "the-new-secret-" + "n" * 32
+    for provider, secret, key in (
+        ("anthropic", old, ANTHROPIC_KEY),
+        ("openai", new, OPENAI_KEY),
+        ("ncbi", "some-other-secret-" + "x" * 32, NCBI_KEY),
+    ):
+        nonce, ciphertext = KeyBox(secret).seal(provider, key)
+        db.add(
+            ProviderKey(provider=provider, nonce=nonce, ciphertext=ciphertext, key_hint=key[-4:])
+        )
+    await db.commit()
+    first = await reseal(db, old_secret=old, new_secret=new)
+    await db.commit()
+    assert first == {"anthropic": "resealed", "openai": "current", "ncbi": "unreadable"}
+    again = await reseal(db, old_secret=old, new_secret=new)
+    assert again == {"anthropic": "current", "openai": "current", "ncbi": "unreadable"}
+    rows = {row.provider: row for row in (await db.scalars(select(ProviderKey))).all()}
+    opened = KeyBox(new).open("anthropic", rows["anthropic"].nonce, rows["anthropic"].ciphertext)
+    assert opened == ANTHROPIC_KEY
+    # And back again, which is how a failed change of the secrets is undone.
+    back = await reseal(db, old_secret=new, new_secret=old)
+    assert back["anthropic"] == back["openai"] == "resealed"

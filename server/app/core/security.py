@@ -84,6 +84,11 @@ def decode_access_token(token: str, secret: str) -> AccessClaims:
         )
     except jwt.ExpiredSignatureError as exc:
         raise unauthorized("token_expired", "Access token expired") from exc
+    except jwt.InvalidSignatureError as exc:
+        # Refused like any other, but under the code that makes a client refresh instead of signing
+        # out: after SECRET_KEY changed, every token still in use is one of these, while the
+        # sessions and their refresh tokens (kept as plain hashes) go on (docs/SECURITY.md §7).
+        raise unauthorized("token_expired", "Access token no longer valid") from exc
     except jwt.InvalidTokenError as exc:
         raise unauthorized("invalid_token", "Invalid access token") from exc
     try:

@@ -1190,6 +1190,33 @@ def cmd_seed_demo(args: argparse.Namespace) -> int:
     return asyncio.run(_seed_demo(args))
 
 
+async def _reseal_keys(old_secret: str) -> int:
+    from app.core.db import Database
+    from app.core.settings import get_settings
+    from app.modules.provider_keys.service import reseal
+
+    settings = get_settings()
+    if len(settings.secret_key) < 32 or len(old_secret) < 32:
+        raise SystemExit("error: both the old secret and SECRET_KEY need at least 32 characters")
+    db = Database(settings.database_url)
+    try:
+        async with db.session_factory() as session:
+            results = await reseal(session, old_secret=old_secret, new_secret=settings.secret_key)
+            await session.commit()
+    finally:
+        await db.dispose()
+    for provider, result in sorted(results.items()):
+        print(f"{provider}: {result}")
+    print(f"{len(results)} stored key(s)")
+    return 3 if "unreadable" in results.values() else 0  # 3: infra/rotate-secrets.sh goes on
+
+
+def cmd_reseal_keys(args: argparse.Namespace) -> int:
+    """The entered API keys, encrypted again after SECRET_KEY changed (docs/AI.md §16.8). The old
+    secret is read from a file or stdin, never from the command line."""
+    return asyncio.run(_reseal_keys(_read_text(args.old_secret_file).strip()))
+
+
 async def _wiki_acl(rebuild: bool) -> int:
     """M120 (docs/WIKI.md §4.6): compare wiki_effective_grants (and the pages' paths) with a
     recomputation from the roots; --rebuild rewrites the table first."""
@@ -1928,6 +1955,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--credentials-out", help="write the generated passwords to this file (mode 600)"
     )
     demo.set_defaults(func=cmd_seed_demo)
+
+    reseal = sub.add_parser(
+        "reseal-keys",
+        help="encrypt the API keys entered in the app again after SECRET_KEY changed",
+    )
+    reseal.add_argument(
+        "--old-secret-file", required=True, help="a file with the old SECRET_KEY (/dev/stdin)"
+    )
+    reseal.set_defaults(func=cmd_reseal_keys)
 
     acl = sub.add_parser(
         "wiki-acl", help="check the wiki's effective access against a full recomputation"

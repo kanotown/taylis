@@ -225,7 +225,7 @@
 | `canvas_presence` | `{ canvas_id, channel_id, user_id, editing, section, caret }` (M72)。揮発。キャンバスの会話の、送った本人以外のメンバーに届く。クライアントは 45 秒送り直しが無ければ消す。送った接続が切れると、その接続が最後に `editing: true` を送ったキャンバスに `editing: false` が届く。`caret` (CANVAS.md §25) は `editing: false` では null。DB には書かない |
 | `wiki_presence` | `{ page_id, user_id, state, caret }`（M157。`caret` は M228）。揮発。送る時点でそのページを読める、接続中の人（送った本人を除く）に届く。ゲストの接続には、その人が見てよい相手（presence と同じ `visible`）の分だけ。あるページに来た接続（その接続で初めての `viewing` / `editing`）には、そのページに今いるほかの人の分も 1 人 1 つずつ届く（45 秒以内の状態。`editing` が優先）。クライアントは 45 秒送り直しが無ければ消す。送った接続が切れると、その接続がいたページに `left` が届く。DB には書かない（プロセス内の状態） |
 | `presence` | `{ user_id, status: "online" \| "away" \| "offline" }`。揮発 (M11b)。接続 / 切断、`ping` の `active: true`、5 分間 active な ping が無いときの away 判定 (30 秒ごとの sweep) で、接続中の全員に届く。在席を隠した人 (`users.presence_hidden`、L4。メニューの「オフライン表示」) は常に offline として配り、bootstrap の `presence` にも載せない (本人にも offline に見える)。自分で「離席中」を選んだ人 (`users.presence_manual = 'away'`、PRESENCE.md §11) は、つながっている間は使っていても away として配る。値は今も online / away / offline の 3 つだけ。「取り込み中」はこのフレームではなく、UserPublic の `dnd_until` から端末が描く (PRESENCE.md §11.3)。プロセス内の状態なので、複数プロセス化するときは Redis に移す (ARCHITECTURE.md §12) |
-| `error` | `{ code, message }`。`auth_required` / `invalid_token` / `invalid_frame` / `already_authenticated` など |
+| `error` | `{ code, message }`。`auth_required` / `token_expired` / `invalid_token` / `invalid_frame` / `already_authenticated` など |
 
 ### 5.3 ハートビートと再接続
 
@@ -1146,7 +1146,7 @@ V1〜V31 は M17 の最初の設計で決めたもの、V32 以降はその後�
 | チャンネルから除外された | `channel.member_removed` (本人宛) → ローカル削除。以後 API は `403 not_a_member` |
 | チャンネルがアーカイブされた | `channel.archived`。閲覧のみ可。送信は `409 channel_archived` |
 | ユーザーが無効化された | `user.deactivated`。表示名は残す。当人の全セッションは `session.revoked` |
-| access token 期限切れ | REST は `401 token_expired` → refresh → リトライ (1 回)。WS は影響なし |
+| access token 期限切れ（サーバの `SECRET_KEY` が替わったときも同じ） | REST は `401 token_expired` → refresh → リトライ (1 回)。WS は影響なし |
 | refresh 失敗 (`401 session_revoked`) | ローカルストアを消してログイン画面へ |
 | `must_change_password` が true | パスワード変更画面を先に出す。他の書き込みは `403 password_change_required` |
 | WS イベントが REST 差分より先に届いた | マージ規則で吸収。`synced_seq` はギャップ検知に従う |
