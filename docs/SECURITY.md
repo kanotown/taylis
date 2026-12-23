@@ -1019,7 +1019,10 @@ System Console と同じ）。守り方：
 
 ## 10. 依存関係
 
-- `uv.lock` で固定。CI で `uv run pip-audit` (または同等) を実行する。
+- ロックファイル (`uv.lock`・`package-lock.json`・`Cargo.lock`) で固定し、既知の脆弱性を `.github/workflows/audit.yml` が
+  毎週月曜とロックファイルの変更時に調べる (`pip-audit`・`npm audit`・`cargo audit`)。見つかってもリリースは止めない
+  (直すためのリリースまで止めてしまうため)。GitHub の Dependabot alerts も使う。Android と iOS の部品は点検に含まない。
+- 今は上げられず受け入れている Rust の部品と理由は `apps/desktop/src-tauri/.cargo/audit.toml` に書く。
 - 流行っているという理由だけで依存を足さない。FastAPI / SQLAlchemy / cryptography 系は月次で更新する。
 
 ## 11. 将来の課題

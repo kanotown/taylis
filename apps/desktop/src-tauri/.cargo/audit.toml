@@ -1,0 +1,17 @@
+# cargo audit (.github/workflows/audit.yml). Accepted for now because no fixed version fits the tauri 2.11 line.
+# Look at these again with every tauri upgrade, and remove what no longer applies.
+[advisories]
+ignore = [
+  # rsa: in Cargo.lock only (sqlx's MySQL driver); we build SQLite alone, so it is not compiled in.
+  "RUSTSEC-2023-0071",
+  # libsqlite3-sys: needs a crafted database and -wal file pair. The app opens only the store it wrote itself.
+  # tauri-plugin-sql pins sqlx 0.8, which pins this version.
+  "RUSTSEC-2026-0459",
+  # zip: used by tauri-plugin-updater alone, on an update whose signature it has already verified.
+  "RUSTSEC-2026-0367",
+  "RUSTSEC-2026-0368",
+  "RUSTSEC-2026-0369",
+  "RUSTSEC-2026-0429",
+  "RUSTSEC-2026-0545",
+  "RUSTSEC-2026-0548",
+]

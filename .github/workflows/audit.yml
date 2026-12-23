@@ -1,0 +1,59 @@
+name: audit
+
+# Known vulnerabilities in the locked dependencies (docs/SECURITY.md §10): every Monday, since an advisory can appear
+# without a commit, and whenever a lock file changes. It is not part of ci.yml on purpose: a new advisory must not
+# stop a release, least of all the one that fixes it.
+on:
+  schedule:
+    - cron: "17 0 * * 1" # Monday 09:17 JST
+  push:
+    branches: [main]
+    paths: &paths
+      - server/uv.lock
+      - apps/desktop/package-lock.json
+      - apps/desktop/src-tauri/Cargo.lock
+      - apps/desktop/src-tauri/.cargo/audit.toml
+      - .github/workflows/audit.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
+      - run: uv python install 3.13
+      - run: uv export --frozen --no-dev --no-emit-project --no-hashes -q -o "$RUNNER_TEMP/requirements.txt"
+      # CVE-2026-137940: Pillow's ImageMath, which the server does not use; drop this once Pillow 13.1.0 is out.
+      - run: uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --ignore-vuln CVE-2026-137940
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm audit
+
+  # What is accepted for now, and why: apps/desktop/src-tauri/.cargo/audit.toml.
+  desktop:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop/src-tauri
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit
