@@ -139,9 +139,10 @@ describe("M193: pictures in a long conversation (2026-11-28, 「大きなチャ�
     render(<AttachmentList attachments={[{ ...attachment, id: "back" }]} controller={controller(fetch)} />);
     act(() => observed[0]!.fire());
     expect(await screen.findByRole("button", { name: "再試行" })).toBeTruthy();
+    // The button can be on the screen before React has run the effect that listens for the connection: on a busy
+    // runner the note then reached nobody, and the picture never came (the v0.1.130 and v0.1.137 release runs).
+    await act(async () => {});
     act(() => noteBackOnline());
-    // A busy CI runner took just over findBy's default second (2026-12-10), and the whole test just over vitest's
-    // default 5 s (the v0.1.130 release run): the test's own limit leaves room for this wait.
     expect(await screen.findByRole("img", { name: "result.png" }, { timeout: 5000 })).toBeTruthy();
     expect(fetch).toHaveBeenCalledTimes(2);
   }, 10_000);
