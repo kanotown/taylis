@@ -545,9 +545,11 @@ upload / deploy、初回起動、更新 (バックアップあり)、起動し�
 入れ替わったとき）。止まるのは短い間だけで、だれもサインアウトにならない（v0.1.138 から。docs/SECURITY.md §7）。
 
 ```sh
-cd /srv/chikuwachat/infra
-./rotate-secrets.sh --dump-dir /srv/backups --dry-run   # 前提だけを調べる（何も変えない）
-./rotate-secrets.sh --dump-dir /srv/backups             # デモは PROJECT=taylis-demo を付ける
+# 自動デプロイでは届かないので、手元のリポジトリから送る（置き場所はどこでもよい）
+scp infra/rotate-secrets.sh root@<サーバ>:/root/
+# ここからサーバで (root)
+/root/rotate-secrets.sh --dump-dir /srv/backups --dry-run   # 前提だけを調べる（何も変えない）
+/root/rotate-secrets.sh --dump-dir /srv/backups             # デモは PROJECT=taylis-demo を付ける
 ```
 
 DB の書き出しと `.env` の控え（`.env.before-rotation-<時刻>`）を取ってから、app を止め、DB のパスワードと `.env` を替え、管理画面で
