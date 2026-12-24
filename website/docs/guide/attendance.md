@@ -12,7 +12,7 @@ description: 「在室」「学内」「学外」「帰宅」をワンタップ�
 今どこにいるかを、ワンタップでみんなに知らせます。研究室に誰がいるかが、部屋に行かなくても分かります。
 
 <div class="screens" markdown>
-![在室状況の画面。上に操作ボタン（研究室のドアの鍵）、自分の状態のボタン（在室を選んでいる）、その下に在室 5 人・学内 1 人・学外 1 人・帰宅 1 人のボード。名前の下にメモと「14:21 から」（デモのデータ）](../assets/screens/web-attendance.webp){ .wide }
+![在室状況の画面。上に操作ボタン（研究室のドアの鍵）、自分の状態のボタン（在室を選んでいる）、その下に在室 5 人・学内 1 人・学外 1 人・帰宅 1 人のボード。名前の下にメモと「8:12 から」（デモのデータ）](../assets/screens/web-attendance.webp){ .wide }
 ![iPhone の在室状況のボード。在室・学内・学外・帰宅ごとに、誰がいつからいるかとメモが並ぶ（デモのデータ）](../assets/screens/ios-attendance-board.jpg){ .phone }
 ![Android の在室状況。ドアの鍵の操作、自分の状態、ボード（デモのデータ）](../assets/screens/android-attendance.jpg){ .phone }
 </div>

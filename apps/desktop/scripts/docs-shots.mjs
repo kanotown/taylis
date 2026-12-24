@@ -368,7 +368,7 @@ def("web-rail", async () => {
 
 /** 「項目の配置」 under the rail: where each place stands (icon rail / sidebar / hidden). */
 def("web-rail-placement", async () => {
-  await viewport(TALLER);
+  await viewport({ ...TALLER, height: 1060 }); // the whole menu: 21 places and the note under them (2026-12-24)
   await openChannel("研究ミーティング");
   await click("項目の配置", { within: RAIL, wait: 600 });
   await click("カレンダー", { within: "[role=menu]", wait: 700 });
@@ -596,6 +596,8 @@ def("web-thread", async () => {
   await openThread("研究ミーティング", "5 件の返信");
   await mouse(5, 5, false);
   const main = await rectOf("main");
+  await mouse(5, 5, false);
+  await sleep(300);
   await shot("web-thread", { x: main.x, y: 0, width: 1080 - main.x, height: 680 });
   await settle();
 });
@@ -954,6 +956,7 @@ def("web-dark", async () => {
   await openChannel("研究ミーティング");
   await settle();
   await run(`(document.querySelectorAll(${JSON.stringify(SIDEBAR)} + " *").forEach((e) => { if (e.scrollTop) e.scrollTop = 0; }), true)`);
+  await run("(document.activeElement?.blur(), true)"); // Escape above left a focus ring on the channel's row
   await mouse(5, 5, false);
   await sleep(800);
   await shot("web-dark");
@@ -1033,14 +1036,14 @@ def(
   async () => {
     // The README's first picture (2026-11-16): a lively channel with its thread open (the graph, reactions, five replies).
     // The thread pane from its 「5 件の返信」 (the root's graph is in the conversation beside it); the conversation is
-    // scrolled up to that post, so its 「最新のメッセージへ」 button is hidden for the picture.
+    // scrolled up to that post, so its 「最新のメッセージへ」 (or 「新着 N 件」) button is hidden for the picture.
     await viewport(README);
     await readmeLook();
     await openThread("研究ミーティング", "5 件の返信");
     await run(`(() => {
       const label = [...document.querySelectorAll("aside *, [role=complementary] *, div")].find((e) => !e.children.length && e.textContent.trim() === "5 件の返信" && e.getBoundingClientRect().left > innerWidth * 0.55);
       label?.scrollIntoView({ block: "start" });
-      for (const b of document.querySelectorAll("main button")) if (b.textContent.includes("最新のメッセージへ")) b.style.visibility = "hidden";
+      for (const b of document.querySelectorAll("main button")) if (/最新のメッセージへ|^新着/.test(b.textContent.trim())) b.style.visibility = "hidden";
       return true;
     })()`);
     await readmeTidy();

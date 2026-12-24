@@ -6,7 +6,7 @@ description: メッセージ・ファイル・キャンバス・ドキュメン�
 # 検索
 
 <div class="screens" markdown>
-![「GPU」の検索結果。上にメッセージ・ファイル・キャンバス・ドキュメントのタブと、送信者・チャンネル・期間などの絞り込み（デモのデータ）](../assets/screens/web-search.webp){ .wide }
+![「GPU」の検索結果。上にメッセージ・ファイル・キャンバス・ドキュメント・ドライブのタブと、送信者・チャンネル・期間などの絞り込み（デモのデータ）](../assets/screens/web-search.webp){ .wide }
 </div>
 
 ## 探す
